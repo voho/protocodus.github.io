@@ -7,17 +7,17 @@ import { CONDITIONS } from '../../fun/rally/conditions.js';
 const [origin, stageId, ...ids] = process.argv.slice(2);
 // Where the car stands, the folder under art/, and whether it drives the other way.
 const scene = {
-  czech: { distance: 1650, folder: '' },
+  czech: { distance: 1210, folder: '' },
   iowa: { distance: 922, folder: 'iowa/' },
   furka: { distance: 4218, folder: 'furka/' },
-  alsace: { distance: 3215, folder: 'alsace/' },
+  alsace: { distance: 3250, folder: 'alsace/' },
   andalusia: { distance: 4046, folder: 'andalusia/' },
-  provence: { distance: 4486, folder: 'provence/' },
+  provence: { distance: 4325, folder: 'provence/' },
   tuscany: { distance: 3830, folder: 'tuscany/' },
-  ireland: { distance: 4420, folder: 'ireland/' },
+  ireland: { distance: 4770, folder: 'ireland/' },
   nevada: { distance: 900, folder: 'nevada/' },
-  bretagne: { distance: 120, reverse: true, folder: 'bretagne/' },
-  vietnam: { distance: 3140, folder: 'vietnam/' },
+  bretagne: { distance: 155, reverse: true, folder: 'bretagne/' },
+  vietnam: { distance: 1613, folder: 'vietnam/' },
 }[stageId];
 if (!scene) throw new Error('Pass the address of the local site and the id of the stage.');
 const args = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];

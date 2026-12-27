@@ -1,7 +1,10 @@
+import * as THREE from 'three';
 import { farmDrive } from '../../architecture/driveways.js';
 import { overheadLines } from '../../structures.js';
 import { builder } from '../building.js';
 import { stageFurniture } from '../dressing.js';
+import { bridge } from './bridge.js';
+import { plantHamlets, shopFront } from './hamlets.js';
 import { models } from './models.js';
 
 const planks = [0xffffff, 0xe4d2c0, 0xfff0dc, 0xd2c0b0], sheets = [0xffffff, 0xd8a48c, 0x9cc0dc, 0xe8e4da];
@@ -10,19 +13,25 @@ export function* landmarks(c) {
   yield* stageFurniture(c, { posts: false });
   const set = builder(c, models), { route } = c;
   bridge(c, set);
+  festival(c, set);
   yield;
   for (const [name, distance, side, setback, turn] of houses) {
-    const i = Math.round(distance), f = set.beside(name, distance, side, setback, { turn, eaves: name === 'hut' ? 0.5 : 0.7, paint: { wall: name === 'shop' ? 0xffffff : planks[i % 4], tin: sheets[i % 4] } });
-    if (setback > 6 && name !== 'hut') {
-      const door = f.map([0, 0, set.box(name).max.z + 0.5]), p = route.sample(distance);
-      farmDrive(c, distance + 4, side * setback, [door.x, door.z], c.at(distance + 1, side * (p.width / 2 + 3)));
+    const i = Math.floor(distance / 7) % 4;
+    const f = set.beside(name, distance, side, setback, {
+      turn, eaves: name === 'hut' ? 0.5 : 0.7, cutBank: name === 'shop' || name === 'hmong',
+      paint: { wall: name === 'shop' ? 0xffffff : planks[i], tin: sheets[i], roof: sheets[i], palm: planks[(i + 1) % 4] },
+    });
+    if (name === 'shop') shopFront(f, distance);
+    if (name !== 'hut') {
+      const door = f.map([name === 'stilt' ? 2.5 : 0, 0, set.box(name).max.z + 0.08]), p = route.sample(distance);
+      farmDrive(c, distance + 4, side * setback, [door.x, door.z], c.at(distance + .45, side * (p.width / 2 + Math.min(setback / 2, 3))));
     }
     yield;
   }
   set.sign('Lìm Mông', 40, 1);
   set.sign('Khau Phạ', 2210, 1);
   const poles = [];
-  for (let d = 1130; d <= 2150; d += 52) if (Math.abs(d - route.brook.distance) > 24) poles.push(d);
+  for (let d = 1130; d <= 2150; d += 52) if (Math.abs(d - route.brook.distance) > 19) poles.push(d);
   overheadLines(c, poles, 1);
   for (const d of poles) {
     const { x, z } = c.at(d, route.sample(d).width / 2 + 4.7);
@@ -31,27 +40,8 @@ export function* landmarks(c) {
   yield;
   yield* guards(c, set);
   yield* groves(c, set);
+  yield* plantHamlets(c, set);
   yield* set.finishSteps();
-}
-
-// A concrete deck with rails over the stream, and the water wheels beside it.
-function bridge(c, set) {
-  const { route } = c, d = route.brook.distance, p = route.sample(d), parapet = set.repeated('parapet', 420);
-  for (const side of [-1, 1]) {
-    const { x, z } = c.at(d, side * (p.width / 2 + 0.55));
-    parapet(x, p.y, z, Math.PI / 2 - p.heading + (side > 0 ? Math.PI : 0), { roll: side > 0 ? -Math.atan(p.grade) : Math.atan(p.grade) });
-    for (let l = -6.8; l <= 6.8; l += 0.85) {
-      const at = c.at(d + l, side * (route.sample(d + l).width / 2 + 0.55));
-      route.obstacles.push({ x: at.x, z: at.z, radius: 0.3 });
-      c.reservations.push({ x: at.x, z: at.z, sx: 0.9, sz: 0.9 });
-    }
-  }
-  const wheel = set.repeated('wheel', 420);
-  for (const [at, scale] of [[70, 1], [63, 0.86]]) {
-    const q = route.brook.stations.findIndex((s) => Math.abs(s.l - at) < 2.5), a = route.brook.stations[q], b = route.brook.stations[q + 1];
-    wheel(a.x, a.y - 0.4, a.z, Math.atan2(-(b.z - a.z), b.x - a.x), { scale });
-    c.reservations.push({ x: a.x, z: a.z, sx: 3, sz: 3 });
-  }
 }
 
 // White posts with red heads stand wherever the ground falls away.
@@ -115,3 +105,29 @@ const houses = [
   ['stilt', 1660, -1, 11, 0], ['shop', 1690, 1, 4, 0], ['stilt', 1716, -1, 16, 0.1], ['stilt', 1760, 1, 10, 0], ['stilt', 1990, 1, 14, 0.1], ['stilt', 2030, 1, 9, 0], ['shop', 2064, -1, 4, 0], ['hmong', 2240, -1, 9, 0.1],
   ['hut', 2620, 1, 22, 0.6], ['hmong', 2990, -1, 8, 0], ['hut', 3420, -1, 24, 0], ['hmong', 3560, 1, 9, 0.1], ['shop', 4040, 1, 5, 0], ['hmong', 4090, 1, 8, 0], ['hut', 4420, -1, 20, 0.4], ['shop', 4770, -1, 4, 0], ['hmong', 4800, 1, 8, 0],
 ];
+
+// Harvest-season paragliding over the Cao Phạ valley. Each pilot banks
+// around a thermal over the paddies, independent of the car and road.
+function festival(c, set) {
+  for (const [d, off, height, radius, speed, colour] of [
+    [815, 123, 59, 48, 9.2, 0xf13718], [1080, -162, 85, 57, 8.6, 0xffc42c],
+    [1578, 113, 48, 40, 8.1, 0xe83930],
+  ]) {
+    const centre = c.at(d, off), y = c.route.sample(d).y + height;
+    const pilot = new THREE.Group();
+    for (const { geometry, finish, slot } of models.wing) {
+      const fabric = set.material(finish).clone();
+      if (slot) fabric.color.setHex(colour);
+      pilot.add(new THREE.Mesh(geometry, fabric));
+    }
+    c.moving.add(pilot);
+    c.animations.push((time, camera, sky) => {
+      pilot.visible = (sky === 'day' || sky === 'dusk') && Math.hypot(camera.position.x - centre.x, camera.position.z - centre.z) < 1400;
+      if (!pilot.visible) return;
+      const a = speed / radius * time + d;
+      pilot.position.set(centre.x + radius * Math.cos(a), y + 6 * Math.sin(.47 * a), centre.z - radius * Math.sin(a));
+      pilot.rotation.set(.045 * Math.cos(.47 * a), a, Math.atan(speed * speed / (9.81 * radius)) + .046 * Math.sin(2.1 * a), 'YXZ');
+      pilot.updateMatrixWorld(true);
+    });
+  }
+}

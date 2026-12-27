@@ -15,14 +15,52 @@ export function sightRanges(sight) {
     branches,
     rowModels: branches / 2,
     crowns: 680 + 600 * sight,
+    skyline: 1760 + 700 * sight,
     herbs: 66 + 104 * sight,
     rows: 102 + 154 * sight,
     blades: 18 * Math.min(1, Math.max(0, (sight - 0.52) / 0.48)),
     tufts: 56 + 74 * sight,
     grass: 105 + 275 * sight,
     relief: 23 + 73 * sight,
-    ground: [44 + 40 * sight, 145 + 87 * sight, 210 + 120 * sight],
+    ground: [50 + 48 * sight, 156 + 300 * sight, 230 + 354 * sight],
   };
+}
+
+// Only keep the fine mesh where it describes a cutting or an embankment.
+// Adjacent cells decide whether to split their common edge by sampling
+// the same midpoint. A triangle fan joins the two resolutions without gaps.
+export function terrainIndices(cells, stride = 1, margins) {
+  const pitch = cells + 1, out = [];
+  function square(a, step) {
+    const b = a + pitch * step, c = b + step, d = a + step;
+    if (margins && step > 1) {
+      const centre = (a + c) / 2, limit = step === 4 ? 34 : 15;
+      const split = (p, q) => margins[(p + q) * 2] <= limit;
+      const ab = split(a, b), bc = split(b, c), cd = split(c, d), da = split(d, a);
+      if (ab && bc && cd && da) {
+        const half = step / 2;
+        square(a, half);
+        square(a + half, half);
+        square(a + pitch * half, half);
+        square(centre, half);
+        return;
+      }
+      if (ab || bc || cd || da) {
+        const join = (p, q, divide) => {
+          if (divide) out.push(p, (p + q) / 2, centre, (p + q) / 2, q, centre);
+          else out.push(p, q, centre);
+        };
+        join(a, b, ab);
+        join(b, c, bc);
+        join(c, d, cd);
+        join(d, a, da);
+        return;
+      }
+    }
+    out.push(b, c, a, c, d, a);
+  }
+  for (let j = 0; j < cells; j += stride) for (let i = 0; i < cells; i += stride) square(i + j * pitch, stride);
+  return new Uint16Array(out);
 }
 
 // Height changes to reach the 4, 8 and 16 m meshes. Every coarser triangle

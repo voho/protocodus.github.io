@@ -212,7 +212,7 @@ export function* buildFarReliefSteps(ctx) {
       geometry.computeBoundingSphere();
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = land.name;
-      mesh.userData.hill = true;
+      mesh.userData.hill = mesh.userData.relief = true;
       root.add(mesh);
     }
   }

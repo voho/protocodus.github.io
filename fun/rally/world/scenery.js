@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildFarReliefSteps } from './relief.js';
 import { buildGroundSteps, buildRoadSteps } from './landscape.js';
+import { plantSkyline } from './flora/skyline.js';
 import { plantVerges } from './flora/verges.js';
 import { placeGrasslandSteps } from './grassland.js';
 import { createKnocked } from './knocked.js';
@@ -131,12 +132,16 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     },
     fences: [],
     drives: [],
+    cropRows: new Map(),
+    animations: [],
+    moving: new THREE.Group(),
     // xyz is the camera position, w is the end of the branch-to-crown fade.
     eye: new THREE.Vector4(),
     shadowEye: new THREE.Vector4(),
     // Shared by vegetation shaders. xy are crown and herb ranges, zw are
     // crop rows and modelled blades. The meadow uses a separate pair.
     plantRange: { value: new THREE.Vector4() },
+    skylineRange: { value: new THREE.Vector2() },
     grassRange: { value: new THREE.Vector2() },
     groundRange: { value: new THREE.Vector3() },
     windTime: { value: 0 },
@@ -510,7 +515,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     ctx.route.obstacles.push(obstacle);
   };
   ctx.instance = (geo, mat, x, y, z, sx, sy, sz, angle = 0, tint = 0xffffff, rx = 0, rz = 0) => {
-    const cell = geo.userData.skyline ? 300 : (mat.userData.cellSize ?? (mat.userData.range === 130 ? 96 : 220));
+    const cell = geo.userData.skyline ? 512 : (mat.userData.cellSize ?? (mat.userData.range === 130 ? 96 : 220));
     temp.position.set(x, y, z);
     temp.rotation.set(rx, angle, rz, 'YXZ');
     temp.scale.set(sx, sy, sz);
@@ -563,7 +568,9 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     yield* phase((land.planting ?? plantStageSteps)(ctx), 0.25, 0.46, 'Planting forest and roadside vegetation');
     yield* phase(buildGroundSteps(ctx), 0.46, 0.71, 'Shaping the stage terrain');
     yield* phase(ctx.skylight.bake(), 0.71, 0.73, 'Baking light through the canopy');
-    yield* phase(buildFarReliefSteps(ctx), 0.73, 0.75, 'Building distant hills');
+    yield* phase(buildFarReliefSteps(ctx), 0.73, 0.74, 'Building distant hills');
+    if (ctx.afterTerrain) yield* ctx.afterTerrain();
+    yield* phase(plantSkyline(ctx), 0.74, 0.75, 'Planting the skyline');
     yield* phase(buildRoadSteps(ctx), 0.75, 0.81, 'Laying the road and shoulders');
     updateGrass = yield* phase(placeGrasslandSteps(ctx), 0.81, 0.95, 'Growing meadow grass');
     yield* plantVerges(ctx);
@@ -588,7 +595,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       if (mat.userData.treeDepth) mesh.customDepthMaterial = mat.userData.treeDepth;
       mesh.castShadow =
         !geo.userData.skyline && (Boolean(mat.userData.treeDepth) || (!mat.isMeshBasicMaterial && !mat.userData.understory));
-      mesh.receiveShadow = !mat.isMeshBasicMaterial;
+      mesh.receiveShadow = !geo.userData.skyline && !mat.isMeshBasicMaterial;
       root.add(mesh);
     }
     batches.clear();
@@ -636,7 +643,9 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         cz: b.center.z,
         r: b.radius,
         range,
-        layer: isRoad ? 'road' : node.userData.layer ?? node.material?.userData.layer,
+        // A non-casting surface can be a driveway, leaf drift, lake or
+        // glacier. Only the driving surface follows the road sight range.
+        layer: node.userData.layer ?? node.material?.userData.layer,
         isUnderstory: Boolean(
           node.isInstancedMesh &&
           (range <= 130 || node.material.userData.layer === 'herbs') &&
@@ -657,8 +666,9 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       child.updateWorldMatrix(false, true);
       child.traverse(register);
     }
-    // The crowd and the cattle stay out of the cells, so that moving them keeps the baked table.
-    root.add(crowd.group, cattle.group, dome);
+    // Moving scenery can leave the cell it started in. Let Three cull
+    // these few objects at their current positions on each frame.
+    root.add(crowd.group, cattle.group, ctx.moving, dome);
     manager.itemEnd(constructionItem);
   }
   let lastX = Infinity,
@@ -728,11 +738,13 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       const ranges = sightRanges(sight);
       ctx.eye.copy(camera.position).setW(ranges.branches);
       ctx.plantRange.value.set(ranges.crowns, ranges.herbs, ranges.rows, ranges.blades);
+      ctx.skylineRange.value.set(ranges.skyline, baking ? 0 : ranges.crowns);
       ctx.grassRange.value.set(ranges.tufts, ranges.grass);
       ctx.groundRange.value.fromArray(ranges.ground);
       if (ctx.surfaceReliefRange) ctx.surfaceReliefRange.value = ranges.relief;
       ctx.windTime.value = performance.now() * 0.001;
       weather.clouds.value.y = ctx.windTime.value;
+      for (const update of ctx.animations) update(ctx.windTime.value, camera, skyName);
       const x = camera.position.x,
         z = camera.position.z;
       crowd.update(camera, detail);

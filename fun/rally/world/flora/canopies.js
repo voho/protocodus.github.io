@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { crowns, pageSizes } from './crown-atlas.js';
 import { stillDither, treeLodShader } from './trees.js';
-import { cutLeaves, fadePlants, thinLeafLighting } from './lighting.js';
+import { ditherPhase } from '../daylight.js';
+import { cutLeaves, fadePlants, plantNoise, thinLeafLighting } from './lighting.js';
 import { treeWind } from './wind.js';
 
 const northern = { crowns, pageSizes, columns: 6, rows: 4, folder: 'flora/' };
@@ -16,7 +17,7 @@ const cropping = ({ crowns, pageSizes }) => crowns.map(([name, page, x, y, w, h]
 
 // A camera-facing crown has no physical yaw. Store species and whether it
 // has a near mesh in that component of the existing instanced transform.
-function atlasUV(shader, ctx, rects, shadow = false) {
+function atlasUV(shader, ctx, rects, shadow = false, flat = false) {
   const count = rects.length;
   shader.uniforms.crownRects = { value: rects };
   shader.uniforms.windTime = ctx.windTime;
@@ -39,7 +40,7 @@ function atlasUV(shader, ctx, rects, shadow = false) {
       float mirror=variant<${count}. && fract(dot(root,vec2(.313,.179)))>.5 ? -1.:1.;
       vec2 crownTexel=vec2(.5+mirror*(uv.x-.5),uv.y);
       vMapUv=rect.xy+crownTexel*abs(rect.zw);`);
-  treeLodShader(shader, shadow ? ctx.shadowEye : ctx.eye, true, `variant>=${count}.`, shadow ? stillDither : undefined);
+  if (!flat) treeLodShader(shader, shadow ? ctx.shadowEye : ctx.eye, true, `variant>=${count}.`, shadow ? stillDither : undefined);
 }
 
 function canopyMaterial(ctx, { columns, rows, folder }, rects, page, sunDirection) {
@@ -119,23 +120,87 @@ function canopyMaterial(ctx, { columns, rows, folder }, rects, page, sunDirectio
   return mat;
 }
 
+// Two triangles per tree beyond the lit, wind-bent crowns. This pass needs
+// only the colour atlas. It has no normal map, depth pass or shadow caster.
+// The unused depth scale of a flat card records whether it backs a nearer
+// crown, so both kinds can share a single draw for each page on a hillside.
+function skylineMaterial(ctx, map, rects) {
+  const count = rects.length;
+  const mat = new THREE.MeshLambertMaterial({
+    map, alphaTest: .23, alphaToCoverage: true, side: THREE.DoubleSide,
+  });
+  mat.userData.layer = 'skyline';
+  mat.userData.canopyCard = true;
+  mat.defines = { STAGE_CROWN: '' };
+  mat.onBeforeCompile = (shader) => {
+    atlasUV(shader, ctx, rects, false, true);
+    shader.uniforms.skylineRange = ctx.skylineRange;
+    shader.uniforms.fadePhase = ditherPhase;
+    const varying = 'varying vec2 vCanopyFade; varying vec2 vCrownUV;';
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform vec2 skylineRange;
+        ${varying}`)
+      .replace('#include <defaultnormal_vertex>', `
+        vec3 origin=(modelMatrix*instanceMatrix)[3].xyz;
+        vec2 front=normalize(cameraPosition.xz-origin.xz+vec2(.000001));
+        vec2 right=vec2(front.y,-front.x);
+        float width=length(instanceMatrix[0].xyz), height=length(instanceMatrix[1].xyz);
+        vec2 displaced=right*(position.x*width);
+        if(variant<${count}.)displaced+=crownGrowth(origin.xz,position.y,width,position.x,right);
+        vec3 crownWorld=origin+vec3(displaced.x,position.y*height,displaced.y);
+        vec2 face=front*.46+right*position.x;
+        vec3 transformedNormal=mat3(viewMatrix)*normalize(vec3(face.x,.18+.7*position.y,face.y));
+        vCrownUV=crownTexel;
+        float metres=length(origin.xz-cameraPosition.xz);
+        bool paired=length(instanceMatrix[2].xyz)<.75*width;
+        // The visibility bake must also see the fallback at shorter ranges.
+        vCanopyFade.x=paired && skylineRange.y>0. ? smoothstep(.72,1.,metres/skylineRange.y) : 1.;
+        vCanopyFade.y=smoothstep(.78,1.,metres/skylineRange.x);`)
+      .replace('#include <project_vertex>', `
+        vec4 mvPosition=viewMatrix*vec4(crownWorld,1.);
+        gl_Position=projectionMatrix*mvPosition;
+        if(vCanopyFade.x<=.001 || vCanopyFade.y>=.999)gl_Position=vec4(2.,2.,2.,1.);`)
+      .replace('#include <worldpos_vertex>', 'vec4 worldPosition=vec4(crownWorld,1.);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float fadePhase; ' + varying)
+      .replace('#include <map_fragment>', `
+        // Keep the crown out of neighbouring atlas tiles at extreme minification.
+        vec2 footprint=fwidth(vMapUv*vec2(textureSize(map,0)));
+        float mip=clamp(log2(max(.01,max(footprint.x,footprint.y)))-.32,0.,5.);
+        vec4 crown=textureLod(map,vMapUv,mip);
+        diffuseColor*=crown;
+        diffuseColor.rgb*=.79+.31*vCrownUV.y;
+        float dither=${plantNoise};
+        if(dither>=vCanopyFade.x || dither<vCanopyFade.y)discard;`);
+    thinLeafLighting(shader, .44, '1.', .61);
+  };
+  mat.customProgramCacheKey = () => 'skyline-atlas-' + count;
+  return mat;
+}
+
 export function canopyCards(ctx, sunDirection) {
   const slots = new Map();
   for (const atlas of [northern, ctx.route.land.flora?.atlas]) {
     if (!atlas) continue;
     const rects = cropping(atlas), count = rects.length;
     const materials = atlas.pageSizes.map((_, page) => canopyMaterial(ctx, atlas, rects, page, sunDirection));
-    atlas.crowns.forEach(([name, page], i) => slots.set(name, { material: materials[page], i, count }));
+    const flat = materials.map(({ map }) => skylineMaterial(ctx, map, rects));
+    atlas.crowns.forEach(([name, page], i) => slots.set(name, { material: materials[page], flat: flat[page], i, count }));
   }
   const plane = new THREE.PlaneGeometry(1, 1, 3, 4).translate(0, 0.5, 0);
   const skyline = new THREE.PlaneGeometry(1, 1).translate(0, .5, 0);
   skyline.userData.skyline = true;
   const tint = new THREE.Color();
   return (kind, x, y, z, h, w, color, paired, far = false) => {
-    const { material, i, count } = slots.get(kind);
+    const { material, flat, i, count } = slots.get(kind);
     const yaw = (i + (paired ? count : 0)) * Math.PI / count;
     tint.set(color);
     if (kind === 'flora/spruce-0' || kind === 'flora/spruce-1') tint.multiplyScalar(1.25);
-    ctx.instance(far ? skyline : plane, material, x, y, z, w, h, w, yaw, tint);
+    if (!far) ctx.instance(plane, material, x, y, z, w, h, w, yaw, tint);
+    // The recognisable outlines of pollarded olives sit below the
+    // normal canopy threshold throughout the southern groves.
+    if (far || h >= 4.8 || (h >= 3.4 && kind.startsWith('flora/olive-')))
+      ctx.instance(skyline, flat, x, y, z, w, h, far ? w : .5 * w, yaw, tint);
   };
 }

@@ -1,4 +1,4 @@
-"""Builds the models of the stages abroad in Blender and packs them for the game:
+"""Builds the rally models in Blender and packs them for the game.
 
     python scripts/rally/models/build.py [region... flora crops wayside]
 
@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import kit
 
-REGIONS = ['iowa', 'furka', 'alsace', 'andalusia', 'provence', 'tuscany', 'ireland', 'nevada', 'bretagne', 'vietnam']
+REGIONS = ['czech', 'iowa', 'furka', 'alsace', 'andalusia', 'provence', 'tuscany', 'ireland', 'nevada', 'bretagne', 'vietnam']
 WORLD = Path(__file__).resolve().parents[3] / 'fun/rally/world'
 
 for region in sys.argv[1:] or [*REGIONS, 'flora', 'crops', 'wayside']:

@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
+import { STAGES, createRouteLayout } from '../route.js';
 import { finishSteps } from '../world/construction.js';
 import { stageSkylight } from '../world/skylight.js';
-import { approachSight, sightRanges, terrainSteps } from '../world/sight.js';
+import { approachSight, sightRanges, terrainIndices, terrainSteps } from '../world/sight.js';
+import { openWoodland } from '../world/flora/woodland.js';
+import { cropSurface, fieldEdge, tramlines } from '../world/geology/fields.js';
+import { CLOVER, WHEAT, YARD, cropAt } from '../world/geology/surface.js';
 import { fieldMargins } from '../world/grass-surface.js';
 
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
@@ -87,12 +91,15 @@ assert.ok(approachSight(shrinking, 1, 1 / 60) > shrinking);
 assert.equal(approachSight(.999, 1, 1), 1);
 assert.ok(approachSight(1, 0, 5) > .9, 'a stalled frame cannot remove the whole treeline');
 assert.equal(sightRanges(0).blades, 0);
+assert.ok(sightRanges(0).skyline >= 1700);
+assert.ok(sightRanges(1).skyline >= 2400);
 for (let i = 1; i <= 20; i++) {
   const ranges = sightRanges(i / 20), previous = sightRanges((i - 1) / 20);
   for (const key of Object.keys(ranges)) {
     if (key !== 'ground') assert.ok(ranges[key] >= previous[key], key);
   }
   assert.ok(ranges.ground.every((d, j) => d >= previous.ground[j] && (!j || d > ranges.ground[j - 1])));
+  assert.ok(.78 * ranges.skyline > ranges.crowns, 'the silhouette is opaque before its crown leaves');
   assert.ok(ranges.branches < ranges.crowns && ranges.rowModels < ranges.rows && ranges.tufts < ranges.grass);
 }
 
@@ -117,6 +124,84 @@ for (const n of [16, 64]) {
     }
   }
 }
+
+// All interior edges in each road-cutting mesh must have a matching
+// neighbour. Use a bend that crosses several 8 m and 4 m cell boundaries.
+for (const stride of [1, 2, 4]) {
+  const edges = new Map(), margins = [];
+  const x = i => i % 65, z = i => Math.floor(i / 65);
+  for (let i = 0; i < 65 * 65; i++) margins.push(Math.abs(Math.hypot(x(i), z(i)) * 2 - 66) - 3, 0, 0, 0);
+  const indices = terrainIndices(64, stride, margins);
+  let area = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i], b = indices[i + 1], c = indices[i + 2];
+    const twice = (z(b) - z(a)) * (x(c) - x(a)) - (x(b) - x(a)) * (z(c) - z(a));
+    assert.ok(twice > 0, 'upward-facing terrain');
+    area += twice / 2;
+    for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+      const key = Math.min(p, q) * 65 ** 2 + Math.max(p, q);
+      edges.set(key, (edges.get(key) || 0) + 1);
+    }
+  }
+  assert.equal(area, 64 ** 2);
+  for (const [key, count] of edges) {
+    const p = Math.floor(key / 65 ** 2), q = key % 65 ** 2;
+    const boundary = (x(p) === x(q) && x(p) % 64 === 0) || (z(p) === z(q) && z(p) % 64 === 0);
+    assert.equal(count, boundary ? 1 : 2);
+    if (margins[p * 4] < 6) assert.ok(Math.hypot(x(q) - x(p), z(q) - z(p)) <= Math.SQRT2);
+  }
+  if (stride > 1) assert.ok(indices.length < 6 * 64 ** 2, 'still simplify the open slopes');
+}
+
+const survey = { x: -18, z: 42, width: 2, height: 2, step: 24, packed: btoa(String.fromCharCode(1, 241)) };
+const cover = openWoodland(survey);
+assert.equal(cover(-6, 54), .5);
+assert.equal(cover(-6, 60), .75);
+assert.equal(cover(10, 54), 0);
+assert.throws(() => openWoodland({ ...survey, width: 3 }), /Invalid woodland/);
+
+// A larger draw range is useless if the source raster ends at the edge
+// of the road survey. Check the real data used by each wooded stage.
+for (const stage of STAGES) {
+  if (stage.id === 'nevada') continue;
+  const { woodland: grid } = await import(`../world/regions/${stage.id}/woodland.js`);
+  const { minX, minZ, maxX, maxZ } = createRouteLayout(stage).bounds;
+  const { x, z, width, height, step } = grid;
+  assert.ok(Math.min(minX - x, minZ - z, x + (width - 1) * step - maxX,
+    z + (height - 1) * step - maxZ) >= 2220, stage.id + ' skyline coverage');
+  const sample = openWoodland(grid);
+  let trees = false;
+  for (let i = 0; i < width && !trees; i += 4) for (let j = 0; j < height; j += 4) {
+    const east = x + i * step, south = z + j * step;
+    if (Math.max(east - maxX, minX - east, south - maxZ, minZ - south) < 600) continue;
+    if (sample(east, south) > .24) { trees = true; break; }
+  }
+  assert.ok(trees, stage.id + ' has trees outside the roadside survey');
+}
+
+// Field texture, wheel marks in 3D grass and standing row models share
+// one coordinate frame. The edge perturbation can never move a farmyard.
+const parcel = { kind: WHEAT, along: { x: .6, z: .8 }, tone: .56 };
+const crop = { weight: 1, kind: WHEAT, parcel };
+const marks = [], plot = [], rows = [];
+tramlines(crop, marks);
+cropSurface(new Map(), crop, 11, -9, plot);
+assert.ok(Math.abs(11 * marks[0] - 9 * marks[1] + marks[2] - plot[1] / plot[3]) < 1e-10);
+const plans = new Map([[parcel, { along: { x: 0, z: 1 }, low: -30, gap: 2.4 }]]);
+cropSurface(plans, crop, 11, -9, rows);
+assert.deepEqual(rows, [-9, 19, -1, 2.4]);
+const yard = fieldEdge({ ...crop, weight: .8, kind: YARD }, 11, -9), empty = [];
+assert.equal(yard.weight, .8);
+cropSurface(plans, yard, 11, -9, empty);
+assert.deepEqual(empty, [0, 0, 0, 0]);
+const lawn = [];
+cropSurface(plans, { ...crop, kind: CLOVER }, 11, -9, lawn);
+assert.deepEqual(lawn, [0, 0, 0, 0]);
+const wheat = cropAt(208, 10, 20, 0);
+assert.equal(wheat.kind, WHEAT);
+assert.deepEqual(wheat.parcel, cropAt(209, 10, 20, 0).parcel);
+cropAt(209, 10, 0, 0, wheat);
+assert.equal(wheat.parcel, null, 'clear the plot on the shoulder when reusing the sample');
 
 const shelf = { x: 0, z: 0, sx: 12, sz: 6, cutHeight: 8 };
 const margins = fieldMargins({ fences: [], drives: [], reservations: [shelf] });

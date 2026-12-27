@@ -20,6 +20,7 @@ export const land = {
   name: 'Cap Fréhel · Copernicus GLO-30',
   datumName: 'm a.s.l.',
   photo: 'regions/bretagne/ortho',
+  ocean: true,
   reach: 3400,
   meadow: {
     ...meadowPalette({

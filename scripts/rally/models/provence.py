@@ -1,5 +1,6 @@
 """The Luberon: Sénanque abbey, dry-stone huts and walls, farms and Gordes."""
 from mediterranean import *
+from senanque import applique, chapelle, distillerie, fontaine, portail, restanque
 
 LIME, WARM = 0xfff6e6, 0xffeccd
 BLUE, SAGE, GREY = 0x8fa9b4, 0x8d9a7e, 0xb9b4a6
@@ -31,7 +32,8 @@ def mas():
         m.beam('boards@yard', (0.5 + i * 0.86, -7.6, 2.7), (0.5 + i * 0.86, -4.0, 2.85), 0.1, 0.1, 0xb39a7e)
     chimney(m, 3.4, 0.9, top + 0.6, 1.7, key='rubble:wall', color=WARM)
     for x in (-1.6, 1.0):
-        pot(m, x, -4.5, 0, size=1.7, bloom=0x8d7fc4, leaf=0x7c8b68)
+        with m.at(x, -4.5):
+            pot(m, 0, 0, 0, size=1.7, bloom=0x8d7fc4, leaf=0x7c8b68)
     return m
 
 
@@ -52,12 +54,33 @@ def village(name, seed, w, floors, shutter, wall):
     m.cuts = [('z', [0.4] + [3 * i + 0.4 for i in range(1, floors)])]
     n = 2 if w < 8 else 3
     us = [w * (i + 0.5) / n for i in range(n)]
-    front = [pane(u, 3 * f + 0.8, h=1.45 if f < floors - 1 else 1.0, shutter=shutter) for f in range(floors) for u in us if f or u != us[0]]
+    front = [pane(u, 3.67, h=2.04, shutter=shutter) if f == 1 and u == us[-1] else
+             pane(u, 3 * f + 0.8, h=1.45 if f < floors - 1 else 1.0, shutter=shutter)
+             for f in range(floors) for u in us if f or u != us[0]]
     front.append(door(us[0], 0, 1.15, 2.3, color=shutter, trim=0xe9dfca, trim_key='stone:trim', arch=0.3))
     side = [pane(d * k, 3 * f + 0.8, h=1.2, shutter=shutter) for f in range(1, floors) for k in (0.35, 0.72)]
-    sides(m, wall, -w / 2, w / 2, -d / 2, d / 2, -4, top, LIME if wall.startswith('stone') else WARM, gable=1.1, front=front, right=side, back=front[:-1], left=side[:1])
+    if name == 'houseB':
+        left = [pane(d * 0.65, 3.68, h=2.02, shutter=shutter), pane(d * 0.35, 6.8, h=1.3, shutter=shutter)]
+    else:
+        left = [side[0], pane(d * 0.62, top - 2.71, 0.78, 1.13, shutter=shutter, slats=False)]
+        if name == 'houseA':
+            left.append(pane(d * 0.55, 1.58, 0.62, 0.71, shutter=None))
+    sides(m, wall, -w / 2, w / 2, -d / 2, d / 2, -4, top, LIME if wall.startswith('stone') else WARM, gable=1.1, front=front, right=side, back=front[:-1], left=left)
     tiled_gable(m, -w / 2, w / 2, -d / 2, d / 2, top, 1.1, eave=0.28, verge=0.1, genoise=0xf1e6d2)
     chimney(m, w * 0.22, 0.8, top + 0.5, 1.5, key='rubble:wall', color=WARM)
+    with m.at(0, -d / 2):
+        sill = us[0] - w / 2
+        m.box('stone@near', (sill - 0.87, -0.54, -0.54), (sill + 0.87, 0.06, -0.081), LIME, skip='bd')
+        with m.at(sill + 0.98, 0, 2.84):
+            applique(m)
+        u = us[-1] - w / 2
+        balcony(m, u, 3.67, 1.78, depth=0.56)
+        for side in (-1, 1):
+            with m.at(u + 0.53 * side, -0.3, 3.68):
+                pot(m, 0, 0, 0, size=1.55, bloom=0xc13842)
+    if name == 'houseB':
+        with m.at(-w / 2, 0, turn=-math.pi / 2):
+            balcony(m, d * 0.15, 3.66, 1.66, depth=0.53)
     return m
 
 
@@ -221,4 +244,4 @@ def abbey():
 
 
 MODELS = [mas, cabanon, lambda: village('houseA', 3, 7.0, 3, BLUE, 'stone:wall'), lambda: village('houseB', 17, 9.5, 3, SAGE, 'rubble:wall'),
-          lambda: village('houseC', 29, 6.2, 4, GREY, 'stone:wall'), borie, dry_wall, dry_wall_far, abbey]
+          lambda: village('houseC', 29, 6.2, 4, GREY, 'stone:wall'), borie, dry_wall, dry_wall_far, abbey, chapelle, distillerie, fontaine, portail, restanque]

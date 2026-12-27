@@ -1,6 +1,7 @@
 import { CORN } from '../../geology/surface.js';
 import { dressWoodlandEdgeSteps } from '../../flora/woodland-edge.js';
 import { plantRows } from '../../rows.js';
+import { bankTrees } from '../ireland/banks.js';
 import { createPlanting, verges, woods } from '../dressing.js';
 import { models } from '../crops.js';
 
@@ -18,5 +19,6 @@ export function* planting(c) {
     ],
     bush: 'hazel', bushes: 0.02, stones: 0.25, stone: 0xd9c0b2, scrub: 0.4,
   });
+  yield* bankTrees(c, plants);
   yield* dressWoodlandEdgeSteps(c, plants.groundCard);
 }

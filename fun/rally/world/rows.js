@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ditherPhase } from './daylight.js';
-import { CORN, LAVENDER, SOY, SUNFLOWER, VINE, hash } from './geology/surface.js';
+import { CORN, LAVENDER, SOY, SUNFLOWER, VINE, hash, noise } from './geology/surface.js';
 import { cutLeaves, fadePlants, thinLeafLighting } from './flora/lighting.js';
 import { stillDither, treeLodShader } from './flora/trees.js';
 import { bendBranchMesh } from './flora/wind.js';
@@ -115,12 +115,16 @@ export function* plantRows(c, models, spacing = {}) {
     const crop = crops[parcel.kind];
     if (!crop || parcel.maxX < b.minX - FAR || parcel.minX > b.maxX + FAR || parcel.maxZ < b.minZ - FAR || parcel.minZ > b.maxZ + FAR) continue;
     const { name, seen, holds } = crop, gap = spacing[parcel.kind] ?? crop.spacing;
-    const shape = (shapes[name] ??= { model: models[name][0].geometry, long: strip(paintings[name], 2 * LENGTH), short: strip(paintings[name], LENGTH) });
+    const shape = (shapes[name] ??= {
+      models: [models[name], models[name + 'B'], models[name + 'C']].filter(Boolean).map(parts => parts[0].geometry),
+      long: strip(paintings[name], 2 * LENGTH), short: strip(paintings[name], LENGTH),
+    });
     let { along } = parcel;
     // Sunflowers look to the east.
     if (parcel.kind === SUNFLOWER && along.x < 0) along = { x: -along.x, z: -along.z };
     const yaw = Math.atan2(-along.z, along.x);
     const vs = parcel.xs.map((x, i) => parcel.zs[i] * along.x - x * along.z), low = Math.min(...vs), high = Math.max(...vs);
+    c.cropRows.set(parcel, { along, low, gap });
     const place = (u, v, length) => {
       if (!(work++ % 256)) return true;
       const x = u * along.x - v * along.z, z = u * along.z + v * along.x, p = route.project(x, z);
@@ -131,11 +135,24 @@ export function* plantRows(c, models, spacing = {}) {
       // Out in the field every other row, twice as wide, looks the same.
       const wide = inside > 14 && gap < 1.2 ? 2 : 1;
       if (wide === 2 && Math.round((v - low) / gap) % 2) return;
-      if (land.crop(x, z, rim, 0).weight < 0.6 || land.trees(x, z) > 0.45 || !c.free(x, z, 0.9)) return;
+      // A yard or access lane can overlay part of a surveyed crop. Only
+      // the winning parcel at this spot may carry plants or obstacles.
+      const here = land.crop(x, z, rim, 0);
+      if (here.parcel !== parcel || here.kind !== parcel.kind || here.weight < .6 ||
+          land.trees(x, z) > .45 || !c.free(x, z, .9)) return;
       const reach = length / 2, h0 = route.heightAt(x - along.x * reach, z - along.z * reach, p.distance), h1 = route.heightAt(x + along.x * reach, z + along.z * reach, p.distance);
       const roll = Math.atan2(h1 - h0, 2 * reach), y = (h0 + h1) / 2;
-      const grown = (0.9 + 0.2 * hash(Math.floor(x / 9), Math.floor(z / 9), 390)) * (0.96 + 0.08 * hash(Math.round(u * 3), Math.round(v * 3), number));
-      tint.setRGB(...crop.tint).multiplyScalar((0.88 + 0.24 * hash(Math.floor(x / 13), Math.floor(z / 13), 77)) * (0.94 + 0.1 * parcel.tone));
+      // Follow the planting direction in irregular patches. A change of
+      // height or ripeness on a square world grid leaves a visible quilt.
+      const moisture = noise(u / 23, v / 9, 390), individual = hash(Math.round(u * 3), Math.round(v * 3), number);
+      const annual = parcel.kind === SUNFLOWER || parcel.kind === CORN || parcel.kind === SOY;
+      const vigour = annual ? (.81 + .29 * moisture) * (.89 + .21 * individual) : (.84 + .27 * moisture) * (.93 + .14 * individual);
+      const grown = vigour * (annual ? 1 - .16 * Math.max(0, 1 - inside / 4) : 1);
+      const wander = annual ? (hash(Math.round(u * 3), Math.round(v * 7), 471) - .5) * .19 : 0;
+      const ripe = noise(u / 38, v / 15, 77) - .5;
+      tint.setRGB(...crop.tint).multiplyScalar((.89 + .19 * individual + .24 * ripe) * (.93 + .14 * parcel.tone));
+      tint.r *= 1 + .26 * ripe;
+      tint.b *= 1 - .22 * ripe;
       const modelled = p.offset < NEAR && inside < seen;
       const stand = () => {
         // Turned round now and then, so that no two lengths in sight are the same.
@@ -144,8 +161,12 @@ export function* plantRows(c, models, spacing = {}) {
         // of a pair are both measured on the horizontal survey.
         const stretch = 1 / Math.cos(roll);
         const put = (geometry, material, at = 0) =>
-          c.instance(geometry, material, x + along.x * at, y + Math.tan(roll) * at, z + along.z * at, stretch, grown, wide, yaw + (flip ? Math.PI : 0), tint, 0, flip ? -roll : roll);
-        if (modelled) for (const at of long ? [-LENGTH / 2, LENGTH / 2] : [0]) put(shape.model, materials.near, at);
+          c.instance(geometry, material, x + along.x * at, y + Math.tan(roll) * at, z + along.z * at,
+            stretch, grown, wide, yaw + wander + (flip ? Math.PI : 0), tint, 0, flip ? -roll : roll);
+        if (modelled) for (const at of long ? [-LENGTH / 2, LENGTH / 2] : [0]) {
+          const index = Math.floor(hash(Math.round((u + at) * 2), Math.round(v * 5), 525) * shape.models.length);
+          put(shape.models[index], materials.near, at);
+        }
         put(long ? shape.long : shape.short, modelled ? materials.paired : materials.solo);
       };
       if (long) stand();

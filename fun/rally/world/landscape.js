@@ -1,5 +1,7 @@
+import { scatteredTexture, hillside, headland } from './geology/variation.js';
+import { cropSurface, distantCrop, fieldEdge } from './geology/fields.js';
 import { terraces } from './regions/terraces.js';
-import { terrainSteps } from './sight.js';
+import { terrainIndices, terrainSteps } from './sight.js';
 import { weather } from './daylight.js';
 import { pavementDistance, pavementOffset, pavementMoisture, runoutLength } from '../road-surface.js';
 import { sampleRoadside, roadsideEnvironment } from './roadside-probes.js';
@@ -21,23 +23,28 @@ function geometry(positions, uvs, indices, colors) {
   return g;
 }
 
-// Every square tile of a given resolution has identical connectivity at each
-// detail level. The same three index buffers can stay resident across the pass.
-function terrainLevels(cells) {
-  return (cells === 16 ? [1] : [1, 2, 4]).map((step) => {
-    const indices = new Uint16Array(6 * (cells / step) ** 2);
-    let k = 0;
-    for (let j = step; j <= cells; j += step) for (let i = step; i <= cells; i += step) {
-      const a = j * (cells + 1) + i, b = a - step, d = a - step * (cells + 1), e = d - step;
-      indices[k++] = b; indices[k++] = a; indices[k++] = e;
-      indices[k++] = a; indices[k++] = d; indices[k++] = e;
+// A distant tile shares a draw with its neighbours. Copy only vertices
+// referenced by its last index buffer, in their final morphed positions.
+function distantTile(group, indices, changes, pos, uv, col, land, meadow, plots, margins) {
+  const mapped = new Int32Array(pos.length / 3).fill(-1);
+  for (const i of indices) {
+    if (mapped[i] < 0) {
+      const k = i * 3, j = i * 4;
+      mapped[i] = group.pos.length / 3;
+      group.pos.push(pos[k], pos[k + 1] + changes[k] + changes[k + 1] + changes[k + 2], pos[k + 2]);
+      group.uv.push(uv[i * 2], uv[i * 2 + 1]);
+      group.col.push(col[k], col[k + 1], col[k + 2]);
+      group.plots.push(plots[j], plots[j + 1], plots[j + 2], plots[j + 3]);
+      group.meadow.push(meadow[j], meadow[j + 1], meadow[j + 2], meadow[j + 3]);
+      group.margins.push(margins[j], margins[j + 1], margins[j + 2], margins[j + 3]);
+      group.land.push(land[j], land[j + 1], land[j + 2], land[j + 3]);
     }
-    return new THREE.BufferAttribute(indices, 1);
-  });
+    group.idx.push(mapped[i]);
+  }
 }
 
 const fieldColor = new THREE.Color(), fieldCrop = {};
-function terrainColor(ctx, x, z, p, offset, land, colors, meadow) {
+function terrainColor(ctx, x, z, p, offset, land, colors, meadow, plots) {
   const { land: country } = ctx.route,
     shade = ctx.shadeAt(x, z),
     t = ctx.route.character(p.distance);
@@ -46,7 +53,9 @@ function terrainColor(ctx, x, z, p, offset, land, colors, meadow) {
   const cover = Math.min(0.94, habitat.cover * 0.79 + shade * 0.23);
   const ortho = country.uv(x, z);
   land.push(ortho.u, ortho.v, cover, THREE.MathUtils.smoothstep(offset, 135, 268));
-  const crop = country.crop(x, z, offset - p.width / 2, habitat.cover, fieldCrop);
+  const crop = fieldEdge(country.crop(x, z, offset - p.width / 2, habitat.cover, fieldCrop), x, z);
+  if (country.paddy) plots.push(country.paddy(x, z), 0, 0, 0);
+  else cropSurface(ctx.cropRows, crop, x, z, plots);
   meadowAlbedo(x, z, fieldColor, crop, country.meadow);
   if (country.bare) fieldColor.lerp(country.meadow.rock, country.bare(x, z) * (1 - crop.weight));
   meadow.push(fieldColor.r, fieldColor.g, fieldColor.b, habitat.wet);
@@ -108,7 +117,7 @@ export function* buildGroundSteps(ctx) {
   const soilRelief = texture('geology/soil-relief');
   soilRelief.colorSpace = ground.normalMap.colorSpace = THREE.NoColorSpace;
   const gravel = texture('gravel_road');
-  const mossFloor = texture('geology/moss-rock');
+  const bankFace = texture(route.site.region ? 'rock_face' : 'geology/moss-rock');
   const variationMap = texture('geology/terrain-variation');
   variationMap.colorSpace = THREE.NoColorSpace;
   const sediment = texture('geology/sand-grit');
@@ -118,6 +127,7 @@ export function* buildGroundSteps(ctx) {
     aerial = texture(route.land.photo, true);
   ground.onBeforeCompile = (shader) => {
     shader.uniforms.groundRange = ctx.groundRange;
+    shader.uniforms.plantRange = ctx.plantRange;
     shader.uniforms.surfaceRange = ctx.surfaceReliefRange;
     shader.uniforms.uCarWake = ctx.carWake;
     shader.uniforms.uTrample = ctx.trample.uniform;
@@ -126,7 +136,7 @@ export function* buildGroundSteps(ctx) {
     shader.uniforms.woodsMap = { value: woods };
     shader.uniforms.orthoMap = { value: aerial };
     shader.uniforms.gravelMap = { value: gravel };
-    shader.uniforms.rockFloor = { value: mossFloor };
+    shader.uniforms.rockFloor = { value: bankFace };
     shader.uniforms.sedimentMap = { value: sediment };
     shader.uniforms.groundMixMap = { value: variationMap };
     shader.uniforms.lowMeadowMap = { value: lowMeadow };
@@ -135,7 +145,7 @@ export function* buildGroundSteps(ctx) {
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute vec3 levelStep; uniform vec3 groundRange; attribute vec4 margin; attribute vec4 landData; attribute vec4 meadowBase; varying vec4 vMeadow; varying float vMargin; varying float vWear; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;',
+        '#include <common>\nattribute vec3 levelStep; uniform vec3 groundRange; attribute vec4 margin; attribute vec4 landData; attribute vec4 meadowBase; attribute vec4 fieldPlot; varying vec4 vPlot; varying vec4 vMeadow; varying float vMargin; varying float vWear; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;',
       )
       .replace(
         '#include <begin_vertex>',
@@ -144,13 +154,13 @@ export function* buildGroundSteps(ctx) {
         float away = length(cameraPosition.xz - position.xz);
         vec3 change = smoothstep(.72 * groundRange, groundRange, vec3(away));
         transformed.y += dot(change, levelStep);
-        vLandData = landData; vMeadow=meadowBase; vMargin=margin.x; vPlinth=margin.y; vRockFoot=margin.z;
+        vPlot=fieldPlot; vLandData = landData; vMeadow=meadowBase; vMargin=margin.x; vPlinth=margin.y; vRockFoot=margin.z;
         vWear=margin.w; vSlope=1.-abs(normal.y); vWorldPos=(modelMatrix*vec4(transformed,1.)).xyz;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\n' + looseStones + (route.land.terraces ? terraces(route.land.terraces) : '') + '\nuniform float surfaceRange, uWindTime; uniform vec3 uEarth[3]; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
+        '#include <common>\nuniform vec4 plantRange; varying vec4 vPlot;\n' + scatteredTexture + hillside + (route.land.ocean ? headland : '') + distantCrop + looseStones + (route.land.terraces ? terraces(route.land.terraces) : '') + '\nuniform float surfaceRange, uWindTime; uniform vec3 uEarth[3]; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
       )
       .replace(
         '#include <map_fragment>',
@@ -159,14 +169,19 @@ export function* buildGroundSteps(ctx) {
       vec2 furrow=vec2(0.), stoneSlope=vec2(0.);
       float wooded=0., bare=0., duff=0., outcrop=0., drip=0., rockSkirt=0., swept=0., damp=0., moisture=0., soilCover=0.;
       float cloudDapple = 0.94 + 0.06 * sin(vWorldPos.x * 0.011 + vWorldPos.z * 0.008 + uWindTime * 0.14);
+      vec3 distant=vec3(0.);
+      if (vLandData.w>.001) {
+        distant=hillsideTint(groundMixMap,vWorldPos,texture2D(orthoMap,vLandData.xy).rgb,
+                             textureLod(orthoMap,vLandData.xy,2.1).rgb);
+        ${route.land.ocean ? 'distant=seaCliff(groundMixMap,rockFloor,vWorldPos,vSlope,distant);' : ''}
+      }
       if (vLandData.w >= 0.995) {
-        vec3 macroD = texture2D(groundMixMap, vMapUv * 0.043).rgb;
-        diffuseColor.rgb *= texture2D(orthoMap, vLandData.xy).rgb * (0.88 + 0.24 * macroD.g) * cloudDapple;
+        diffuseColor.rgb *= distant * cloudDapple;
       } else {
-        field=texture2D(groundMixMap,vMapUv*.017).rgb;
-        field2=texture2D(groundMixMap,vec2(-vMapUv.y,vMapUv.x)*.068+.37).rgb;
-        fine=texture2D(groundMixMap,vMapUv*.31+field.rg*.032).rgb;
-        vec3 grassTexel=texture2D(map,vMapUv*1.43+field.rb*.065).rgb;
+        field=texture2D(groundMixMap,mat2(.8,.6,-.6,.8)*vMapUv*.017).rgb;
+        field2=texture2D(groundMixMap,vec2(-vMapUv.y,vMapUv.x)*.068+.37+field.br*.044).rgb;
+        fine=texture2D(groundMixMap,vMapUv*.31+field.rg*.032+field2.bg*.071).rgb;
+        vec3 grassTexel=texture2D(map,vMapUv*1.43+field.rb*.065+field2.rg*.14).rgb;
         vec3 leaves=texture2D(woodsMap,vWorldPos.xz*.73).rgb*1.3;
         vec3 soil=texture2D(sedimentMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb*vec3(1.6,1.5,1.4);
         wooded=clamp(vLandData.z*(.80+.36*field.g+.20*(fine.b-.50)),0.,.98);
@@ -174,7 +189,7 @@ export function* buildGroundSteps(ctx) {
         float swath=.5+.5*cos(vMapUv.x*.73+vMapUv.y*.23+field.b*.61+field2.g*.42);
 
         vec3 rested=texture2D(lowMeadowMap,vMapUv*.92+field.gb*.11).rgb;
-        vec3 straw=texture2D(dryPastureMap,vec2(-vMapUv.y,vMapUv.x)*1.35+fine.rb*.08).rgb;
+        vec3 straw=brokenGrain(dryPastureMap,vec2(-vMapUv.y,vMapUv.x)*1.35+fine.rb*.08,vec3(.253,.246,.109));
         moisture=smoothstep(.26,.72,field.g*.54+field2.g*.24+fine.r*.18+field.b*.14);
         float hay=smoothstep(.44,.78,field.b*.48+field2.b*.22+(.98-field.g)*.24+swath*.14+fine.g*.10);
         // Remove each scan's average pigment. Its granular detail sits on the
@@ -186,7 +201,7 @@ export function* buildGroundSteps(ctx) {
         float cloverWarm = smoothstep(.56,.86,field2.r*.65+field.r*.35)*(1.-wooded);
         grass *= mix(vec3(1.), vec3(1.12, 1.03, 0.80), cloverWarm * .45);
         // The sward shades its own floor; far away the floor stands for the sward.
-        float floorShade=1.-smoothstep(18.,80.,vViewPosition.z);
+        float floorShade=(1.-smoothstep(18.,80.,vViewPosition.z))*mix(.24,1.,smoothstep(23.,77.,surfaceRange));
         grass*=mix(1.,.34+.42*grain.g,floorShade);
         duff=smoothstep(.29,.84,field.g*.62+field2.b*.22+fine.r*.26);
         vec3 litter=mix(leaves*mix(vec3(1.02,.93,.83),vec3(.82,.88,.81),field.r),
@@ -208,24 +223,42 @@ export function* buildGroundSteps(ctx) {
         tilled*=1.-smoothstep(.9,2.4,fwidth(row));
         furrow=vec2(sin(row),cos(row))*tilled*worn;
         covered*=1.+.42*furrow.x;
-        outcrop=smoothstep(.11,.32,vSlope)*smoothstep(.35,2.4,vMargin);
-        // Project from the ground on shallow cuts, and from the two side
-        // planes on steep cuts so grain retains its scale around a bend.
-        vec3 dx=dFdx(vWorldPos)*.37, dy=dFdy(vWorldPos)*.37;
+        // Mix bare stone and the turf in the cracks. Project on all
+        // three axes, weighted by the smooth hillside normal, so the
+        // triangular grid never becomes a pattern across a cutting.
+        vec3 dx=dFdx(vWorldPos), dy=dFdy(vWorldPos);
+        vec3 bankNormal=abs(inverseTransformDirection(normalize(vNormal),viewMatrix));
+        float steepness=1.-bankNormal.y;
+        float tear=(field.r-.5)*.084+(field2.g-.5)*.076+(fine.b-.5)*.058;
+        outcrop=smoothstep(.105,.32,steepness+tear)*smoothstep(.35,2.4,vMargin);
         if(outcrop>.001){
-          vec3 face=cross(dx,dy);
-          vec3 weights=face*face;
+          vec3 weights=bankNormal*bankNormal*bankNormal;
           weights/=max(dot(weights,vec3(1.)),1e-16);
-          vec3 bankGrain=textureGrad(sedimentMap,vWorldPos.zy*.37,dx.zy,dy.zy).rgb*weights.x
-            + textureGrad(sedimentMap,vWorldPos.xz*.37,dx.xz,dy.xz).rgb*weights.y
-            + textureGrad(sedimentMap,vWorldPos.xy*.37,dx.xy,dy.xy).rgb*weights.z;
-          // Cut banks show dry earth, paler than the damp scan.
+          vec3 drift=(field.grb-.5)*.35 + (field2.rbg-.5)*.17;
+          vec3 sand=vWorldPos*.37+drift+(fine.gbr-.5)*.12;
+          vec3 bankGrain=textureGrad(sedimentMap,sand.zy,.37*dx.zy,.37*dy.zy).rgb*weights.x
+            + textureGrad(sedimentMap,sand.xz,.37*dx.xz,.37*dy.xz).rgb*weights.y
+            + textureGrad(sedimentMap,sand.xy,.37*dx.xy,.37*dy.xy).rgb*weights.z;
+          vec3 bedrock=vWorldPos*.071+drift*.55;
+          bedrock.y+=vWorldPos.x*.009-vWorldPos.z*.007;
+          vec3 veins=textureGrad(rockFloor,bedrock.zy,.071*dx.zy,.071*dy.zy).rgb*weights.x
+            + textureGrad(rockFloor,bedrock.xz,.071*dx.xz,.071*dy.xz).rgb*weights.y
+            + textureGrad(rockFloor,bedrock.xy,.071*dx.xy,.071*dy.xy).rgb*weights.z;
+          float ratio=dot(veins,vec3(.29,.57,.14))/max(.01,dot(textureLod(rockFloor,vec2(.5),12.).rgb,vec3(.29,.57,.14)));
+          float crack=clamp(ratio,.27,1.93);
+          float mass=smoothstep(.30,.69,.52*field.r+.28*field2.g+.20*fine.r);
           vec3 exposed=mix(bankGrain*uEarth[2],litter,wooded*.37);
-          ${route.land.strata ? `// Beds of bare rock, one to every couple of metres, dipping a little to one side.
-          vec2 bed=vec2(vWorldPos.y*.045+vWorldPos.x*.004+field.r*.09+field2.g*.03,dot(vWorldPos.xz,vec2(.0031,.0043)));
+          ${route.land.strata ? `// Folded beds and grit seen between the larger outcrops.
+          float level=vWorldPos.y*.045+vWorldPos.x*.004-vWorldPos.z*.003+field.r*.09+field2.g*.03;
+          vec2 bed=vec2(level,dot(vWorldPos.xz,vec2(.0031,.0043)));
           float layer=texture2D(groundMixMap,bed).g*.6+texture2D(groundMixMap,bed*vec2(4.3,3.)+.4).b*.4;
-          exposed=${route.land.strata}*(.3+1.4*layer)*(.75+.5*fine.g);` : ''}
-          covered=mix(covered,exposed,outcrop*(.66+.26*field.b));
+          exposed=${route.land.strata}*(.34+1.24*layer)*(.74+.52*fine.g);
+          exposed*=mix(.53+.47*crack,crack,mass);
+          exposed*=.79+.21*clamp(bankGrain.g/.111,.35,1.75);` : `
+          float grit=smoothstep(.08,.42,steepness)*(.54+.45*mass);
+          exposed*=mix(1.,crack,grit)*(.75+.46*field2.r+.22*(fine.g-.5));
+          exposed*=mix(vec3(1.),vec3(.75,.82,.67),mass);`}
+          covered=mix(covered,exposed,outcrop*(.65+.25*field.b));
         }
         if (vViewPosition.z < 145.0) {
           if (vPlinth < 1.62) {
@@ -261,11 +294,14 @@ export function* buildGroundSteps(ctx) {
           }
         }
         soilCover=max(max(max(wooded*(.69+.28*duff),worn),outcrop),max(max(bare*.47,swept),max(drip,rockSkirt*.76)));
-        vec3 distant=vLandData.w > 0.001 ? texture2D(orthoMap, vLandData.xy).rgb * (0.90 + 0.20 * fine.g) : covered;
         // Wheels bruise the turf and press soil up between the blades.
         covered=mix(covered,covered*vec3(.52,.44,.36),trampled(vWorldPos.xz));
-        diffuseColor.rgb*=mix(covered,distant,vLandData.w) * cloudDapple;
-      }${route.land.terraces ? 'diffuseColor.rgb=terraced(diffuseColor.rgb,vWorldPos,(1.-smoothstep(.2,.45,vLandData.z))*smoothstep(3.,8.,vMargin));' : ''}`,
+        // Break up the long plain strips seen beyond the grass cards.
+        covered*=1.+(.25*(field.g-.5)+.22*(field2.b-.5)+.17*(fine.r-.5))
+          *smoothstep(24.,117.,vViewPosition.z)*(1.-.6*wooded);
+        covered=plantedField(covered,vMeadow.rgb,vPlot,length(cameraPosition.xz-vWorldPos.xz),vMargin,field2);
+        diffuseColor.rgb*=mix(covered,distant,smoothstep(.001,1.,vLandData.w)) * cloudDapple;
+      }${route.land.terraces ? 'diffuseColor.rgb=terraced(diffuseColor.rgb,vWorldPos,mix(vPlot.x,1.,vLandData.w)*(1.-smoothstep(.2,.45,vLandData.z))*smoothstep(3.,8.,vMargin),smoothstep(30.,134.,vMargin),groundMixMap);' : ''}`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -328,7 +364,9 @@ export function* buildGroundSteps(ctx) {
   // Recess only the underlying terrain. The road, the shoulders and the banks of
   // the brook have ribbons of their exact shape, independent of grid resolution.
   const recessAt = (x, z, p, dist) => Math.max(0.4 * (1 - THREE.MathUtils.smoothstep(dist, 1.3, 5.4)), route.brook.recess(x, z, p));
-  const tileLevels = new Map([[16, terrainLevels(16)], [64, terrainLevels(64)]]);
+  const fine = new THREE.BufferAttribute(terrainIndices(64), 1);
+  const outer = new THREE.BufferAttribute(terrainIndices(16), 1);
+  const remote = terrainIndices(16, 2);
   for (let x0 = Math.floor((bounds.minX - 215) / tile) * tile; x0 < bounds.maxX + 215; x0 += tile) {
     for (let z0 = Math.floor((bounds.minZ - 210) / tile) * tile; z0 < bounds.maxZ + 210; z0 += tile) {
       yield (x0 - Math.floor((bounds.minX - 215) / tile) * tile) / (bounds.maxX - bounds.minX + 430);
@@ -339,6 +377,7 @@ export function* buildGroundSteps(ctx) {
         col = [],
         land = [],
         meadow = [],
+        plots = [],
         margins = [];
       for (let j = 0; j <= cells; j++) {
         if (!(j % 8)) yield;
@@ -366,52 +405,56 @@ export function* buildGroundSteps(ctx) {
           ctx.skylight.terrain(x, y + recess, z);
           pos.push(x, y, z);
           uv.push(x / 5.3, z / 5.3);
-          const wear = terrainColor(ctx, x, z, p, p.offset, land, col, meadow);
+          const wear = terrainColor(ctx, x, z, p, p.offset, land, col, meadow, plots);
           margins.push(dist, yards.cottageDistance(x, z), yards.rockDistance(x, z), wear);
         }
       }
-      const levels = tileLevels.get(cells);
-      const terrain = geometry(pos, uv, levels[0], col);
-      terrain.setAttribute('levelStep', new THREE.BufferAttribute(terrainSteps(pos, cells), 3));
+      const terrain = geometry(pos, uv, cells === 64 ? fine : outer, col);
+      const changes = terrainSteps(pos, cells);
+      // The road cuts a narrow bench into the hillside. Retain two-metre
+      // samples along the shoulder even across a valley. Each fade ends
+      // just inside the strip where terrainIndices keeps that resolution.
+      for (let k = 0; k < pos.length / 3; k++) {
+        const edge = margins[k * 4];
+        changes[k * 3] *= THREE.MathUtils.smoothstep(edge, 6, 12);
+        changes[k * 3 + 1] *= THREE.MathUtils.smoothstep(edge, 19, 28);
+        changes[k * 3 + 2] *= THREE.MathUtils.smoothstep(edge, 58, 126);
+      }
+      terrain.setAttribute('levelStep', new THREE.BufferAttribute(changes, 3));
+      terrain.setAttribute('fieldPlot', new THREE.Float32BufferAttribute(plots, 4));
       terrain.setAttribute('meadowBase', new THREE.Float32BufferAttribute(meadow, 4));
       terrain.setAttribute('margin', new THREE.Float32BufferAttribute(margins, 4));
       terrain.setAttribute('landData', new THREE.Float32BufferAttribute(land, 4));
       const mesh = new THREE.Mesh(terrain, ground);
-      if (cells === 64) mesh.userData.levels = levels;
+      if (cells === 64) {
+        mesh.userData.levels = [
+          fine,
+          new THREE.BufferAttribute(terrainIndices(cells, 2, margins), 1),
+          new THREE.BufferAttribute(terrainIndices(cells, 4, margins), 1),
+        ];
+        route.land.terraceBanks?.(ctx, terrain);
+      }
       mesh.castShadow = true; // Back slopes of the cuttings.
       mesh.userData.terrain = true;
       mesh.receiveShadow = true;
       root.add(mesh);
       const key = Math.floor(x0 / 512) + '/' + Math.floor(z0 / 512);
       if (!groups.has(key))
-        groups.set(key, { tiles: [], pos: [], uv: [], col: [], land: [], meadow: [], margins: [], idx: [] });
-      const group = groups.get(key),
-        base = group.pos.length / 3;
+        groups.set(key, { tiles: [], pos: [], uv: [], col: [], land: [], meadow: [], plots: [], margins: [], idx: [] });
+      const group = groups.get(key);
       group.tiles.push(mesh);
-      const step = cells / 8;
-      for (let j = 0; j <= 8; j++)
-        for (let i = 0; i <= 8; i++) {
-          const a = j * step * (cells + 1) + i * step;
-          group.pos.push(pos[a * 3], pos[a * 3 + 1], pos[a * 3 + 2]);
-          group.uv.push(uv[a * 2], uv[a * 2 + 1]);
-          group.col.push(col[a * 3], col[a * 3 + 1], col[a * 3 + 2]);
-          group.meadow.push(meadow[a * 4], meadow[a * 4 + 1], meadow[a * 4 + 2], meadow[a * 4 + 3]);
-          group.margins.push(margins[4 * a], margins[4 * a + 1], margins[4 * a + 2], margins[4 * a + 3]);
-          group.land.push(land[a * 4], land[a * 4 + 1], land[a * 4 + 2], land[a * 4 + 3]);
-          if (i && j) {
-            const v = base + j * 9 + i;
-            group.idx.push(v - 1, v, v - 10, v, v - 9, v - 10);
-          }
-        }
+      const indices = cells === 64 ? mesh.userData.levels[2].array : centerDistance < 230 ? outer.array : remote;
+      distantTile(group, indices, changes, pos, uv, col, land, meadow, plots, margins);
     }
   }
-  // At long distance sixteen fine tiles share a draw. The coarse surface is
-  // sampled from those same vertices, including its orthophoto coordinates.
+  // At long distance sixteen fine tiles share a draw, including the same
+  // road cutting profile and the same orthophoto coordinates.
   ctx.groundGroups = [];
   for (const g of groups.values()) {
     yield;
     const geom = geometry(g.pos, g.uv, g.idx, g.col);
     geom.setAttribute('levelStep', new THREE.BufferAttribute(new Float32Array(g.pos.length), 3));
+    geom.setAttribute('fieldPlot', new THREE.Float32BufferAttribute(g.plots, 4));
     geom.setAttribute('meadowBase', new THREE.Float32BufferAttribute(g.meadow, 4));
     geom.setAttribute('margin', new THREE.Float32BufferAttribute(g.margins, 4));
     geom.setAttribute('landData', new THREE.Float32BufferAttribute(g.land, 4));
@@ -442,6 +485,7 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
     indices = [],
     land = [],
     meadow = [],
+    plots = [],
     margins = [],
     roadData = [], roadCondition = [],
     probe = new THREE.Vector4(),
@@ -474,7 +518,7 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
       pos.push(x, y + bias, z);
       if (surface === 'verge') {
         uv.push(x / 5.3, z / 5.3);
-        terrainColor(ctx, x, z, p, Math.abs(l), land, colors, meadow);
+        terrainColor(ctx, x, z, p, Math.abs(l), land, colors, meadow, plots);
         const marginsAt = fieldMargins(ctx);
         margins.push(Math.abs(l) - half, marginsAt.cottageDistance(x, z), marginsAt.rockDistance(x, z), groundWear(x, z));
       } else {
@@ -495,6 +539,7 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
   }
   if (surface === 'verge') {
     geo.setAttribute('levelStep', new THREE.BufferAttribute(new Float32Array(pos.length), 3));
+    geo.setAttribute('fieldPlot', new THREE.Float32BufferAttribute(plots, 4));
     geo.setAttribute('meadowBase', new THREE.Float32BufferAttribute(meadow, 4));
     geo.setAttribute('landData', new THREE.Float32BufferAttribute(land, 4));
     geo.setAttribute('margin', new THREE.Float32BufferAttribute(margins, 4));
@@ -503,6 +548,7 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
   mesh.userData.contactRibbon = true;
   mesh.userData.range = 800;
   mesh.userData.road = true;
+  mesh.userData.layer = 'road';
   mesh.receiveShadow = true;
   root.add(mesh);
 }

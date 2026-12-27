@@ -2,12 +2,18 @@ import { OLIVE, ORCHARD, VINE } from '../../geology/surface.js';
 import { dressWoodlandEdgeSteps } from '../../flora/woodland-edge.js';
 import { plantRows } from '../../rows.js';
 import { avenues, createPlanting, orchards, verges, woods } from '../dressing.js';
+import { gardens } from './borghi.js';
+import { fieldEdges } from './crete.js';
+import { cypresses } from './poderi.js';
 import { models } from '../crops.js';
 
 // Bare clay hills after the harvest. Trees keep to the gullies and to the farms.
 export function* planting(c) {
   const plants = createPlanting(c);
   avenues(c, plants);
+  cypresses(c, plants);
+  gardens(c, plants);
+  yield* fieldEdges(c, plants);
   yield* orchards(c, plants, { [OLIVE]: { species: 'olive', spacing: 6.4, height: 4.2, tints: [0xc6cbb0, 0xb6bf9e, 0xd2d4bd] }, [ORCHARD]: { species: 'oak', spacing: 6, height: 4, tints: [0xa9c07c] } });
   yield 0.25;
   yield* plantRows(c, models, { [VINE]: 2.3 });

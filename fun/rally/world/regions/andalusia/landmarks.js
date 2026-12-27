@@ -1,8 +1,13 @@
+import { farmDrive } from '../../architecture/driveways.js';
 import { builder, crags } from '../building.js';
 import { stageFurniture } from '../dressing.js';
 import { layLake } from '../lake.js';
+import { footways, steps } from './footways.js';
 import { models } from './models.js';
+import { terraces } from './terraces.js';
 
+const petals = [0xe33d65, 0xd82771, 0xb6294d, 0xe06597, 0xc13e99];
+const canvas = [0x53756b, 0xb66940, 0x487082, 0xbe8f57, 0x414f55];
 const casas = ['casaA', 'casaE', 'casaC', 'casaB', 'casaD', 'casaA', 'casaB', 'casaE'];
 // Whitewash is never quite the same white, and a painted skirt keeps off the splashes.
 const lime = [0xffffff, 0xfbf6ea, 0xf6f2e6, 0xfffaf0], skirts = [0xffffff, 0xd9b25a, 0x8fa3b0, 0xc9a07a, 0xffffff], doors = [0xffffff, 0x9fb08a, 0xc08a6a, 0x8aa0b8];
@@ -12,7 +17,10 @@ export function* landmarks(c) {
   layLake(c, { x: 1100, z: -900 });
   yield;
   const set = builder(c, models);
-  const dress = (i) => ({ wall: lime[i % 4], base: skirts[(i * 3) % 5], door: doors[(i * 5) % 4] });
+  const dress = (i) => ({
+    wall: lime[i % 4], base: skirts[(i * 3) % 5], door: doors[i % 4],
+    bloom: petals[i % 5], canvas: canvas[(i * 3) % 5], shutter: canvas[i % 5],
+  });
   const row = (from, to, side, first, setback = 1.3) => set.street(from, to, side, (i) => {
     const k = first + i;
     return { name: casas[(k * 3) % 8], paint: dress(k), setback: setback + [0, 0.5, 0.2][k % 3], gap: k % 6 === 5 ? 1.8 : -0.1, eaves: 0.3 };
@@ -26,7 +34,9 @@ export function* landmarks(c) {
   row(3146, 3196, 1, 0, 1.6);
   row(3218, 3254, 1, 6);
   yield;
-  set.beside('church', 3270, 1, 5.5, { eaves: 0.2 });
+  const church = set.beside('church', 3270, 1, 5.5, { eaves: 0.2, sink: -0.25 });
+  church.model(models.plaza);
+  set.solid(church, 6.98, 9.51, 3.47, 2.21);
   row(3286, 3420, 1, 9);
   yield;
   row(3226, 3292, -1, 2);
@@ -37,13 +47,23 @@ export function* landmarks(c) {
   terrace([[3310, 1, 25, 4], [3322, 1, 27, 0], [3336, 1, 25, 3], [3348, 1, 27, 6], [3240, -1, 13, 4], [3252, -1, 15, 1], [3266, -1, 13, 7]]);
   set.sign('Zahara de la Sierra', 3446, -1, { reverse: true });
   yield;
+  yield* footways(c);
   // The Nasrid keep on the rock over the village.
   const rock = c.at(3444, 78), { land } = c.route;
-  set.place('keep', rock.x, rock.z, -c.route.sample(3444).heading - Math.PI / 2, { y: Math.max(rock.y, land.height(rock.x, rock.z)) + 1.5, eaves: 0.5 });
+  const keep = set.place('keep', rock.x, rock.z, rock.angle - Math.PI / 2, { y: Math.max(rock.y, land.height(rock.x, rock.z)) + 38, eaves: 0.5 });
+  keep.model(models.limestone);
   yield;
-  // Farmhouses among the olives.
-  set.beside('cortijo', 1262, -1, 26, { turn: 0.25 });
-  set.beside('cortijo', 4452, 1, 16, { turn: -0.15 });
+  // Cut into the slope behind each courtyard. Align the entrance to the
+  // gate, where the road to the mill ends, rather than the top of the hill.
+  for (const [d, side, setback, turn, entry] of [[1262, -1, 26, 0.25, 1256], [4452, 1, 16, -0.15, 4437]]) {
+    const depth = set.box('cortijo').max.z;
+    const at = c.at(d, side * (c.route.sample(d).width / 2 + setback + depth));
+    const level = set.frame(at.x, 0, at.z, at.angle - side * Math.PI / 2 + turn);
+    const y = level.ground(0, 9.1) + 0.08;
+    const f = set.beside('cortijo', d, side, setback, { turn, y, cutBank: true });
+    const gate = f.map([0, 0, 8.67]);
+    farmDrive(c, entry + 4, side * setback, [gate.x, gate.z], c.at(entry + 3.1, side * (c.route.sample(entry).width / 2 + 6)));
+  }
   set.beside('casaE', 640, 1, 5, { paint: dress(1), eaves: 0.3 });
   set.beside('casaD', 4704, 1, 7, { paint: dress(3), eaves: 0.3 });
   yield;
@@ -71,6 +91,27 @@ export function* landmarks(c) {
       c.route.obstacles.push({ x, z, radius: scale * 0.7, drag: 1.4 });
     }
   }
+  steps(c, set);
+  // The upper barrio rounds the spur above the first hairpin. The streets
+  // follow the contour, with little stone aprons at the front of the houses.
+  for (const [heading, houses] of [
+    [-1.76, [[-916, -321, 0], [-918, -312, 4], [-920, -304, 3]]],
+    [-1.81, [[-901, -332, 6], [-903, -323, 2], [-905, -314, 1], [-908, -303, 4]]],
+    [-1.98, [[-882, -357, 2], [-886, -348, 3], [-890, -339, 0], [-894, -329, 4]]],
+    [-1.68, [[-869, -371, 0], [-870, -363, 6], [-872, -352, 1]]],
+    [-1.86, [[-856, -365, 4], [-859, -357, 0], [-861, -349, 3], [-864, -339, 2]]],
+  ]) {
+    for (const [x, z, k] of houses) {
+      const name = casas[k], b = set.box(name);
+      const f = set.place(name, x, z, heading, { paint: dress(k), eaves: 0.3, cutBank: true });
+      const w = b.max.x - b.min.x + 0.45;
+      const base = Math.min(-1.4, f.ground(-w / 2, 5.3), f.ground(w / 2, 5.3)) - 0.65;
+      f.box('rubble', 0xdbcdb4, 0, (base - 0.19) / 2, 4.42, w, -base - 0.19, 1.71, 620);
+      f.box('stone', 0xf3ebd5, 0, -0.12, 4.46, w + 0.1, 0.15, 1.77, 620);
+    }
+    yield;
+  }
+  yield* terraces(c, set);
   yield* set.finishSteps();
 }
 

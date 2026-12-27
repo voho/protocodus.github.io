@@ -4,6 +4,7 @@ import { RICE, smooth } from '../../geology/surface.js';
 import { meadowPalette } from '../../meadow.js';
 import { landmarks } from './landmarks.js';
 import { planting } from './planting.js';
+import { terraceBanks } from './banks.js';
 
 const STEP = 2.2; // metres from one terrace to the next
 
@@ -44,6 +45,7 @@ export const land = {
   photo: 'regions/vietnam/ortho',
   reach: 4400,
   terraces: STEP,
+  paddy, terraceBanks,
   meadow: {
     ...meadowPalette({
       hay: 0x8f8f52, clover: 0x74863f, turf: 0x587a30, damp: 0x426a2a, regrowth: 0x6d9238, sedge: 0x4c662e,

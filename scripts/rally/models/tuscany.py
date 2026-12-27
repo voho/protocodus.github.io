@@ -1,5 +1,6 @@
 """The Crete Senesi: farmhouses on their hilltops, a chapel and the tower hamlet."""
 from mediterranean import *
+from crete import biancana, colonica, orcio, pieve, portale, pozzo
 
 BRICK, STONE, OCHRE = 0xd79a78, 0xffeedb, 0xe2bd85
 GREEN, BROWN = 0x4d5c44, 0x6b4a33
@@ -46,7 +47,8 @@ def casale():
     chimney(m, 4.6, 1.2, top + 0.6, 2.0, key='rubble:wall', color=STONE)
     chimney(m, 11.5, 1.4, 3.9, 1.5, key='rubble:wall', color=STONE)
     for x in (-5.4, 0.2, 5.0):
-        pot(m, x, -4.9, 0, size=1.5)
+        with m.at(x, -4.9):
+            pot(m, 0, 0, 0, size=1.5)
     return m
 
 
@@ -75,7 +77,8 @@ def podere():
     chimney(m, -3.4, 0.9, top + 0.7, 1.7, color=OCHRE)
     chimney(m, 4.4, -1.0, top + 0.7, 1.7, color=OCHRE)
     for x in (-1.5, 1.5):
-        pot(m, x, -5.5, 0, size=1.8, bloom=0xd8c13f, leaf=0x3f5a2c)
+        with m.at(x, -5.5):
+            pot(m, 0, 0, 0, size=1.8, bloom=0xd8c13f, leaf=0x3f5a2c)
     return m
 
 
@@ -136,12 +139,24 @@ def house():
     sides(m, 'lime:wall', -4.2, 4.2, -4.4, 4.4, -1.6, top, 0xffffff, gable=1.5,
           front=[door(2.3, 0, 1.3, 2.35, color=BROWN, trim=0xd3c5ad, arch=True), opening(5.9, 1.0), opening(2.3, 3.5), opening(5.9, 3.5),
                  opening(2.3, 5.9, h=1.0), opening(5.9, 5.9, h=1.0)],
-          right=[opening(2.7, 3.5), opening(6.1, 3.5), opening(4.4, 5.9, h=1.0)],
-          back=[opening(2.3, 3.5), opening(5.9, 3.5), opening(4.2, 0.9)], left=[opening(4.4, 3.5), opening(4.4, 5.9, h=1.0)])
-    m.box('rubble:base', (-4.26, -4.46, -1.6), (4.26, 4.46, 0.75), STONE, skip='d')
+          right=[opening(4.4, 1.15, w=0.82, h=1.07, shutter=GREEN), opening(2.7, 3.5), opening(6.1, 3.5), opening(4.4, 5.9, h=1.0)],
+          back=[opening(2.3, 3.5), opening(5.9, 3.5), opening(4.2, 0.9)], left=[opening(2.8, 1.11, w=0.8, h=1.09, shutter=GREEN), opening(4.4, 3.5), opening(4.4, 5.9, h=1.0)])
+    # The stone plinth returns into the entrance, clear of the threshold.
+    m.box('rubble:base', (-4.26, -4.46, -1.6), (4.26, 4.46, -0.12), STONE, skip='d')
+    for a, b in ((-4.26, -2.72), (-1.08, 4.26)):
+        m.box('rubble:base', (a, -4.46, -0.12), (b, 4.46, 0.75), STONE, skip='d')
+    m.box('rubble:base', (-2.72, 4.28, -0.12), (-1.08, 4.46, 0.75), STONE, skip='dblr')
+    # Wrought bracket for a small wall lantern.
+    with m.at(-0.74, -4.41, 2.67):
+        m.tube('metal@near', [(0, 0, -0.39), (0, -0.43, -0.04), (0, -0.48, 0), (0, 0, 0)], 0.026, 0x3c3933, 5)
+        with m.at(y=-0.42):
+            m.lathe('metal@near', [(0, -0.25), (0.238, -0.215), (0.05, -0.085), (0.035, 0)], 0x393734, 6)
+            m.lathe('lime@near', [(0.086, -0.52), (0.156, -0.216)], 0xf6e6b2, 6)
+            m.lathe('metal@near', [(0, -0.6), (0.106, -0.536), (0.106, -0.495)], 0x383731, 6)
     tiled_gable(m, -4.2, 4.2, -4.4, 4.4, top, 1.5)
     chimney(m, 2.0, 1.2, top + 0.7, 1.8, color=0xffffff)
-    pot(m, 1.0, -4.9, 0, size=1.5)
+    with m.at(1.0, -4.9):
+        pot(m, 0, 0, 0, size=1.5)
     return m
 
 
@@ -185,4 +200,4 @@ def pillar():
     return m
 
 
-MODELS = [casale, podere, fienile, tower, house, chapel, pillar]
+MODELS = [casale, podere, fienile, tower, house, chapel, pillar, biancana, orcio, pieve, portale, pozzo, colonica]

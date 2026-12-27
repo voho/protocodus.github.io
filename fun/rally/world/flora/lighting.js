@@ -33,6 +33,9 @@ export function thinLeafLighting(shader, transmission, thickness = '1.', orienta
   );
 }
 
+// The near and far forms of a tree test opposite sides of this threshold.
+export const plantNoise = 'fract(fadePhase + 52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.00583715, .06711056))))';
+
 // Dissolve individual crowns and rows before whole batches are culled.
 // Do this only in the colour pass. A planted row retains its full height
 // throughout the fade, so it never looks as if it is sinking into the soil.
@@ -47,7 +50,7 @@ export function fadePlants(shader, ctx, range) {
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform float fadePhase; varying float plantFade;')
     .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-      if (plantFade > fract(fadePhase + 52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.00583715, .06711056))))) discard;`);
+      if (plantFade > ${plantNoise}) discard;`);
 }
 
 // Which pixels a leaf covers. One that is thinner than a pixel covers a part of

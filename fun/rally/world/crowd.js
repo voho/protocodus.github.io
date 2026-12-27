@@ -698,9 +698,13 @@ export function* gatherCrowd(c) {
     }
   }
 
-  for (const [middle, half, sides] of zones(route)) {
+  // Spectators already behind a viewing rail need no barrier tape. Add
+  // them after the roadside groups so their poses keep the same seed.
+  const groups = zones(route);
+  for (const { distance, visitors } of c.viewpoints ?? []) groups.push([distance, 0, [], visitors]);
+  for (const [middle, half, sides, visitors] of groups) {
     yield;
-    const people = [];
+    const people = visitors?.map(a => ({ a, d: middle })) ?? [];
     for (const side of sides) {
       const from = Math.max(1, middle - half), to = Math.min(route.length - 1, middle + half);
       let marshal = false;

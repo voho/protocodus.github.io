@@ -400,6 +400,7 @@ function* crags(c) {
   }
   yield;
   if (R.site.rockTown) yield* rockTown(c, rock);
+  if (R.land.sandstoneTrail) yield* R.land.sandstoneTrail(c, rock);
   yield;
   yield* rock.finishSteps();
 }

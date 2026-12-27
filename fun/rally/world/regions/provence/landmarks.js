@@ -1,9 +1,20 @@
 import { farmDrive } from '../../architecture/driveways.js';
 import { builder, crags } from '../building.js';
 import { stageFurniture } from '../dressing.js';
+import { enclosures, terraces } from './restanques.js';
 import { models } from './models.js';
 
 const shutters = [0xffffff, 0xb4c4d6, 0xc8b8d8, 0xc6d0b0, 0xe0d8c8], stones = [0xffffff, 0xf8f0e0, 0xf2e8d8, 0xfaf4ea];
+
+function shadeTerrace(house) {
+  // Grapevines on the timber crosspieces of the farm terrace.
+  for (const [x, tint] of [[1.63, 0xd8db9e], [3.36, 0xe7eea2], [5.4, 0xd8de8b]])
+    house.quad('ivy', tint, [x - 1.86, 2.89, 4.12], [x + 1.86, 2.89, 4.12],
+      [x + 2.3, 2.84, 7.56], [x - 2.3, 2.84, 7.56], 1, 1, 218);
+  for (const x of [0.6, 6.4])
+    house.quad('ivy', 0xd1d890, [x - 1.13, -0.22, 7.45], [x + 1.13, -0.22, 7.45],
+      [x + 1.61, 2.81, 7.48], [x - 1.61, 2.81, 7.48], 1, 1, 218);
+}
 
 export function* landmarks(c) {
   yield* stageFurniture(c);
@@ -13,14 +24,32 @@ export function* landmarks(c) {
   // The last houses of Gordes.
   set.beside('houseB', 22, -1, 2.6, { paint: dress(0), eaves: 0.2 });
   set.beside('houseA', 34, 1, 2.6, { paint: dress(2), eaves: 0.2 });
-  set.beside('mas', 84, 1, 6, { paint: dress(3) });
-  set.beside('houseC', 94, -1, 3, { paint: dress(1), eaves: 0.2 });
+  set.beside('houseA', 35, -1, 3.4, { paint: dress(4), eaves: 0.2 });
+  set.beside('chapelle', 54, -1, 5.2, { turn: -0.5, cutBank: true });
+  set.place('houseB', -135, 23, 1.94, { paint: dress(4), scale: 0.88 });
+  set.place('houseA', -143, 6, 1.61, { paint: dress(2) });
+  set.beside('houseB', 70, -1, 4.1, { paint: dress(2), eaves: 0.2 });
+  set.beside('cabanon', 63, 1, 4.6, { turn: 0.22, paint: dress(1) });
+  shadeTerrace(set.beside('mas', 84, 1, 6, { paint: dress(3) }));
+  const spring = set.beside('fontaine', 83, -1, 2.26, {
+    y: c.at(83, -7.2).y - 0.14, cutBank: true, eaves: 0.47, turn: -0.08,
+  });
+  spring.box('stone', 0xebe0c6, 0, -0.85, -0.3, 7.3, 1.81, 6.84);
+  spring.reserve(0, -0.3, 3.97, 3.61);
+  spring.box('rubble', 0xf7eccf, 0, -0.42, -3.58, 8.28, 2.68, 0.51);
+  spring.box('stone', 0xffedcd, 0, 0.97, -3.58, 8.34, 0.14, 0.61);
+  spring.reserve(0, -3.58, 4.12, 0.27, true);
+  const corner = set.beside('houseC', 94, -1, 3, { paint: dress(1), eaves: 0.2 });
+  const wallFace = corner.at(-3.19, 0, 0, -Math.PI / 2);
+  wallFace.quad('ivy', 0xe2e7b5, [-0.24, -0.64, 0], [3.5, -0.64, 0], [3.5, 6.74, 0], [-0.24, 6.74, 0], 1, 1, 218);
   set.beside('houseA', 106, -1, 5, { paint: dress(3), eaves: 0.2 });
+  set.beside('houseA', 111, 1, 5, { paint: dress(4), eaves: 0.2 });
   set.sign('Gordes', 128, -1, { reverse: true });
   yield;
   // Farms along the road, where the survey has them.
   for (const [distance, side, setback, name, turn, i] of farms) {
-    const f = set.beside(name, distance, side, setback, { paint: dress(i), turn });
+    const f = set.beside(name, distance, side, setback, { paint: dress(i), turn, cutBank: distance === 3180 || name === 'distillerie' });
+    if (name === 'mas') shadeTerrace(f);
     const door = f.map([0, 0, set.box(name).max.z + 0.6]), p = route.sample(distance);
     farmDrive(c, distance + 4, side * setback, [door.x, door.z], c.at(distance, side * (p.width / 2 + 5)));
     yield;
@@ -31,15 +60,24 @@ export function* landmarks(c) {
   // Sénanque stands 480 m further down its valley than it really does, so that the
   // cliff road looks down on it all the way and the hairpins go round it.
   set.sign('Sénanque', 1972, 1, { width: 2.6 });
-  set.place('abbey', -622, -2027, 0.42, { eaves: 0.4 });
+  // Face the apse and dormitory across the lavender, as on the approach
+  // from Gordes. The cloister sits on a level terrace above the stream.
+  set.place('abbey', -641, -2022, 1.98, { eaves: 0.4, y: 21.3, cutBank: true });
   yield;
+  yield* terraces(c, set);
+  yield* enclosures(c, set);
   const wall = set.repeated('dryWall', 62), far = set.repeated('dryWallFar', 420);
   for (const [from, to, side, height] of walls)
     yield* set.along(from, to, 3, (d) => side * (route.sample(d).width / 2 + 1.35 + 0.25 * Math.sin(d / 17)), ({ a, b, x, y, z, along, slope, run, i }) => {
       if (c.farmLanes.some(([mouth]) => Math.hypot(mouth.x - x, mouth.z - z) < 3.6)) return;
       const angle = along + (i % 2 ? Math.PI : 0), roll = i % 2 ? -slope : slope, scale = height * (0.96 + 0.08 * Math.sin(i * 2.3));
-      wall(x, y - 0.1, z, angle, { roll, scale, stretch: run / 3 / scale });
-      far(x, y - 0.12, z, angle, { roll, scale: scale * 0.94, stretch: run / 3 / scale / 0.94 });
+      const stretch = run / Math.cos(slope) / (3 * scale);
+      wall(x, y - 0.1, z, angle, { roll, scale, stretch });
+      // The distant wall is drawn from its front face. Centre it within
+      // the detailed wall even where consecutive stones face opposite ways.
+      const centre = 0.2 * scale * 0.94;
+      far(x + Math.sin(angle) * centre, y - 0.12, z + Math.cos(angle) * centre, angle,
+        { roll, scale: scale * 0.94, stretch: stretch / 0.94 });
       for (const t of [0.25, 0.75]) route.obstacles.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, radius: 0.42 });
       c.reservations.push({ x, z, sx: 1.3, sz: 1.3 });
     });
@@ -50,7 +88,8 @@ export function* landmarks(c) {
 // [distance, side, setback, model, turn, paint]
 const farms = [
   [391, 1, 14, 'cabanon', 0, 1], [536, -1, 20, 'mas', 0.2, 0], [600, 1, 30, 'mas', -0.2, 2], [742, -1, 34, 'mas', 0.1, 3], [958, -1, 26, 'mas', 0, 1],
-  [2872, -1, 13, 'mas', 0.15, 2], [3180, 1, 4, 'cabanon', 0, 0], [4236, -1, 12, 'cabanon', 0.2, 3], [4586, -1, 26, 'mas', 0.1, 0], [4900, -1, 9, 'cabanon', -0.2, 1],
+  [2872, -1, 13, 'mas', 0.15, 2], [3180, 1, 4, 'cabanon', 0, 0], [4236, -1, 12, 'cabanon', 0.2, 3], [4486, 1, 6.8, 'distillerie', 0.36, 0],
+  [4586, -1, 26, 'mas', 0.1, 0], [4900, -1, 9, 'cabanon', -0.2, 1],
 ];
 // [from, to, side, height]
 const walls = [

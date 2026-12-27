@@ -32,10 +32,12 @@ try {
     sun.position.set(-2, 6, 4);
     scene.add(sun);
     for (const [name, [{ geometry }]] of Object.entries(models)) {
+      if (!paintings[name]) continue;
       const { high, wide, side, top } = paintings[name];
       const row = new T.Group();
       for (const at of [-LENGTH / 2, LENGTH / 2]) {
-        const piece = new T.Mesh(geometry, material);
+        const plant = at > 0 && name === 'sunflower' ? models.sunflowerB[0].geometry : geometry;
+        const piece = new T.Mesh(plant, material);
         piece.position.x = at;
         if (at > 0 && name !== 'sunflower') piece.rotation.y = Math.PI;
         row.add(piece);

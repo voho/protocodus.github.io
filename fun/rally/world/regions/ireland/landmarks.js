@@ -1,30 +1,51 @@
 import { farmDrive } from '../../architecture/driveways.js';
-import { HAY } from '../../geology/surface.js';
+import { hash, HAY, noise } from '../../geology/surface.js';
 import { bales, builder, crags } from '../building.js';
 import { stageFurniture } from '../dressing.js';
 import { layLake } from '../lake.js';
+import { cliffs, cuttings } from './coast.js';
+import { blaskets } from './blaskets.js';
+import { hedgebank } from './banks.js';
+import { outcrops } from './outcrops.js';
+import { exposures } from './exposures.js';
+import { seabirds } from './seabirds.js';
 import { models } from './models.js';
 
 const STONE = 0xf2f6fa; // grey sandstone, with lichen
-const walls = [0xffffff, 0xf4d98a, 0xffffff, 0xe9b7a0, 0xbfd6da, 0xffffff], doors = [0xffffff, 0x9ac0e0, 0xa8d09a, 0xffe08a];
+const walls = [0xffffff, 0xf4d98a, 0xffffff, 0xe9b7a0, 0xbfd6da, 0xffffff], doors = [0xb33227, 0x27628b, 0x337365, 0xc98d36];
 
 export function* landmarks(c) {
   yield* stageFurniture(c);
   layLake(c, { x: -3000, z: 1400, reach: 6400, cell: 80, shallow: 0x3f8f8c, deep: 0x123a4c });
-  yield;
+  yield* blaskets(c);
   const set = builder(c, models), { route } = c;
+  const flowers = set.repeated('fuchsia', 190, true);
   for (const [name, distance, side, setback, turn, i] of houses) {
-    const f = set.beside(name, distance, side, setback, { turn, paint: { wall: name === 'byre' ? 0xffffff : walls[i % 6], door: doors[i % 4], thatch: i % 2 ? 0xe0cfa6 : 0xffffff } });
+    const f = set.beside(name, distance, side, setback, { turn, cutBank: true, paint: { wall: name === 'byre' ? 0xffffff : walls[i % 6], door: doors[i % 4], thatch: i % 2 ? 0xe0cfa6 : 0xffffff } });
     if (name === 'byre') continue;
-    const door = f.map([0, 0, set.box(name).max.z + 0.8]), p = route.sample(distance);
+    const cottage = name === 'cottage';
+    const door = f.map(cottage ? [0.4, 0, 2.71] : [0, 0, 4.82]), p = route.sample(distance);
     farmDrive(c, distance + 5, side * setback, [door.x, door.z], c.at(distance + 1, side * (p.width / 2 + 3)));
+    // Fuchsia against the sheltered gables, smaller plants under the windows.
+    // The topsoil behind the threshold is trimmed down to the house base.
+    for (const s of [-1, 1]) {
+      const u = s * (cottage ? 4.78 : 3.64), v = cottage ? 3.24 : 3.92, a = f.map([u, 0, v]);
+      flowers(a.x, a.y + Math.min(0, f.ground(u, v)), a.z, f.angle, { scale: 0.58 + 0.34 * hash(distance, s, 91) });
+    }
+    const x = side * (cottage ? 5.63 : 5.04), top = cottage ? 2.38 : 3.52;
+    if (hash(distance, 73, 411) < 0.52)
+      f.quad('ivy', 0xddd8a5, [x, -0.5, -2.35], [x, -0.5, 2.26], [x, top, 2.26], [x, top, -2.35], 1, 1, 200);
+    const b = f.map([x + side * 0.82, 0, 1.15]);
+    flowers(b.x, b.y + Math.min(0.06, f.ground(x + side * 0.82, 1.15)), b.z, f.angle + Math.PI / 2, { scale: 1.04 + hash(distance, 1, 4) * 0.4 });
     yield;
   }
   // The beehive huts of Fahan, in their ring walls above the road.
   for (const [distance, setback, scale] of [[1150, 13, 1], [1157, 20, 0.85], [1168, 15, 1.1], [1406, 12, 1], [1416, 19, 0.9], [2240, 11, 1.05], [2250, 17, 0.8]])
-    set.beside('borie', distance, 1, setback, { scale, eaves: 0.1, turn: 0.2 });
+    set.beside(distance === 1416 || distance === 2250 ? 'cashel' : 'clochan', distance, 1, setback, {
+      scale, eaves: 0.1, turn: 0.2 + 0.5 * Math.sin(distance), cutBank: true, footing: 0xa7a699,
+    });
   // The Calvary looks out from the turn of the head.
-  set.beside('cross', 2905, 1, 4.5, { eaves: 0.1 });
+  set.beside('cross', 2905, 1, 4.5, { eaves: 0.1, turn: 0.17 });
   for (const [distance, side, setback, turn] of [[372, 1, 5, 1.3], [4030, 1, 6, 1.2], [4490, -1, 9, 1.8], [4500, -1, 9.5, 1.5]]) set.beside('currach', distance, side, setback, { turn, eaves: 0.2 });
   set.sign('Fahan', 96, 1);
   set.sign('Slea Head', 2560, 1, { width: 2.6 });
@@ -35,12 +56,81 @@ export function* landmarks(c) {
   yield* hedges(c, set);
   crags(c, ledges, 0xb9bcbd);
   bales(c, [HAY], 40);
+  yield* sheep(c, set);
+  yield* enclosures(c, set);
+  // Small fishing vessels outside the coves and in Blasket Sound.
+  for (const [x, z, turn, hull] of [[-1110, 488, -1.2, 0x116794], [-2440, 821, 1.5, 0x9b3730], [-3020, 91, -0.5, 0x176577], [-3630, -690, 0.9, 0x225d91]])
+    set.frame(x, route.land.lake, z, turn).model(models.trawler, { hull });
+  seabirds(c);
+  yield* cliffs(c, set, headlands);
+  yield* cuttings(c, set, rockFaces);
+  yield* outcrops(c, set, exposures);
   yield* set.finishSteps();
 }
 
+// The enclosure of each group follows the hillside. Leave a low opening
+// toward the sea, with occasional gaps in the older uphill stonework.
+function* enclosures(c, set) {
+  const { route } = c, wall = set.repeated('dryWallFar', 1080), near = set.repeated('dryWall', 89);
+  for (const [d, off, radius, depth] of [[1158, 22, 15, 11], [1411, 21, 12.5, 11.6], [2245, 20, 11.5, 10.3]]) {
+    const centre = c.at(d, off), u = Math.cos(centre.angle), v = -Math.sin(centre.angle);
+    const count = Math.ceil(Math.PI * (radius + depth) / 2.45);
+    let a;
+    for (let i = 0; i <= count; i++) {
+      const t = 0.1 + (Math.PI * 2 - 0.2) * i / count;
+      const along = Math.sin(t) * radius + 0.3 * Math.sin(t * 3);
+      const side = -Math.cos(t) * depth + Math.sin(t * 4) * 0.32;
+      const x = centre.x + v * along + u * side, z = centre.z - u * along + v * side;
+      const b = { x, z, y: route.heightAt(x, z, d) };
+      if (a) {
+        const dx = x - a.x, dz = z - a.z, run = Math.hypot(dx, dz), dy = b.y - a.y;
+        const mx = (x + a.x) * 0.5, mz = (z + a.z) * 0.5, y = (b.y + a.y) * 0.5;
+        if ((side < 0 || hash(d, i, 25) > 0.15) && c.free(mx, mz, 0.18)) {
+          const angle = Math.atan2(-dz, dx), roll = Math.atan2(dy, run), extent = Math.hypot(dy, run) + 0.13;
+          const scale = 0.77 + hash(d, i, 20) * 0.34;
+          wall(mx, y - 0.1, mz, angle, { roll, scale, stretch: extent / (3 * scale), tint: STONE });
+          if (side < 2) near(mx, y - 0.09, mz, angle, { roll, scale: scale * 1.06, stretch: extent / (3.18 * scale), tint: STONE });
+        }
+      }
+      a = b;
+    }
+    yield;
+  }
+}
+
+// Small family groups, only on the easier ground behind the walls. Fit the
+// plane through the hooves, leaving the face free to turn across the slope.
+function* sheep(c, set) {
+  const { route } = c, ewe = set.repeated('ewe', 285), graze = set.repeated('grazer', 285);
+  for (const [middle, side, count] of flocks) {
+    const taken = [];
+    for (let i = 0; i < count * 3 && taken.length < count; i++) {
+      const pick = (n) => hash(middle, i, n);
+      const lamb = taken.length && pick(1) < 0.25, mother = taken.at(-1);
+      const d = lamb ? mother.d + 2.4 * pick(2) - 1.2 : middle + (pick(2) + pick(3) - 1) * 29;
+      const l = lamb ? mother.l + 2.8 * pick(4) - 1.4 : 8 + pick(4) ** 1.5 * 16;
+      const { x, y, z } = c.at(d, side * l), p = route.project(x, z, d);
+      if (p.offset < 7.5 || !c.free(x, z, 0.95) || route.land.trees(x, z) > 0.25 || taken.some((q) => Math.hypot(x - q.x, z - q.z) < 1.3)) continue;
+      const angle = -p.heading - side * Math.PI / 2 + (pick(5) - 0.5) * 5.3, a = Math.sin(angle), b = Math.cos(angle);
+      const slope = (u, v) => route.heightAt(x + u * 0.5, z + v * 0.5, d) - route.heightAt(x - u * 0.5, z - v * 0.5, d);
+      const pitch = -Math.atan(slope(a, b)), roll = Math.atan(slope(b, -a));
+      if (Math.hypot(pitch, roll) > 0.48) continue;
+      const scale = (lamb ? 0.62 : 0.97) + pick(6) * 0.18;
+      (lamb || pick(7) < 0.36 ? ewe : graze)(x, y - 0.025, z, angle, { pitch, roll, scale, tint: pick(8) < 0.42 ? 0xead8bd : 0xffffff });
+      taken.push({ x, z, d, l });
+    }
+    yield;
+  }
+}
+
+const flocks = [
+  [220, -1, 8], [342, 1, 17], [615, 1, 10], [1266, 1, 10], [1486, -1, 12], [1640, 1, 14], [1960, 1, 13],
+  [2134, 1, 8], [2356, 1, 9], [3715, 1, 8], [3960, -1, 15], [4126, 1, 9], [4372, 1, 8], [4726, -1, 19], [4970, 1, 14],
+];
+
 // Every field has its dry-stone wall, up to where the hill begins. A side that two fields share is built once.
 function* fieldWalls(c, set) {
-  const { route } = c, { land } = route, wall = set.repeated('dryWallFar', 420), built = new Set();
+  const { route } = c, { land } = route, wall = set.repeated('dryWallFar', 1080), thorn = hedgebank(c, set), built = new Set();
   for (const { xs, zs } of land.parcels) {
     for (let i = 0; i < xs.length; i++) {
       const j = (i + 1) % xs.length, dx = xs[j] - xs[i], dz = zs[j] - zs[i], length = Math.hypot(dx, dz), count = Math.max(1, Math.round(length / 3));
@@ -53,6 +143,12 @@ function* fieldWalls(c, set) {
         if (p.offset < p.width / 2 + 3 || p.offset > 240 || c.random() < 0.05 || !c.free(x, z, 0.8)) continue;
         const a = route.heightAt(ax, az, p.distance), b = route.heightAt(bx, bz, p.distance), run = length / count;
         wall(x, (a + b) / 2 - 0.12, z, Math.atan2(-dz, dx), { roll: Math.atan2(b - a, run), scale: 0.92, stretch: run / 3 / 0.92, tint: STONE });
+        // Some banks have been overtaken by furze. Keep the low seaward
+        // walls open and the shoulder free for the line through a bend.
+        if (p.offset > 10 && p.offset < 160 && p.lateral > -22 && noise(x / 19, z / 16, 317) > 0.73) {
+          const n = (hash(x, z, 32) < 0.5 ? -1 : 1) * 1.28 / length;
+          thorn(x - dz * n, z + dx * n, Math.atan2(-dz, dx), run, 0.87 + 0.55 * hash(x, z, 52), p.distance < 1960 || p.distance > 3650);
+        }
         c.reservations.push({ x, z, sx: 0.9, sz: 0.9 });
         if (p.offset < 34) for (const t of [0.25, 0.75]) route.obstacles.push({ x: ax + (bx - ax) * t, z: az + (bz - az) * t, radius: 0.42 });
       }
@@ -62,10 +158,22 @@ function* fieldWalls(c, set) {
 }
 
 function* roadWalls(c, set) {
-  const { route } = c, near = set.repeated('dryWall', 62), far = set.repeated('dryWallFar', 420), gate = set.repeated('gate', 260);
+  const { route } = c, near = set.repeated('dryWall', 89), far = set.repeated('dryWallFar', 1080), gate = set.repeated('gate', 260);
   for (const [from, to, side, height] of roadside)
     yield* set.along(from, to, 3, (d) => side * (route.sample(d).width / 2 + 1.5 + 0.25 * Math.sin(d / 17)), ({ a, b, x, y, z, along, slope, run, i }) => {
-      if (c.farmLanes.some(([mouth]) => Math.hypot(mouth.x - x, mouth.z - z) < 3.8)) return;
+      // A whitewashed pier at either end of each break in the stone wall.
+      // Keep the anchors vertically plumb even where the lane crosses a bank.
+      for (const [mouth] of c.farmLanes) {
+        if (Math.abs(mouth.x - x) > 7 || Math.abs(mouth.z - z) > 7) continue;
+        if (Math.hypot(mouth.x - x, mouth.z - z) < 3.8) return;
+        for (const [end, sign] of [[a, -1], [b, 1]]) {
+          const d = Math.hypot(mouth.x - (2 * end.x - x), mouth.z - (2 * end.z - z));
+          if (d >= 3.8) continue;
+          const inset = -sign * 0.24, pier = set.frame(end.x, end.y, end.z, along);
+          pier.box('lime', 0xe9e5d9, inset, 0.49, 0, 0.58, 1.7, 0.58, 290);
+          pier.box('stone', 0x9b9b91, inset, 1.38, 0, 0.68, 0.12, 0.68, 205);
+        }
+      }
       const solid = () => {
         for (const t of [0.25, 0.75]) route.obstacles.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, radius: 0.42 });
         c.reservations.push({ x, z, sx: 1.3, sz: 1.3 });
@@ -93,6 +201,27 @@ function* hedges(c, set) {
     c.reservations.push({ x, z, sx: size * 0.8, sz: size * 0.8 });
   }
 }
+
+// Headlands visible across the coves. Leave the beaches between them open.
+const headlands = [
+  [[-763, 201, 2, 14], [-800, 215, 8, 24], [-822, 251, 16, 36], [-870, 292, 12, 36], [-918, 323, 2, 22]],
+  [[-1877, 443, 2, 16], [-1935, 463, 14, 33], [-1978, 479, 9, 28], [-2022, 478, 19, 34], [-2094, 480, 4, 26]],
+  [[-2330, 529, 3, 21], [-2384, 519, 18, 30], [-2439, 489, 16, 33], [-2497, 489, 27, 38], [-2548, 459, 35, 40],
+    [-2563, 410, 18, 33], [-2608, 351, 28, 36], [-2605, 314, 35, 42], [-2596, 259, 22, 38], [-2607, 203, 30, 42],
+    [-2602, 155, 22, 37], [-2624, 109, 13, 35], [-2638, 51, 2, 18]],
+  [[-2656, -161, 3, 18], [-2661, -211, 13, 27], [-2653, -246, 8, 30], [-2658, -288, 18, 38], [-2620, -343, 4, 26]],
+  [[-2804, -665, 4, 22], [-2865, -697, 10, 26], [-2913, -709, 15, 30], [-2951, -751, 5, 22]],
+];
+
+const rockFaces = [
+  // The other side of the inlet looking across to Fahan.
+  [1031, 1087, -29, 4.1, 12], [1068, 1127, -29, 5.6, 12], [1119, 1160, -24, 4.8, 10], [1154, 1195, -31, 4.2, 14],
+  [853, 911, 7.3, 2.8, 9], [921, 955, 6.5, 3.6, 8], [992, 1040, 6.8, 2.3, 7],
+  [2274, 2303, 10, 1.8, 8], [2450, 2516, 8, 2.7, 7], [2598, 2650, 7.4, 3.7, 11],
+  [2720, 2803, 6.5, 4.8, 12], [2839, 2875, 7.8, 2.7, 10], [2891, 2954, 11, 5.2, 13],
+  [2968, 3049, 6.4, 5.2, 10], [3072, 3166, 7.2, 6.7, 11], [3191, 3298, 6.6, 5.4, 11],
+  [3335, 3376, 7.4, 3.5, 10], [3459, 3497, 9.2, 3.2, 11], [4658, 4716, 9, 1.7, 7],
+];
 
 // [model, distance, side, setback, turn, paint]
 const houses = [

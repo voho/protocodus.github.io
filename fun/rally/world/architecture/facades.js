@@ -115,8 +115,12 @@ export function stoneWeather(material, variation, stageId) {
       .replace('#include <common>', '#include <common>\nuniform sampler2D wallVariation; uniform vec3 wallMineral;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 wallPoint = cameraPosition - transpose(mat3(viewMatrix)) * vViewPosition;
-        vec2 face = wallPoint.xz + wallPoint.y * vec2(.37, -.81);
-        vec3 washes = texture2D(wallVariation, (wallPoint.xz + .12 * face) / 11.).rgb;
+        // A ground projection collapses into stripes on vertical gables.
+        // Project each face along its strongest normal component instead.
+        vec3 axis = abs(cross(dFdx(wallPoint), dFdy(wallPoint)));
+        vec2 face = axis.y > max(axis.x, axis.z) ? wallPoint.xz :
+                    axis.x > axis.z ? wallPoint.zy : wallPoint.xy;
+        vec3 washes = texture2D(wallVariation, face / 11.).rgb;
         vec3 chips = texture2D(wallVariation, face / 1.83).rgb;
         float stain = smoothstep(.47, .74, washes.r * .66 + chips.b * .34);
         float chalk = smoothstep(.55, .78, chips.g * .75 + washes.g * .25);

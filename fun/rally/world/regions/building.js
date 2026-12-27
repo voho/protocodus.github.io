@@ -160,7 +160,7 @@ export function builder(c, models) {
     }
   }
 
-  return { ...kit, place, beside, street, repeated, along, box, sign };
+  return { ...kit, place, beside, solid, street, repeated, along, box, sign };
 }
 
 // Outcrops of the living rock: blocks half buried in the slope, close together.

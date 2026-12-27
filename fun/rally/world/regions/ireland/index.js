@@ -10,13 +10,14 @@ export const land = {
   name: 'Slea Head · Copernicus GLO-30',
   datumName: 'm a.s.l.',
   photo: 'regions/ireland/ortho',
+  ocean: true,
   reach: 6400,
   meadow: {
     ...meadowPalette({
       hay: 0x819451, clover: 0x698549, turf: 0x567838, damp: 0x42632d, regrowth: 0x6f8347, sedge: 0x5a6440,
       sorrel: 0x86764e, earth: 0x5e5040, rock: 0x7c7c78,
     }),
-    crops: meadowPalette({ [CLOVER]: 0x567638, [HAY]: 0x728c44 }),
+    crops: meadowPalette({ [CLOVER]: 0x53743c, [HAY]: 0x878d52 }),
   },
   soil: [[0.24, 0.2, 0.15], [0.12, 0.105, 0.085], [1.9, 1.75, 1.5]],
   road: {

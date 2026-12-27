@@ -1,6 +1,7 @@
 """Riquewihr and Hunawihr: half-timbered houses, the Dolder gate, the walled
 church among the vines and the castles on the ridge."""
 from kit import *
+from riquewihr import cellier, fontaine, horloge, lavoir, parvis, pressoir, reposoir, rosier, shopfront, terrace, terrace_far, tonneau
 
 OAK, SAND, ROOF = 0x5a3f2c, 0xf2d3b0, 0xb49a8e
 BLOOMS = (0xc8202c, 0xd8386a, 0xe4562f)
@@ -158,6 +159,7 @@ def house(name, seed, w, d, floors, wall, shutter, bloom=0, gable_front=True, cl
                 for i in range(2):
                     dormer(m, ax + width * (0.28 + 0.44 * i), ay + 0.75, z1 + 0.62, 1.35, 1.35, pitch, color)
             chimney(m, (0.24 if gable_front else 0.3) * width, (0.18 if gable_front else 0.12) * deep, z1 + rise * 0.4, rise * 0.6 + 0.1, 0.62, 0.62, key='lime:wall', color=0xf0e6d4, cap='pots')
+    shopfront(m, name, w, y0)
     if oriel:
         with m.at(w * 0.12, y0 - 0.24, ground + 0.1):
             for k in range(3):
@@ -242,38 +244,44 @@ def church():
                    [(0, 1, 5, 4), (1, 2, 6, 5), (3, 0, 4, 7), (4, 5, 6, 7)], SAND)
     # The square tower was a keep in troubled times.
     tx, tw, top = -13.2, 4.1, 19.5
-    belfry = lambda u: window(u, 15.2, 0.9, 2.4, frame=0x4a4036, panes=(1, 5), arch=0.55, trim=SAND, trim_key='stone@yard:trim', reveal=0.5)
+    belfry = lambda u: window(u, 15.1, 1.65, 2.85, frame=0x4a4036, panes=(2, 6), arch=0.88, trim=SAND, trim_key='stone@yard:trim', reveal=0.5)
     slit = lambda u, z: window(u, z, 0.4, 1.2, frame=0x4a4036, panes=(1, 2), reveal=0.4)
     corners = [(tx - tw, -tw), (tx + tw, -tw), (tx + tw, tw), (tx - tw, tw)]
     for i in range(4):
-        m.wall('rubble@far:base', corners[i], corners[(i + 1) % 4], -3, top, SAND,
-               [belfry(2.6), belfry(5.6), slit(4.1, 6.0), slit(4.1, 10.5)] + ([door(4.1, 0, 1.5, 2.9, color=0x5b3d28, trim=SAND, trim_key='stone@yard:trim', arch=0.9)] if i == 3 else []))
-    for z in (5, 14, top - 0.3):
+        m.wall('rubble@far:base', corners[i], corners[(i + 1) % 4], -3, top, 0xfff3e7,
+               [belfry(4.1), slit(4.1, 6.0), slit(4.1, 9.3)] + ([door(4.1, 0, 1.5, 2.9, color=0x5b3d28, trim=SAND, trim_key='stone@yard:trim', arch=0.9)] if i == 3 else []))
+    for x, y in corners:
+        for i in range(24):
+            sx, sy = (0.95, 0.63) if i % 2 else (0.63, 0.95)
+            x0, y0 = x - sx + 0.04 if x > tx else x - 0.04, y - sy + 0.04 if y > 0 else y - 0.04
+            m.box('stone@yard:trim', (x0, y0, 0.8 * i), (x0 + sx, y0 + sy, 0.8 * i + 0.786), 0xd7a086, skip='td')
+    for z in (5, 10.6, top - 0.3):
         m.box('stone@far:trim', (tx - tw - 0.12, -tw - 0.12, z), (tx + tw + 0.12, tw + 0.12, z + 0.26), SAND)
-    m.hip_roof(roof, tx - tw, tx + tw, -tw, tw, top, 7.4, ROOF, eave=0.35, thick=0.12, ridge=0.12)
-    m.beam('metal@yard', (tx, 0, top + 7.3), (tx, 0, top + 9.2), 0.08, 0.08, 0x2c2a28, up=Vector((0, 1, 0)))
-    m.beam('metal@yard', (tx - 0.5, 0, top + 8.6), (tx + 0.5, 0, top + 8.6), 0.08, 0.08, 0x2c2a28)
+    m.hip_roof(roof, tx - tw, tx + tw, -tw, tw, top, 8.73, 0xb69e8a, eave=0.35, thick=0.12, ridge=0.12)
+    m.beam('metal@yard', (tx, 0, top + 8.6), (tx, 0, top + 10.48), 0.08, 0.08, 0x2c2a28, up=Vector((0, 1, 0)))
+    m.beam('metal@yard', (tx - 0.5, 0, top + 9.92), (tx + 0.5, 0, top + 9.92), 0.08, 0.08, 0x2c2a28)
     for i in range(4):  # clock faces
         with m.at(tx, 0, 0, turn=i * math.pi / 2):
             with m.at(0, -tw - 0.04, 12.6, tilt=math.pi / 2):
-                m.lathe('metal@yard', [(1.0, 0), (1.0, 0.06), (0, 0.07)], 0xf2ead8, sides=20)
-                m.beam('metal@yard', (0, 0, 0.09), (0.12, 0.62, 0.09), 0.07, 0.02, 0x1c1a18)
-                m.beam('metal@yard', (0, 0, 0.09), (0.45, -0.1, 0.09), 0.08, 0.02, 0x1c1a18)
+                horloge(m)
     # The hexagon with a half-round bastion on every corner.
     hexagon = [(25 * math.cos(math.radians(a)) + 1, 20 * math.sin(math.radians(a))) for a in range(0, 360, 60)]
+    m.poly('leaf@yard', [(x, y, -0.19) for x, y in hexagon], 0x999760)
     for i in range(6):
         a, b = hexagon[i], hexagon[(i + 1) % 6]
         opening = [hole(math.dist(a, b) / 2, -0.4, 2.6, 3.2, True, reveal=0.7, jamb='stone:trim')] if i == 4 else []
-        for (p, q), o in (((a, b), opening), ((b, a), [])):
-            if o or p == a:
-                m.wall('rubble@far:base', p, q, -7, 3.6, SAND, o)
+        if opening:
+            with m.at(1, a[1], -0.4):
+                parvis(m, opening[0])
+        m.wall('rubble@far:base', a, b, -7, 3.6, 0xffe6d3, opening)
         with m.along(a, b):
             m.box('rubble@far:base', (0, 0, 3.0), (math.dist(a, b), 0.8, 3.75), SAND, skip='lrd')
+            m.box('stone@yard:trim', (-0.08, -0.099, 3.74), (math.dist(a, b) + 0.08, 0.87, 3.917), 0xdcae97, skip='lr')
             m.poly('rubble@far:base', [(0, 0.8, -1), (0, 0.8, 3.0), (math.dist(a, b), 0.8, 3.0), (math.dist(a, b), 0.8, -1)] if not opening else
                    [(0, 0.8, 3.0), (0, 0.8, 3.01), (math.dist(a, b), 0.8, 3.01), (math.dist(a, b), 0.8, 3.0)], SAND)
         x, y = a
         with m.at(x, y, 0, turn=math.atan2(y, x - 1)):
-            m.lathe('rubble@far:base', [(3.5, -7), (3.1, 3.4), (3.3, 3.5), (3.3, 3.8), (2.6, 3.8), (2.6, 1.2)], SAND, sides=14, arc=math.radians(230), start=-math.radians(115))
+            m.lathe('rubble@far:base', [(3.5, -7), (3.1, 3.4), (3.3, 3.5), (3.3, 3.8), (2.6, 3.8), (2.6, 1.2)], 0xffe6d3, sides=14, arc=math.radians(230), start=-math.radians(115))
             for k in (-0.8, 0, 0.8):
                 with m.at(3.14 * math.cos(k), 3.14 * math.sin(k), 1.3, turn=k + math.pi / 2):
                     m.box('metal@yard', (-0.12, -0.03, 0), (0.12, 0.1, 0.9), 0x14110e, skip='bd')
@@ -342,6 +350,6 @@ def calvary():
     return m
 
 
-MODELS = [lambda: house('houseA', 3, 8.2, 9.5, 3, None, 0x4c6a3c, bloom=0, oriel=True), lambda: house('houseB', 5, 6.6, 9.0, 3, None, 0x7a3a2c, bloom=1, clip=0),
-          lambda: house('houseC', 8, 11.0, 8.2, 2, None, 0x3f5f78, bloom=2, gable_front=False), lambda: house('houseD', 12, 7.4, 10.5, 4, None, None, bloom=0, arch=False),
-          dolder, church, castle, nest, calvary]
+MODELS = [lambda: house('houseA', 3, 8.2, 9.5, 3, None, 0x4c6a3c, bloom=0, oriel=True), lambda: house('houseB', 5, 6.6, 9.0, 3, None, 0x7a3a2c, bloom=1, clip=0, stone_ground=False),
+          lambda: house('houseC', 8, 11.0, 8.2, 2, None, 0x3f5f78, bloom=2, gable_front=False), lambda: house('houseD', 12, 7.4, 10.5, 4, None, None, bloom=0, arch=False, stone_ground=False),
+          dolder, church, castle, nest, calvary, fontaine, cellier, pressoir, reposoir, terrace, terrace_far, rosier, tonneau, lavoir]

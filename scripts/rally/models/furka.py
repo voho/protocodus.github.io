@@ -182,7 +182,7 @@ def hut():
                 x += w
     m.box('boards', (-4.5, -3.4, 4.05), (4.5, -3.25, 4.25), 0x8a6444)
     chimney(m, 1.8, 0.9, 5.0, 1.7, 0.6, 0.6, key='rubble:base', color=GRANITE, cap=None)
-    m.box('stone@near', (-3.4, -4.2, -0.4), (-1.6, -3.5, 0.45), 0xb6c2ce, bevel=0.03)
+    m.box('stone@yard', (-3.25, -3.76, -1.02), (-1.35, -2.97, 0.03), 0xb6c2ce, bevel=0.03)
     for i in range(24):  # firewood
         m.tube('boards@near', [(2.0 + (i % 8) * 0.22, -3.02, 0.12 + (i // 8) * 0.21), (2.0 + (i % 8) * 0.22, -3.55, 0.12 + (i // 8) * 0.21)], 0.1, shade(rgb(0xc79c6e), rng.uniform(0.7, 1.1)), sides=6)
     return m
@@ -270,33 +270,92 @@ def coach():
 
 
 def postbus():
-    """The yellow alpine post coach of the fifties, parked at the hotel."""
-    m = Model('postbus', seed=2, reach=1.0, crease=42)
-    yellow, ivory, dark = 0xf2b51d, 0xf0e9d2, 0x1c1d1f
-    side = [(-4.4, 0.45), (4.3, 0.45), (4.45, 1.2), (4.35, 2.3), (4.0, 2.85), (3.4, 3.05), (-1.9, 3.05), (-2.3, 2.9), (-2.75, 1.85), (-4.2, 1.7), (-4.5, 1.35)]
+    """A long-bonnet Alpine coach, canvas roof and a cobbled hotel stop."""
+    m = Model('postbus', seed=2, reach=1.0, crease=38)
+    yellow, ivory, dark = 0xffbb1d, 0xf0e9d2, 0x202327
+    chrome, red, glass = 0xbfc4c6, 0x94281c, 0x1d313e
+    # In the coach frame x runs from the radiator to the tail.
     with m.at(0, 0, 0, turn=math.pi / 2):
-        with m.at(0, -1.2, 0):
-            m.extrude('metal', side, 2.4, yellow)
+        def shell(sections, paint):
+            points, faces = [], []
+            for j, (z, nose, rear, w) in enumerate(sections):
+                points.extend((x, y, z) for x, y in ((nose, -w+0.12), (nose+0.14, -w), (rear-0.18, -w), (rear, -w+0.17),
+                                                    (rear, w-0.17), (rear-0.18, w), (nose+0.14, w), (nose, w-0.12)))
+                if j:
+                    for i in range(8):
+                        a, b = 8*(j-1)+i, 8*(j-1)+(i+1) % 8
+                        faces.append((a, b, b+8, a+8))
+            faces.append(tuple(range(len(points) - 8, len(points))))
+            m.mesh('metal', points, faces, paint)
+
+        shell([(0.43, -2.59, 4.3, 1.09), (0.63, -2.68, 4.43, 1.19), (1.55, -2.67, 4.44, 1.19),
+               (2.57, -2.33, 4.36, 1.19), (2.76, -2.2, 4.28, 1.14)], yellow)
+        shell([(2.69, -2.3, 4.3, 1.19), (2.89, -2.09, 4.18, 1.069), (3.03, -1.86, 3.93, 0.83)], ivory)
+        shell([(0.63, -4.45, -2.38, 0.68), (1.46, -4.47, -2.47, 0.71), (1.71, -4.19, -2.36, 0.56),
+               (1.79, -4.11, -2.45, 0.45)], yellow)
+        m.box('metal', (-4.49, -0.46, 0.65), (-4.4, 0.46, 1.51), chrome, bevel=0.052)
+        m.box('metal', (-4.514, -0.402, 0.697), (-4.48, 0.402, 1.46), dark, bevel=0.028)
+        for i in range(-4, 5):
+            m.box('metal@near', (-4.527, i*0.086 - 0.009, 0.71), (-4.51, i*0.086 + 0.009, 1.44), chrome, skip='brl')
+        m.box('metal', (-4.7, -1.2, 0.40), (-4.48, 1.2, 0.55), chrome, bevel=0.026)
+        m.box('metal', (4.39, -1.2, 0.40), (4.56, 1.2, 0.55), chrome)
+        m.box('metal@near', (-4.735, -0.29, 0.39), (-4.69, 0.29, 0.56), dark)
         for s in (-1, 1):
+            # Divided windscreen, top-mounted mirrors, enamel radiator shutters.
+            a, b = sorted((s*0.022, s*1.04))
+            m.poly('metal', [(-2.66, a, 1.80), (-2.66, b, 1.80), (-2.38, b, 2.57), (-2.38, a, 2.57)], glass, flat=True)
+            m.beam('metal@near', (-2.24, s*1.18, 2.48), (-2.57, s*1.45, 2.31), 0.029, 0.029, chrome)
+            m.tube('metal@near', [(-2.59, s*1.45, 2.31), (-2.54, s*1.45, 2.31)], 0.102, dark, sides=8)
+            m.tube('metal', [(-4.54, s*0.89, 1.0), (-4.22, s*0.89, 1.0)], [0.19, 0.14], chrome, sides=12)
+            m.tube('metal', [(-4.56, s*0.89, 1.0), (-4.54, s*0.89, 1.0)], 0.151, 0xf6ecc8, sides=12)
+            m.tube('metal', [(4.42, s*0.85, 0.77), (4.5, s*0.85, 0.77)], 0.089, red, sides=8)
+            m.box('metal', (4.42, a, 1.61), (4.45, b, 2.47), glass, skip='fldtr')
+            for i in range(10):
+                x = -3.88 + i*0.105
+                m.beam('metal@near', (x, s*0.715, 1.14), (x+0.062, s*0.715, 1.418), 0.018, 0.026, dark)
             y = s * 1.2
-            for i in range(6):
-                a = -1.75 + i * 0.98
-                quad = [(a, y + s * 0.012, 1.75), (a + 0.86, y + s * 0.012, 1.75), (a + 0.86, y + s * 0.012, 2.55), (a, y + s * 0.012, 2.55)]
-                m.poly('metal', quad if s < 0 else quad[::-1], 0x1c2a33, flat=True)
-            m.box('metal', (-4.35, min(y, y + s * 0.03), 1.18), (4.4, max(y, y + s * 0.03), 1.27), ivory)
-            m.box('metal', (-1.9, min(y, y + s * 0.02), 2.72), (3.9, max(y, y + s * 0.02), 3.0), ivory)
-            for x in (-3.1, 2.7):
-                a, b = sorted((y - s * 0.34, y + s * 0.07))
+            for i in range(7):
+                x = -2.08 + i * 0.89
+                for w, v, color in [(0.822, 0.0, chrome), (0.765, 0.012, glass)]:
+                    a, b = x + 0.42 - w/2, x + 0.42 + w/2
+                    low, high = 1.645 + v*2, 2.56 - v*2
+                    m.poly('metal', [(a, y+s*v, low), (b, y+s*v, low), (b, y+s*v, high), (a, y+s*v, high)], color, flat=True)
+                m.beam('metal@near', (x, y+s*0.02, 2.34), (x+0.84, y+s*0.02, 2.34), 0.018, 0.018, chrome)
+            for z, w, color in ((1.45, 0.094, red), (1.54, 0.039, ivory), (0.6, 0.056, dark)):
+                m.beam('metal', (-2.51, y, z), (4.27, y, z), 0.036, w, color)
+            for x in (-2.117, -1.213):
+                m.beam('metal@near', (x, y+s*0.021, 0.56), (x, y+s*0.021, 2.59), 0.014, 0.028, dark)
+            m.beam('metal', (-2.62, y, 0.39), (-1.10, y, 0.39), 0.36, 0.09, chrome)
+            for x in (-3.38, 2.73):
+                a, b = sorted((y - s*0.64, y+s*0.11))
                 with m.at(x, a, 0):
-                    m.extrude('metal', [(-0.72, 0.42), (-0.6, 0.42), (-0.42, 0.84), (0, 1.0), (0.42, 0.84), (0.6, 0.42), (0.72, 0.42), (0.52, 0.95), (0, 1.13), (-0.52, 0.95)], b - a, shade(rgb(yellow), 0.88))
-                m.tube('metal', [(x, y - s * 0.28, 0.47), (x, y + s * 0.03, 0.47)], 0.47, dark, sides=18)
-                m.tube('metal', [(x, y, 0.47), (x, y + s * 0.05, 0.47)], 0.24, ivory, sides=12)
-        m.poly('metal', [(-2.77, 1.08, 1.93), (-2.77, -1.08, 1.93), (-2.39, -1.04, 2.82), (-2.39, 1.04, 2.82)], 0x1c2a33, flat=True)
-        m.box('metal', (-4.56, -0.45, 0.7), (-4.4, 0.45, 1.45), 0xb9bcc0, bevel=0.02)
-        m.box('metal', (-4.7, -1.2, 0.42), (-4.4, 1.2, 0.58), 0xb9bcc0)
-        for y in (-0.85, 0.85):
-            m.tube('metal', [(-4.6, y, 1.1), (-4.42, y, 1.1)], 0.15, 0xf4f0dc, sides=12)
-        m.box('metal', (-1.2, -1.0, 3.05), (3.2, 1.0, 3.12), ivory)
+                    arch = [(math.cos(i*math.pi/10)*r, 0.47+math.sin(i*math.pi/10)*r) for r, steps in ((0.71, range(11)), (0.58, range(10,-1,-1))) for i in steps]
+                    m.extrude('metal', arch, b - a, 0x292a28)
+                m.tube('metal', [(x, y-s*0.29, 0.47), (x, y+s*0.045, 0.47)], 0.47, dark, sides=18)
+                m.tube('metal', [(x, y+s*0.045, 0.47), (x, y+s*0.069, 0.47)], 0.267, ivory, sides=14)
+                m.tube('metal', [(x, y+s*0.069, 0.47), (x, y+s*0.099, 0.47)], [0.186, 0.121], chrome, sides=12)
+        # Pleats in the pale canvas, and the rear luggage rack.
+        m.box('paintedWood', (-1.77, -0.77, 3.025), (2.31, 0.77, 3.079), 0xaba78a)
+        for i in range(8):
+            x = -1.61 + i*0.53
+            m.beam('metal@near', (x, -0.78, 3.08), (x, 0.78, 3.08), 0.05, 0.03, 0xbcb798)
+        for s in (-1, 1):
+            m.tube('metal', [(2.46, s*0.76, 3.01), (2.46, s*0.76, 3.33), (3.85, s*0.76, 3.33), (3.85, s*0.76, 3.01)], 0.025, chrome, sides=6)
+        for x in (2.61, 2.87, 3.13, 3.39, 3.65):
+            m.beam('metal', (x, -0.8, 3.09), (x, 0.8, 3.09), 0.071, 0.066, chrome)
+        m.box('paintedWood', (2.55, -0.52, 3.119), (3.49, 0.38, 3.54), 0x654332, bevel=0.041)
+        for x in (2.68, 3.36):
+            m.box('paintedWood', (x-0.026,-0.526,3.126), (x+0.026,0.386,3.55), 0xbc9965)
+    # The hotel forecourt has its own level apron, set into the bank.
+    m.box('paving', (-2.98, -6.9, -0.66), (3.01, 7.16, -0.022), 0xb6aba0, skip='d')
+    for s in (-1, 1):
+        m.box('stone', (-2.94, s*7.0 - 0.11, -0.4), (2.92, s*7.0 + 0.11, 0.05), 0xbfb8ad)
+    m.box('stone', (-3.04, -7.16, -0.45), (-2.72, 7.16, 0.018), 0xc4bfb4, skip='d')
+    m.tube('metal', [(-2.13, 5.68, -0.07), (-2.13, 5.68, 3.0)], 0.041, 0x434846, sides=8)
+    m.box('metal', (-2.52, 5.61, 2.44), (-1.74, 5.75, 2.93), yellow, bevel=0.035)
+    m.box('metal', (-2.31, 5.62, 1.15), (-1.95, 5.742, 1.69), ivory)
+    for z in (2.65, 2.76):
+        m.box('metal@near', (-2.41, 5.597, z), (-1.85, 5.611, z+0.024), dark)
     return m
 
 
@@ -329,4 +388,204 @@ def signpost():
     return m
 
 
-MODELS = [belvedere, grand, chapel, hut, track, loco, coach, postbus, bollard, snow_pole, signpost]
+def station():
+    """The stone station at Gletsch, with a flat-roofed goods office and clock."""
+    m = Model('station', seed=22, reach=2.2)
+    m.cuts = [('z', [-1, 0.6, 2, 4.1, 6.1]), ('x', [-4, 0, 4])]
+    light, trim, dark = 0xfff8eb, 0xe9e0ca, 0x393e3e
+    hatch = lambda u, z: pane(u, z, 1.04, 1.48, shutter=0x9d3e31, slats=False)
+    for s in (-1, 1):
+        windows = [hatch(u, 4.3) for u in (1.7, 5.2, 8.8, 12.3)]
+        windows += [hatch(1.7, 0.88), hatch(12.3, 0.88),
+                    door(5.2, 0, 1.35, 2.45, color=GREEN, glass=1.1), door(8.8, 0, 1.35, 2.45, color=GREEN, glass=1.1)]
+        m.wall('rubble', (s * 7, s * 3.45), (-s * 7, s * 3.45), -4.7, 6.5, 0xdad6cd, windows, reveal=0.25)
+        m.wall('rubble', (s * 7, -s * 3.45), (s * 7, s * 3.45), -4.7, 6.5, 0xdad6cd,
+               [hatch(u, z) for u in (1.82, 5.08) for z in (0.88, 4.3)], gable=[(3.45, 8.95)])
+    m.box('stone', (-7.09, -3.51, 2.77), (7.09, 3.51, 2.96), trim)
+    m.gable_roof('slate', -7, 7, -3.45, 3.45, 6.5, 2.45, ROOF, eave=0.78, verge=0.55, thick=0.16, ridge=0.11)
+    chimney(m, -4.4, 0.4, 8.1, 2.1, w=0.95, key='rubble', color=0xdad6cd)
+    # Platform canopy and triangular brackets.
+    m.shed_roof('slate', -6.86, 6.86, -4.79, -3.33, 2.86, 3.16, ROOF, eave=0.08, verge=0.08)
+    for x in (-5.85, -3.2, -0.02, 3.2, 5.85):
+        m.beam('paintedWood', (x, -4.63, 2.85), (x, -3.4, 2.85), 0.12, 0.13, GREEN)
+        m.beam('paintedWood', (x, -4.48, 2.84), (x, -3.4, 2.12), 0.11, 0.1, GREEN)
+    m.box('rubble', (6.98, -3.15, -4.7), (11.4, 3.14, 3.38), 0xc3bfb7)
+    m.box('metal', (6.98, -3.37, 3.35), (11.64, 3.36, 3.48), 0x687579)
+    m.box('boards', (7.72, -3.19, -0.28), (10.7, -3.1, 2.6), LARCH)
+    m.box('stone', (-6.35, -4.25, -0.34), (6.35, -3.3, 0.06), 0xb9b4a9)
+    # Reuse the blue place-name panel on both the gable and platform side.
+    for x, y, turn in ((-7.03, 0, -math.pi / 2), (0, -3.48, 0), (0, 3.48, math.pi)):
+        with m.at(x, y, 3.14, turn=turn):
+            m.mesh('signage', [(-1.73, 0, 0), (1.73, 0, 0), (1.73, 0, 0.86), (-1.73, 0, 0.86)], [(0, 1, 2, 3)], 0xffffff,
+                   uvs=[(0.002, 0.751), (0.498, 0.751), (0.498, 0.811), (0.002, 0.811)], flat=True)
+    with m.at(-7.03, 0, 6.8, turn=-math.pi / 2):
+        m.tube('metal', [(0, 0, 0), (0, -0.13, 0)], 0.67, dark, sides=18)
+        m.tube('lime', [(0, -0.132, 0), (0, -0.143, 0)], 0.598, light, sides=18)
+        for i in range(12):
+            with m.at(roll=i * math.pi / 6):
+                m.box('metal@near', (-0.025, -0.153, 0.43), (0.025, -0.14, 0.56), dark, skip='lrtbd')
+        for length, turn in ((0.47, 1.05), (0.34, -1.02)):
+            with m.at(roll=turn):
+                m.box('metal', (-0.039, -0.18, -0.08), (0.039, -0.16, length), dark)
+    return m
+
+
+def inn():
+    """Pass inn with a cross-gabled older wing and five-bay 1903 extension.
+    Beyond the finish the window recesses need only their outline and shutters."""
+    m = Model('passInn', seed=33, reach=2.5)
+    pale, graphite, soffit = 0xe3dbc6, 0x6a747d, 0x624837
+    m.cuts = [('z', [0.8, 2.7, 5.8, 9.0, 12.0])]
+
+    def row(centre, bottom, cols, spacing, turn=0):
+        with m.at(*centre, bottom, turn=turn):
+            for i in range(cols):
+                x = (i - (cols - 1) / 2) * spacing
+                m.box('paintedWood@far', (x - 1.02, -0.06, 0), (x + 1.02, 0, 1.56), GREEN, skip='lrtbd')
+                m.box('panes@far', (x - 0.5, -0.09, 0), (x + 0.5, -0.07, 1.56), 0x9cabb7, skip='lrtbd')
+                m.box('lime@far', (x - 0.03, -0.115, 0), (x + 0.03, -0.1, 1.56), 0xf2eee6, skip='lrtbd')
+                m.box('stone@far', (x - 0.57, -0.16, -0.10), (x + 0.57, 0, 0.01), 0xc2bdb4, skip='lrb')
+
+    m.box('lime@far', (-15, -5, -4.2), (1.8, 5, 6.6), pale)
+    m.gable_roof('slate@far', -15, 1.8, -5, 5, 6.6, 3.65, 0x898f97, eave=0.46, verge=0.5, thick=0.21, under=soffit)
+    for x in (-15, 1.8):
+        m.poly('lime@far', [(x, -5, 6.58), (x, 5, 6.58), (x, 0, 10.25)], pale)
+    for z in (0.91, 4.1):
+        row((-6.6, -5.02), z, 6, 2.7)
+        row((-15.02, 0), z, 3, 2.9, -math.pi / 2)
+        row((-6.6, 5.02), z, 6, 2.7, math.pi)
+    # Central projecting gable, entrance and terrace.
+    m.box('lime@far', (-9.1, -6.17, -1), (-4.12, 0, 8.02), pale)
+    m.poly('lime@far', [(-9.1, -6.17, 8), (-4.12, -6.17, 8), (-6.61, -6.17, 10.65)], pale)
+    with m.at(-6.61, -3.1, 0, turn=math.pi / 2):
+        m.gable_roof('slate@far', -3.1, 3.1, -2.5, 2.5, 8.02, 2.63, 0x8e9399, eave=0.25, verge=0.4, thick=0.16, under=soffit)
+    row((-6.61, -6.2), 4.1, 2, 2.28)
+    row((-6.61, -6.2), 7.1, 1, 2)
+    m.box('paintedWood@far', (-7.46, -6.24, -0.3), (-5.74, -6.16, 2.75), 0x653a2e)
+    m.box('rubble@far', (-14.6, -8.04, -4), (13.7, -4.9, 0.08), GRANITE)
+    m.box('lime@far', (1.8, -5.8, -4.2), (15.8, 8.2, 12.8), 0xeee8da)
+    m.hip_roof('slate@far', 1.8, 15.8, -5.8, 8.2, 12.8, 1.64, graphite, eave=0.56, thick=0.26)
+    for floor in range(4):
+        z = 0.96 + 3.11 * floor
+        row((8.8, -5.83), z, 5, 2.72)
+        row((15.83, 1.2), z, 5, 2.72, math.pi / 2)
+        row((8.8, 8.23), z, 5, 2.72, math.pi)
+        if floor > 1:
+            row((1.77, 1.2), z, 5, 2.72, -math.pi / 2)
+    for x, y, h in ((-11.2, 0, 9.5), (5.9, 0.5, 13.7), (11.9, 0.5, 13.7)):
+        chimney(m, x, y, h, 2.3, w=0.85, d=0.95, key='lime@far', color=pale)
+    return m
+
+
+def crossing():
+    """Swiss St Andrew's cross, paired signal hoods and a raised half barrier."""
+    m = Model('crossing', seed=32, ao=0.65, reach=0.7)
+    red, white, iron, black = 0xe23329, 0xfff9ec, 0x8e9599, 0x232829
+    m.tube('metal', [(0, 0, -0.5), (0, 0, 3.28)], 0.058, iron, sides=8)
+    for i, slope in enumerate((-0.41, 0.41)):
+        with m.at(0, -0.08 - i * 0.045, 3.1, roll=slope):
+            m.box('metal', (-0.94, -0.025, -0.095), (0.94, 0.015, 0.095), red)
+            m.poly('metal', [(-0.88, -0.028, -0.055), (0.88, -0.028, -0.055), (0.88, -0.028, 0.055), (-0.88, -0.028, 0.055)], white)
+    for x in (-0.19, 0.19):
+        with m.at(x, -0.12, 2.3):
+            m.tube('metal', [(0, 0.12, 0), (0, -0.1, 0)], 0.19, black, sides=12)
+            m.tube('metal', [(0, -0.11, 0), (0, -0.094, 0)], 0.135, 0x732723, sides=12)
+            with m.at(0, -0.095, 0, tilt=math.pi / 2):
+                m.lathe('metal', [(0.157, 0), (0.156, 0.145)], black, sides=8, arc=math.pi)
+    # Counterweight and lifting pivot sit clear of the train as well as the road.
+    m.box('metal', (0.14, 0.48, -0.4), (0.63, 0.92, 0.15), 0x656562)
+    m.box('metal', (0.2, 0.56, 0.12), (0.55, 0.84, 1.24), iron, bevel=0.035)
+    m.tube('metal', [(0.39, 0.33, 1.07), (0.39, 0.94, 1.07)], 0.115, black, sides=12)
+    with m.at(0.39, 0.46, 1.07, roll=-0.13):
+        m.box('metal', (-0.12, -0.08, -0.72), (0.12, 0.08, 0.05), black)
+        for i in range(10):
+            m.box('metal', (-0.075, -0.052, i * 0.42), (0.075, 0.052, (i + 1) * 0.42), white if i % 2 else red, skip='d' if i == 9 else 'td')
+    return m
+
+
+def grotto():
+    """Timber ticket kiosk on the glacier path, with a glass display front."""
+    m = Model('grotto', seed=396, reach=1.9)
+    timber, blue = 0x916948, 0x236277
+    m.box('rubble', (-5.08, -3.1, -3.8), (5.08, 3.08, 0.21), GRANITE, skip='d')
+    m.box('paintedWood', (-5, -3, 0.16), (5, 3, 3.26), timber)
+    m.gable_roof('slate', -5, 5, -3, 3, 3.22, 1.59, ROOF, eave=0.64, verge=0.52, thick=0.15, under=0x5d4834)
+    for s in (-1, 1):
+        m.poly('paintedWood', [(5*s, -3, 3.21), (5*s, 3, 3.21), (5*s, 0, 4.81)], timber)
+        with m.at(5.02*s, 0, 0, turn=s*math.pi/2):
+            for i in (-1, 1):
+                m.box('paintedWood', (i*1.15-0.8, -0.07, 0.88), (i*1.15+0.8, 0, 2.44), PALE)
+                m.box('panes', (i*1.15-0.72, -0.089, 0.96), (i*1.15+0.72, -0.07, 2.36), 0x8e9da8, skip='lrbtd')
+        for i in range(3):
+            x = s*(1.55+i*1.24)
+            m.box('paintedWood', (x-0.62, -3.10, 0.71), (x+0.62, -3.01, 2.25), PALE)
+            m.box('panes', (x-0.57, -3.121, 0.76), (x+0.57, -3.09, 2.2), 0x99a7ae, skip='lrbtd')
+            if i != 1:
+                m.box('paintedWood', (x-0.48, -3.159, 0.76), (x+0.48, -3.12, 1.10), blue)
+                for k, colour in enumerate((0xe2d6be, 0x6a949a, 0xf0c678)):
+                    m.box('lime@near', (x-0.43+k*0.3, -3.177, 0.811), (x-0.17+k*0.3, -3.16, 1.05), colour)
+        m.box('paintedWood', (4.78*s-0.11, -3.68, 0), (4.78*s+0.11, -3.44, 3.04), timber)
+        m.beam('paintedWood', (4.78*s, -3.56, 2.38), (4.31*s, -3.56, 2.85), 0.105, 0.105, timber)
+    m.box('paintedWood', (-0.89, -3.147, 0.05), (0.89, -3.01, 2.31), blue)
+    for x in (-0.414, 0.414):
+        m.box('panes', (x-0.32, -3.166, 0.57), (x+0.32, -3.14, 2.16), 0x627885, skip='lrbtd')
+    m.box('stone', (-5.25, -4.46, -3.2), (5.25, -3.0, 0.12), 0xb9b5b1)
+    m.box('stone', (-1.6, -4.84, -0.5), (1.6, -4.43, -0.036), 0xcac1b2)
+    m.box('paintedWood', (-5.25, -3.72, 2.29), (5.25, -3.36, 3.04), blue)
+    # White stick lettering on the bargeboard. Each character uses a
+    # centreline in half-height units, with broad strokes for legibility.
+    strokes = {
+        'E': [[(1,2),(0,2),(0,0),(1,0)], [(0,1),(0.85,1)]],
+        'I': [[(0.5,2),(0.5,0)]],
+        'S': [[(1,2),(0,2),(0,1),(1,1),(1,0),(0,0)]],
+        'G': [[(1,2),(0,2),(0,0),(1,0),(1,1),(0.57,1)]],
+        'R': [[(0,0),(0,2),(1,2),(1,1),(0.1,1),(1,0)]],
+        'O': [[(0,0),(0,2),(1,2),(1,0),(0,0)]],
+        'T': [[(0,2),(1,2)],[(0.5,2),(0.5,0)]],
+    }
+    for i, letter in enumerate('EISGROTTE'):
+        for stroke in strokes[letter]:
+            for a,b in zip(stroke,stroke[1:]):
+                def ends(p, sign):
+                    x = (i-4)*0.51+(p[0]-0.5)*0.293
+                    z = 2.439+p[1]*0.22
+                    return (x+sign*0.022*(b[1]-a[1]), -3.745, z-sign*0.033*(b[0]-a[0]))
+                m.poly('lime', [ends(a,-1), ends(a,1), ends(b,1), ends(b,-1)], PALE)
+    return m
+
+
+def seat():
+    """Slatted station bench on a cast iron frame."""
+    m = Model('seat', seed=479)
+    for s in (-0.74, 0.74):
+        m.beam('metal', (s, -0.23, -0.04), (s, -0.22, 0.41), 0.056, 0.066, GREEN)
+        m.beam('metal', (s, 0.19, -0.04), (s, 0.32, 0.96), 0.056, 0.066, GREEN)
+        m.beam('metal', (s, -0.23, 0.40), (s, 0.25, 0.40), 0.056, 0.066, GREEN)
+    for i in range(4):
+        y = -0.28 + i * 0.13
+        m.box('paintedWood', (-0.93, y, 0.411), (0.93, y+0.11, 0.46), 0x997253)
+    for z in (0.613, 0.77):
+        m.box('paintedWood', (-0.93, 0.225, z), (0.93, 0.27, z+0.14), 0x997253)
+    return m
+
+
+def geraniums():
+    """Trough of trailing pelargoniums against a window sill."""
+    m = Model('geraniums', seed=3661, ground=False, ao=0.42)
+    m.box('paintedWood', (-0.58, -0.17, 0), (0.58, 0.17, 0.23), 0x735137)
+    for x in (-0.46, 0.46):
+        m.box('metal', (x-0.034, -0.177, -0.01), (x+0.034, 0.19, 0.19), 0x3e4543)
+    for i in range(55):
+        x, y = m.random.uniform(-0.56, 0.56), m.random.uniform(-0.25, 0.16)
+        h = 0.06 + 0.24*(y+0.25) + m.random.uniform(-0.03,0.07)
+        z = 0.154 + h
+        bloom = i < 21
+        r = 0.076 if bloom else 0.126
+        tone = m.random.choice((0xae2525, 0xd52f28, 0xea4731, 0xffdbc3) if bloom else (0x4c772e, 0x648033, 0x37603b))
+        p = [(x+math.sin(j*math.pi/2)*r, y+math.cos(j*math.pi/2)*r, z) for j in range(4)]
+        p.append((x, y-r*0.46, z+r))
+        m.mesh('paintedWood', p, [(j,4,(j+1)%4) for j in range(4)], tone)
+    return m
+
+
+MODELS = [grotto, seat, geraniums, station, inn, crossing, belvedere, grand, chapel, hut, track, loco, coach, postbus, bollard, snow_pole, signpost]

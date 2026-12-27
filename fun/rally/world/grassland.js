@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { groundWear, hash, noise, smooth, swardHeight } from './geology/surface.js';
+import { fieldEdge, tramlines } from './geology/fields.js';
 import { meadowAlbedo, meadowMoisture, woodrush } from './meadow.js';
 import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
 import { layFarmDrives } from './architecture/driveways.js';
@@ -28,7 +29,7 @@ const tuftTiers = [
 ];
 // Single modelled blades, only where one is wider than a pixel.
 const density = 52;
-const stride = 18;
+const stride = 21;
 const farChunkWidth = 72;
 const farFieldWidth = 188;
 const farTuftRange = 400;
@@ -157,6 +158,7 @@ const grassVertex = `
   attribute vec3 bladeRoot;
   attribute vec4 fieldCell, fieldBed, fieldGrowth, fieldColor;
   attribute vec2 fieldRotation;
+  attribute vec3 fieldTracks;
   uniform float grassTime;
   uniform vec4 plantRange;
   uniform vec2 grassRange;
@@ -217,13 +219,44 @@ const grassVertex = `
       + vec3(1.06, 1.02, .70) * rim * (.45 + .55 * max(-incidence, .2)));
   }
   void main() {
-    // Translate the distribution on a torus independently in each square.
-    vec2 uv2 = fract(bladeRoot.xy + SEED);
+    // Translate each square, mirror the distribution and jitter its roots.
+    // The rank of a card is fixed across all density tiers. Jitter must
+    // follow that rank so the grass stays rooted when the frame rate changes.
+    vec2 seed = fract(SEED);
+    vec2 uv2 = fract(bladeRoot.xy + seed);
+    #ifdef TUFTS
+      // Flip the prototype independently of the translation. Reflecting
+      // the translated points with the same seed folds occupied parts
+      // of every square back on themselves and leaves diagonal gaps.
+      vec2 jitter = fract(seed.yx*vec2(23.41,51.13)+bladeRoot.z*vec2(91.07,67.43));
+      vec2 root = mix(bladeRoot.xy,1.-bladeRoot.xy,step(vec2(.5),fract(seed.yx*vec2(13.,29.))));
+      if (fract(seed.x*37.+seed.y*3.)>.5) root=root.yx;
+      uv2 = fract(root+seed+(jitter-.5)*mix(.19,.28,step(3.,fieldCell.z)));
+    #endif
     vec2 base = fieldCell.xy + uv2 * fieldCell.z;
     float h = max(0., interpolateTriangle(fieldGrowth, uv2));
     vec2 worldBase = base + modelMatrix[3].xz;
     float distanceToEye = length(worldBase - cameraPosition.xz);
     GROWTH
+    float lodged = 0., straw = 0.;
+    if (fieldTracks.z>0.) {
+      vec2 plot=vec2(dot(worldBase,fieldTracks.xy),dot(worldBase,vec2(fieldTracks.y,-fieldTracks.x)));
+      float away=abs(fract(plot.x+fieldTracks.z+.5)-.5);
+      float track=abs(away-.94*length(fieldTracks.xy));
+      // Patches of heavy grain bend and lie together over several
+      // adjoining squares. Both the tufts and the blades follow the plot.
+      float weight=snowNoise(plot*vec2(4.3,1.93)+.77*fieldTracks.z);
+      straw=snowNoise(plot*vec2(12.,6.1)+weight*.47)-.5;
+      lodged=smoothstep(.49,.89,weight+.33*straw);
+      h*=(.28+.72*smoothstep(.004,.012,track))*(1.-.41*lodged+.39*straw);
+    }
+    #ifdef TUFTS
+      h*=.86+.27*jitter.x;
+    #endif
+    vec2 slope = (uv2.x > uv2.y ? vec2(fieldBed.y - fieldBed.x, fieldBed.w - fieldBed.y) : vec2(fieldBed.w - fieldBed.z, fieldBed.z - fieldBed.x)) / fieldCell.z;
+    // Turf thins towards a rock face. On a bank the width of a spray is
+    // measured along the ground, otherwise a short tuft stretches uphill.
+    h*=1.-smoothstep(.48,2.15,dot(slope,slope));
     float crushed = trampled(worldBase);
     // Only the taller stems reach out of the snow.
     h = max(0., h - .15 * uSnow) * (1. - .86 * crushed);
@@ -232,11 +265,11 @@ const grassVertex = `
       return;
     }
     float y = interpolateTriangle(fieldBed, uv2);
-    vec2 slope = (uv2.x > uv2.y ? vec2(fieldBed.y - fieldBed.x, fieldBed.w - fieldBed.y) : vec2(fieldBed.w - fieldBed.z, fieldBed.z - fieldBed.x)) / fieldCell.z;
     vec3 groundNormal = normalize(vec3(-slope.x, 1., -slope.y));
     mat2 turn = mat2(fieldRotation, vec2(-fieldRotation.y, fieldRotation.x));
     float gust = gustOver(worldBase), rise = position.y;
     vec2 shift = (vec2(.1, .04) * gust + vec2(.040, .012)) * h * rise * rise;
+    shift += vec2(.37,.21) * (h*rise*lodged);
     float drop = 0.;
     vec2 fromCar = worldBase - uCarWake.xz;
     float carDist = length(fromCar);
@@ -251,6 +284,7 @@ const grassVertex = `
 
     vec3 albedo = color * fieldColor.rgb * (1. + mix(.06, .24, smoothstep(.12, .5, h)) * clamp(gust, -1., 1.2) * rise) * (1. - .55 * crushed);
     // Little light reaches the feet of a deep sward.
+    albedo *= 1. - vec3(.12,.21,.31)*lodged + vec3(.37,.23,.09)*straw;
     albedo *= 1. - (1. - rise) * .62 * smoothstep(.06, .5, h);
     albedo = mix(albedo, vec3(dot(albedo, vec3(.3, .6, .1))), .3 * uWet) * (1. - .34 * uWet);
     if (uSnow > 0.) {
@@ -269,7 +303,18 @@ const grassVertex = `
       // The other lights only cast shadows.
       for (int i = 0; i < NUM_DIR_LIGHTS; i++) sun += directionalLights[i].color;
       sun *= cloudSun(worldBase);
-      if (dot(sun, sun) > 0.) sun *= sunAt(vec3(world.x, world.y + .05, world.z)) * throughLeaf(n, uSunDir, toEye);
+      if (dot(sun, sun) > 0.) {
+        vec3 leaf = throughLeaf(n, uSunDir, toEye);
+        #ifdef TUFTS
+          // At reduced density isolated clumps against the sun used to
+          // light up like a field of separate discs. Match the light
+          // falling on the sward as its coverage moves to the ground.
+          float sparse = 1. - smoothstep(56., 116., grassRange.x);
+          vec3 turfLight = vec3(max(.0, dot(groundNormal, uSunDir)));
+          leaf = mix(leaf, turfLight, sparse * (.38 + .29 * turf));
+        #endif
+        sun *= sunAt(vec3(world.x, world.y + .05, world.z)) * leaf;
+      }
     #endif
     vec4 mvPosition = viewMatrix * vec4(world, 1.);
     vec3 lampFrom, lamp = lampLight(mvPosition.xyz, lampFrom);
@@ -293,7 +338,7 @@ const growth = {
       - .15 * smoothstep(30., 55., distanceToEye) - .08 * smoothstep(55., 90., distanceToEye);
     ${rich}
     keep *= density;
-    float turf = normal.z, wider = 1. + 1.2 * smoothstep(8., 70., distanceToEye) + .55 * (1. - density);
+    float turf = normal.z, wider = 1. + 1.2 * smoothstep(8., 70., distanceToEye) + .23 * (1. - density);
     h = ${poor} * mix(max(h * 1.12, .1), (.09 + .07 * fract(bladeRoot.z * 37.7)) * (.5 + .5 * wider), turf) * (1. - smoothstep(keep - .05, keep, bladeRoot.z)) * (1. - smoothstep(.76, 1., distanceToEye / grassRange.x));`,
   far: `
     // Fade in where the near tufts thin out, and all over the open hillsides.
@@ -318,15 +363,25 @@ const shape = {
     vec2 side = turn * normal.xy, eye = normalize(cameraPosition.xz - worldBase + vec2(1e-4));
     vec2 wide = vec2(-eye.y, eye.x);
     side = normalize(side + wide * (dot(side, wide) < 0. ? -.9 : .9));
-    float width = WIDTH;
-    vec2 across = side * position.x * width;
+    float width = (WIDTH)*(.75+.5*jitter.y);
+    // On sloping ground a wide, tilted rectangle reads as a single
+    // diagonal stripe. Let clumps spread along the contour. Limit the
+    // rise between their feet so individual stems still grow upright.
+    float steep = dot(slope,slope);
+    float bend = smoothstep(.032, .48, steep) * (.54 + .34*jitter.y);
+    side = normalize(side - slope * (dot(slope,side) * bend / max(steep,.001)));
+    float incline = dot(slope, side);
+    float spread = min(width * inversesqrt(1. + incline * incline),
+                       h * (.35 + .29 * jitter.x) / max(.05, abs(incline)));
+    vec2 across = side * position.x * spread;
     y += dot(slope, across);
     vec2 back = vec2(-side.y, side.x);
-    shift += across + back * position.z * h * rise * .9;
+    shift += across + back * position.z * h * rise * (.9 - .48 * bend);
     // Seen from above it leans back, so that its picture stays in view.
     shift -= eye * h * rise * clamp((cameraPosition.y - y) / max(distanceToEye, .5), 0., 1.) * mix(.45, 1.1, turf);
     n = normalize(groundNormal * 1.3 + vec3(across.x / width * 1.5 + eye.x * .45 - gust * .1, .1, across.y / width * 1.5 + eye.y * .45));
-    vMapUv = uv;`,
+    // Select another spray from the same row of the atlas in each patch.
+    vMapUv = vec2(fract(uv.x+.25*floor(seed.x*4.)), uv.y);`,
 };
 
 const grassFragment = `
@@ -379,7 +434,7 @@ function grassMaterial(ctx, kind) {
     vertexShader: grassVertex
       .replace('TRAMPLE', ctx.trample.glsl)
       // Neighbouring squares take their seed from the table. The far ones keep it for the hillsides.
-      .replace('SEED', kind === 'far' ? 'vec2(fieldCell.w, fract(fieldCell.w * 17.31))' : 'vec2(fieldCell.w, fieldColor.w)')
+      .replace('SEED', kind === 'far' ? 'vec2(fieldCell.w, fract(fract(fieldCell.w) * 17.31))' : 'vec2(fieldCell.w, fieldColor.w)')
       .replace('GROWTH', growth[kind])
       .replace('SNOWFILL', cards ? '1.1' : '1.')
       .replace('SHAPE', shape[cards ? 'tufts' : 'blades'])
@@ -453,7 +508,7 @@ export function* placeGrasslandSteps(ctx) {
     h *= 1 - smooth(0.6, 0.95, groundWear(x, z));
     h *= land.sward;
     if (land.bare) h *= 1 - smooth(0.25, 0.75, land.bare(x, z));
-    const crop = land.crop(x, z, rim, wooded);
+    const crop = fieldEdge(land.crop(x, z, rim, wooded), x, z);
     if (crop.weight > 0) {
       const grown = swardHeight[crop.kind] ?? 0, stand = grown + 0.14 * patch * Math.min(1, grown / 0.5);
       h = THREE.MathUtils.lerp(h, stand, crop.weight);
@@ -476,6 +531,7 @@ export function* placeGrasslandSteps(ctx) {
     ])
       g.setAttribute(attr, new THREE.InterleavedBufferAttribute(data, 4, offset));
     g.setAttribute('fieldRotation', new THREE.InterleavedBufferAttribute(data, 2, 16));
+    g.setAttribute('fieldTracks', new THREE.InterleavedBufferAttribute(data, 3, 18));
     return g;
   }
 
@@ -545,6 +601,7 @@ export function* placeGrasslandSteps(ctx) {
       if (Math.max(a.h, b.h, c.h, d.h) <= 0.018) return;
       const shade = (a.shade + b.shade + c.shade + d.shade) * 0.25;
       land.crop(x + span * 0.5, z + span * 0.5, (a.margin + d.margin) / 2, (a.wooded + d.wooded) / 2, crop);
+      fieldEdge(crop, x + span * .5, z + span * .5);
       meadowAlbedo(x + span * 0.5, z + span * 0.5, tint, crop, land.meadow)
         .lerp(woodrush, (a.wooded + b.wooded + c.wooded + d.wooded) * 0.21)
         .multiplyScalar(1 - shade * 0.15);
@@ -564,8 +621,9 @@ export function* placeGrasslandSteps(ctx) {
         tint.r,
         tint.g,
         tint.b,
-        hash(x, z, 99),
+        hash(x, z, 99), 0, 0,
       ]);
+      tramlines(crop, groups[span].at(-1));
     }
     for (let x = cx; x < cx + chunkWidth; x += 2)
       for (let z = cz; z < cz + chunkWidth; z += 2) plant(x, z, 2);
@@ -600,6 +658,7 @@ export function* placeGrasslandSteps(ctx) {
         const meanOff = (a.offset + b.offset + c.offset + d.offset) * 0.25;
         const hillFlag = smooth(fieldWidth - 14, fieldWidth - 2, meanOff);
         land.crop(x + 2, z + 2, (a.margin + d.margin) / 2, (a.wooded + d.wooded) / 2, crop);
+        fieldEdge(crop, x + 2, z + 2);
         meadowAlbedo(x + 2, z + 2, tint, crop, land.meadow)
           .lerp(woodrush, (a.wooded + b.wooded + c.wooded + d.wooded) * 0.21)
           .multiplyScalar(1 - shade * 0.15);
@@ -619,8 +678,9 @@ export function* placeGrasslandSteps(ctx) {
           tint.r,
           tint.g,
           tint.b,
-          hillFlag,
+          hillFlag, 0, 0,
         ]);
+        tramlines(crop, rows.at(-1));
       }
     if (!rows.length) return;
     const mesh = makeInstancedGrassMesh(

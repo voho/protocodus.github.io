@@ -128,23 +128,34 @@ def soy():
     return m
 
 
-def sunflower():
-    m = Model('sunflower', seed=1888, ground=False, ao=0, crease=70)
+def sunflower(name='sunflower', seed=1888):
+    m = Model(name, seed=seed, ground=False, ao=0, crease=70)
     rng = m.random
     for k in range(7):
         x = -HALF + 2.4 * (k + 0.5) / 7 + rng.uniform(-0.05, 0.05)
-        y, high = rng.uniform(-0.06, 0.06), rng.uniform(1.45, 1.75)
-        green = rgb(0x7f9450)
-        neck = Vector((x, y, high))
-        # Heads face the morning sun, along +x here; world/rows.js turns the row so that they do.
-        face = Vector((1, rng.gauss(0, 0.18), rng.uniform(-0.25, 0.05))).normalized()
-        solid(m, lambda: m.tube('leaf', [(x, y, -0.1), (x, y, high * 0.7), neck, neck + Vector((0.08, 0, 0.03))], [0.02, 0.016, 0.013, 0.02], green, sides=4, caps=False))
-        turn = rng.random() * 6.28
-        for i in range(8):
-            z = 0.3 + (high - 0.55) * i / 7
-            a = turn + i * 2.4
-            card(m, 'heart', (x, y, z), (math.cos(a), math.sin(a), 0.45), rng.uniform(0.32, 0.42), rng.uniform(0.28, 0.36), rng.uniform(-0.3, 0.3), rng.uniform(0.72, 1.0) * (0.68 + 0.32 * i / 7), bend=0.55)
-        c, r = neck + face * 0.12, rng.uniform(0.17, 0.215)
+        y, high = rng.uniform(-.12, .12), rng.uniform(1.26, 1.81)
+        green = shade(rgb(0x7f9141), rng.uniform(.72, 1.09))
+        lean = Vector((rng.uniform(-.097, .08), rng.uniform(-.16, .16), 0))
+        def stalk(z):
+            return Vector((x, y, z)) + lean * (z / high)
+        # The ripest heads bow under their own weight, while younger
+        # flowers still turn upwards into the morning sun.
+        ripe = rng.random()
+        face = Vector((1, rng.gauss(0, .34), .18 - .97 * ripe ** 1.9)).normalized()
+        neck = stalk(high) + Vector((.054, 0, .026))
+        solid(m, lambda: m.tube('leaf', [stalk(-.115), stalk(high * .78), stalk(high - .08), neck, neck + face * .108],
+                               [.024, .016, .014, .016, .024], green, sides=4, caps=False))
+        turn = rng.random() * math.tau
+        for i in range(10):
+            z = .17 + (high - .35) * i / 9
+            a = turn + i * 2.4 + rng.gauss(0, .18)
+            size = .82 + .28 * math.sin(math.pi * i / 9)
+            root = stalk(z)
+            dry = i < 2 and rng.random() < .33
+            tone = rng.uniform(.69, 1.) * (.65 + .35 * i / 9)
+            card(m, 'heart', root, (math.cos(a), math.sin(a), rng.uniform(.15, .81)), size * rng.uniform(.34, .50),
+                 size * rng.uniform(.30, .39), rng.uniform(-.6, .6), (tone * 1.53, tone * .83, tone * .47) if dry else tone, bend=.61)
+        c, r = neck + face * .112, rng.uniform(.15, .202) * (.90 + .19 * ripe)
         side = face.cross(UP).normalized()
         up = side.cross(face)
         ring = [(0, 0, 0.02)] + [(math.cos(t), math.sin(t), 0) for t in (i / 6 * math.tau for i in range(6))]
@@ -157,4 +168,4 @@ def sunflower():
     return m
 
 
-MODELS = [vine, lavender, maize, soy, sunflower]
+MODELS = [vine, lavender, maize, soy, sunflower, lambda: sunflower('sunflowerB', 3187), lambda: sunflower('sunflowerC', 650)]

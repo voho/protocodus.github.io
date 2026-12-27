@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { STAGES } from '../route.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml',
@@ -291,6 +292,9 @@ async function checkTouchDrive() {
 // The software renderer allows 32 and gets simpler shaders, so pose as a card.
 async function checkTextureUnits(stage) {
   const page = await openPage({ viewport: { width: 480, height: 320 } });
+  page.on('console', entry => {
+    if (entry.text().includes('Rally visibility table does not match')) errors.push(stage + ' needs a new visibility table');
+  });
   await page.addInitScript(() => {
     const { getParameter, linkProgram } = WebGL2RenderingContext.prototype;
     const UNMASKED_RENDERER_WEBGL = 0x9246;
@@ -479,9 +483,9 @@ try {
   console.log('Rally hub, cancelled load, failed-asset retry, keyboard driving and recovery passed.');
   await checkTouchDrive();
   console.log('Rally reverse stage and multi-touch driving passed.');
-  // Between them these stages draw the ice, the lake, the crops and the trees of the south.
-  for (const stage of ['czech', 'furka', 'andalusia', 'provence', 'nevada', 'vietnam']) await checkTextureUnits(stage);
-  console.log('Rally shaders fit the 16 textures of common graphics cards.');
+  // Each region brings its own shader mix and a table keyed to its scenery.
+  for (const { id } of STAGES) await checkTextureUnits(id);
+  console.log('All rally stages fit the 16 textures of common graphics cards.');
   await checkFinishRecords();
   assert.deepEqual(errors, [], 'browser errors or failed local assets');
   console.log('Rally browser checks passed: hub, garage, WebGL, keyboard, touch, pause, recovery, restart and persistent finish records.');

@@ -6,6 +6,74 @@ WHITE, IRON = 0xfffdf6, 0x2a2725
 WOODS = (0x6a452b, 0x4b3324, 0x3f5a49)
 
 
+def spray(m, pos, radius, count, bloom, *, slot='', flowers=0.36):
+    """Folded leaves and the coloured bracts of a little flowering spray."""
+    rng = m.random
+    for i in range(count):
+        a, t = i * 2.4, rng.uniform(-0.67, 1)
+        tip = Vector((math.cos(a), math.sin(a), t)).normalized()
+        across = Vector((-math.sin(a), math.cos(a), 0))
+        centre = Vector(pos) + tip * (radius * rng.uniform(0.42, 0.88))
+        flower = rng.random() < flowers and t > -0.5
+        color = bloom if flower else rng.choice([0x799142, 0x416331, 0x577532])
+        size = min(0.118, radius * 0.49) * rng.uniform(0.8, 1.2)
+        wing = across * size * 0.76 + UP * (0.32 * size)
+        end = centre + tip * size + UP * (0.28 * size)
+        m.mesh('metal@near' + (slot if flower else ''), [centre - tip * size, centre + wing, end, centre - wing],
+               [(0, 1, 2), (0, 2, 3)], shade(rgb(color), rng.uniform(0.81, 1.11)), uvs=[(0, 0)] * 4)
+
+
+def geranium(m, x, y, z, bloom, size=1.0, clay=0xb76140):
+    """A rolled lip of glazed clay around the soil beneath each plant."""
+    with m.at(x, y, z, scale=size):
+        m.lathe('metal@near', [(0, 0), (0.105, 0), (0.148, 0.19), (0.17, 0.19), (0.17, 0.235), (0, 0.224)],
+                [clay, clay, clay, clay, clay, 0x3e3223], sides=8)
+        spray(m, (0, 0, 0.31), 0.21, 22, bloom)
+
+
+def lantern(m, x, y, z):
+    """A wrought iron wall lamp with a square hood and frosted glass."""
+    key = 'metal@near'
+    with m.at(x, y, z):
+        m.box(key, (-0.065, -0.055, -0.06), (0.065, 0, 0.2), IRON)
+        m.tube(key, [(0, 0, 0.15), (0, -0.15, 0.26), (0, -0.37, 0.25), (0, -0.37, 0.15)], 0.022, IRON, sides=5)
+        with m.at(0, -0.37, 0):
+            m.lathe(key, [(0, -0.46), (0.05, -0.36), (0.17, -0.32), (0.17, -0.28)], IRON, sides=4, start=math.pi / 4)
+            m.lathe(key, [(0.23, -0.025), (0.22, 0.012), (0.055, 0.105), (0.028, 0.19), (0, 0.19)], IRON, sides=4, start=math.pi / 4)
+            m.lathe(key, [(0.147, -0.29), (0.19, 0)], 0xe9d9a8, sides=4, start=math.pi / 4)
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    m.tube(key, [(0.104 * sx, 0.104 * sy, -0.3), (0.135 * sx, 0.135 * sy, 0)], 0.017, IRON, sides=4)
+
+
+def creeper(m, x, y, z, reach):
+    """Bougainvillea trained along a balcony, with a few descending shoots."""
+    with m.at(x, y, z):
+        for i, origin in enumerate([0, reach * 0.4, reach * 0.87]):
+            drop = [0.85, 0.48, 1.27][i]
+            branch = [(origin, -0.06, 0), (origin + 0.12, -0.21, -drop * 0.4), (origin - 0.08, -0.19, -drop)]
+            m.tube('metal@near', branch, [0.025, 0.02, 0.008], 0x584529, sides=4)
+            for j in range(5):
+                t = j / 5
+                spray(m, (origin + math.sin(4 * t) * 0.14, -0.19, -drop * t), 0.28 - 0.13 * t, 14, WHITE, slot=':bloom')
+        for i in range(9):
+            spray(m, (reach * i / 8, -0.12, 0.16 + math.sin(i) * 0.11), 0.31, 16, WHITE, slot=':bloom', flowers=0.52)
+
+
+def sunshade(m, x, y, z, width):
+    """A striped canvas awning with a scalloped valance and folding arms."""
+    with m.at(x, y, z):
+        for x0 in (-width * 0.46, width * 0.46):
+            m.tube('metal@near', [(x0, 0, -0.15), (x0, -0.55, -0.46), (x0, -1.02, -0.4)], 0.019, IRON, sides=5)
+        strips = 11
+        for i in range(strips):
+            a = width * (i / strips - 0.5)
+            b = a + width / strips
+            key = 'metal@near:canvas' if i % 2 == 0 else 'metal@near'
+            m.poly(key, [(a, 0, 0), (a, -1.06, -0.4), (b, -1.06, -0.4), (b, 0, 0)], WHITE)
+            m.poly(key, [(a, -1.06, -0.4), (a, -1.06, -0.52), ((a + b) / 2, -1.06, -0.57), (b, -1.06, -0.52), (b, -1.06, -0.4)], WHITE)
+
+
 def casa(name, seed, w, floors, roof='gable', balconies=(), wood=0, plinth=0xe5dccb, arch=False, extra=None):
     """A white house. Balconies are (floor, bay) pairs."""
     m = Model(name, seed=seed, reach=1.8)
@@ -43,12 +111,27 @@ def casa(name, seed, w, floors, roof='gable', balconies=(), wood=0, plinth=0xe5d
         x = -w / 2 + bays[i]
         balcony(m, x, 2.9 * f + 0.12, 1.75, IRON, 0.6, -d / 2)
         for k in range(3):
-            pot(m, x - 0.6 + k * 0.6, -d / 2 - 0.52, 2.9 * f + 0.12, bloom=(0xc4202c, 0xd84a78, 0xe8e2dc)[k], size=0.9)
+            geranium(m, x - 0.6 + k * 0.6, -d / 2 - 0.52, 2.9 * f + 0.12, bloom=(0xc4202c, 0xd84a78, 0xe8e2dc)[k], size=0.9)
     for i, u in enumerate(bays[1:], 1):  # window grilles on the street
         grille(m, -w / 2 + u, 0.95, 1.05, 1.35, IRON, -d / 2)
         if (i + seed) % 2:
-            pot(m, -w / 2 + u + 0.85, -d / 2 - 0.12, 1.5, bloom=0xc4202c, clay=0x3f63a8, size=0.8)
-            pot(m, -w / 2 + u + 0.85, -d / 2 - 0.12, 2.05, bloom=0xd84a78, clay=0x3f63a8, size=0.8)
+            geranium(m, -w / 2 + u + 0.85, -d / 2 - 0.12, 1.5, bloom=0xc4202c, clay=0x3f63a8, size=0.8)
+            geranium(m, -w / 2 + u + 0.85, -d / 2 - 0.12, 2.05, bloom=0xd84a78, clay=0x3f63a8, size=0.8)
+    if name in ('casaA', 'casaC', 'casaE'):
+        lantern(m, -w / 2 + bays[0] + 1.04, -d / 2, 2.33)
+    if name == 'casaB':
+        creeper(m, -0.85, -d / 2 - 0.53, 3.55, 1.76)
+    if name == 'casaD':
+        with m.at(-w / 2 + 0.44, -d / 2 - 0.074, 0):
+            m.tube('metal@near', [(0, 0, -0.38), (0.06, 0, 1.04), (-0.10, 0, 2.48),
+                                  (0, 0, 3.0), (1.52, 0, 3.06), (2.5, 0, 3.1)],
+                   [0.048, 0.042, 0.038, 0.035, 0.028, 0.014], 0x533e2a, sides=5)
+        creeper(m, -w / 2 + 0.44, -d / 2, 3.0, 2.52)
+    if name == 'casaE':
+        sunshade(m, -w / 2 + bays[1], -d / 2, 2.77, 2.24)
+    if name in ('casaA', 'casaB', 'casaD'):
+        with m.at(-w / 2 + bays[-1], -d / 2, 3.85):
+            shutters(m, {'w': 0.95, 'h': 1.3}, WHITE)
     chimney(m, w * 0.2, 1.3, top + (0.3 if roof != 'flat' else 0), 1.6, color=WHITE, key='lime:wall')
     if extra:
         extra(m, w, d, top)
@@ -94,6 +177,132 @@ def church():
         m.beam('metal@yard', (0, 0.35, 17.6), (0, 0.35, 19.2), 0.08, 0.08, IRON, up=Vector((0, 1, 0)))
         m.beam('metal@yard', (-0.45, 0.35, 18.7), (0.45, 0.35, 18.7), 0.08, 0.08, IRON)
     m.box('stone:steps', (-3.6, -11.6, -4), (3.6, -9.5, 0.0), 0xe6dccb, skip='d')
+    for side in (-1, 1):
+        lantern(m, 3.42 * side, -9.51, 2.76)
+        geranium(m, 2.82 * side, -10.47, 0, 0xc92244, size=1.88)
+    return m
+
+
+def fountain(m):
+    """Octagonal dressed-stone basin and a tiled middle course, seen over the rail."""
+    key, clay = 'stone@yard', 0xd8c6a9
+    start = math.pi / 8
+    m.lathe(key, [(1.26, -0.02), (1.26, 0.13), (1.12, 0.15), (1.10, 0.54), (1.20, 0.56),
+                  (1.20, 0.68), (0.99, 0.68), (0.99, 0.50)], clay, sides=8, start=start)
+    m.lathe('metal@near', [(1.005, 0.54), (0, 0.54)], 0x528883, sides=8, start=start)
+    for i in range(8):
+        with m.at(turn=i * math.pi / 4):
+            m.box('metal@near', (-0.422, -1.046, 0.19), (0.422, -1.02, 0.50), WHITE)
+            for x in (-0.28, 0, 0.28):
+                m.poly('metal@near', [(x - 0.13, -1.051, 0.34), (x, -1.051, 0.205),
+                                      (x + 0.13, -1.051, 0.34), (x, -1.051, 0.475)], 0x315b77)
+    m.lathe(key, [(0.33, 0.46), (0.3, 0.74), (0.24, 0.77), (0.19, 1.17), (0.31, 1.19),
+                  (0.31, 1.25), (0.48, 1.33), (0.56, 1.46), (0.56, 1.52), (0.49, 1.52),
+                  (0.42, 1.41), (0.13, 1.41), (0.09, 1.81), (0.17, 1.95), (0.08, 2.10), (0, 2.14)], clay)
+    for i in range(4):
+        with m.at(turn=i * math.pi / 2):
+            m.tube('metal@near', [(0, -0.15, 1.07), (0, -0.29, 1.07), (0, -0.33, 1.03)], 0.034, 0x6a5437)
+            m.tube('metal@near', [(0, -0.33, 1.03), (0, -0.45, 0.90), (0, -0.57, 0.54)], 0.016, 0xb9d8d1, sides=4)
+
+
+def plaza():
+    """A level shelf beside the church, raised over the downhill side of the street."""
+    m = Model('plaza', seed=48, reach=2.2)
+    for i in range(4):
+        back = -11.59 - i * 0.32
+        m.box('stone', (-3.55, back - 0.33, -2.0), (3.55, back, -0.155 * (i + 1)), 0xe9decd, skip='d')
+    m.box('rubble', (3.51, -11.71, -3.2), (10.45, -7.3, -0.65), 0xddd0b5, skip='td')
+    m.box('paving', (3.51, -11.78, -0.66), (10.5, -7.26, -0.47), 0xf2e5d0, skip='d')
+    with m.at(7.81, -9.49, -0.47):
+        fountain(m)
+
+    # Open railings between white piers and a terracotta coping.
+    for x, y, angle, bays in [(4.02, -11.56, 0, 3), (10.26, -11.56, math.pi / 2, 2), (10.26, -7.40, math.pi, 2)]:
+        with m.at(x, y, -0.47, turn=angle):
+            for i in range(bays):
+                with m.at(i * 2.08):
+                    m.box('lime', (-0.18, -0.18, -0.01), (0.18, 0.18, 0.92), WHITE, skip='td')
+                    m.box('stone', (-0.215, -0.215, 0.90), (0.215, 0.215, 0.99), 0xb7744f)
+                    m.box('lime', (0.18, -0.12, -0.01), (1.90, 0.12, 0.21), WHITE, skip='d')
+                    m.box('metal@near', (0.18, -0.033, 0.81), (1.90, 0.033, 0.86), IRON)
+                    for j in range(9):
+                        u = 0.32 + j * 0.18
+                        m.box('metal@near', (u - 0.014, -0.015, 0.21), (u + 0.014, 0.015, 0.81), IRON, skip='td')
+                    if (i + bays) % 2:
+                        geranium(m, 0, 0, 0.99, bloom=0xd32252, size=1.28)
+    return m
+
+
+def limestone():
+    """The broken limestone spine beneath the Torre del Homenaje.
+
+    The survey smooths away the last steep pitch. The rock is measured down
+    from the castle yard, with the longer spur running back into the hillside.
+    """
+    from mathutils import noise
+
+    m = Model('limestone', seed=84, reach=8, ao=0.86, ground=False, crease=46)
+    stone, sun, iron = rgb(0xbfb8ab), rgb(0xffefd9), rgb(0xd2a379)
+
+    def spur(x, y, z, width, depth, drop, lean, tilt, sides=12, steps=6):
+        verts, faces, colors = [], [], []
+        # Fissures run up the whole face and weathering follows the dipping beds.
+        radius = [m.random.uniform(0.82, 1.08) for _ in range(sides)]
+        for j in range(steps + 1):
+            t = j / steps
+            h = z - drop * t
+            for i, r in enumerate(radius):
+                a = i * math.tau / sides
+                lip = math.sin(1.7 * h + 0.3 * x + 0.15 * y)
+                k = r * (0.4 + 0.57 * t ** 0.45 + 0.04 * lip + m.random.uniform(-0.09, 0.08))
+                u, v = width * k * math.cos(a), depth * k * math.sin(a)
+                p = Vector((x + u + lean * t, y + v + tilt * t, h + 0.22 * u + m.random.uniform(-1.5, 1.5)))
+                verts.append(p)
+                tone = mix(stone, sun, 0.5 + 0.45 * noise.noise(p * 0.11))
+                colors.append(shade(mix(tone, iron, max(0, 0.32 * lip)), 0.93 + 0.42 * noise.noise(p * 0.4)))
+                if j:
+                    b, n = j * sides + i, j * sides + (i + 1) % sides
+                    faces.append((b, n, n - sides, b - sides))
+        verts.append((x, y, z + 0.3))
+        colors.append(sun)
+        faces.extend((i, (i + 1) % sides, len(verts) - 1) for i in range(sides))
+        m.mesh('rock@far', verts, faces, colors)
+
+    # Central mass, then the individual teeth that stand proud of its flanks.
+    spur(1, 0, -2, 52, 34, 78, 13, 1, 24, 9)
+    spur(35, 3, -9, 40, 30, 55, 18, 8, 16)
+    for x, y, z, w, d, lean, tilt in [
+            (-17, 0, -4, 12, 17, -10, 0), (-9, -9, -8, 12, 10, -5, -12),
+            (8, -8, -5, 14, 11, 5, -14), (22, -9, -9, 9, 13, 12, -16),
+            (33, -10, -12, 13, 11, 12, -15), (43, -6, -13, 11, 15, 15, -12),
+            (-6, 9, -5, 13, 11, -4, 12), (8, 11, -9, 11, 13, 4, 12),
+            (23, 12, -11, 14, 11, 7, 14), (42, 15, -17, 16, 13, 12, 15)]:
+        spur(x, y, z, w, d, 74 if x < 12 else 58, lean, tilt)
+
+    # Low evergreen scrub rooted in pockets of the outcrop. Project the
+    # roots onto the final overlapping teeth, avoiding the castle yard.
+    rock = m.part('rock@far')
+    rock.normal_update()
+    cliff = BVHTree.FromBMesh(rock)
+    rng = m.random
+    for _ in range(94):
+        x, y = rng.uniform(-25, 55), rng.uniform(-22, 23)
+        if abs(x) < 19 and abs(y) < 7:
+            continue
+        p, normal, _, _ = cliff.ray_cast(Vector((x, y, 16)), -UP)
+        if p is None or p.z < -39 or normal.z < 0.21:
+            continue
+        for j in range(3):
+            a = 2.4 * j
+            r = rng.uniform(0.55, 1.38)
+            centre = p + Vector((math.cos(a), math.sin(a), 0.38)) * (0.68 * r)
+            tone = rgb(rng.choice((0x636531, 0x4d5429, 0x84864d, 0x616d39)))
+            verts = [centre + Vector((math.cos(i * math.tau / 5), math.sin(i * math.tau / 5),
+                                     rng.uniform(-0.15, 0.23))) * r for i in range(5)]
+            verts.extend((centre + UP * 0.84 * r, p - UP * 0.28))
+            faces = [(i, (i + 1) % 5, 5) for i in range(5)] + [((i + 1) % 5, i, 6) for i in range(5)]
+            m.mesh('leaf@far', verts, faces, [tone] * 5 + [shade(tone, 1.34), shade(tone, 0.42)],
+                   uvs=[(0, 0)] * 7)
     return m
 
 
@@ -159,6 +368,9 @@ def cortijo():
             m.poly('lime:wall', quad if s > 0 else quad[::-1], WHITE)
     with m.at(0, -8.8, 0):
         band(m, 'lime:trim', arches[0], 0.28, 0.05, 0xd99a4e)
+    for side in (-1, 1):
+        lantern(m, 2.05 * side, -8.80, 2.49)
+    m.box('paving', (-7.68, -9.02, -0.44), (7.68, 5.1, 0), 0xd9c8b0, skip='d')
     with m.at(0, -8.55, 5.5):
         m.lathe('metal@yard', [(0.3, 0), (0.24, 0.2), (0.16, 0.55), (0, 0.65)], 0x6b6a46, sides=10)
     chimney(m, 5, 8.6, 6.4, 1.6, color=WHITE, key='lime:wall')
@@ -263,6 +475,6 @@ def palmito():
     return m
 
 
-MODELS = [lambda: casa('casaA', 1, 6.4, 2, balconies=[(1, 0)]), lambda: casa('casaB', 4, 8.6, 2, wood=1, arch=True, balconies=[(1, 1)], plinth=0xd9a45c),
+MODELS = [limestone, lambda: casa('casaA', 1, 6.4, 2, balconies=[(1, 0)]), lambda: casa('casaB', 4, 8.6, 2, wood=1, arch=True, balconies=[(1, 1)], plinth=0xd9a45c),
           lambda: casa('casaC', 7, 5.8, 3, wood=2, balconies=[(1, 0), (1, 1)]), lambda: casa('casaD', 10, 7.0, 2, roof='flat', wood=0),
-          lambda: casa('casaE', 13, 9.4, 1, roof='gable', wood=1, plinth=0xc9d3da), church, keep, cortijo, kerb, agave, prickly_pear, palmito]
+          lambda: casa('casaE', 13, 9.4, 1, roof='gable', wood=1, plinth=0xc9d3da), church, plaza, keep, cortijo, kerb, agave, prickly_pear, palmito]

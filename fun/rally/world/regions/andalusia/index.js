@@ -31,7 +31,8 @@ export const land = {
   },
   soil: [[0.41, 0.3, 0.195], [0.25, 0.18, 0.115], [3.0, 2.35, 1.7]],
   road: {
-    centreLine: '1.', sideLine: '1.', tint: 'vec3(1.2,1.17,1.12)',
+    // The lines stop where the mountain road becomes the village street.
+    centreLine: 'smoothstep(141.,146.,abs(m.y-3281.))', sideLine: 'centreSection', tint: 'vec3(1.2,1.17,1.12)',
     edgeWear: .31, solidEdges: true, shoulder: 'vec3(1.39,1.09,.84)',
   },
   wild: 0.5,

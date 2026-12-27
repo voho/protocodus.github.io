@@ -1,11 +1,13 @@
 import { OLIVE, ORCHARD } from '../../geology/surface.js';
 import { plantRows } from '../../rows.js';
 import { createPlanting, orchards, verges, woods } from '../dressing.js';
+import { garrigue } from './restanques.js';
 import { models } from '../crops.js';
 
 // Holm oak and Aleppo pine on the limestone, lavender and olives on every scrap of soil.
 export function* planting(c) {
   const plants = createPlanting(c);
+  yield* garrigue(c, plants);
   yield* orchards(c, plants, { [OLIVE]: { species: 'olive', spacing: 6.6, height: 4.2, tints: [0xc6cbb0, 0xb6bf9e, 0xd2d4bd] }, [ORCHARD]: { species: 'oak', spacing: 6, height: 4.2, tints: [0xa9c07c, 0x9cb376] } });
   yield 0.2;
   yield* plantRows(c, models);

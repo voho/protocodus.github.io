@@ -1,3 +1,6 @@
+import { scree } from '../ireland/outcrops.js';
+import { exposures } from './exposures.js';
+import { rills } from '../ireland/rills.js';
 import { dressWoodlandEdgeSteps } from '../../flora/woodland-edge.js';
 import { createPlanting, verges, woods } from '../dressing.js';
 
@@ -13,5 +16,7 @@ export function* planting(c) {
     ],
     bushes: 0, stones: 0.75, stone: 0xd9dcdc, scrub: 0.3, tints: [0x86a06c, 0x9cb376, 0xb98d7c],
   });
+  yield* rills(c, plants);
+  yield* scree(c, plants, exposures);
   yield* dressWoodlandEdgeSteps(c, plants.groundCard);
 }

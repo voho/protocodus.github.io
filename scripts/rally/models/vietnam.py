@@ -121,9 +121,61 @@ def wheel():
         with m.frame(Matrix.Translation((c * r, 0.5, hub + s * r)) @ Matrix.Rotation(-a - 0.5, 4, 'Y')):
             m.tube('paintedWood@yard', [(0, 0, -0.24), (0, 0.1, 0.24)], 0.06, 0x9c8a4c, sides=6)
     m.tube('paintedWood', [(0, -0.9, hub), (0, 0.9, hub)], 0.09, DARK, sides=8)
+    return m
+
+
+def irrigation():
+    """Tripods and a split bamboo trough carrying water back to the bank."""
+    m = Model('trough', seed=41, ground=False)
     for y in (-0.8, 0.8):
         for x in (-1.1, 1.1):
-            m.beam('paintedWood', (x, y, -1.6), (0, y, hub + 0.15), 0.12, 0.12, DARK)
+            m.beam('paintedWood', (x, y, -2.6), (0, y, 2.55), 0.12, 0.12, DARK)
+        m.beam('paintedWood', (-0.82, y, 1.06), (0.82, y, 1.06), 0.095, 0.10, WOOD)
+    # Cups discharge on the bank side of the wheel. The flume falls
+    # towards the rice, supported on crossed poles over the edge of the bed.
+    for y in (1, 3.8, 6.7):
+        z = 4.12 - 0.083 * y
+        for sign in (-1, 1):
+            m.tube('paintedWood', [(-0.88 - sign * 0.62, y, -1.32), (-0.88 + sign * 0.2, y, z + 0.22)], 0.052, DARK, 6)
+        m.tube('paintedWood', [(-1.3, y, z), (-0.46, y, z)], 0.06, WOOD, 6)
+    for i in (-1, 0, 1):
+        m.tube('paintedWood', [(-0.88 + i * 0.093, 0.63, 4.14 + abs(i) * 0.056),
+                               (-0.88 + i * 0.093, 7.24, 3.56 + abs(i) * 0.056)], 0.06, 0xb38b50, 7)
+    return m
+
+
+def gantry():
+    """One portal of the Cao Phạ crossing, seen down the road."""
+    m = Model('tower', seed=853, ground=False, reach=1.6)
+    iron, rust, edge, galvanised = 0x7d3527, 0xaa4931, 0xc36a49, 0x89857a
+    for s in (-1, 1):
+        x = s * 3.38
+        m.box('lime', (x - 0.31, -0.5, -2.4), (x + 0.31, 0.5, 1.04), 0xc5c1ac)
+        m.box('lime', (x - 0.315, -0.507, 0.68), (x + 0.315, 0.507, 0.93), 0xb9442f)
+        m.box('metal', (x - 0.27, -0.44, 1.04), (x + 0.27, 0.44, 1.16), galvanised)
+        for t in (-1, 1):
+            # Two channels laced across the short face of each post.
+            m.box('metal', (x - 0.145, t * 0.252 - 0.072, 1.12), (x + 0.145, t * 0.252 + 0.072, 6.97), rust)
+            m.box('metal', (x - 0.19, t * 0.33 - 0.024, 1.12), (x + 0.19, t * 0.33 + 0.024, 6.97), edge)
+            for i in range(7):
+                m.beam('metal@yard', (x + 0.12 * t, -0.256 * (-1) ** i, 1.16 + i * 0.81),
+                       (x + 0.12 * t, 0.256 * (-1) ** i, 1.97 + i * 0.81), 0.068, 0.078, iron)
+            for z in [1.32, 3.6, 5.94, 6.75]:
+                m.box('metal@yard', (x - 0.197, t * 0.36 - 0.016, z - 0.123),
+                      (x + 0.197, t * 0.36 + 0.016, z + 0.123), iron)
+                for u in (-0.106, 0.106):
+                    m.tube('metal@near', [(x + u, t * 0.37, z), (x + u, t * 0.40, z)], 0.032, galvanised, 6)
+            m.beam('metal', (x, t * 0.25, 4.89), (s * 2.32, t * 0.25, 6.01), 0.136, 0.15, rust)
+        # Cable saddle and axle housing at the head of the post.
+        m.box('metal', (x - 0.225, -0.41, 6.9), (x + 0.225, 0.41, 7.07), iron)
+        m.tube('metal', [(x - 0.173, 0, 7.05), (x + 0.173, 0, 7.05)], 0.198, galvanised, 12)
+    for z in (5.95, 6.80):
+        m.box('metal', (-3.38, -0.29, z - 0.07), (3.38, 0.29, z + 0.07), rust)
+    for i in range(6):
+        x = -3.36 + 1.12 * i
+        for sign in (-1, 1):
+            m.beam('metal', (x, 0.04 * sign, 6.375 + 0.42 * sign),
+                   (x + 1.12, 0.04 * sign, 6.375 - 0.42 * sign), 0.076, 0.088, rust)
     return m
 
 
@@ -218,4 +270,152 @@ def sheaf():
     return m
 
 
-MODELS = [stilt, hmong, shop, wheel, hut, parapet, post, lambda: bamboo('bambooA', 1, 15, 9), lambda: bamboo('bambooB', 2, 10, 6.5), banana, sheaf]
+def market():
+    """Apple baskets, woven scarves and a scalloped skirt on the shop awning."""
+    m = Model('market', seed=765, reach=0.85)
+    tint = [0x29697b, 0xab2731, 0x254575, 0xd69539, 0x2d5948]
+    cream = 0xffe6b2
+    for i in range(24):
+        x = -3.48 + i * .29
+        surface = 'cloth@yard' + (':trim' if i % 2 else '')
+        m.poly(surface, [(x, -4.01, 2.26), (x, -4.01, 2.10), (x + .05, -4.01, 2.06), (x + .24, -4.01, 2.06),
+                         (x + .29, -4.01, 2.10), (x + .29, -4.01, 2.26)], 0xffddd8 if i % 2 else cream)
+    # Indigo cloth on rods under both gables. Fold the fabric so that
+    # alternate side panels catch the light as the driver goes past.
+    for sign in (-1, 1):
+        m.tube('paintedWood@yard', [(sign * 3.36, -1.35, 2.34), (sign * 3.36, 1.92, 2.34)], .039, DARK, 6)
+        for y in (-1.12, 1.74):
+            m.beam('paintedWood@yard', (sign * 3.06, y, 2.15), (sign * 3.38, y, 2.34), .06, .05, WOOD)
+        for i in range(5):
+            y0, bottom = i * .62 - 1.23, m.random.uniform(.52, 1)
+            y1 = y0 + .57
+            def thread(across, up):
+                fold = math.sin(4 * math.pi * across + .55 * up)
+                return (sign * (3.4 + .045 * fold + .012 * up), y0 + (y1 - y0) * across, up)
+            heights = [bottom, bottom + .07, bottom + .125, bottom + .28, bottom + .325, 2.16, 2.26, 2.38]
+            dyes = [tint[(i + 2) % 5], cream, tint[(i + 1) % 5], cream, tint[i], tint[(i + 2) % 5], tint[i]]
+            for a, b, dye in zip(heights, heights[1:], dyes):
+                verts = [thread(j / 7, h) for j in range(8) for h in (a, b)]
+                m.mesh('cloth@yard:fabric', verts, [(j, j + 2, j + 3, j + 1) for j in range(0, 14, 2)], dye)
+            for j in range(4):
+                t = (j + .5) / 4
+                m.poly('cloth@near', [(sign * 3.48, y0 + t * .57 + u, bottom + .203 + h)
+                                       for u, h in ((-.06, 0), (0, -.063), (.06, 0), (0, .063))], cream)
+    # Woven baskets stand on the existing concrete platform.
+    for x, y, fruit in ((2.73, -3.34, 0xba6230), (2.12, -3.54, 0xb7b549), (2.53, -2.72, 0xda9830)):
+        with m.at(x, y, .047):
+            m.lathe('cloth@yard', [(.19, .0), (.3, .39), (.315, .405), (.316, .43), (.29, .45), (0, .414)],
+                    [0x9a7049, 0xc49961, 0x654e37, 0x634936, 0xd4a164, fruit], 10)
+            for j in range(11):
+                a, r = j * 2.39996, .07 * math.sqrt(j)
+                with m.at(r * math.cos(a), r * math.sin(a), .47 - r * .19):
+                    m.lathe('cloth@near', [(0, -.04), (.063, .004), (.04, .046), (0, .052)],
+                            shade(rgb(fruit), m.random.uniform(.7, 1.25)), 5)
+    # Steps visible where the road has been graded below the kiosk.
+    for i in range(2):
+        m.box('lime@yard', (-1.18, -4.47 + i * .23, -1.1), (1.18, -3.94, -.24 + .15 * i), 0xafa38c, skip='d')
+    return m
+
+
+def bike():
+    """Small step-through motorbike with a basket rack on the back."""
+    m = Model('bike', seed=701, reach=.42)
+    metal = 'metal@near'
+    steel, tyre, black, enamel = 0xb5b7b2, 0x252326, 0x383b3c, 'metal@near:bike'
+    for x in (-.6, .6):
+        with m.at(x, 0, .293, tilt=math.pi / 2):
+            m.lathe(metal, [(.244, -.033), (.291, -.026), (.296, .026), (.244, .033), (.244, -.033)], tyre, 18)
+            m.lathe(metal, [(.228, -.024), (.247, -.023), (.247, .023), (.228, .024), (.228, -.024)], steel, 16)
+            m.lathe(metal, [(0, -.055), (.063, -.055), (.065, .054), (0, .055)], steel, 9)
+            for i in range(10):
+                a = math.tau * i / 10
+                m.tube(metal, [(0, 0, (-1)**i * .034), (.24 * math.cos(a), .24 * math.sin(a), 0)], .005, steel, 4)
+    for s in (-1, 1):
+        m.tube(metal, [(.6, s * .065, .29), (.46, s * .065, .77), (.36, s * .04, 1.01)], [.031, .052, .021], steel, 6)
+        m.tube(metal, [(-.6, s * .08, .3), (-.37, s * .08, .63)], .028, steel, 7)
+        m.tube(metal, [(.37, 0, 1), (.31, s * .22, 1.01), (.26, s * .33, .99)], .022, black, 6)
+        m.tube(metal, [(.31, s * .22, 1), (.34, s * .28, 1.19)], .009, black, 5)
+        m.tube(metal, [(.33, s * .28, 1.19), (.36, s * .28, 1.19)], .054, black, 7)
+    m.tube(metal, [(-.68, -.17, .277), (-.17, -.17, .235), (.042, -.12, .3)], [.056, .064, .026], steel, 7)
+    m.tube(metal, [(.08, -.04, .28), (.00, -.21, 0)], .017, black, 5)
+    m.tube(metal, [(-.67, 0, .305), (-.11, 0, .268), (.34, 0, .433)], [.04, .115, .052], black, 7)
+    m.tube(metal, [(-.09, -.12, .34), (-.09, .12, .34)], .12, 0x565a5c, 8)
+    m.tube(enamel, [(-.81, 0, .66), (-.28, 0, .585), (-.028, 0, .456), (.29, 0, .37), (.43, 0, .78)],
+           [.087, .154, .105, .06, .103], 0xfbe9de, 8)
+    m.tube('cloth@near', [(-.73, 0, .764), (-.47, 0, .778), (-.07, 0, .676)], [.078, .116, .092], tyre, 8)
+    m.tube(enamel, [(.31, 0, .997), (.45, 0, 1)], [.079, .091], 0xf6e6db, 8)
+    m.tube(metal, [(.45, 0, 1), (.471, 0, 1)], .069, 0xfff0c4, 9)
+    m.tube(metal, [(-.86, 0, .658), (-.814, 0, .658)], .052, 0xba2014, 7)
+    m.box(metal, (-.91, -.16, .79), (-.67, .16, .82), black)
+    return m
+
+
+def farmstead():
+    """A simpler Thái longhouse for the second row behind the roadside stalls."""
+    m = Model('farmstead', seed=88, reach=1.6)
+    wood = 'paintedWood'
+    for x in (-4.2, 0, 4.2):
+        for y in (-2.85, 2.85):
+            m.box(wood, (x - .14, y - .14, -3.1), (x + .14, y + .14, 2.27), DARK, skip='td')
+    m.box(wood, (-4.6, -3.2, 1.95), (4.6, 3.2, 2.14), 0x6e5136)
+    m.box(wood, (-4.3, -2.23, 2.1), (4.3, 2.95, 4.3), WOOD)
+    for x in (-4.3, 4.3):
+        m.poly(wood, [(x, -3.13, 4.12), (x, 3.1, 4.12), (x, 0, 6.62)], 0x906646)
+    m.gable_roof('metal:roof', -4.55, 4.55, -3.2, 3.2, 4.27, 2.5, 0xd3c5a5, eave=.62, verge=.6, thick=.19, clip=1.12)
+    for x in (-3.2, 0, 3.2):
+        m.box(wood, (x - .6, -2.26, 2.83 if x else 2.13), (x + .6, -2.2, 3.94), 0x332d25, skip='td')
+        m.box(wood, (x - .08, -3.08, 2.1), (x + .08, -2.92, 4.35), DARK, skip='td')
+    m.beam(wood, (-4.5, -3.1, 2.9), (4.5, -3.1, 2.9), .1, .1, 0xc5975f)
+    m.beam(wood, (2.2, -5.15, -.41), (2.2, -3.1, 2.06), 1.07, .16, WOOD)
+    return m
+
+
+def rack():
+    """Ripe ears hanging over bamboo rails set on two trestles."""
+    m = Model('rack', seed=983, reach=1.3)
+    for x in (-2.25, 2.25):
+        for s in (-1, 1):
+            m.tube('paintedWood@yard', [(x, s * .59, -1.15), (x, -s * .12, 1.89)], .058, DARK, 6)
+    m.tube('paintedWood@yard', [(-2.56, 0, 1.63), (2.56, 0, 1.63)], .058, WOOD, 6)
+    for i in range(15):
+        x = (i - 7) * .28
+        for sign in (-1, 1):
+            colour = shade(rgb(0xd2a743), m.random.uniform(.77, 1.21))
+            m.tube('cloth@yard', [(x, 0, 1.76), (x, sign * .15, 1.53), (x + .061, sign * .28, m.random.uniform(.59, .87))],
+                   [.13, .107, .184], colour, 5)
+    return m
+
+
+def wing():
+    """Inflated ram-air wing over a seated pilot. Forward is +Y."""
+    m = Model('wing', seed=421, ground=False, ao=.31, reach=.46)
+    key, line = 'cloth', 0x57534f
+    profile = [(1.47, 0), (1.36, .27), (.63, .37), (-.75, .2), (-1.36, 0), (0, -.085), (1.32, -.1)]
+    def wing_point(s, fore, up):
+        chord = 1 - .55 * s ** 4
+        return (5.63 * math.sin(1.16 * s), fore * chord - .66 * s * s,
+                7.07 + 4.65 * (math.cos(1.16 * s) - 1) + up * chord)
+    for i in range(-14, 14):
+        s = (i + .5) / 14
+        for j in range(len(profile)):
+            tone = 'cloth:wing'
+            if abs(s) > .81 or j == 2 and .55 < abs(s) < .81:
+                tone = key
+            points = [wing_point(a / 14, *profile[b % len(profile)]) for a, b in
+                      ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))]
+            tint = 0xffecd4 if abs(s) < .95 else 0x222f3e
+            m.poly(tone, points, shade(rgb(tint), (.91 if i % 2 else 1) * (.93 if j < 5 else .82)))
+    for s in (-1, 1):
+        for root in (.23, .79):
+            point = (s * .56, .11, 1.94)
+            m.tube(key, [(s * .2, .15, .41), point], .015, line, 4)
+            for x in (root, root + .16):
+                m.tube(key, [point, wing_point(s * x, .42, -.055)], .012, line, 4)
+        m.tube(key, [(s * .08, .02, -.14), (s * .12, .48, -.21), (s * .15, .77, -.51)], [.13, .12, .075], 0x252535, 6)
+        m.tube(key, [(s * .09, 0, .28), (s * .32, .16, .21), (s * .3, .15, .51)], .069, 0x24212c, 6)
+    m.lathe(key, [(.12, -.46), (.32, -.19), (.27, .23), (.17, .41)], 0x242535, 8)
+    m.lathe(key, [(.12, .39), (.15, .52), (.13, .63), (0, .69)], 0xf0dfb9, 7)
+    return m
+
+
+MODELS = [stilt, hmong, shop, wing, market, bike, farmstead, rack, wheel, irrigation, gantry, hut, parapet, post, lambda: bamboo('bambooA', 1, 15, 9), lambda: bamboo('bambooB', 2, 10, 6.5), banana, sheaf]

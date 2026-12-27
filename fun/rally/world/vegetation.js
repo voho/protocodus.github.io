@@ -90,11 +90,13 @@ export function createPlanting(c) {
   const groundCard = groundCards(c);
   const canopy = canopyCards(c, sunDirection);
   function card(kind, x, y, z, h, w, color, distant = false) {
+    if (c.glades?.some(g => g.contains(x, z, .28))) return;
     if (groundCard(kind, x, y, z, h, w, color)) return;
     canopy(kind, x, y, z, h, w, color, distant);
   }
   // Within reach of a car a bush gives way, a young tree snaps and a grown one stands.
   function tree(x, z, kind, h, widthScale, tint, p, summitY) {
+    if (c.glades?.some(g => g.contains(x, z, 1.1))) return;
     const grown = (snaps) => grow(x, z, kind, h, widthScale, tint, p, summitY, snaps);
     if (p.offset >= 15 || summitY !== undefined || pavementDistance(x, z, p, L) - p.width / 2 < 0.8) return grown();
     if (h > 2.6 && h < 4.8)
@@ -189,10 +191,14 @@ export function createPlanting(c) {
       c.shade(x + h * 0.17, z - h * 0.12, w * 0.66, 0.6);
     }
   }
-  // The next ridge needs a silhouette, but no branches, collision, ground
-  // shade or shadow draws. Use the same species and atlas as its near edge.
-  function* horizon(mix, start = 214, { cell = 13, end = 540, thickets = false } = {}) {
+  // Defer the wooded skyline until we know the actual triangles of the
+  // relief. Shorter thickets also grow up through the near forest.
+  function* horizon(mix, start = 214, { cell, end, thickets = false } = {}) {
     const { land, bounds } = route;
+    if (!thickets) {
+      if (land.woodland) c.skyline = { mix, start, canopy };
+      return;
+    }
     const tint = new THREE.Color();
     for (let i = Math.floor((bounds.minX - end) / cell); i * cell < bounds.maxX + end; i++) {
       yield;
@@ -202,8 +208,8 @@ export function createPlanting(c) {
         const p = route.project(x, z);
         if (p.offset < start || p.offset > end) continue;
         const { cover } = land.habitat(route.character(p.distance), p.lateral, x, z);
-        const stand = thickets ? noise(x / 43, z / 48, 226) : 1;
-        const density = cover * (thickets ? THREE.MathUtils.smoothstep(stand, .18, .56) : 1);
+        const stand = noise(x / 43, z / 48, 226);
+        const density = cover * THREE.MathUtils.smoothstep(stand, .18, .56);
         if (hash(i, j, 433) > density * (1 - THREE.MathUtils.smoothstep(p.offset, end - 155, end))) continue;
         const y = p.offset < 95 ? route.heightAtProjection(x, z, p) : land.height(x, z);
         if (y < land.lake + 2 || !c.free(x, z, 2)) continue;
@@ -213,8 +219,8 @@ export function createPlanting(c) {
         const [species, , height] = kinds[k];
         const name = species + '-' + Math.floor(hash(i, j, 435) * (speciesNames.includes(species) ? 3 : 2));
         const [w, h] = crownDimensions[name];
-        const size = height * (.86 + .52 * hash(i, j, 436)) * (thickets ? .65 + .73 * stand : 1);
-        tint.setHex(thickets ? 0x94b479 : 0xc9d2b2).multiplyScalar(.77 + .28 * hash(i, j, 437));
+        const size = height * (.86 + .52 * hash(i, j, 436)) * (.65 + .73 * stand);
+        tint.setHex(0x94b479).multiplyScalar(.77 + .28 * hash(i, j, 437));
         canopy('flora/' + name, x, y - .12 * size, z, size, size * w / h, tint, false, true);
       }
     }
@@ -459,6 +465,7 @@ export function* plantStageSteps(c) {
     if (species) tree(root.x, root.z, species, root.h, 1.10, 0xb5c49d, p, root.grounded ? undefined : root.y-.085);
     else card(root.herb ?? 'scrub1',root.x,root.y-.055,root.z,root.h,root.h*1.18,0xaebc91);
   }
+  for (const glade of c.glades ?? []) glade.reserve();
   yield* plantCragWoodland(c, tree, card);
   yield 0.35;
   yield* dressWoodlandEdgeSteps(c, groundCard);

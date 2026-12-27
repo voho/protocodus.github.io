@@ -1,6 +1,7 @@
 """The Dingle peninsula: thatched cottages, farmhouses, beehive huts and field walls."""
+from atlantic import hedge, trawler, wall
 from mediterranean import sides
-from provence import borie, dry_wall, dry_wall_far
+from provence import dry_wall
 from wild import *
 
 THATCH, WHITE = 0xc4aa74, 0xffffff
@@ -10,7 +11,7 @@ def pane(u, z, w=0.85, h=1.15, **more):
     return window(u, z, w, h, frame=0xf2efe6, panes=(2, 2), sill=0xd9d6cc, **more)
 
 
-def half_door(u, color=0xb5342a):
+def half_door(u, color=0xffffff):
     return door(u, 0, 1.0, 2.0, color=color, trim=0xeeeae0, trim_width=0.1, glass=0.55)
 
 
@@ -50,7 +51,7 @@ def farmhouse():
     for x in (-4.6, 4.6):
         chimney(m, x, 0, top + 1.9, 1.35, w=0.65, d=1.1)
     # A porch keeps the wind out of the hall.
-    sides(m, 'lime:wall', -1.1, 1.1, -4.7, -3.2, -1.0, 2.35, WHITE, skip='b', front=[door(1.1, 0, 0.95, 2.05, color=0x9c2f2a, trim=0xeeeae0, trim_width=0.1, glass=0.5)],
+    sides(m, 'lime:wall', -1.1, 1.1, -4.7, -3.2, -1.0, 2.35, WHITE, skip='b', front=[door(1.1, 0, 0.95, 2.05, color=WHITE, trim=0xeeeae0, trim_width=0.1, glass=0.5)],
           right=[pane(0.75, 0.9, 0.7, 1.0)], left=[pane(0.75, 0.9, 0.7, 1.0)])
     with m.at(0, -3.95, 0, turn=math.pi / 2):
         m.gable_roof('slate:roof', -0.8, 0.8, -1.1, 1.1, 2.35, 0.8, 0xa8adb4, eave=0.15, verge=0.12, thick=0.08)
@@ -76,6 +77,45 @@ def byre():
     return m
 
 
+def clochan(roof=True):
+    """Corbelled, with each projecting stone overlapping the course below.
+    A roofless hut retains part of the curved passage wall and its lintel."""
+    m = Model('clochan' if roof else 'cashel', seed=579 if roof else 691, reach=1.5, crease=18)
+    rng = m.random
+    floor, step = -0.48, 0.21
+    for j in range(22 if roof else 14):
+        low = floor + j * step
+        r = 2.88 - max(0, low) * 0.122 - 0.28 * max(0, low - 1.24) ** 2
+        if r < 0.31:
+            break
+        gap = math.asin(0.52 / r) if low < 1.58 else 0
+        count = round((math.tau - 2*gap) * r / rng.uniform(0.67, 0.89))
+        spacing = (math.tau - 2*gap) / max(5, count)
+        turn = gap or rng.uniform(0, spacing)
+        edges = [turn + spacing * (i + (rng.uniform(-0.2, 0.2) if 0 < i < count else 0)) for i in range(max(5, count) + 1)]
+        for a, b in zip(edges, edges[1:]):
+            angle = (a+b)/2
+            if not roof and low > 1.63 + 0.51 * math.cos(angle * 2.2) + 0.25 * math.sin(angle * 5) + rng.uniform(-0.18, 0.18):
+                continue
+            outer, inner = r + rng.uniform(-0.046, 0.055), max(0.02, r - (0.53 if roof else 0.87))
+            high = low + step + rng.uniform(-0.009, 0.01)
+            slab = [(math.sin(t) * d, -math.cos(t) * d, z) for z in (low, high)
+                    for d, t in ((outer, a), (outer, b), (inner, b), (inner, a))]
+            faces = [(0, 1, 5, 4), (4, 5, 6, 7)]
+            if not roof:
+                faces.append((2, 3, 7, 6))
+            if not roof or gap and (a == edges[0] or b == edges[-1]):
+                faces.extend(((1, 2, 6, 5), (3, 0, 4, 7)))
+            color = rng.choice((0xcac3b6, 0xbfb8ab, 0xb9b5b1, 0xb1b598, 0xc3b3a5))
+            m.mesh('stone', slab, faces, shade(rgb(color), rng.uniform(0.67, 1.04)))
+    if roof:
+        m.box('stone', (-0.52, -0.46, 3.87), (0.47, 0.52, 4.07), 0xb2b295, bevel=0.05)
+        m.poly('stone', [(-0.63, -2.13, -0.4), (0.63, -2.13, -0.4), (0.63, -2.13, 1.63), (-0.63, -2.13, 1.63)], 0x141519)
+    m.box('stone', (-0.9, -3.05, 1.49), (0.88, -2.07, 1.75), 0xb4aa97, bevel=0.027)
+    m.box('stone', (-0.8, -3.26, -0.24), (0.81, -2.48, 0.06), 0xaea896, bevel=0.025)
+    return m
+
+
 def cross():
     """The white Calvary at Slea Head."""
     m = Model('cross', seed=3)
@@ -84,13 +124,43 @@ def cross():
     m.box('lime', (-0.75, -0.55, 0.75), (0.75, 0.55, 1.35), white, bevel=0.05)
     m.box('lime', (-0.14, -0.12, 1.35), (0.14, 0.12, 5.4), white, bevel=0.02)
     m.box('lime', (-1.15, -0.12, 4.15), (1.15, 0.12, 4.43), white, bevel=0.02)
-    # The figure, and the two who mourn below.
-    m.tube('lime', [(0, -0.2, 2.35), (0, -0.24, 3.1), (0, -0.22, 3.6), (0, -0.2, 4.1)], [0.08, 0.12, 0.13, 0.17], white, sides=8)
-    m.lathe('lime', [(0, 4.18), (0.11, 4.24), (0.12, 4.38), (0, 4.48)], white, sides=8)
+    m.box('lime', (-1.92, -1.02, 0.67), (1.92, 1.02, 0.81), 0xdddacf, bevel=0.036)
+    m.box('lime', (-0.81, -0.61, 1.28), (0.81, 0.61, 1.4), white, bevel=0.024)
+    m.box('metal@yard', (-0.32, -0.574, 0.89), (0.32, -0.551, 1.19), 0x827965)
+    # The carved figure leans away from the stem of the cross.
+    ivory = 0xfffcf4
+    m.tube('lime', [(0.01, -0.31, 3.17), (-0.03, -0.3, 3.52), (0, -0.3, 3.85), (0, -0.26, 4), (0, -0.26, 4.12)],
+           [0.138, 0.13, 0.18, 0.17, 0.075], ivory)
+    m.tube('lime', [(0.035, -0.42, 4.01), (0, -0.395, 4.12), (-0.042, -0.365, 4.25), (-0.06, -0.32, 4.29)],
+           [0.064, 0.12, 0.117, 0.055], ivory)
+    m.tube('lime', [(0.035, -0.36, 3.04), (0, -0.329, 3.26), (-0.015, -0.31, 3.4)], [0.21, 0.185, 0.16], white, sides=12)
     for s in (-1, 1):
-        m.tube('lime', [(s * 0.1, -0.2, 4.05), (s * 0.55, -0.18, 4.22), (s * 0.98, -0.16, 4.3)], [0.06, 0.05, 0.04], white, sides=6)
-        with m.at(s * 1.3, 0, 0.75):
-            m.lathe('lime', [(0.3, 0), (0.27, 0.5), (0.2, 1.0), (0.24, 1.25), (0.1, 1.42), (0.12, 1.55), (0.12, 1.66), (0, 1.76)], white, sides=10)
+        m.tube('lime', [(s * 0.12, -0.26, 3.95), (s * 0.5, -0.245, 4.1), (s * 0.87, -0.182, 4.28), (s * 0.98, -0.174, 4.32)],
+               [0.096, 0.065, 0.04, 0.058], ivory, sides=6)
+        m.tube('lime', [(0.08*s, -0.32, 3.22), (0.099*s+0.07, -0.48, 2.92), (0.058*s+0.01, -0.33, 2.61),
+                        (0.035*s-0.032, -0.25, 2.34), (0.01*s-0.045, -0.31, 2.22)], [0.111, 0.081, 0.076, 0.043, 0.065], ivory, sides=6)
+    # Drape the two mourners in fluted cloaks, hands gathered at the chest.
+    for s in (-1, 1):
+        with m.at(s * 1.29, -0.27, 0.8, turn=-s * 0.45):
+            m.lathe('lime', [(0.43, 0), (0.43, 0.08), (0.39, 0.13), (0, 0.13)], white, sides=10)
+            folds, faces = [], []
+            for j, (z, r) in enumerate([(0.12, 0.34), (0.29, 0.328), (0.86, 0.235), (1.1, 0.255), (1.42, 0.27), (1.55, 0.102)]):
+                for i in range(16):
+                    angle = i * math.tau / 16 + z * 0.16 * s
+                    w = r * (0.85 if i % 2 else 1.11)
+                    folds.append((w * math.cos(angle) - s*z*0.04, 0.8*w*math.sin(angle), z))
+                    if j:
+                        a, b = 16*(j-1)+i, 16*(j-1)+(i+1)%16
+                        faces.append((a, b, b+16, a+16))
+            m.mesh('lime', folds, faces, white)
+            for k in (-1, 1):
+                m.tube('lime', [(0.15*k, 0, 1.37), (0.21*k, -0.12, 1.02), (0.034*k, -0.28, 1.27 - 0.08*s)],
+                       [0.105, 0.103, 0.057], white, sides=7)
+            m.tube('lime', [(-s*0.06, 0, 1.46), (-s*0.082, -0.072, 1.64), (-s*0.085, -0.033, 1.77), (-s*0.093, 0, 1.81)],
+                   [0.085, 0.13, 0.115, 0.038], ivory)
+            if s < 0:
+                m.tube('lime', [(0.06, 0.075, 1.29), (0.08, 0.07, 1.58), (0.083, 0.018, 1.76), (0.086, -0.017, 1.827)],
+                       [0.209, 0.173, 0.145, 0.07], white)
     return m
 
 
@@ -119,7 +189,10 @@ def gate():
     m = Model('gate', seed=4)
     for s in (-1, 1):
         with m.at(s * 1.95, 0, 0):
-            m.lathe('lime', [(0.4, -0.6), (0.4, 1.4), (0.26, 1.65), (0, 1.82)], 0xf4f2ec, sides=12)
+            m.box('lime', (-0.32, -0.32, -0.62), (0.32, 0.32, 1.46), 0xe9e5d9, bevel=0.028)
+            m.box('stone', (-0.37, -0.37, 1.45), (0.37, 0.37, 1.59), 0xa39e92, bevel=0.02)
+            for z in (0.28, 1.14):
+                m.box('metal', (-0.36*s - 0.1, -0.06, z), (-0.36*s + 0.1, 0.06, z + 0.095), 0x484847)
     for z in (0.2, 0.48, 0.76, 1.04, 1.3):
         m.tube('metal', [(-1.55, 0, z), (1.55, 0, z)], 0.025, 0x9c2f2a, sides=6)
     for x in (-1.5, 0, 1.5):
@@ -133,4 +206,43 @@ def fuchsia():
                  [0x4c7034, 0x587d3a, 0x3f6230], [0xb81f45, 0xc92f52, 0x8f2a6a], 0.3, up=-0.1)
 
 
-MODELS = [cottage, farmhouse, byre, borie, cross, currach, gate, dry_wall, dry_wall_far, gorse, fuchsia]
+def ewe(grazing=False):
+    """Hill sheep with coarse uneven fleeces, dark faces and a paint daub."""
+    m = Model('grazer' if grazing else 'ewe', seed=41 if grazing else 53, ao=0.65, reach=0.42, crease=80)
+    rng = m.random
+    fleece, face = 0xfff6df, 0x39322f
+    # Rings run from the rump to the neck. The lower edge catches less light.
+    verts, faces, colours = [], [], []
+    for j, (y, z, w, h) in enumerate(((0.54, 0.62, 0.04, 0.06), (0.46, 0.60, 0.22, 0.26),
+                                       (0.31, 0.59, 0.28, 0.31), (0.08, 0.56, 0.31, 0.30),
+                                       (-0.14, 0.56, 0.30, 0.31), (-0.35, 0.56, 0.28, 0.33),
+                                       (-0.48, 0.56, 0.21, 0.25), (-0.55, 0.56, 0.05, 0.10))):
+        for i in range(12):
+            a = (i + rng.uniform(-0.2, 0.2)) * math.tau / 12
+            k = rng.uniform(0.94, 1.05)
+            verts.append((math.cos(a) * w * k, y + rng.uniform(-0.024, 0.024), z + math.sin(a) * h * k))
+            mark = j == 2 and i in (2, 3, 4)
+            colours.append(shade(rgb((0xcd5146 if grazing else 0x50898a) if mark else fleece), (0.86 + 0.14 * math.sin(a)) * rng.uniform(0.83, 1.04)))
+            if j:
+                a, b = 12 * (j - 1) + i, 12 * (j - 1) + (i + 1) % 12
+                faces.append((a, b, b + 12, a + 12))
+    m.mesh('leaf', verts, faces, colours)
+    m.tube('leaf', [(0, 0.48, 0.64), (0, 0.55, 0.43)], [0.09, 0.05], 0xd8c6a9, sides=6)
+    for s in (-1, 1):
+        for t in (-1, 1):
+            x, y = 0.155 * s, 0.32 * t
+            dy = 0.065 * s + 0.025 * t
+            m.tube('leaf', [(x, y, 0.52), (x, y + dy, 0.23)], [0.11, 0.049], 0xe9deca, sides=6)
+            m.tube('leaf', [(x, y + dy, 0.25), (x, y + 1.4 * dy, 0.065), (x, y + 1.4 * dy - 0.024, -0.035)], [0.048, 0.031, 0.041], face, sides=5)
+    neck = (0, -0.66, 0.29) if grazing else (0, -0.53, 0.9)
+    m.tube('leaf', [(0, -0.37, 0.59), neck], [0.22, 0.139], fleece, sides=8)
+    with m.at(*neck, tilt=0.75 if grazing else -0.12, turn=0.12 if grazing else -0.23):
+        m.tube('leaf', [(0, 0.05, 0.03), (0, -0.085, 0.015), (0, -0.23, -0.085), (0, -0.27, -0.13)], [0.083, 0.128, 0.085, 0.057], face, sides=8)
+        m.tube('leaf', [(0, -0.04, 0.07), (0, -0.107, 0.12), (0, -0.185, 0.045)], [0.112, 0.077, 0.024], fleece, sides=6)
+        for s in (-1, 1):
+            m.tube('leaf', [(0.088 * s, -0.05, 0.048), (0.17 * s, -0.02, 0.1), (0.24 * s, 0, 0.083)], [0.039, 0.055, 0.015], face, sides=5)
+            m.tube('leaf', [(0.095 * s, -0.13, 0.008), (0.119 * s, -0.14, 0.01)], 0.02, 0x13181a, sides=5)
+    return m
+
+
+MODELS = [lambda: hedge(True), wall, trawler, ewe, lambda: ewe(True), cottage, farmhouse, byre, clochan, lambda: clochan(False), cross, currach, gate, dry_wall, gorse, fuchsia]

@@ -105,7 +105,7 @@ export function rockMaterial(c) {
       float jointOpen = smoothstep(.45,.75,texture2D(stoneDeposit, vec2(floor(jointLine)*.37, vStone.y*.031)).g);
       float cracked = max(parting,(1.-smoothstep(.0,.014*jointOpen+.001,abs(fract(jointLine)-.5)))*jointOpen)*wall;
       // The bed above a joint juts out a little and shades it.
-      float under = smoothstep(.22,.0,abs(fract(bedLevel)+.10-.04-step(.94,fract(bedLevel))))*bedOpen*wall;
+      float under = (1.-smoothstep(.0,.22,abs(fract(bedLevel)+.10-.04-step(.94,fract(bedLevel)))))*bedOpen*wall;
       face *= 1.-.22*under;
       face *= 1.-.62*cracked;
       vec2 grainUV = vec2(vStone.x*.29 - vStone.z*.24, level*.35);
@@ -117,7 +117,11 @@ export function rockMaterial(c) {
       face *= 1.0 - 0.18 * seepage;
       vec3 moss = texture2D(rockMoss, vStone.xz*.27+vec2(level*.15,level*.23)).rgb;
       float shelf = smoothstep(-.08,.7,surface.y);
-      float damp = clamp(vWeather.x*(.62+1.2*stain.r)+shelf*stain.g*.3,0.,1.);
+      // Moist joints and the shaded sides of ledges collect lichen. Vary
+      // its reach across the wall so bare sunlit ribs still read as stone.
+      float seep = smoothstep(.26,.64,curtain.g*.68+stain.r*.32) * (.4+.6*shelf);
+      float damp = clamp(vWeather.x*(.62+1.2*stain.r)+shelf*stain.g*.32
+                         +seep*(.19+.45*softBand+.25*shelf),0.,1.);
       float lichen = clamp((damp-.105)*1.38*(.69+.90*moss.g),0.,.74);
       face=mix(face,moss*vec3(.62,.65,.53),lichen);
       diffuseColor.rgb *= face;
