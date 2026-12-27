@@ -16,7 +16,7 @@ const three = new URL('../../../assets/vendor/three/three.module.min.js', import
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
 const { BoxGeometry, Color, DirectionalLight, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, Scene, Vector3 } = await import('three');
 const { plantBatches } = await import('../world/plant-batches.js');
-const { fillTuftLevels, tuftTiers } = await import('../world/grassland.js');
+const { fillFarTuftLimits, fillTuftLevels, tuftTiers } = await import('../world/grassland.js');
 const { carShadow, outsideShadowCache, positionShadow, sunDirection } = await import('../world/daylight.js');
 
 function bake(software, placeCover) {
@@ -266,6 +266,22 @@ for (const [kind, stand] of [[RICE, .75], [CLOVER, -.75], [HAY, -.75], [YARD, 0]
   fillTuftLevels(59, levels);
   assert.ok(tuftTiers[levels.at(-1)].fraction >= .75, 'keep dense verges close to the car');
   assert.ok(tuftTiers[levels[4]].fraction <= .17, 'reclaim the cost across distant fields');
+}
+// A cached 4 m patch must include all cards still visible after the
+// longest allowed increase in sight range. Each card uses six indices.
+{
+  const limits = [];
+  for (let i = 0; i <= 100; i++) {
+    const range = sightRanges(i / 100).grass;
+    const next = sightRanges(Math.min(1, (i + 4) / 100)).grass;
+    const reach = fillFarTuftLimits(range, 12, limits);
+    assert.ok(reach >= next - 1e-6);
+    const density = .35 + .65 * smooth(105, 290, next);
+    for (const [j, fraction] of [.5, 1].entries()) {
+      assert.equal(limits[j], 6 * Math.ceil(12 * fraction * density));
+    }
+  }
+  assert.deepEqual(limits, [36, 72], 'the outermost patches keep half the stand at full detail');
 }
 const furrow = [];
 cropSurface(new Map(), { ...crop, kind: PLOUGHED }, 39, 27, furrow);

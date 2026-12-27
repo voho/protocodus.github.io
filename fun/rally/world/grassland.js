@@ -44,6 +44,16 @@ export function fillTuftLevels(range, out) {
   }
 }
 
+// A visibility update can lag by four percent of the 275 m range.
+// Beyond 125 m the shader has finished thinning the stand by half.
+export function fillFarTuftLimits(range, count, limits) {
+  const reach = range + 11;
+  const cards = count * (.35 + .65 * smooth(105, 290, reach));
+  limits[0] = Math.ceil(cards * .5) * 6;
+  limits[1] = Math.ceil(cards) * 6;
+  return reach;
+}
+
 // Single modelled blades, only where one is wider than a pixel.
 const density = 52;
 const stride = 23;
@@ -403,7 +413,7 @@ const growth = {
     ${rich}
     float turf = 0.;
     h = ${poor} * max(h * 1.19, .16) * (.77+.48*jitter.x) * smoothstep(mix(36., 10., fieldRotation.z), mix(58., 20., fieldRotation.z), distanceToEye) * (1. - smoothstep(.76, 1., distanceToEye / grassRange.y));
-    // Half of them are gone at 130 m, and the others wider.
+    // Half of them are gone at 125 m, and the others wider.
     float keep = (1. - .5 * smoothstep(75., 125., distanceToEye)) * mix(.35, 1., smoothstep(105., 290., grassRange.y));
     h *= 1. - smoothstep(keep - .08, keep, bladeRoot.z);`,
 };
@@ -513,11 +523,11 @@ function grassMaterial(ctx, kind) {
 }
 
 // One draw per level of detail and size of square, filled again when the view moves.
-const layer = (shapes, levels, material) => ({
-  shapes,
+const layer = (shape, levels, material) => ({
+  shape,
   levels,
   material,
-  buckets: shapes.map((shape) => shape && levels.map(() => ({ meshes: [], count: 0 }))),
+  buckets: levels.map(() => ({ meshes: [], count: 0 })),
 });
 
 export function placeGrassland(ctx) {
@@ -533,9 +543,12 @@ export function* placeGrasslandSteps(ctx) {
   ctx.drivingGround = ground;
   const material = grassMaterial(ctx, 'tufts'),
     farMat = grassMaterial(ctx, 'far'),
-    blades = layer([null, bladesPerCell(1), bladesPerCell(2)], [{ distance: 0 }], grassMaterial(ctx, 'blades')),
-    tufts = layer([null, tuftsPerCell(tuftDensity, .60), tuftsPerCell(tuftDensity * 4, .60)], tuftTiers, material),
-    farProto = tuftsPerCell(12, .20);
+    bladeMat = grassMaterial(ctx, 'blades'),
+    blades = [1, 2].map(span => layer(bladesPerCell(span), [{ distance: 0 }], bladeMat)),
+    tufts = [1, 2].map(span => layer(tuftsPerCell(tuftDensity * span * span, .60), tuftTiers, material)),
+    farProto = tuftsPerCell(12, .20),
+    pasture = layer(farProto, [{ distance: 125 }, { distance: 0 }], farMat);
+  const layers = [...blades, ...tufts, pasture];
   const tint = new THREE.Color(),
     crop = {},
     rendered = [],
@@ -699,8 +712,9 @@ export function* placeGrasslandSteps(ctx) {
     for (const span of [1, 2]) {
       const rows = groups[span];
       if (!rows.length) continue;
-      const mesh = makeInstancedGrassMesh(tufts.shapes[span], rows, material, cx, cz, chunkWidth, 'Meadow grass', farRange);
-      rendered.push({ mesh, shape: tufts.shapes[span], span, x: cx + chunkWidth / 2, z: cz + chunkWidth / 2 });
+      const { shape } = tufts[span - 1];
+      const mesh = makeInstancedGrassMesh(shape, rows, material, cx, cz, chunkWidth, 'Meadow grass', farRange);
+      rendered.push({ mesh, shape, span, x: cx + chunkWidth / 2, z: cz + chunkWidth / 2 });
     }
   }
 
@@ -757,7 +771,7 @@ export function* placeGrasslandSteps(ctx) {
       'Far meadow grass',
       farTuftRange,
     );
-    farRendered.push({ mesh, x: cx + farChunkWidth / 2, z: cz + farChunkWidth / 2 });
+    farRendered.push({ mesh, span: 4, x: cx + farChunkWidth / 2, z: cz + farChunkWidth / 2 });
   }
 
   for (
@@ -797,14 +811,13 @@ export function* placeGrasslandSteps(ctx) {
   const batchSize = 1024;
   const nearby = [];
   const tuftLevels = new Uint8Array(tuftTiers.length);
-  let fwdX, fwdZ, sinCone, cosCone;
+  let fwdX, fwdZ, sinCone, cosCone, pastureRange;
 
-  function makeBatch(shape, lod, mat) {
+  function makeBatch(shape, mat) {
     const g = patchGeometry(shape, new Float32Array(batchSize * stride));
     g.attributes.fieldCell.data.setUsage(THREE.DynamicDrawUsage);
-    g.setDrawRange(0, shape.limits[lod]);
     const mesh = new THREE.Mesh(g, mat);
-    mesh.name = 'Meadow grass';
+    mesh.name = mat === farMat ? 'Far meadow grass' : 'Meadow grass';
     mesh.receiveShadow = true;
     mesh.frustumCulled = false; // patches are already culled below
     root.add(mesh);
@@ -818,17 +831,19 @@ export function* placeGrasslandSteps(ctx) {
     return i;
   }
 
-  function addToBatch({ shapes, levels, material: mat, buckets }, span, closest, x, z, source, i) {
+  function addToBatch({ shape, levels, material: mat, buckets }, closest, x, z, source, i) {
     const tier = tierAt(closest, levels);
     const lod = levels === tuftTiers ? tuftLevels[tier] : tier;
-    const bucket = buckets[span][lod];
-    const batch = (bucket.meshes[Math.floor(bucket.count / batchSize)] ??= makeBatch(shapes[span], lod, mat));
+    const bucket = buckets[lod];
+    const batch = (bucket.meshes[Math.floor(bucket.count / batchSize)] ??= makeBatch(shape, mat));
     const row = bucket.count++ % batchSize;
     const g = batch.geometry, target = g.attributes.fieldCell.array;
     const at = row * stride;
     target[at] = x;
     target[at + 1] = z;
     for (let k = 2; k < stride; k++) target[at + k] = source[i + k];
+    // Distant patches can change density while reusing the same batch.
+    if (row === 0) g.setDrawRange(0, shape.limits[lod]);
     g.instanceCount = row + 1;
     batch.visible = true;
   }
@@ -871,8 +886,8 @@ export function* placeGrasslandSteps(ctx) {
       cell.mesh.geometry.setDrawRange(0, count);
       cell.mesh.visible = count > 0;
     }
-    const maxFarR = ctx.grassRange.value.y + 16 + farHalfDiag;
-    const density = .35 + .65 * smooth(105, 290, ctx.grassRange.value.y + 11);
+    pastureRange = fillFarTuftLimits(ctx.grassRange.value.y, farProto.count, farProto.limits);
+    const maxFarR = pastureRange + 5 + farHalfDiag;
     const maxFarRSq = maxFarR * maxFarR;
     for (const cell of farRendered) {
       const dx = cell.x - cx,
@@ -883,22 +898,23 @@ export function* placeGrasslandSteps(ctx) {
       const inCone =
         distSq < (farHalfDiag + 10) ** 2 || (fwd + farHalfDiag > 0 && side * cosCone - fwd * sinCone <= farHalfDiag);
       cell.mesh.visible = distSq < maxFarRSq && inCone;
-      const fraction = distSq > (130 + farHalfDiag) ** 2 ? 0.5 : 1;
-      cell.mesh.geometry.setDrawRange(0, Math.ceil(farProto.count * density * fraction) * 6);
+      if (!cell.mesh.visible) continue;
+      nearby.push(cell);
+      const tier = distSq > (130 + farHalfDiag) ** 2 ? 0 : 1;
+      cell.mesh.geometry.setDrawRange(0, farProto.limits[tier]);
     }
   }
 
-  // The visibility bake addresses the original 24 m chunks. Once it has
-  // filtered them, batch surviving 1 m and 2 m patches by blade prefix, so
-  // only grass close to the camera incurs the full density. Reuse fixed-size
-  // buffers and upload only occupied rows when scenery visibility changes.
+  // The visibility bake sees the original 24 m and 72 m chunks. Once it
+  // has filtered them, combine the surviving 1, 2 and 4 m patches by
+  // blade count. Reuse fixed-size buffers and upload only occupied rows
+  // when scenery visibility changes.
   updateGrass.batchVisible = (camera) => {
     const tuftRange = ctx.grassRange.value.x + 3;
     const bladeRange = ctx.plantRange.value.w + 1.5;
     // The shader thins the remaining fractional tier before it drops out.
     fillTuftLevels(tuftRange, tuftLevels);
-    for (const { buckets } of [tufts, blades])
-      for (const span of [1, 2]) for (const bucket of buckets[span]) bucket.count = 0;
+    for (const { buckets } of layers) for (const bucket of buckets) bucket.count = 0;
     for (const { mesh, span } of nearby) {
       if (!mesh.visible) continue;
       mesh.visible = false;
@@ -911,10 +927,18 @@ export function* placeGrasslandSteps(ctx) {
         const dx = x + span / 2 - camera.position.x, dz = z + span / 2 - camera.position.z;
         const forward = dx * fwdX + dz * fwdZ, side = Math.abs(dx * fwdZ - dz * fwdX);
         if (forward < -margin - 2.5 || side * cosCone - forward * sinCone > margin + 2.5) continue;
-        const closest = Math.max(0, Math.sqrt(dx * dx + dz * dz) - margin);
+        const distance = Math.sqrt(dx * dx + dz * dz);
+        const closest = Math.max(0, distance - margin);
+        if (span === 4) {
+          // fieldRotation.z brings the distant cover in earlier on hillsides.
+          const inner = 36 - 26 * source[i + 18];
+          if (closest >= pastureRange || distance + margin <= inner) continue;
+          addToBatch(pasture, closest, x, z, source, i);
+          continue;
+        }
         if (closest >= tuftRange) continue;
-        addToBatch(tufts, span, closest, x, z, source, i);
-        if (ctx.plantRange.value.w > 0 && closest < bladeRange) addToBatch(blades, span, closest, x, z, source, i);
+        addToBatch(tufts[span - 1], closest, x, z, source, i);
+        if (ctx.plantRange.value.w > 0 && closest < bladeRange) addToBatch(blades[span - 1], closest, x, z, source, i);
       }
     }
     for (const mesh of batches) {
