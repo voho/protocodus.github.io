@@ -183,7 +183,7 @@ async function checkControlsCounted(page) {
   check(pressed > 0 && pressed === sent.length, `${pressed} presses and changes, but ${sent.length} events`);
   for (const { cta_id, cta_location, action, product_id } of sent) {
     check(/^podcare_[a-z0-9]+(_[a-z0-9]+)*$/.test(cta_id) && !/undefined|private|track_\d/.test(cta_id)
-      && /^(player|steps|wizard-step-[1-4])$/.test(cta_location) && /^(click|change|on|off)$/.test(action) && product_id === 'podcare',
+      && /^(player|header|wizard-step-[1-4])$/.test(cta_location) && /^(click|change|on|off)$/.test(action) && product_id === 'podcare',
     `unexpected event: ${JSON.stringify([cta_id, cta_location, action])}`);
   }
   return sent.map(e => e.cta_id);
@@ -794,6 +794,35 @@ try {
   check(applied?.engine === 'neural' && applied.studioFallback, 'a missing Studio file must leave the primary network active');
   check(await limited.evaluate(() => !window.dataLayer.some(e => e.event?.startsWith('protocodus.podcare_'))), 'disabled analytics do not interrupt cleanup');
   await limited.context().close();
+
+  current = 'Czech, Slovak and English';
+  const czech = await openPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'cs-CZ' });
+  await czech.goto(origin + '/product/podcare/', { waitUntil: 'load' });
+  check(await czech.locator('html').getAttribute('lang') === 'cs' && (await czech.locator('h1').first().innerText()).includes('Čistý podcast'),
+    'a Czech browser gets the page in Czech');
+  await checkOpeningActions(czech);
+  await checkLayout(czech, 'czech-1-opening');
+  await czech.locator('#track-file-input').setInputFiles(file);
+  await czech.locator('#language-sk').click();
+  check(await czech.locator('#step1-heading').innerText() === 'Vaše nahrávky' && await czech.locator('#track-list .strip').count() === 1,
+    'changing the language keeps the recordings');
+  await czech.reload({ waitUntil: 'load' });
+  check(await czech.locator('html').getAttribute('lang') === 'sk', 'the chosen language is remembered');
+  await czech.locator('#track-file-input').setInputFiles(file);
+  await czech.locator('#quick-start').click();
+  await czech.locator('#wizard-step-4').waitFor({ timeout: 120000 });
+  await czech.locator('#transcript summary').click();
+  check(await czech.locator('#transcript-language').inputValue() === 'sk', 'the transcript follows the language of the page');
+  check(await czech.locator('#transcript-language option[value="de"]').innerText() === 'nemčina', 'language names are translated');
+  await checkLayout(czech, 'czech-2-result');
+  await czech.locator('#language-en').click();
+  check(await czech.locator('#step4-heading').innerText() === 'Listen and download'
+    && await czech.locator('#ledger [data-stage="denoise"] .strip-name').innerText() === '6 Remove noise'
+    && await czech.locator('#result-final .strip-name').innerText() === 'After', 'the result can be read in another language');
+  check(await czech.locator('#transcript-language').inputValue() === 'en', 'choosing English also chooses it for the transcript');
+  await checkPlays(czech, '#result-final .strip-play', 'After');
+  await checkControlsCounted(czech);
+  await czech.context().close();
 
   const unexpected = [...externalRequests].filter(o => !/googletagmanager|google-analytics/i.test(o));
   check(unexpected.length === 0, `unexpected external requests: ${unexpected.join(', ')}`);

@@ -23,6 +23,9 @@ import { Strips, scrub } from './strips.js';
 import { drawPrint } from './print.js';
 import { Transcript } from './transcript.js';
 import { mp3Info, readMp3 } from './dsp/mp3-input.js';
+import { localNumber, preferredLanguage, setLanguage, startLanguage, t } from './i18n.js';
+
+startLanguage();
 
 // Each version has two inks: one for its quiet sound and one for its loud sound. Yellow, rose,
 // green and blue stand in two opposite pairs on the color wheel.
@@ -83,11 +86,11 @@ function el(tag, props = {}, ...children) {
 }
 
 function button(label, onClick, props = {}) {
-  return el('button', { type: 'button', className: 'btn-text', onClick, ...props }, label);
+  return el('button', { type: 'button', className: 'btn-text', onClick, ...props }, t(label));
 }
 
 function decimal(value, digits = 1) {
-  return Number.isFinite(value) ? value.toFixed(digits).replace('-', '−') : '−∞';
+  return Number.isFinite(value) ? localNumber(value.toFixed(digits)).replace('-', '−') : '−∞';
 }
 
 function clonePlainConfig(raw) {
@@ -269,9 +272,9 @@ async function decode(buffer, name, onProgress) {
     const { samples, note } = downmix(channels, audio.length, (i, c) => source[c][i]);
     decoded = { audio: samples, sr: audio.sampleRate, channels, note };
   } catch {
-    throw new Error(`“${name}” could not be read. Try exporting it as WAV or MP3.`);
+    throw new Error(t('“{name}” could not be read. Try exporting it as WAV or MP3.', { name }));
   }
-  if (!decoded.audio.length) throw new Error(`“${name}” has no sound in it.`);
+  if (!decoded.audio.length) throw new Error(t('“{name}” has no sound in it.', { name }));
   const lowRateMp3 = !!mp3 && mp3.kbps <= (decoded.channels > 1 ? 120 : 80);
   return { name, ...decoded, lowRateMp3 };
 }
@@ -282,12 +285,12 @@ async function decodeFile(file) {
   function onProgress(progress, correcting) {
     if (performance.now() - last < 300) return;
     last = performance.now();
-    $('decode-status').textContent = `${correcting ? 'Correcting stereo polarity' : label} · ${Math.round(progress * 100)}%`;
+    $('decode-status').textContent = `${correcting ? t('Correcting stereo polarity') : label} · ${Math.round(progress * 100)}%`;
   }
   if (file.size > 524288) {
     const wav = await readWavFile(file, onProgress);
     if (wav) {
-      if (!wav.samples.length) throw new Error(`“${file.name}” has no sound in it.`);
+      if (!wav.samples.length) throw new Error(t('“{name}” has no sound in it.', file));
       return { name: file.name, audio: wav.samples, sr: wav.sampleRate, channels: wav.channels, note: wav.note };
     }
   }
@@ -321,7 +324,7 @@ async function addFiles(files) {
   const problems = [];
   const loaded = [];
   for (const [i, file] of files.entries()) {
-    setReading(files.length > 1 ? `Reading ${i + 1} of ${files.length}: ${file.name}` : `Reading ${file.name}`);
+    setReading(t(files.length > 1 ? `Reading ${i + 1} of ${files.length}: {name}` : 'Reading {name}', file));
     try {
       loaded.push(await decodeFile(file));
     } catch (err) {
@@ -357,14 +360,14 @@ function focusRecordings() {
 
 async function fetchAudio(path, name) {
   const res = await fetch(new URL(path, import.meta.url));
-  if (!res.ok) throw new Error(`The sample could not be loaded (${res.status}). Check your connection and try again.`);
+  if (!res.ok) throw new Error(t(`The sample could not be loaded (${res.status}). Check your connection and try again.`));
   return decode(await res.arrayBuffer(), name);
 }
 
 async function loadSample() {
   if (state.reading || state.tracks.length) return;
   showError('');
-  setReading('Opening the sample recording…');
+  setReading(t('Opening the sample recording…'));
   try {
     const sample = await Promise.all([
       fetchAudio('./sample/host-mic.flac', 'Host microphone'),
@@ -385,7 +388,7 @@ async function loadSample() {
 async function setBookend(kind, file) {
   if (!file || state.reading) return;
   showError('');
-  setReading(`Opening ${file.name}…`);
+  setReading(t('Opening {name}…', file));
   try {
     state[kind] = await decodeFile(file);
     setReading('');
@@ -422,11 +425,11 @@ function renderTracks() {
   const sample = tracks.some(t => t.sample);
   $('track-section').hidden = !tracks.length;
   $('load-sample').hidden = Boolean(tracks.length);
-  $('step1-heading').textContent = sample ? 'Sample recording' : tracks.length ? 'Your recordings' : 'Add your recordings';
-  $('track-count').textContent = `${tracks.length} ${tracks.length === 1 ? 'file' : 'files'} · ${formatTime(Math.max(...tracks.map(t => t.audio.length / t.sr), 0))}`;
-  $('browse-tracks').textContent = sample ? 'Use my own audio' : tracks.length ? 'Add more files' : 'Choose files';
+  $('step1-heading').textContent = t(sample ? 'Sample recording' : tracks.length ? 'Your recordings' : 'Add your recordings');
+  $('track-count').textContent = t(`${tracks.length} ${tracks.length === 1 ? 'file' : 'files'} · ${formatTime(Math.max(...tracks.map(({ audio, sr }) => audio.length / sr), 0))}`);
+  $('browse-tracks').textContent = t(sample ? 'Use my own audio' : tracks.length ? 'Add more files' : 'Choose files');
   $('browse-tracks').classList.toggle('btn-quiet', Boolean(tracks.length));
-  $('drop-hint').textContent = sample ? 'Adding your own files will replace these sample tracks.' : tracks.length ? 'Add another microphone from this conversation.' : 'One mixed episode or a file for each microphone.';
+  $('drop-hint').textContent = t(sample ? 'Adding your own files will replace these sample tracks.' : tracks.length ? 'Add another microphone from this conversation.' : 'One mixed episode or a file for each microphone.');
   $('track-list').replaceChildren(...tracks.map(() => el('li')));
   const longest = () => Math.max(...state.tracks.map((t) => t.audio.length / t.sr));
 
@@ -440,14 +443,14 @@ function renderTracks() {
       note: channelNote(track),
       inks: BEFORE,
       span: longest,
-      actions: [
-        tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: i === 0, dataset: { analyticsCta: 'track-up' }, 'aria-label': `Move ${track.name} up` }) : '',
-        tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: i === tracks.length - 1, dataset: { analyticsCta: 'track-down' }, 'aria-label': `Move ${track.name} down` }) : '',
+      actions: () => [
+        tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: i === 0, dataset: { analyticsCta: 'track-up' }, 'aria-label': t('Move {name} up', { name: t(track.name) }) }) : '',
+        tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: i === tracks.length - 1, dataset: { analyticsCta: 'track-down' }, 'aria-label': t('Move {name} down', { name: t(track.name) }) }) : '',
         button('Remove', () => {
           state.tracks.splice(i, 1);
           recordingsChanged();
           ($('track-list').children[Math.min(i, state.tracks.length - 1)]?.querySelector('.strip-actions button:last-child') || $('browse-tracks')).focus();
-        }, { dataset: { analyticsCta: 'track-remove' }, 'aria-label': `Remove ${track.name}` }),
+        }, { dataset: { analyticsCta: 'track-remove' }, 'aria-label': t('Remove {name}', { name: t(track.name) }) }),
       ],
     });
   });
@@ -470,10 +473,10 @@ function renderBookends() {
       strips.unmount(kind);
       player.remove((key) => key === kind);
       host.className = '';
-      host.replaceChildren(el('span', { className: 'bookend-empty' }, kind === 'intro' ? 'Intro' : 'Outro'));
+      host.replaceChildren(el('span', { className: 'bookend-empty' }, t(kind === 'intro' ? 'Intro' : 'Outro')));
     }
   }
-  $('bookends-status').textContent = count ? `${count} added` : 'Optional';
+  $('bookends-status').textContent = t(count ? `${count} added` : 'Optional');
   $('bookends-nocut-note').hidden = !(state.config.nocut && count);
 }
 
@@ -494,16 +497,17 @@ function renderPresets() {
   const own = loadUserPresets();
   const active = activePreset();
   const edited = active && settingsKey(presetConfig(active)) !== settingsKey(state.config);
-  const option = (p) => el('option', { value: p.id }, p.id === active?.id ? `${p.name}${edited ? ' (changed)' : ''}` : p.name);
+  const nameOf = (p) => p.factory ? t(p.name) : p.name;
+  const option = (p) => el('option', { value: p.id }, p.id === active?.id && edited ? t('{name} (changed)', { name: nameOf(p) }) : nameOf(p));
 
   const select = $('preset-select');
   select.replaceChildren(
-    ...(active ? [] : [el('option', { value: '' }, 'Your own settings')]),
+    ...(active ? [] : [el('option', { value: '' }, t('Your own settings'))]),
     ...FACTORY_PRESETS.map(option),
-    ...(own.length ? [el('optgroup', { label: 'Saved by you' }, ...own.map(option))] : []),
+    ...(own.length ? [el('optgroup', { label: t('Saved by you') }, ...own.map(option))] : []),
   );
   select.value = active?.id || '';
-  $('preset-desc').textContent = active?.factory ? active.description : '';
+  $('preset-desc').textContent = active?.factory ? t(active.description) : '';
   const isOwn = Boolean(active && !active.factory);
   $('preset-update').hidden = !(isOwn && edited);
   $('preset-rename').hidden = !isOwn;
@@ -528,7 +532,7 @@ function presetAction(action) {
   try {
     showToast(action());
   } catch (err) {
-    showToast(err.message, true);
+    showToast(t(err.message), true);
   }
   renderPresets();
   persist();
@@ -548,7 +552,7 @@ function renderStrengthHint() {
     if (on('tighten')) notes.push(`Pauses over ${decimal(effMaxPause(c), 2)} s`);
     if (Object.values(c.stageOverrides).some(o => Object.keys(o).length)) notes.push('Manual settings take priority');
   }
-  $('strength-hint').textContent = notes.join(' · ') || 'Strength adjusts the enabled cleanup steps.';
+  $('strength-hint').textContent = notes.map((note) => t(note)).join(' · ') || t('Strength adjusts the enabled cleanup steps.');
   $('protect-clear').checked = c.protectClear;
 }
 
@@ -596,9 +600,9 @@ function renderSimple() {
     return el('label', { className: 'check', for: `group-${group.key}` }, input, el(
       'span',
       {},
-      el('strong', {}, group.title),
-      locked ? ' Off to keep your audio in sync with video.' : ` ${group.desc}`,
-      on > 0 && on < keys.length ? el('small', {}, ` ${on} of ${keys.length} steps on.`) : null,
+      el('strong', {}, t(group.title)),
+      ` ${t(locked ? 'Off to keep your audio in sync with video.' : group.desc)}`,
+      on > 0 && on < keys.length ? el('small', {}, ` ${t(`${on} of ${keys.length} steps on.`)}`) : null,
     ));
   }));
 
@@ -638,9 +642,9 @@ function renderRack(focused = document.activeElement?.dataset?.focus) {
   let number = 0;
   const rows = (ids, zone) => ids.map((id, i) => renderStage(id, zone, i, ids.length, ++number));
   $('stage-rack').replaceChildren(
-    el('p', { className: 'rack-zone' }, 'On each microphone'),
+    el('p', { className: 'rack-zone' }, t('On each microphone')),
     ...rows(pre, 'pre'),
-    el('p', { className: 'rack-zone' }, 'On the mix'),
+    el('p', { className: 'rack-zone' }, t('On the mix')),
     ...rows(['mixdown'], null),
     ...rows(post, 'post'),
     ...rows(['master'], null),
@@ -671,12 +675,12 @@ function renderStage(id, zone, index, count, number) {
   const row = el(
     'div',
     { className: `stage${on ? '' : ' is-off'}${state.stage === id ? ' is-open' : ''}`, dataset: { stageId: id } },
-    zone ? el('span', { className: 'stage-grip', draggable: 'true', title: 'Drag to change the order', 'aria-hidden': 'true' }) : el('span'),
+    zone ? el('span', { className: 'stage-grip', draggable: 'true', title: t('Drag to change the order'), 'aria-hidden': 'true' }) : el('span'),
     el('input', {
       type: 'checkbox',
       checked: on,
       disabled: id === 'mixdown' || locked,
-      'aria-label': meta.name,
+      'aria-label': t(meta.name),
       dataset: { focus: `${id}-on` },
       onChange: (e) => {
         config[STAGE_KEY[id]] = e.target.checked;
@@ -701,8 +705,8 @@ function renderStage(id, zone, index, count, number) {
         },
       },
       el('span', { className: 'stage-num num' }, String(number)),
-      el('strong', {}, meta.name),
-      el('span', { className: 'stage-desc' }, `${locked ? 'Off, to keep the length' : meta.describe(normalizeConfig(config))}${own ? ', adjusted' : ''}`),
+      el('strong', {}, t(meta.name)),
+      el('span', { className: 'stage-desc' }, `${t(locked ? 'Off, to keep the length' : meta.describe(normalizeConfig(config)))}${own ? t(', adjusted') : ''}`),
     ),
   );
   if (zone) {
@@ -738,7 +742,7 @@ function renderStageDetail() {
     el(
       'div',
       { className: 'section-head' },
-      el('h2', {}, meta.name),
+      el('h2', {}, t(meta.name)),
       zone ? el(
         'div',
         { className: 'stage-move' },
@@ -752,7 +756,7 @@ function renderStageDetail() {
 
 function renderParams(meta) {
   const { config } = state;
-  const box = el('div', { className: 'stage-params' }, el('p', { className: 'hint' }, meta.description));
+  const box = el('div', { className: 'stage-params' }, el('p', { className: 'hint' }, t(meta.description)));
   if (!meta.params.length) return box;
 
   for (const p of meta.params) {
@@ -781,12 +785,12 @@ function renderParams(meta) {
       control = el('input', { id, type: 'checkbox', checked: value, dataset: focus, onChange: (e) => { set(e.target.checked); renderRack(); } });
     } else if (p.type === 'select') {
       control = el('select', { id, dataset: focus, onChange: (e) => { set(p.options[e.target.selectedIndex].value); renderRack(); } },
-        ...p.options.map((o) => el('option', { value: o.value, selected: o.value === value }, o.label)));
+        ...p.options.map((o) => el('option', { value: o.value, selected: o.value === value }, t(o.label))));
     } else {
       const shown = Number(value.toFixed(3));
       const max = p.key === 'attenLimDb' ? denoiseCeilingDb(config.denoiseEngine) : p.max;
       const range = el('input', { id, type: 'range', min: p.min, max, step: p.step, value: shown, dataset: focus });
-      const number = el('input', { type: 'number', min: p.min, max, step: 'any', value: shown, 'aria-label': p.label, dataset: { focus: `${id}-number` } });
+      const number = el('input', { type: 'number', min: p.min, max, step: 'any', value: shown, 'aria-label': t(p.label), dataset: { focus: `${id}-number` } });
       range.addEventListener('input', () => { number.value = range.value; });
       range.addEventListener('change', () => { set(Number(range.value)); renderRack(); });
       number.addEventListener('change', () => {
@@ -794,16 +798,16 @@ function renderParams(meta) {
         set(Math.max(p.min, Math.min(max, typed)));
         renderRack();
       });
-      control = el('div', { className: 'param-range' }, range, number, el('span', { className: 'param-unit' }, p.unit));
+      control = el('div', { className: 'param-range' }, range, number, el('span', { className: 'param-unit' }, t(p.unit)));
     }
     const changed = isSetting ? value !== auto : own !== undefined;
     box.append(el(
       'div',
       { className: 'param' },
-      el('label', { for: id }, p.label),
+      el('label', { for: id }, t(p.label)),
       control,
       changed ? button(isSetting ? 'Reset' : 'Automatic', () => { set(isSetting ? auto : undefined); renderRack(); }, { dataset: { analyticsCta: `${id}-reset` } }) : el('span'),
-      el('p', { className: 'hint' }, p.hint),
+      el('p', { className: 'hint' }, t(p.hint)),
     ));
   }
   return box;
@@ -922,7 +926,7 @@ function runLive() {
     });
   } catch {
     stopLive();
-    showError('The preview could not start. Try closing other tabs and playing it again.');
+    showError(t('The preview could not start. Try closing other tabs and playing it again.'));
   }
 }
 
@@ -931,7 +935,7 @@ function onLiveMessage(msg) {
   if (msg.jobId !== live.jobId) return;
   if (msg.type === 'liveError') {
     dropWorker('The preview stopped.');
-    showError(`The preview failed: ${msg.message}`);
+    showError(t('The preview failed: {reason}', { reason: t(msg.message) }));
     return;
   }
   const key = msg.type === 'live' ? 'live-after' : 'live-before';
@@ -970,15 +974,15 @@ function renderSummary() {
   if (!tracks.length) return;
   const length = formatTime(Math.max(...tracks.map((t) => t.audio.length / t.sr)));
   const soundS = tracks.reduce((sum, t) => sum + t.audio.length / t.sr, 0);
-  const files = tracks.length === 1 ? 'One recording' : `${tracks.length} recordings`;
+  const files = t(tracks.length === 1 ? 'One recording' : `${tracks.length} recordings`);
   const steps = DEFAULT_STAGE_ORDER.filter((id) => isStageOn(id, config)).length;
-  const loudness = config.master ? `${decimal(config.lufs, 0)} LUFS target` : 'No final loudness adjustment';
-  const timing = config.nocut ? 'Keep exact timing' : isStageOn('tighten', config) ? 'Shorten long pauses' : 'Keep pauses';
-  $('track-hint').textContent = tracks.length > 1
+  const loudness = t(config.master ? `${decimal(config.lufs, 0)} LUFS target` : 'No final loudness adjustment');
+  const timing = t(config.nocut ? 'Keep exact timing' : isStageOn('tighten', config) ? 'Shorten long pauses' : 'Keep pauses');
+  $('track-hint').textContent = t(tracks.length > 1
     ? (config.align && !config.nocut ? 'The first mic is the timing reference. Podcare checks the other mics for a matching signal.' : 'The tracks will be mixed together from the start, without shifting them.')
-    : 'Your original stays unchanged. Download the cleaned version as a new mono file.';
-  $('process-summary').textContent = `${files} · ${length} · ${steps} steps at ${Math.round(config.strength * 100)}% strength · ${loudness} · ${timing}`;
-  if (soundS > 5400) $('process-summary').append(' — For a long episode, close other tabs to free up memory.');
+    : 'Your original stays unchanged. Download the cleaned version as a new mono file.');
+  $('process-summary').textContent = `${files} · ${length} · ${t(`${steps} steps at ${Math.round(config.strength * 100)}% strength`)} · ${loudness} · ${timing}`;
+  if (soundS > 5400) $('process-summary').append(` — ${t('For a long episode, close other tabs to free up memory.')}`);
 }
 
 function getWorker() {
@@ -989,7 +993,7 @@ function getWorker() {
   const failed = (e) => {
     if (state.worker !== worker) return;
     dropWorker('The cleanup stopped unexpectedly.');
-    showError(`The cleanup stopped unexpectedly${e.message ? `: ${e.message}` : ''}. If the recording is very long, your browser may have run out of memory.`);
+    showError(t('The cleanup stopped unexpectedly{reason}. If the recording is very long, your browser may have run out of memory.', { reason: e.message ? `: ${e.message}` : '' }));
   };
   worker.addEventListener('error', failed);
   worker.addEventListener('messageerror', failed);
@@ -1000,7 +1004,7 @@ function getWorker() {
 function dropWorker(reason, outcome = 'error') {
   state.worker?.terminate();
   state.worker = null;
-  for (const { reject } of state.encodeWaiting.values()) reject(new Error(reason));
+  for (const { reject } of state.encodeWaiting.values()) reject(new Error(t(reason)));
   state.encodeWaiting.clear();
   stopLive();
   if (state.job) finishJob(outcome);
@@ -1048,10 +1052,10 @@ function startJob(method = 'guided') {
   state.job = job;
   count('podcare_cleanup_start', { action: job.action, method });
   const showElapsed = () => {
-    $('progress-meta').textContent = `${job.percent}% · ${formatTime((performance.now() - job.startedAt) / 1000)} elapsed`;
+    $('progress-meta').textContent = t(`${job.percent}% · ${formatTime((performance.now() - job.startedAt) / 1000)} elapsed`);
   };
   job.timer = setInterval(showElapsed, 500);
-  $('progress-stage').textContent = 'Starting';
+  $('progress-stage').textContent = t('Starting');
   $('progress-fill').style.width = '0%';
   $('progress-bar').setAttribute('aria-valuenow', '0');
   showElapsed();
@@ -1071,7 +1075,7 @@ function startJob(method = 'guided') {
     });
   } catch {
     dropWorker('The cleanup could not start.');
-    showError('The cleanup could not start. Close other tabs or try a shorter recording.');
+    showError(t('The cleanup could not start. Close other tabs or try a shorter recording.'));
   }
 }
 
@@ -1081,7 +1085,7 @@ function cancelJob() {
   clearEpisode();
   renderWizard();
   $('process-btn').focus();
-  showToast('Cleanup cancelled. Your recordings and settings are still here.');
+  showToast(t('Cleanup cancelled. Your recordings and settings are still here.'));
 }
 
 function onWorkerMessage(msg) {
@@ -1089,7 +1093,7 @@ function onWorkerMessage(msg) {
     const waiting = state.encodeWaiting.get(msg.jobId);
     state.encodeWaiting.delete(msg.jobId);
     if (msg.type === 'encoded') waiting?.resolve(msg);
-    else waiting.reject(new Error(msg.message));
+    else waiting.reject(new Error(t(msg.message)));
     return;
   }
   if (msg.type.startsWith('live')) {
@@ -1101,10 +1105,10 @@ function onWorkerMessage(msg) {
 
   if (msg.type === 'progress') {
     job.percent = Math.round(msg.overallProgress * 100);
-    $('progress-meta').textContent = `${job.percent}% · ${formatTime((performance.now() - job.startedAt) / 1000)} elapsed`;
+    $('progress-meta').textContent = t(`${job.percent}% · ${formatTime((performance.now() - job.startedAt) / 1000)} elapsed`);
     $('progress-fill').style.width = `${job.percent}%`;
     $('progress-bar').setAttribute('aria-valuenow', String(job.percent));
-    $('progress-stage').textContent = msg.statusText || STAGES.get(msg.stageId).name;
+    $('progress-stage').textContent = t(msg.statusText || STAGES.get(msg.stageId).name);
     for (const row of $('ledger-list').children) row.classList.toggle('is-running', row.dataset.stage === msg.stageId);
   } else if (msg.type === 'stageDone') {
     if (msg.stageId === 'align') {
@@ -1124,7 +1128,9 @@ function onWorkerMessage(msg) {
   } else if (msg.type === 'error') {
     // A failed helper cannot safely be reused by the next attempt.
     dropWorker('The cleanup failed.');
-    showError(/alloc|memory/i.test(msg.message) ? 'Your browser ran out of memory. Close other tabs, or clean up the recording in shorter parts.' : `The cleanup failed: ${msg.message}`);
+    showError(/alloc|memory/i.test(msg.message)
+      ? t('Your browser ran out of memory. Close other tabs, or clean up the recording in shorter parts.')
+      : t('The cleanup failed: {reason}', { reason: t(msg.message) }));
   }
 }
 
@@ -1134,17 +1140,25 @@ function onWorkerMessage(msg) {
 function renderLedger(job) {
   $('ledger').hidden = false;
   $('ledger-slot-3').append($('ledger'));
-  const long = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) > PREVIEW_S;
-  $('ledger-note').textContent = `“Hear diff” plays only what a step changed.${long ? ` Step previews cover the first ${PREVIEW_S} seconds.` : ''}`;
+  job.long = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) > PREVIEW_S;
+  renderLedgerNote(job);
   $('ledger-list').replaceChildren(...['original', ...job.stages].map((id, i) => el(
     'li',
     { className: 'strip is-pending', dataset: { stage: id } },
     el('span', { className: 'strip-play' }),
     el('div', { className: 'strip-text' }, el(
-      'span', { className: 'strip-name' }, i ? el('span', { className: 'num strip-num' }, String(i)) : null, i ? ` ${STAGES.get(id).name}` : 'Before',
+      'span', { className: 'strip-name' }, i ? el('span', { className: 'num strip-num' }, String(i)) : null, i ? ` ${t(STAGES.get(id).name)}` : t('Before'),
     )),
   )));
   layOutLedger();
+}
+
+function renderLedgerNote({ long, stages }) {
+  $('ledger-note').textContent = [
+    '“Hear diff” plays only what a step changed.',
+    long && `Step previews cover the first ${PREVIEW_S} seconds.`,
+    state.result && `Step ${stages.length} is After, in the player.`,
+  ].filter(Boolean).map((text) => t(text)).join(' ');
 }
 
 /** Two columns, read downwards. */
@@ -1182,10 +1196,10 @@ function addPreview(job, { stageId, audio, sr }) {
     matchTo: 'final',
   });
 
-  const actions = [];
-  if (REMOVES.has(stageId)) {
+  const actions = () => {
+    if (!REMOVES.has(stageId)) return [];
     const removedKey = `removed:${stageId}`;
-    actions.push(button('Hear diff', () => {
+    return [button('Hear diff', () => {
       if (!player.has(removedKey)) {
         const removed = Int16Array.from(audio, (v, i) => Math.max(-32767, Math.min(32767, before[i] - v)));
         player.add(removedKey, {
@@ -1193,8 +1207,8 @@ function addPreview(job, { stageId, audio, sr }) {
         });
       }
       player.toggle(removedKey);
-    }, { className: 'btn-text diff', dataset: { plays: removedKey, analyticsCta: `diff-${stageId}` }, 'aria-label': `Hear diff of “${name}”` }));
-  }
+    }, { className: 'btn-text diff', dataset: { plays: removedKey, analyticsCta: `diff-${stageId}` }, 'aria-label': t('Hear diff of “{name}”', { name: t(name) }) })];
+  };
 
   const row = ledgerRow(stageId);
   row.classList.remove('is-pending', 'is-running');
@@ -1214,7 +1228,7 @@ function addPreview(job, { stageId, audio, sr }) {
 function showResult(msg, job) {
   transcript.setSource(job.action === 'sample');
   state.result = {
-    ...msg, settings: job.settings, tracksVersion: job.tracksVersion, name: baseName(), downloads: {},
+    ...msg, job, settings: job.settings, tracksVersion: job.tracksVersion, name: baseName(), downloads: {},
     action: job.action, method: job.method,
   };
   player.setTimeMap(msg.timeline);
@@ -1224,7 +1238,7 @@ function showResult(msg, job) {
   strips.unmount('original');
   ledgerRow('original').remove();
   ledgerRow('master').remove();
-  $('ledger-note').textContent += ` Step ${job.stages.length} is After, in the player.`;
+  renderLedgerNote(job);
   layOutLedger();
   player.add('final', { audio: outputAudio, sr: outputSr, label: 'After', detail: 'The finished version', inks: AFTER, group: 'episode', timeline: 'final', matchTo: 'final', meter: msg.qc });
   player.add('original', { audio: rawMixAudio, sr: outputSr, label: 'Before', detail: 'All recordings, as they came in', inks: BEFORE, group: 'episode', matchTo: 'final', meter: msg.originalMeter });
@@ -1256,20 +1270,20 @@ function renderQc(msg) {
     ['Length', formatTime(outputDurationS), cuts.length ? `${savedS.toFixed(1)} s shorter` : ''],
   ];
   const type = format.split('_')[0].replace(/\d+$/, '').toUpperCase();
-  $('qc-heading').textContent = qc.ok ? (download ? `${type} checks passed` : 'Checks passed') : 'Check before publishing';
+  $('qc-heading').textContent = t(qc.ok ? (download ? '{type} checks passed' : 'Checks passed') : 'Check before publishing', { type });
   $('qc-heading').classList.toggle('is-ok', qc.ok);
   $('qc-list').replaceChildren(...rows.map(([name, value, note]) =>
-    el('div', {}, el('dt', {}, name), el('dd', { className: 'num' }, value, note ? el('small', {}, ` ${note}`) : null))));
+    el('div', {}, el('dt', {}, t(name)), el('dd', { className: 'num' }, value, note ? el('small', {}, ` ${t(note)}`) : null))));
   const warnings = new Set([...msg.qc.warnings, ...qc.warnings]);
   const protectedTracks = new Set();
   for (const stage of msg.stageLogs) {
     for (const [name, m] of Object.entries(stage.metrics || {})) if (m?.protected) protectedTracks.add(name);
   }
   $('qc-protection').hidden = !protectedTracks.size;
-  $('qc-protection').textContent = protectedTracks.size === 1
+  $('qc-protection').textContent = t(protectedTracks.size === 1
     ? 'One recording sounded clear. Podcare skipped unnecessary voice effects.'
-    : `${protectedTracks.size} recordings sounded clear. Podcare skipped unnecessary voice effects.`;
-  $('qc-warnings').replaceChildren(...Array.from(warnings, (w) => el('li', {}, w)));
+    : `${protectedTracks.size} recordings sounded clear. Podcare skipped unnecessary voice effects.`);
+  $('qc-warnings').replaceChildren(...Array.from(warnings, (w) => el('li', {}, t(w))));
 }
 
 function renderFormat() {
@@ -1287,9 +1301,9 @@ function renderFormat() {
     wav32: 'Floating point for further mixing',
     flac16: 'Lossless compression · Size depends on the audio',
   };
-  $('format-help').textContent = help[format] + (rate ? ` · ${mb < 0.1 ? 'Under 0.1' : 'About ' + mb.toFixed(1)}\u00a0MB` : '');
+  $('format-help').textContent = t(help[format]) + (rate ? ` · ${t(mb < 0.1 ? 'Under 0.1' : `About ${mb.toFixed(1)}`)}\u00a0MB` : '');
   if (mp3 && JSON.parse(state.result.settings).nocut) {
-    $('format-help').textContent += ' · For exact video sync in every editor, choose WAV or FLAC.';
+    $('format-help').textContent += ` · ${t('For exact video sync in every editor, choose WAV or FLAC.')}`;
   }
 }
 
@@ -1319,7 +1333,7 @@ async function downloadResult() {
   const { result } = state;
   const format = FORMATS.find((f) => f.value === $('export-format').value);
   $('download-audio').disabled = $('export-format').disabled = true;
-  $('export-status').textContent = `Preparing and checking ${format.ext.toUpperCase()}…`;
+  $('export-status').textContent = t('Preparing and checking {type}…', { type: format.ext.toUpperCase() });
   try {
     const { bytes, mimeType, effectiveSr, qc } = await encode(format.value);
     if (result !== state.result) return;
@@ -1328,12 +1342,12 @@ async function downloadResult() {
     const filename = `${result.name}${format.tag}.${format.ext}`;
     triggerDownload(bytes, filename, mimeType);
     count('podcare_download', { action: result.action, method: result.method, file_extension: format.ext });
-    $('export-status').textContent = `Download started · ${filename} · ${(bytes.byteLength / 1e6).toFixed(1)} MB · ${effectiveSr / 1000} kHz`;
+    $('export-status').textContent = `${t('Download started')} · ${filename} · ${decimal(bytes.byteLength / 1e6)} MB · ${localNumber(String(effectiveSr / 1000))} kHz`;
   } catch (err) {
     if (result === state.result) {
       count('podcare_export_error', { action: result.action, method: result.method, file_extension: format.ext });
       $('export-status').textContent = '';
-      showError(`The file could not be made. ${err.message}`);
+      showError(`${t('The file could not be made.')} ${err.message}`);
     }
   } finally {
     $('download-audio').disabled = $('export-format').disabled = false;
@@ -1403,7 +1417,7 @@ function renderTime() {
   $('now-paper').lastChild.style.left = `${at}%`;
   $('now-paper').setAttribute('aria-valuemax', String(Math.round(player.duration())));
   $('now-paper').setAttribute('aria-valuenow', String(Math.round(player.time())));
-  $('now-paper').setAttribute('aria-valuetext', `${formatTime(player.time())} of ${formatTime(player.duration())}`);
+  $('now-paper').setAttribute('aria-valuetext', t(`${formatTime(player.time())} of ${formatTime(player.duration())}`));
   $('time-current').textContent = formatTime(player.time());
   $('time-total').textContent = formatTime(player.duration());
 }
@@ -1423,7 +1437,7 @@ function renderTransport() {
   $('now-time').style.visibility = source ? '' : 'hidden';
   $('transport-loop').setAttribute('aria-pressed', String(player.loop));
   $('loudness-match').setAttribute('aria-pressed', String(player.matchLoudness));
-  $('transport-play').setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
+  $('transport-play').setAttribute('aria-label', t(player.playing ? 'Pause' : 'Play'));
   $('transport').classList.toggle('is-playing', player.playing);
   if (player.playing && source.group === 'demo' && !heardDemo.has(player.active)) {
     heardDemo.add(player.active);
@@ -1433,8 +1447,8 @@ function renderTransport() {
     node.classList.toggle('is-on', player.playing && node.dataset.plays === player.active);
   }
   if (!source) return;
-  $('now-label').textContent = source.label;
-  $('now-detail').textContent = state.live.jobId && player.active === 'live-after' ? 'Updating to your latest change' : source.detail;
+  $('now-label').textContent = t(source.label);
+  $('now-detail').textContent = t(state.live.jobId && player.active === 'live-after' ? 'Updating to your latest change' : source.detail);
   drawNow();
   renderTime();
 }
@@ -1465,10 +1479,10 @@ function renderWizard() {
   $('intro').hidden = step !== 1 || state.tracks.length > 0;
   $('studio-title').hidden = !$('intro').hidden;
 
-  $('step3-heading').textContent = busy ? 'Cleaning up your audio' : state.result ? 'Review your settings' : 'Ready to clean up';
+  $('step3-heading').textContent = t(busy ? 'Cleaning up your audio' : state.result ? 'Review your settings' : 'Ready to clean up');
   $('process-btn').hidden = busy;
   $('process-btn').disabled = !state.tracks.length;
-  $('process-btn').textContent = stale ? 'Apply changes' : state.result ? 'Clean up again' : 'Clean up audio';
+  $('process-btn').textContent = t(stale ? 'Apply changes' : state.result ? 'Clean up again' : 'Clean up audio');
   $('cancel-btn').hidden = !busy;
   $('progress-box').hidden = !busy;
   $('stale-result-banner').hidden = !stale;
@@ -1491,9 +1505,9 @@ function renderWizard() {
   $('step-nav').hidden = busy || (step === 1 && !state.tracks.length);
   $('wizard-back').hidden = step === 1;
   $('wizard-next').hidden = last || !state.tracks.length;
-  $('wizard-next-name').textContent = STEP_NAMES[step] || '';
+  $('wizard-next-name').textContent = step < 4 ? t(STEP_NAMES[step]) : '';
   $('wizard-next').disabled = $('quick-start').disabled = state.reading;
-  $('quick-start').textContent = state.result ? (stale ? 'Apply changes' : 'View result') : 'Clean up now';
+  $('quick-start').textContent = t(state.result ? (stale ? 'Apply changes' : 'View result') : 'Clean up now');
 }
 
 function goToStep(step) {
@@ -1513,7 +1527,7 @@ function goToStep(step) {
   renderWizard();
   renderTransport();
   strips.sync();
-  $('wizard-announce').textContent = `Step ${step} of 4: ${STEP_NAMES[step - 1]}`;
+  $('wizard-announce').textContent = t(`Step ${step} of 4: {name}`, { name: t(STEP_NAMES[step - 1]) });
   ($('intro').hidden ? $(`step${step}-heading`) : $('intro-heading')).focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
@@ -1599,20 +1613,20 @@ $('preset-dialog').addEventListener('submit', (e) => {
     if (e.target.dataset.mode === 'rename') {
       const preset = renameUserPreset(state.presetId, name);
       e.target.hidden = true;
-      return `Renamed to “${preset.name}”.`;
+      return t('Renamed to “{name}”.', preset);
     }
     const preset = createUserPreset(name, state.config);
     state.presetId = preset.id;
     e.target.hidden = true;
-    return `Saved “${preset.name}”.`;
+    return t('Saved “{name}”.', preset);
   });
 });
-$('preset-update').addEventListener('click', () => presetAction(() => `Saved “${updateUserPreset(state.presetId, state.config).name}”.`));
+$('preset-update').addEventListener('click', () => presetAction(() => t('Saved “{name}”.', updateUserPreset(state.presetId, state.config))));
 $('preset-delete').addEventListener('click', () => presetAction(() => {
   const { name } = activePreset();
   deleteUserPreset(state.presetId);
   usePreset(FACTORY_PRESETS[0]);
-  return `Deleted “${name}”.`;
+  return t('Deleted “{name}”.', { name });
 }));
 $('preset-export').addEventListener('click', () => {
   triggerDownload(exportPresetsJson(loadUserPresets()), 'podcare-presets.json', 'application/json');
@@ -1626,7 +1640,7 @@ $('preset-import-file').addEventListener('change', async (e) => {
   presetAction(() => {
     const added = importPresetsJson(text);
     usePreset(added[0]);
-    return `Imported ${added.length === 1 ? `“${added[0].name}”` : `${added.length} presets`}.`;
+    return added.length === 1 ? t('Imported “{name}”.', added[0]) : t(`Imported ${added.length} presets.`);
   });
 });
 
@@ -1691,7 +1705,8 @@ $('reprocess-from-step4').addEventListener('click', () => {
   goToStep(3);
   startJob();
 });
-$('export-format').append(...FORMATS.map((f) => el('option', { value: f.value }, f.label)));
+const fillFormats = () => $('export-format').replaceChildren(...FORMATS.map((f) => el('option', { value: f.value }, t(f.label))));
+fillFormats();
 $('export-format').addEventListener('change', (e) => {
   state.config.outFormat = e.target.value;
   $('export-status').textContent = '';
@@ -1719,7 +1734,7 @@ function countControl(control, action) {
   const step = `wizard-step-${state.step}`;
   count('ui_action', {
     cta_id: `podcare_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
-    cta_location: control.closest('.deck') ? 'player' : control.closest('.steps') ? 'steps' : step,
+    cta_location: control.closest('.deck') ? 'player' : control.closest('.site-header') ? 'header' : step,
     section_id: step,
     action,
   });
@@ -1822,6 +1837,43 @@ async function loadPrint(path) {
   const { data } = ctx.getImageData(0, 0, image.width, image.height);
   return { ink: data.filter((_, i) => i % 4 === 0), cols: image.width, rows: image.height };
 }
+
+// ---------------------------------------------------------------------------
+// Language
+// ---------------------------------------------------------------------------
+function renderLanguage() {
+  const format = $('export-format').value;
+  fillFormats();
+  $('export-format').value = format;
+  renderPresets();
+  renderSettings();
+  renderTracks();
+  renderBookends();
+  strips.relabel();
+  transcript.relabel();
+  const job = state.job || state.result?.job;
+  if (job) {
+    renderLedgerNote(job);
+    for (const row of $('ledger-list').querySelectorAll('.is-pending')) {
+      row.querySelector('.strip-name').lastChild.data = ` ${t(STAGES.get(row.dataset.stage)?.name || 'Before')}`;
+    }
+  }
+  if (state.result) {
+    renderFormat();
+    renderQc(state.result);
+    $('export-status').textContent = '';
+  }
+  showError('');
+  renderWizard();
+  renderTransport();
+}
+for (const choice of document.querySelectorAll('.languages button')) choice.addEventListener('click', () => {
+  setLanguage(choice.lang);
+  // Whoever reads the page in a language most likely speaks it in the recording too.
+  transcript.prefer(choice.lang);
+  renderLanguage();
+});
+transcript.prefer(preferredLanguage());
 
 mountDemo();
 renderPresets();

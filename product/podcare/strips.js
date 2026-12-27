@@ -2,6 +2,7 @@
 // position and takes you anywhere you click.
 import { analyse, drawPrint, waveform } from './print.js';
 import { formatTime } from './player.js';
+import { t } from './i18n.js';
 
 const PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
 
@@ -37,9 +38,12 @@ export class Strips {
   /**
    * Fills `host` with a strip. `span` is how many seconds the full width stands for, so that
    * strips under each other line up; leave it out to fill the width. `shared` strips stand on the
-   * clock that Before and After share, and show one playhead between them.
+   * clock that Before and After share, and show one playhead between them. `actions` makes the
+   * buttons at its end.
    */
-  mount(host, { key, label, number, note = '', inks, span, shared, actions = [], prepare }) {
+  mount(host, options) {
+    const { key, number, note = '', inks, span, shared, actions, prepare } = options;
+    const label = t(options.label);
     this.unmount(key);
     const button = document.createElement('button');
     button.type = 'button';
@@ -63,7 +67,7 @@ export class Strips {
     name.append(label);
     const sub = document.createElement('span');
     sub.className = 'strip-note';
-    sub.textContent = note;
+    sub.textContent = t(note);
     text.append(name, sub);
 
     const paper = document.createElement('div');
@@ -71,7 +75,7 @@ export class Strips {
     paper.tabIndex = 0;
     paper.dataset.analyticsCta = `position-${kind}`;
     paper.setAttribute('role', 'slider');
-    paper.setAttribute('aria-label', `Position in ${label}`);
+    paper.setAttribute('aria-label', t('Position in {name}', { name: label }));
     paper.setAttribute('aria-valuemin', '0');
     paper.setAttribute('aria-valuemax', '0');
     paper.setAttribute('aria-valuenow', '0');
@@ -83,12 +87,12 @@ export class Strips {
 
     const tail = document.createElement('div');
     tail.className = 'strip-actions';
-    tail.append(...actions);
+    tail.append(...actions?.() || []);
 
     host.classList.add('strip');
     host.dataset.key = key;
     host.replaceChildren(button, text, paper, tail);
-    const strip = { key, label, inks, span, shared, host, button, paper, canvas, head, prepare, print: null };
+    const strip = { options, key, label, inks, span, shared, host, button, paper, canvas, head, prepare, print: null };
     this.strips.set(key, strip);
 
     const timeAt = (x) => {
@@ -113,6 +117,14 @@ export class Strips {
     this.resize.observe(canvas);
     if (this.player.has(key)) this.refresh(key);
     this.sync();
+  }
+
+  /** Builds every strip again, in the language that was just chosen. */
+  relabel() {
+    for (const { host, options, print } of [...this.strips.values()]) {
+      this.mount(host, options);
+      this.setPrint(options.key, print);
+    }
   }
 
   unmount(key) {
@@ -147,7 +159,7 @@ export class Strips {
   }
 
   setNote(key, note) {
-    this.strips.get(key).host.querySelector('.strip-note').textContent = note;
+    this.strips.get(key).host.querySelector('.strip-note').textContent = t(note);
   }
 
   /** Uses a print that was made earlier, for sounds that are not loaded yet. */
@@ -213,7 +225,7 @@ export class Strips {
       const playing = this.player.active === strip.key && this.player.playing;
       strip.host.classList.toggle('is-active', active);
       strip.host.classList.toggle('is-playing', playing);
-      strip.button.setAttribute('aria-label', `${playing ? 'Pause' : 'Play'} ${strip.label}`);
+      strip.button.setAttribute('aria-label', t(playing ? 'Pause {name}' : 'Play {name}', { name: strip.label }));
       strip.paper.setAttribute('aria-valuemax', String(Math.round(this.player.duration(strip.key))));
       if (!active) {
         strip.paper.setAttribute('aria-valuenow', '0');

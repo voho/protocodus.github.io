@@ -10,6 +10,16 @@
   src: url('./fonts/archivo-latin.woff2') format('woff2');
 }
 
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  src: url('./fonts/archivo-cs-sk.woff2') format('woff2');
+  unicode-range: U+10C-10F, U+11A-11B, U+139-13A, U+13D-13E, U+147-148, U+154-155, U+158-159, U+160-161, U+164-165, U+16E-16F, U+17D-17E;
+}
+
 :root {
   --paper: #eef0ec;
   --sheet: #fafbf8;
@@ -145,6 +155,10 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 .steps button:hover:not(:disabled) { color: #fff; }
 .steps button:disabled { color: #7c848a; }
 .steps [aria-current] { color: #fff; border-bottom-color: #fff; font-weight: 640; }
+.languages { display: flex; margin-right: -0.5rem; font-size: 0.875rem; }
+.languages button { min-width: 2.25rem; height: 2.75rem; color: var(--night-text-2); }
+.languages button:hover { color: #fff; }
+.languages [aria-pressed='true'] { color: #fff; font-weight: 640; }
 
 /* Opening ----------------------------------------------------------------- */
 .intro { padding-top: clamp(1.25rem, 3.5vh, 2.5rem); }
@@ -267,6 +281,8 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 #strength::-moz-range-thumb { width: 14px; height: 28px; background: var(--ink); border: 0; border-radius: 2px; }
 .mode-switch { display: inline-flex; border: 1px solid var(--ink); border-radius: var(--radius); }
 .mode-switch button { min-height: 2.25rem; padding: 0.2rem 0.95rem; }
+.mode-switch button:first-child { border-radius: 5px 0 0 5px; }
+.mode-switch button:last-child { border-radius: 0 5px 5px 0; }
 .mode-switch [aria-selected='true'] { background: var(--ink); color: #fff; }
 
 .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 clamp(1.5rem, 4vw, 3.5rem); align-items: start; }
@@ -458,7 +474,7 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
   .intro-sub { font-size: 1rem; line-height: 1.4; }
   .header-bar { flex-wrap: wrap; gap: 0 1rem; }
   .brand { min-height: 2.75rem; }
-  .steps { flex-basis: 100%; }
+  .steps { flex-basis: 100%; order: 1; }
   .steps ol { justify-content: space-between; gap: 0.5rem; }
   .steps button { height: 2.5rem; font-size: 0.9375rem; }
   .step-num { display: none; }
@@ -559,6 +575,8 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
   .private .coffee-short { display: inline; }
   :root { --gutter: 0.75rem; }
   .steps button { font-size: 0.85rem; }
+  .header-bar { column-gap: 0; }
+  .languages button { min-width: 1.75rem; }
   .step-head .btn { font-size: 0.875rem; padding-inline: 0.5rem; }
   .dropzone-actions .btn { padding-inline: 0.4rem; font-size: 0.875rem; }
   #load-sample span { display: none; }
