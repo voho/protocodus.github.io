@@ -679,7 +679,7 @@ try {
   check(options.length === 101 && ['en', 'auto', 'cs', 'hi', 'ar', 'ja', 'omni'].every(v => options.includes(v)),
     'the language menu offers manual selection and both automatic modes');
   await picker.selectOption('omni');
-  check((await narrow.locator('#transcript-note').innerText()).includes('299 MB'), 'the larger download is disclosed before starting');
+  check((await narrow.locator('#transcript-note').innerText()).includes('256 MB'), 'the larger download is disclosed before starting');
   await picker.selectOption('auto');
   check(!transcriptFiles.length, 'the picker, cleanup and audio downloads never load transcription weights');
   await narrow.locator('#transcript-write').click();
@@ -702,10 +702,12 @@ try {
   await narrow.locator('#transcript-query').clear();
   await checkLayout(narrow, 'small-4-transcript');
   await picker.selectOption('cs');
+  check((await narrow.locator('#transcript-note').innerText()).includes('256 MB'), 'the suggested language model also discloses the larger download');
+  await picker.selectOption('de');
   await narrow.locator('#transcript-write').click();
   await narrow.locator('#transcript-cancel').click();
   check(await narrow.locator('#transcript-text').innerText() === text, 'cancelling a language change restores the last transcript');
-  await narrow.context().route('**/omni/tokens.txt', route => route.fulfill({ status: 200, body: 'incomplete' }));
+  await narrow.context().route('**/omni-v2/tokens.txt', route => route.fulfill({ status: 200, body: 'incomplete' }));
   await picker.selectOption('omni');
   await narrow.locator('#transcript-write').click();
   await narrow.locator('#transcript-error').waitFor({ timeout: 30000 });

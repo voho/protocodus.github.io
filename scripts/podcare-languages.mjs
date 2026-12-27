@@ -53,6 +53,6 @@ await pack('whisper/decoder', await verified('decoder_model_merged_quantized.onn
 const config = await verified('generation_config.json', '61070cf8de25b1e9256e8e102ded49d8d24a8369ed36ef84fdf21549e68125a0');
 await writeFile(join(to, 'whisper/generation_config.json'), config);
 
-await mkdir(join(to, 'omni'), { recursive: true });
-await writeFile(join(to, 'omni/tokens.txt'), await verified('tokens.txt', 'a7a044c52cb29cbe8b0dc1953e92cefd4ca16b0ed968177b6beab21f9a7d0b31'));
-await pack('omni/model', await verified('model.int8.onnx', 'e7c4e54ee4c4c47829cc6667d5d00ed8ea7bef1dcfeef0fce766f77752a2726c'));
+await mkdir(join(to, 'omni-v2'), { recursive: true });
+await writeFile(join(to, 'omni-v2/tokens.txt'), await verified('tokens.txt', '7d99997ef207ff14c2cfe825f2aa037528ea250113cc3c6392bfe49326884ba6'));
+await pack('omni-v2/model', await verified('model.int8.onnx', '41c9f319e8e157514be67a3d06e16a16bbae8d4fef5dc94849e4aec395b3bd82'));

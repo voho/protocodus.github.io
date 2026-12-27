@@ -40,11 +40,13 @@ weights so Podcare runs 100% locally in the browser with no external CDN request
   The byte vocabulary is derived from `tokenizer.json` and stored as length-prefixed
   tokens. The generation configuration is unchanged.
 
-### Extended language coverage (`transcript/omni/`)
+### Extended language coverage (`transcript/omni-v2/`)
 
-- [Omnilingual ASR CTC 300M](https://huggingface.co/facebook/omniASR-CTC-300M)
-  by Meta, [Apache License 2.0](LICENSE-Apache-2.0.txt).
-- [sherpa-onnx export, revision 6abf1ec](https://huggingface.co/csukuangfj/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12/tree/6abf1ece20cd2308bdb7d13cd78ec1c44fa4c094).
+- [Omnilingual ASR CTC 300M v2](https://github.com/facebookresearch/omnilingual-asr).
+  Copyright 2025 (c) Meta Platforms, Inc. and affiliates.
+  Licensed under the [Apache License 2.0](LICENSE-Apache-2.0.txt).
+- [sherpa-onnx export](https://huggingface.co/csukuangfj2/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-2026-02-05),
+  [8-bit quantization by clairemcw, revision 2f9e1a6](https://huggingface.co/clairemcw/omnilingual-asr-300M-ctc-v2-int8/tree/2f9e1a61183194f4902b340bc70cac619977dea7).
   `model.int8.onnx` is gzipped and split. `tokens.txt` is unchanged.
 
 To reproduce the two multilingual packages, put the original files together

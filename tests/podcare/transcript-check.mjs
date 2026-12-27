@@ -34,7 +34,8 @@ async function checkModels() {
   }
   assert.equal(recognizer('auto'), 'whisper');
   assert.equal(recognizer('en'), 'english');
-  assert.equal(recognizer('hi'), 'omni');
+  for (const language of ['hi', 'mr', 'cs', 'sk', 'pl', 'sw', 'cy', 'yo', 'fr']) assert.equal(recognizer(language), 'omni');
+  assert.equal(recognizer('ur'), 'whisper');
   assert.equal(recognizer('omni'), 'omni');
   assert.equal(new Set(LANGUAGES).size, 99);
   const c = JSON.parse(await readFile(asset(MODELS.whisper.config.path), 'utf8'));
@@ -48,7 +49,7 @@ async function checkModels() {
 }
 
 async function checkOfflineRetry() {
-  for (const language of ['fr', 'en']) {
+  for (const language of ['de', 'en']) {
     const calls = [], replies = [];
     let finish;
     const send = transcriptQueue(reply => replies.push(reply), async (choice, progress) => {

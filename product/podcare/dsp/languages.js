@@ -21,16 +21,21 @@ export const MODELS = {
     decoder: { path: 'whisper/decoder', packed: 35963018, size: 53712708 },
   },
   omni: {
-    tokens: { path: 'omni/tokens.txt', size: 86423 },
-    model: { path: 'omni/model', packed: 283314395, size: 365352120 },
+    // Keep an updated model out of the old cache. Full parts have the
+    // same length even when their weights and vocabulary have changed.
+    tokens: { path: 'omni-v2/tokens.txt', size: 90630 },
+    model: { path: 'omni-v2/model', packed: 240463218, size: 328094351 },
   },
 };
 
+// On these FLEURS samples the compact model often lost words, switched
+// scripts or transliterated speech. Selecting the language opts into the
+// broader recognizer. Never switch to a larger download during a job.
+const EXTENDED = new Set(['cs', 'cy', 'fr', 'hi', 'mr', 'pl', 'sk', 'sw', 'yo']);
+
 export function recognizer(language) {
   if (language === 'en') return 'english';
-  // The compact recognizer regularly transliterates Hindi or writes it
-  // in Urdu script. The character model retains Devanagari much better.
-  if (language === 'omni' || language === 'hi') return 'omni';
+  if (language === 'omni' || EXTENDED.has(language)) return 'omni';
   return 'whisper';
 }
 

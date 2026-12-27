@@ -259,7 +259,7 @@ export async function transcribePiece(model, audio, requested) {
   const result = model.type === 'english'
     ? { language: 'en', words: await transcribe(model, audio, sound) }
     : model.type === 'omni'
-    ? { language: requested === 'hi' ? 'hi' : undefined, words: await omnilingual(model, audio) }
+    ? { language: requested === 'omni' ? undefined : requested, words: await omnilingual(model, audio) }
     : await recognizeWhisper(model, audio, requested);
   // Keep the text anchored to audible speech. DTW may allocate a whole
   // pause to one word and two fragments can share a timestamp.
