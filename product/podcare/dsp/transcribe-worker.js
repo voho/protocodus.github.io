@@ -363,6 +363,7 @@ export function transcriptQueue(send, loadModel = start) {
   }
 
   return ({ data }) => {
+    if (data.type === 'ping') return send({ ready: true });
     if (data.type === 'load') latest = data;
     const job = latest;
     queue = queue.then(() => handle(data, job));

@@ -707,12 +707,28 @@ try {
   await narrow.locator('#transcript-write').click();
   await narrow.locator('#transcript-cancel').click();
   check(await narrow.locator('#transcript-text').innerText() === text, 'cancelling a language change restores the last transcript');
-  await narrow.context().route('**/omni-v2/tokens.txt', route => route.fulfill({ status: 200, body: 'incomplete' }));
+  // Lose connectivity as the idle worker is being replaced. The working
+  // copy must stay usable until its successor has loaded all its imports.
+  const workerUrl = '**/dsp/transcribe-worker.js';
+  await narrow.context().route('**/omni-v2/tokens.txt', async route => {
+    await narrow.context().route(workerUrl, next => next.abort());
+    await route.fulfill({ status: 200, body: 'incomplete' });
+  });
   await picker.selectOption('omni');
+  const interrupted = narrow.context().waitForEvent('requestfailed', r => r.url().endsWith('/dsp/transcribe-worker.js'));
   await narrow.locator('#transcript-write').click();
   await narrow.locator('#transcript-error').waitFor({ timeout: 30000 });
-  check(await narrow.locator('#transcript-text').innerText() === text && await narrow.locator('#transcript-txt').isVisible(),
+  check((await narrow.locator('#transcript-error').innerText()).includes('previous transcript') &&
+    await narrow.locator('#transcript-text').innerText() === text && await narrow.locator('#transcript-txt').isVisible(),
     'a broken model download keeps the last transcript available');
+  await interrupted;
+  await narrow.context().setOffline(true);
+  await narrow.waitForFunction(() => !navigator.onLine);
+  await picker.selectOption('de');
+  await narrow.locator('#transcript-write').click();
+  await narrow.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 90000 });
+  check(await narrow.locator('#transcript-error').isHidden() && await narrow.locator('#transcript-txt').isVisible(),
+    'a cached language still works offline after the next worker fails to start');
   check(await narrow.evaluate(() => !/welcome back|my-private-episode|transcript_language/i.test(JSON.stringify([localStorage, window.dataLayer]))),
     'speech, file names and transcript language stay private');
   await narrow.context().close();

@@ -162,7 +162,7 @@ export class Transcript {
   /** Forgets the text and stops writing. */
   drop() {
     if (this.job) {
-      this._rest();
+      this._rest(true);
       this.onDone('cancelled');
     }
     this.previous = this.completed = null;
@@ -251,14 +251,21 @@ export class Transcript {
       this._rest();
       this.onDone('error');
       const tip = recognizer(language) === 'omni' ? 'Try Auto 99 languages or switch to a computer.' : 'Close other tabs and try again.';
-      this._restore(loaded
+      const message = loaded
         ? 'The transcript stopped. Your browser may have run out of memory. ' + tip
-        : 'The transcript could not start. It needs the internet the first time, to load the language model. Check your connection and try again.');
+        : 'The language model could not load. Check your internet connection and try again.';
+      this._restore(previous ? message + ' Your previous transcript is still here.' : message);
     }
   }
 
   // Worker ----------------------------------------------------------------
   _ask(message, onProgress) {
+    // A quick retry can beat the new worker's imports. Reuse the ready
+    // worker and never move a running job to another one.
+    if (this.replacement) {
+      this.replacement.terminate();
+      this.replacement = null;
+    }
     this.worker ||= this._hire();
     const id = ++this.requests;
     return new Promise((resolve, reject) => {
@@ -270,14 +277,21 @@ export class Transcript {
   _hire() {
     const worker = new Worker(new URL('./dsp/transcribe-worker.js', import.meta.url), { type: 'module' });
     worker.addEventListener('message', ({ data }) => {
+      if (data.ready && this.replacement === worker) {
+        this.replacement = null;
+        this.worker?.terminate();
+        this.worker = worker;
+        return;
+      }
       const { waiting } = this;
-      if (data.id !== waiting?.id) return;
+      if (worker !== this.worker || !waiting || data.id !== waiting.id) return;
       if (data.progress !== undefined) waiting.onProgress(data.progress);
       else if (data.error) waiting.reject(new Error(data.error));
       else waiting.resolve(data);
     });
     worker.addEventListener('error', (event) => {
       event.preventDefault();
+      if (this.replacement === worker) this.replacement = null;
       if (this.worker !== worker) return;
       this.worker = null;
       this.waiting?.reject(new Error(event.message));
@@ -285,18 +299,29 @@ export class Transcript {
     return worker;
   }
 
-  /**
-   * Gives the memory of the model back. The next worker starts right away, because offline its
-   * files could not be loaded, and for the same reason the old one stays when there is no internet.
-   */
-  _rest() {
+  // Retire the model's WASM heap after a job. Keep a working copy of
+  // the JS modules until the successor confirms it can run. Connectivity
+  // can disappear while those imports are in flight, even when onLine
+  // was true. Explicit cancellations still stop active downloads at once.
+  _rest(cancelled = false) {
     this.job = null;
     this.waiting?.reject(new Error('Transcript stopped'));
     this.waiting = null;
     if (!this.worker || !navigator.onLine) return;
-    this.worker.terminate();
-    this.worker = null;
-    try { this.worker = this._hire(); } catch { /* Retry on the next request. */ }
+    if (cancelled) {
+      this.worker.terminate();
+      this.worker = null;
+    }
+    try {
+      if (!this.worker) this.worker = this._hire();
+      else {
+        this.replacement = this._hire();
+        this.replacement.postMessage({ type: 'ping' });
+      }
+    } catch {
+      this.replacement?.terminate();
+      this.replacement = null;
+    }
   }
 
   // Text --------------------------------------------------------------------
