@@ -171,7 +171,7 @@ globalThis.AudioContext = MockAudioContext;
 globalThis.AudioWorkletNode = class {
   constructor(ctx, name, { processorOptions }) {
     assert.equal(name, 'engine-voice');
-    const names = ['rpm', 'load', 'boost', 'bang', 'speed', 'gear'];
+    const names = ['rpm', 'load', 'boost', 'bang', 'cut', 'speed', 'gear'];
     const voice = node({ car: processorOptions.car, parameters: new Map(names.map((key) => [key, makeParam()])) });
     voice.port = { postMessage: (car) => (voice.car = car) };
     created.voices.push(voice);
@@ -275,6 +275,8 @@ assert.ok(created.osc > oscBeforeEvents + 4, 'triggers one-shot landing/shift/bu
 assert.ok(created.bufferSrc > bufBeforeEvents + 2, 'triggers one-shot blow-off and pebble buffer bursts');
 assert.ok(created.calls > 80, 'drives continuous DSP parameter updates');
 assert.equal(created.voices[0].car, 'audi', 'the engine model follows the chosen car');
+const cuts = created.voices[0].parameters.get('cut').history;
+assert.ok(cuts.includes(1) && cuts.at(-1) === 0, 'the rev limiter cuts the spark only at the redline');
 assert.ok(created.voices[0].parameters.get('bang').history.some((v) => v > 0.8), 'a backfire lights the fuel in the exhaust');
 
 audio.setMuted(true);
@@ -547,7 +549,7 @@ const drivingState = (carId) => ({
     const voice = new EngineVoice({ processorOptions: { car } });
     const exhaust = new Float32Array(seconds * 48000), bay = new Float32Array(exhaust.length);
     for (let i = 0; i < exhaust.length; i += 128) {
-      const values = { rpm: 980, load: 0, boost: 0, bang: 0, speed: 0, gear: 1, ...at(i / 48000) };
+      const values = { rpm: 980, load: 0, boost: 0, bang: 0, cut: 0, speed: 0, gear: 1, ...at(i / 48000) };
       const parameters = Object.fromEntries(EngineVoice.parameterDescriptors.map(({ name }) => [name, [values[name]]]));
       voice.process([], [[exhaust.subarray(i, i + 128), new Float32Array(128)], [bay.subarray(i, i + 128)]], parameters);
     }
@@ -567,11 +569,15 @@ const drivingState = (carId) => ({
     return Math.hypot(re, im);
   };
   for (const [car, cylinders] of [['subaru', 4], ['lancia', 4], ['audi', 5]]) {
-    const wild = run(car, 3, (t) => ({ rpm: [300, 12000, 980][Math.floor(t)], load: Math.floor(t * 8) % 2, boost: 1, bang: Math.floor(t * 16) % 2, speed: 90, gear: Math.floor(t * 2) }));
+    const wild = run(car, 3, (t) => ({ rpm: [300, 12000, 980][Math.floor(t)], load: Math.floor(t * 8) % 2, boost: 1, bang: Math.floor(t * 16) % 2, cut: Math.floor(t * 3) % 2, speed: 90, gear: Math.floor(t * 2) }));
     for (const x of [wild.exhaust, wild.bay]) assert.ok(x.every((v) => Math.abs(v) < 40), car + ' engine stays finite and bounded');
     const pull = run(car, 2, () => ({ rpm: 3000, load: 1, boost: 0.8, speed: 20, gear: 2 })).exhaust;
     const firing = (3000 / 120) * cylinders;
     assert.ok(tone(pull, firing) > 4 * tone(pull, firing * 1.07), car + ' engine note follows its cylinders');
+    const limited = run(car, 2, () => ({ rpm: 6500, load: 1, boost: 0.8, cut: 1 })).exhaust;
+    const flatOut = run(car, 2, () => ({ rpm: 6500, load: 1, boost: 0.8 })).exhaust;
+    const strokes = (6500 / 120) * cylinders;
+    assert.ok(tone(limited, strokes) < 0.6 * tone(flatOut, strokes), car + ' rev limiter drops strokes');
     const lift = run(car, 7, (t) => (t < 2 ? { rpm: 5000, load: 1, boost: 0.8 } : { rpm: 5000 })).exhaust;
     assert.ok(loudness(lift, 1, 2) > 1.25 * loudness(lift, 4, 7), car + ' engine calms down on a lift');
     const idle = run(car, 3, () => ({})).exhaust;

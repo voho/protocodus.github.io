@@ -22,6 +22,9 @@ Only the crowd is made of recordings.
    https://opengameart.org/content/car-tire-squeal-skid-loop
 
 4. Engines: computed while you drive by fun/rally/engine-voice.js. No recordings are played.
+   Its lift-off, rev limiter, uneven burns, throttle punch and cooling pipes follow the approach of
+   Engine Sound Synth by RawCommit (MIT License); none of its code or presets are used:
+   https://github.com/rawcommit-dev/engine-sound-synth
    The dimensions of its pipes were fitted to the spectrum of these recordings:
    - https://commons.wikimedia.org/wiki/File:Subaru_Impreza_STI_with_modified_exhaust_-_engine_and_exhaust_sound_(YouTube_7c4BSSRq3bo).opus
    - https://commons.wikimedia.org/wiki/File:Subaru_WRX_STI_-_engine_and_exhaust_sound_(YouTube--bynUdphkbc).opus
