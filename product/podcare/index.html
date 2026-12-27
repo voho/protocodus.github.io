@@ -14,14 +14,14 @@
   <meta property="og:url" content="https://protocodus.cz/product/podcare/">
   <meta property="og:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta property="og:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227g">
+  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227h">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta name="twitter:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227g">
+  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227h">
   <meta name="twitter:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <link rel="preload" href="./fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
@@ -32,7 +32,7 @@
       "@type": "WebApplication",
       "name": "Podcare",
       "url": "https://protocodus.cz/product/podcare/",
-      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227g",
+      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227h",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web browser",
       "description": "Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.",
@@ -269,21 +269,40 @@
         <div id="ledger" class="ledger" hidden>
           <p id="ledger-note" class="hint"></p>
           <ol id="ledger-list" aria-label="What each step did"></ol>
-          <!-- app.js puts this in the row of After, which is what it downloads. -->
-          <div id="export-actions" class="export" hidden>
-            <select id="export-format" aria-label="File format">
-              <option value="mp3_320">MP3, 320 kbps</option>
-              <option value="mp3_160">MP3, 160 kbps</option>
-              <option value="wav16">WAV, 16-bit</option>
-              <option value="wav24">WAV, 24-bit</option>
-              <option value="wav32">WAV, 32-bit float</option>
-              <option value="flac16">FLAC, 16-bit</option>
-            </select>
-            <button id="download-audio" type="button" class="btn btn-go"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v7.2l2.6-2.6L13 7l-5 5-5-5 1.4-1.4L7 8.2zM2 13h12v2H2z"/></svg> Download <span id="download-size" class="num"></span></button>
-          </div>
-          <p id="export-status" class="export-status" aria-live="polite"></p>
         </div>
         <div id="result" hidden>
+          <div id="downloads" class="downloads" role="group" aria-labelledby="downloads-heading">
+            <div class="section-head">
+              <h3 id="downloads-heading">Download</h3>
+              <p id="export-status" class="hint" aria-live="polite"></p>
+            </div>
+            <div class="formats">
+              <button type="button" class="format" data-format="mp3_320" data-analytics-cta="download-mp3_320">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v7.2l2.6-2.6L13 7l-5 5-5-5 1.4-1.4L7 8.2zM2 13h12v2H2z"/></svg>
+                <span class="format-name"><strong>MP3</strong> 320 kbps</span> <span>Publishing</span> <span class="format-size num"></span>
+              </button>
+              <button type="button" class="format" data-format="mp3_160" data-analytics-cta="download-mp3_160">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v7.2l2.6-2.6L13 7l-5 5-5-5 1.4-1.4L7 8.2zM2 13h12v2H2z"/></svg>
+                <span class="format-name"><strong>MP3</strong> 160 kbps</span> <span>Sharing</span> <span class="format-size num"></span>
+              </button>
+              <button type="button" class="format" data-format="wav16" data-analytics-cta="download-wav16">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v7.2l2.6-2.6L13 7l-5 5-5-5 1.4-1.4L7 8.2zM2 13h12v2H2z"/></svg>
+                <span class="format-name"><strong>WAV</strong> 16-bit</span> <span>Video</span> <span class="format-size num"></span>
+              </button>
+              <button type="button" class="format" data-format="wav24" data-analytics-cta="download-wav24">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v7.2l2.6-2.6L13 7l-5 5-5-5 1.4-1.4L7 8.2zM2 13h12v2H2z"/></svg>
+                <span class="format-name"><strong>WAV</strong> 24-bit</span> <span>Editing</span> <span class="format-size num"></span>
+              </button>
+              <button type="button" class="format" data-format="wav32" data-analytics-cta="download-wav32">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v7.2l2.6-2.6L13 7l-5 5-5-5 1.4-1.4L7 8.2zM2 13h12v2H2z"/></svg>
+                <span class="format-name"><strong>WAV</strong> 32-bit float</span> <span>Mixing</span> <span class="format-size num"></span>
+              </button>
+              <button type="button" class="format" data-format="flac16" data-analytics-cta="download-flac16">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v7.2l2.6-2.6L13 7l-5 5-5-5 1.4-1.4L7 8.2zM2 13h12v2H2z"/></svg>
+                <span class="format-name"><strong>FLAC</strong> 16-bit</span> <span>Archiving</span> <span class="format-size num"></span>
+              </button>
+            </div>
+          </div>
           <details id="audio-checks" class="fold">
             <summary>Audio checks <span id="qc-status" class="fold-note"></span></summary>
             <div class="qc">

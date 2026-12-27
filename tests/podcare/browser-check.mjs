@@ -189,10 +189,11 @@ async function checkControlsCounted(page) {
   return sent.map(e => e.cta_id);
 }
 
-async function checkFits(page) {
-  const past = await page.evaluate(() => document.querySelector('main').getBoundingClientRect().bottom + scrollY
-    - document.querySelector('.private').getBoundingClientRect().top);
-  check(past < 60, `${Math.round(past)}px do not fit on the screen`);
+/** The folds below the downloads are details, so only everything down to the downloads has to fit. */
+async function checkFits(page, last = 'main') {
+  const past = await page.evaluate(last => document.querySelector(last).getBoundingClientRect().bottom + scrollY
+    - document.querySelector('.private').getBoundingClientRect().top, last);
+  check(past < (last === 'main' ? 60 : 0), `${Math.round(past)}px do not fit on the screen`);
 }
 
 /** The way back and the blue button on this step can be seen without looking for them, wherever the page is scrolled. */
@@ -217,9 +218,9 @@ async function downloadReport(page) {
 
 async function checkDownloadActions(page) {
   await checkWayOn(page, ['#wizard-back', '#coffee']);
-  const [after, download] = await page.evaluate(() => ['[data-key="final"]', '#download-audio']
+  const [after, downloads, best] = await page.evaluate(() => ['[data-key="final"]', '#downloads', '#downloads .is-best']
     .map(selector => document.querySelector(selector).getBoundingClientRect().toJSON()));
-  check(download.height >= 40 && download.top >= after.top && download.bottom <= after.bottom, 'the download is in the row of After');
+  check(best.height >= 40 && downloads.top >= after.bottom && downloads.top < after.bottom + 40, 'the downloads are right below After');
   const support = page.locator('#coffee');
   check(await support.getAttribute('target') === '_blank' && await support.getAttribute('href') === 'https://buymeacoffee.com/protocodus', 'support opens separately without losing audio');
 }
@@ -254,7 +255,7 @@ async function loadSample(page) {
 
 async function cleanUp(page) {
   await page.locator('#wizard-next').click();
-  await page.locator('#download-audio').waitFor({ timeout: 120000 });
+  await page.locator('#downloads').waitFor({ timeout: 120000 });
 }
 
 async function checkOpeningActions(page, selectors = ['#browse-tracks', '#load-sample']) {
@@ -467,7 +468,7 @@ try {
   check(await page.locator('#wizard-next-name').innerText() === 'Cleanup', 'the button says that it starts the cleanup');
   await page.locator('#wizard-next').click();
   await page.locator('[data-key="original"] .strip-play').waitFor();
-  check(await page.locator('#download-audio').isHidden() && await page.locator('[data-stage="master"]').innerText() === 'After',
+  check(await page.locator('#downloads').isHidden() && await page.locator('[data-stage="master"]').innerText() === 'After',
     'After waits at the end of the list, without a download');
   await page.locator('#wizard-back').click();
   check(await page.locator('#wizard-step-2').isVisible() && await page.locator('#wizard-next').isEnabled(), 'going back cancels the cleanup, which can start again');
@@ -477,8 +478,8 @@ try {
   await page.locator('#wizard-next').click();
   await page.locator('[data-key="stage:dehum"] .strip-play').waitFor();
   await checkPlays(page, '[data-key="stage:dehum"] .strip-play');
-  check(await page.locator('#download-audio').isHidden(), 'a step plays while the cleanup is still running');
-  await page.locator('#download-audio').waitFor({ timeout: 120000 });
+  check(await page.locator('#downloads').isHidden(), 'a step plays while the cleanup is still running');
+  await page.locator('#downloads').waitFor({ timeout: 120000 });
 
   current = 'result';
   check(await page.locator('[data-key="stage:dehum"].is-playing').count() === 1, 'the end of the cleanup does not interrupt listening');
@@ -489,7 +490,7 @@ try {
   check(await page.locator('.strip.is-active').getAttribute('data-stage') === 'denoise', 'the row that plays is marked');
   await checkLayout(page, 'desktop-4-cleanup');
   await checkDownloadActions(page);
-  await checkFits(page);
+  await checkFits(page, '#downloads');
   check((await page.locator('#wizard-step-3 > .progress').innerText()).includes('100%'), 'the cleanup says that it is done');
   // Late in the recording, where the shortened pauses make the two clocks differ.
   const original = page.locator('[data-key="original"] .strip-paper');
@@ -519,7 +520,7 @@ try {
     return window.dataLayer.filter(e => e.event === 'protocodus.outbound_click' && e.analytics.cta_id === 'player_buy_me_a_coffee').length;
   });
   check(supports === 1, 'the support click is counted once');
-  await checkFits(page);
+  await checkFits(page, '#downloads');
 
   current = 'transcript';
   check(await page.locator('#transcript-write').isHidden(), 'the transcript is folded until it is opened');
@@ -582,8 +583,7 @@ try {
   await page.context().setOffline(true);
   const sizes = {};
   for (const [format, ending] of [['mp3_320', '-320k.mp3'], ['mp3_160', '-160k.mp3'], ['wav16', '.wav'], ['wav24', '.wav'], ['wav32', '.wav'], ['flac16', '.flac']]) {
-    await page.locator('#export-format').selectOption(format);
-    const { filename, bytes } = await waitForDownloadBytes(page, () => page.locator('#download-audio').click());
+    const { filename, bytes } = await waitForDownloadBytes(page, () => page.locator(`[data-format="${format}"]`).click());
     check(filename === `Host-microphone-podcare${ending}`, `unexpected file name ${filename}`);
     const info = await decodeDownloadedBytesInPage(page, bytes, format);
     check(Math.abs(info.duration - report.outputDurationS) < 0.2, `${format} lasts ${info.duration} s`);
@@ -613,7 +613,7 @@ try {
   check(events('podcare_transcript_export').map(p => p.file_extension).join() === 'txt,srt', 'transcript files have a separate event');
   check(!/Host.microphone|kitchen|leaves your|Welcome back/i.test(JSON.stringify(sent)), 'private text never enters the event payload');
   const controls = await checkControlsCounted(page);
-  for (const id of ['load_sample', 'play_final', 'diff_denoise', 'transcript_word', 'transcript_play', 'wizard_next', 'download_audio', 'export_format', 'transcript_write']) {
+  for (const id of ['load_sample', 'play_final', 'diff_denoise', 'transcript_word', 'transcript_play', 'wizard_next', 'download_mp3_320', 'download_flac16', 'transcript_write']) {
     check(controls.includes(`podcare_${id}`), `${id} is not counted: ${[...new Set(controls)].join()}`);
   }
   const direct = await page.evaluate(() => window.dataLayer.filter(e => e[0] === 'event' && e[1].startsWith('podcare_')).map(e => e[1]));
@@ -621,14 +621,13 @@ try {
   check(Math.abs(sizes.mp3_320 / sizes.mp3_160 - 2) < 0.1, 'MP3 at 320 kbps is twice the size of 160');
 
   current = 'changed settings';
-  await page.locator('#export-format').selectOption('mp3_320');
-  await page.locator('#download-audio').click(); // still running when the next cleanup starts
+  await page.locator('[data-format="mp3_320"]').click(); // still running when the next cleanup starts
   await page.locator('#step-tab-2').click();
   check(await page.locator('#step-tab-3').isDisabled(), 'going back to Settings drops the cleanup');
-  check(await page.locator('#live-after').isVisible() && await page.locator('#download-audio').isHidden(), 'Settings shows only a preview, which is not to be downloaded');
+  check(await page.locator('#live-after').isVisible() && await page.locator('#downloads').isHidden(), 'Settings shows only a preview, which is not to be downloaded');
   await page.locator('[name="engine"][value="spectral"]').check();
   await cleanUp(page); // still offline
-  check(await page.locator('#download-audio').isEnabled() && await page.locator('#export-format').isEnabled(), 'leaving during an export does not block the next one');
+  check(await page.locator('.format:enabled').count() === 6, 'leaving during an export does not block the next one');
   check(await page.locator('#transcript-text').isHidden(), 'a new cleanup drops the old transcript');
   await writeTranscript(page);
   await page.locator('#wizard-start-over').click();
@@ -729,7 +728,8 @@ try {
   });
   check(String(guarded) === '1,1,0,1', `the extra speech check should keep the quiet word but remove the empty pause: ${guarded}`);
   check(Math.abs(receipt.inputDurationS - receipt.outputDurationS) < 1 / receipt.outputSr, 'video sync keeps the exact length');
-  await waitForDownloadBytes(narrow, () => narrow.locator('#download-audio').click());
+  check(await narrow.locator('.is-best').getAttribute('data-format') === 'wav16' && (await narrow.locator('#export-status').innerText()).includes('video sync'), 'WAV comes first when the length has to stay exact');
+  await waitForDownloadBytes(narrow, () => narrow.locator('.is-best').click());
   const started = await narrow.evaluate(() => window.dataLayer.filter(e => e.event === 'protocodus.podcare_start').map(e => e.analytics.action));
   check(started.join() === 'sample,own_recording', 'an unsuccessful import never counts as a new episode');
   const converted = await narrow.evaluate(() => window.dataLayer.filter(e => e.event === 'protocodus.podcare_download').map(e => e.analytics));
@@ -845,7 +845,7 @@ try {
     && (await czech.locator('#wizard-step-3 > .progress').textContent()).includes('Done')
     && await czech.locator('#ledger [data-stage="denoise"] .strip-name').innerText() === '6 Remove noise'
     && await czech.locator('[data-key="final"] .strip-name').innerText() === 'After'
-    && await czech.locator('#download-audio').innerText().then(text => /^\s*Download \d+\.\d\sMB$/.test(text)), 'the result can be read in another language');
+    && await czech.locator('.is-best').innerText().then(text => /^\s*MP3 320 kbps\s+Publishing\s+\d+\.\d\sMB$/.test(text)), 'the result can be read in another language');
   check(await czech.locator('#transcript-language').inputValue() === 'en', 'choosing English also chooses it for the transcript');
   await checkPlays(czech, '[data-key="final"] .strip-play');
   await checkControlsCounted(czech);
