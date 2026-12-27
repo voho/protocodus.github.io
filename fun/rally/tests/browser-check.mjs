@@ -435,13 +435,15 @@ async function checkFinishRecords() {
       await page.locator('#restart').click();
       const before = await saved();
       await page.keyboard.press('o');
-      await page.locator('#race-menu').waitFor({ timeout: 120000 });
-      assert.match(await page.locator('#finish-report').textContent(), /Changed weather.*does not count/);
-      assert.equal(await saved(), before, 'a run with changed weather leaves the records alone');
+      // The clock stands still until the new sky is up.
+      await page.waitForFunction(() => document.querySelector('#countdown').textContent === '2', null, { timeout: 30000 });
       await page.route('**/world/dusk-radiance.webp', route => route.fulfill({ contentType: 'image/webp', body: 'incomplete' }));
+      await page.keyboard.press('Escape');
       await page.locator('#restart').click();
+      await page.locator('#race-menu').waitFor({ state: 'hidden' });
       await page.locator('#race-menu').waitFor({ timeout: 120000 });
       assert.match(await page.locator('#finish-report').textContent(), /Changed weather.*does not count/, 'a run under the wrong sky does not count');
+      assert.equal(await saved(), before, 'and leaves the records alone');
       await page.unroute('**/world/dusk-radiance.webp');
       await page.locator('#restart').click();
       await page.keyboard.press('p');
