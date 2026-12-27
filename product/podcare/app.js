@@ -585,7 +585,7 @@ function splitOrder() {
   return { pre: order.slice(0, mix), post: order.slice(mix + 1) };
 }
 
-function moveStage(zone, id, toIndex) {
+function moveStage(zone, id, toIndex, focus) {
   const order = splitOrder();
   const list = order[zone];
   const from = list.indexOf(id);
@@ -594,14 +594,10 @@ function moveStage(zone, id, toIndex) {
   list.splice(toIndex, 0, id);
   state.config.stageOrder = [...order.pre, 'mixdown', ...order.post, 'master'];
   configChanged();
-  renderRack();
+  renderRack(focus);
 }
 
-function renderRack() {
-  const { config } = state;
-  // Rows are rebuilt on every change, so hand the keyboard focus to the new copy.
-  const focused = document.activeElement?.dataset?.focus;
-
+function renderRack(focused = document.activeElement?.dataset?.focus) {
   const { pre, post } = splitOrder();
   let number = 0;
   const rows = (ids, zone) => ids.map((id, i) => renderStage(id, zone, i, ids.length, ++number));
@@ -614,7 +610,13 @@ function renderRack() {
     ...rows(['master'], null),
   );
   renderStageDetail();
-  if (focused) $('panel-advanced').querySelector(`[data-focus="${focused}"]`)?.focus();
+  // The move buttons are rebuilt each time. At the end of the list a disabled
+  // button cannot take focus, so return to the step just moved.
+  if (focused) {
+    const target = $('panel-advanced').querySelector(`[data-focus="${focused}"]`);
+    if (target?.disabled) $('stage-rack').querySelector('.is-open .stage-open')?.focus();
+    else target?.focus();
+  }
 }
 
 let dragged = null; // { id, zone }
@@ -704,8 +706,8 @@ function renderStageDetail() {
       zone ? el(
         'div',
         { className: 'stage-move' },
-        button('Move up', () => moveStage(zone, id, index - 1), { disabled: index === 0, dataset: { focus: 'move-up' } }),
-        button('Move down', () => moveStage(zone, id, index + 1), { disabled: index === order[zone].length - 1, dataset: { focus: 'move-down' } }),
+        button('Move up', () => moveStage(zone, id, index - 1, 'move-up'), { disabled: index === 0, dataset: { focus: 'move-up' } }),
+        button('Move down', () => moveStage(zone, id, index + 1, 'move-down'), { disabled: index === order[zone].length - 1, dataset: { focus: 'move-down' } }),
       ) : null,
     ),
     renderParams(meta),
@@ -1376,7 +1378,7 @@ function renderWizard() {
   $('stale-result-banner').hidden = !stale;
   renderSummary();
 
-  // The blue button is always the rightmost one: Next, or the step's own when that is the way on.
+  // Highlight the next action, including cleanup and download on their own steps.
   const last = step === 4 || (step === 3 && (!state.result || stale));
   $('process-btn').className = `btn ${last ? 'btn-go' : 'btn-quiet'}`;
   const head = $(`wizard-step-${step}`).querySelector('.step-head');

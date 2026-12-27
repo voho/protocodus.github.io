@@ -253,10 +253,15 @@ async function writeTranscript(page) {
   }
 }
 
-const inked = selector => [...document.querySelectorAll(selector)].every(canvas => {
-  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-  return data.some((v, i) => i % 4 === 3 && v > 100);
-});
+const inked = selector => {
+  const canvases = [...document.querySelectorAll(selector)];
+  return canvases.length > 0 && canvases.every(canvas => {
+    // Hidden strips have no bitmap until ResizeObserver runs on the next frame.
+    if (!canvas.width || !canvas.height) return false;
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    return data.some((v, i) => i % 4 === 3 && v > 100);
+  });
+};
 
 try {
   browser = await chromium.launch({
@@ -343,6 +348,10 @@ try {
   await page.locator('[data-focus="move-down"]').click();
   check((await order())[1] === 'dropouts', 'a step can be moved down');
   check(await page.evaluate(() => document.activeElement.dataset.focus) === 'move-down', 'moving a step keeps the keyboard focus');
+  await page.locator('[data-focus="move-up"]').press('Enter');
+  check((await order())[0] === 'dropouts' && await page.evaluate(() => document.activeElement.dataset.focus) === 'dropouts-open',
+    'moving to the first position leaves the step focused instead of a disabled button');
+  await page.locator('[data-focus="move-down"]').press('Enter');
   await page.locator('#reset-order-btn').click();
   check((await order()).join() === factoryOrder.join(), 'the order can be reset');
   await page.locator('[data-focus="denoise-open"]').click();
@@ -549,6 +558,9 @@ try {
   await writeTranscript(page);
   await page.locator('#wizard-start-over').click();
   check(await page.locator('#intro').isVisible(), 'starting over goes back to the opening');
+  await page.waitForFunction(inked, '#demo-before canvas, #demo-after canvas');
+  check(await page.locator('#coffee img').evaluate(img => img.complete && img.naturalWidth > 0),
+    'the coffee icon stays available when switching steps offline');
   await page.context().close();
 
   current = 'mobile 390x844';
