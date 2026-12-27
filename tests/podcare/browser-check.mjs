@@ -809,6 +809,11 @@ try {
   await czech.reload({ waitUntil: 'load' });
   check(await czech.locator('html').getAttribute('lang') === 'sk', 'the chosen language is remembered');
   await czech.locator('#track-file-input').setInputFiles(file);
+  await czech.locator('#wizard-next').click();
+  await czech.locator('#language-cs').click();
+  await czech.locator('#language-sk').click();
+  check(await czech.locator('#now-row').isHidden(), 'changing the language on Settings leaves the preview in the player');
+  await czech.locator('#wizard-back').click();
   await czech.locator('#quick-start').click();
   await czech.locator('#wizard-step-4').waitFor({ timeout: 120000 });
   await czech.locator('#transcript summary').click();

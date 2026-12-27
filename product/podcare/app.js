@@ -193,6 +193,7 @@ function recordingsChanged() {
   }
   resetLive();
   renderTracks();
+  if (!player.active && state.tracks.length) player.active = state.tracks[0].id;
   renderBookends();
   renderWizard();
   renderTransport();
@@ -421,7 +422,6 @@ function renderTracks() {
   player.remove((key) => key.startsWith('track-') && !ids.has(key));
   for (const key of [...strips.strips.keys()]) if (key.startsWith('track-')) strips.unmount(key);
 
-  if (!player.active && tracks.length) player.active = tracks[0].id;
   const sample = tracks.some(t => t.sample);
   $('track-section').hidden = !tracks.length;
   $('load-sample').hidden = Boolean(tracks.length);
