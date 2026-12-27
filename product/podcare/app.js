@@ -193,8 +193,8 @@ function recordingsChanged() {
     player.active = null;
     player.position = 0;
   }
-  resetLive();
   renderTracks();
+  resetLive(); // draws the recordings from the prints of their tracks
   if (!player.active && state.tracks.length) player.active = state.tracks[0].id;
   renderBookends();
   renderWizard();
@@ -854,18 +854,54 @@ function resetLive() {
   live.settings = null;
   player.remove((key) => key.startsWith('live-'));
   if (!state.tracks.length) return;
-  const last = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) - LIVE_S;
-  live.start = last > 0 ? busiestPassage() : 0;
-  $('live-range').max = Math.max(0, last);
-  $('live-range').value = live.start;
-  $('live-start').textContent = formatTime(live.start);
+  live.start = recordingS() > LIVE_S ? busiestPassage() : 0;
   const prepare = (key) => () => new Promise((resolve) => {
     live.waiting.push({ key, resolve });
     runLive();
   });
-  strips.mount($('live-before'), { key: 'live-before', label: 'Before', note: 'As it came in', inks: BEFORE, shared: true, prepare: prepare('live-before') });
-  strips.mount($('live-after'), { key: 'live-after', label: 'After', note: 'Your settings', inks: AFTER, shared: true, prepare: prepare('live-after') });
-  for (const id of ['live-before', 'live-after']) $(id).classList.add('is-empty');
+  // Before is the whole recording, and the preview is a piece of it, right below its place.
+  const pick = { total: recordingS, at: () => live.start, move: moveLive };
+  strips.mount($('live-before'), { key: 'live-before', label: 'Before', note: 'Click to move the preview', inks: BEFORE, shared: true, prepare: prepare('live-before'), pick });
+  strips.setPrint('live-before', recordingPrint());
+  strips.mount($('live-after'), { key: 'live-after', label: 'Preview', inks: AFTER, shared: true, prepare: prepare('live-after') });
+  $('live-after').classList.add('is-empty');
+  showLivePlace();
+}
+
+function recordingS() {
+  return Math.max(...state.tracks.map((t) => t.audio.length / t.sr));
+}
+
+/** The prints of all recordings on top of each other. Mixing the sound of a long episode only for this takes too much memory. */
+function recordingPrint() {
+  const total = recordingS();
+  const { cols, rows } = strips.printOf(state.tracks[0].id);
+  const ink = new Uint8ClampedArray(cols * rows);
+  for (const { id, audio, sr } of state.tracks) {
+    const print = strips.printOf(id);
+    const width = (cols * audio.length) / sr / total;
+    for (let c = 0; c < Math.floor(width); c++) {
+      const from = Math.floor((c * cols) / width);
+      for (let r = 0; r < rows; r++) ink[r * cols + c] = Math.max(ink[r * cols + c], print.ink[r * cols + from]);
+    }
+  }
+  return { ink, cols, rows };
+}
+
+function moveLive(seconds) {
+  const start = Math.max(0, Math.min(recordingS() - LIVE_S, seconds));
+  if (start === state.live.start) return;
+  state.live.start = start;
+  showLivePlace();
+  scheduleLive();
+}
+
+function showLivePlace() {
+  const total = recordingS();
+  $('pair-live').style.setProperty('--from', state.live.start / total);
+  $('pair-live').style.setProperty('--part', Math.min(1, LIVE_S / total));
+  showLiveUpdating($('live-after').classList.contains('is-updating'));
+  strips.sync();
 }
 
 /** Lets go of a run in progress. Whoever waits for its sound stops waiting. */
@@ -881,7 +917,7 @@ function stopLive() {
 
 function showLiveUpdating(on) {
   $('live-after').classList.toggle('is-updating', on);
-  strips.setNote('live-after', on ? 'Updating' : 'Your settings');
+  strips.setNote('live-after', on ? 'Updating' : `${LIVE_S} seconds from ${formatTime(state.live.start)}`);
   renderTransport();
 }
 
@@ -941,7 +977,7 @@ function onLiveMessage(msg) {
     return;
   }
   const key = msg.type === 'live' ? 'live-after' : 'live-before';
-  $(key).classList.remove('is-empty');
+  if (key === 'live-after') $(key).classList.remove('is-empty');
   if (key === 'live-after') {
     live.jobId = null;
     showLiveUpdating(false);
@@ -953,14 +989,14 @@ function onLiveMessage(msg) {
   player.add(key, {
     audio: msg.audio,
     sr: msg.sr,
-    label: key === 'live-after' ? 'After' : 'Before',
+    label: key === 'live-after' ? 'Preview' : 'Before',
     detail: `Five seconds from ${formatTime(live.start)}, ${key === 'live-after' ? 'with your settings' : 'as they came in'}`,
     inks: key === 'live-after' ? AFTER : BEFORE,
     group: 'live',
     matchTo: 'live-after',
     loops: true,
   });
-  strips.refresh(key);
+  if (key === 'live-after') strips.refresh(key);
   strips.sync();
   live.waiting = live.waiting.filter((w) => {
     if (w.key === key) w.resolve();
@@ -1244,7 +1280,6 @@ function showResult(msg, job) {
   strips.mount($('result-final'), { key: 'final', label: 'After', note: formatTime(outputDurationS), inks: AFTER, span, shared: true });
 
   renderQc(msg);
-  renderFormat();
   showStep();
   // Fonts, layout and the two canvases are ready only now that the step is on screen.
   strips.redraw();
@@ -1321,6 +1356,12 @@ function encode(format) {
     state.encodes.set(format, promise);
   }
   return state.encodes.get(format);
+}
+
+/** Saves the sound that After plays. */
+function downloadAfter() {
+  if (openPair() === 'demo') el('a', { href: './sample/after.mp3', download: 'podcare-sample.mp3', 'data-analytics-ignore': true }).click();
+  else downloadResult();
 }
 
 async function downloadResult() {
@@ -1423,7 +1464,6 @@ function renderTransport() {
   for (const key of pair) strips.strips.get(key)?.host.classList.toggle('is-picked', key === (player.active || pair[1]));
   const source = player.sources.get(player.active);
   $('transport').hidden = !source && !open;
-  $('live-place').hidden = open !== 'live' || !Number($('live-range').max);
   $('loudness-match').hidden = !open && !source?.matchTo;
   $('now-row').hidden = !source || pair.includes(player.active);
   $('now-time').style.visibility = source ? '' : 'hidden';
@@ -1476,8 +1516,12 @@ function renderWizard() {
   $('stale-result-banner').hidden = !stale;
   renderSummary();
 
-  // On Settings, After is only a preview: offer the finished file while it still matches.
-  $('export-actions').hidden = busy || !(step === 3 || (step === 2 && isReady()));
+  // Wherever After is, it can be downloaded. Settings has only a preview, and the sample is one file.
+  const pair = openPair();
+  $('export-actions').hidden = busy || !pair || pair === 'live';
+  $('export-format').hidden = pair === 'demo';
+  if (pair === 'result') renderFormat();
+  else $('export-status').textContent = '';
   const head = $(`wizard-step-${step}`).querySelector('.step-head');
   // Moving it for nothing would take the keyboard focus away.
   if ($('step-nav').parentNode !== head) head.append($('step-nav'));
@@ -1640,11 +1684,6 @@ document.querySelector('.mode-switch').addEventListener('keydown', (e) => {
   other.click();
   other.focus();
 });
-$('live-range').addEventListener('input', (e) => {
-  state.live.start = Number(e.target.value);
-  $('live-start').textContent = formatTime(state.live.start);
-  scheduleLive();
-});
 $('strength').addEventListener('input', (e) => {
   state.config.strength = Number(e.target.value) / 100;
   configChanged();
@@ -1691,7 +1730,7 @@ $('export-format').addEventListener('change', (e) => {
   renderQc(state.result);
   persist();
 });
-$('download-audio').addEventListener('click', downloadResult);
+$('download-audio').addEventListener('click', downloadAfter);
 /**
  * Counts every press and every changed setting under a fixed name. The label of a control can hold
  * a file name and its value can be private, so neither is sent.
@@ -1816,6 +1855,7 @@ function renderLanguage() {
   renderTracks();
   renderBookends();
   strips.relabel();
+  if (state.tracks.length) showLivePlace();
   transcript.relabel();
   const job = state.job || state.result?.job;
   if (job) {
@@ -1824,10 +1864,7 @@ function renderLanguage() {
       row.querySelector('.strip-name').lastChild.data = ` ${t(STAGES.get(row.dataset.stage)?.name || 'Before')}`;
     }
   }
-  if (state.result) {
-    renderFormat();
-    renderQc(state.result);
-  }
+  if (state.result) renderQc(state.result);
   showError('');
   renderWizard();
   renderTransport();

@@ -124,8 +124,8 @@ async function decodeDownloadedBytesInPage(page, bytes, label) {
   return info;
 }
 
-async function waitForDownloadBytes(page, triggerFn) {
-  const downloadPromise = page.waitForEvent('download', { timeout: 20000 });
+async function waitForDownloadBytes(page, triggerFn, timeout = 20000) {
+  const downloadPromise = page.waitForEvent('download', { timeout });
   await triggerFn();
   const download = await downloadPromise;
   const filename = download.suggestedFilename();
@@ -318,6 +318,9 @@ try {
   check(await page.evaluate(() => window.dataLayer.filter(e => e.event === 'protocodus.podcare_demo')
     .map(e => e.analytics.method).join() === 'before,after'), 'count listening to each demo once');
 
+  const sample = await waitForDownloadBytes(page, () => page.locator('#download-audio').click());
+  check(sample.filename === 'podcare-sample.mp3', 'Download beside After saves the cleaned sample');
+
   const dock = await page.locator('.deck').boundingBox();
   const checkDock = async () => check(Math.abs((await page.locator('.deck').boundingBox()).height - dock.height) < 1, 'the player has the same size on every step');
   current = 'recordings';
@@ -360,10 +363,19 @@ try {
   check(weak !== strong, 'the preview follows the strength');
   check(await page.locator('#transport-play').getAttribute('aria-label') === 'Pause', 'the preview keeps playing through a change');
   await checkPlays(page, '#live-before .strip-play', 'Before');
-  await page.locator('#live-range').fill('20');
+  const place = await page.locator('#live-after .strip-note').innerText();
+  const whole = await page.locator('#live-before .strip-paper').boundingBox();
+  await page.locator('#live-before .strip-paper').click({ position: { x: whole.width * 0.3, y: whole.height / 2 } });
   await page.locator('#live-after.is-updating').waitFor();
   await settled();
-  check(await print() !== weak, 'the preview moves to another passage');
+  check(await print() !== weak, 'a click on Before moves the preview to another passage');
+  const moved = await page.locator('#live-after .strip-note').innerText();
+  check(/^5 seconds from \d+:\d\d$/.test(moved) && moved !== place, 'the preview says where it starts');
+  const [piece, part] = await Promise.all(['#live-after .strip-paper', '#live-before .strip-part'].map(css => page.locator(css).boundingBox()));
+  check(Math.abs(piece.x - part.x) < 1 && Math.abs(piece.width - part.width) < 1 && piece.width < whole.width / 4 && piece.x > whole.x,
+    'the preview is a small piece right under its place in the recording');
+  await page.locator('#live-before .strip-paper').press('ArrowRight');
+  await page.waitForFunction(old => !document.querySelector('#live-after.is-updating') && document.querySelector('#live-after .strip-note').textContent !== old, moved);
   await page.locator('#transport-play').click();
   const quiet = await print();
   await page.locator('#strength').fill('80');
@@ -599,9 +611,8 @@ try {
   await page.locator('#wizard-next').click();
   check(await page.locator('#download-audio').isVisible(), 'with unchanged settings the button leads back to the finished version');
   await page.locator('#wizard-back').click();
-  check(await page.locator('#download-audio').isVisible(), 'the finished version can be downloaded from Settings too');
+  check(await page.locator('#live-after').isVisible() && await page.locator('#download-audio').isHidden(), 'Settings shows only a preview, which is not to be downloaded');
   await page.locator('[name="engine"][value="spectral"]').check();
-  check(await page.locator('#download-audio').isHidden(), 'but not once the settings no longer match it');
   await page.locator('#step-tab-3').click();
   check(await page.locator('#stale-result-banner').isVisible(), 'changing the noise removal marks the result as stale');
   await page.locator('#process-again').click();

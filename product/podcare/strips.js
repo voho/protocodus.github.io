@@ -39,10 +39,11 @@ export class Strips {
    * Fills `host` with a strip. `span` is how many seconds the full width stands for, so that
    * strips under each other line up; leave it out to fill the width. `shared` strips stand on the
    * clock that Before and After share, and show one playhead between them. `actions` makes the
-   * buttons at its end.
+   * buttons at its end. `pick` is for a strip that shows more than it plays: pressing it moves the
+   * part that plays, `{ total, at, move }` in seconds.
    */
   mount(host, options) {
-    const { key, number, note = '', inks, span, shared, actions, prepare } = options;
+    const { key, number, note = '', inks, span, shared, actions, prepare, pick } = options;
     const label = t(options.label);
     this.unmount(key);
     const button = document.createElement('button');
@@ -84,6 +85,12 @@ export class Strips {
     const head = document.createElement('i');
     head.className = 'strip-head';
     paper.append(canvas, head);
+    if (pick) {
+      const part = document.createElement('i');
+      part.className = 'strip-part';
+      part.append(head);
+      paper.append(part);
+    }
 
     const tail = document.createElement('div');
     tail.className = 'strip-actions';
@@ -99,7 +106,8 @@ export class Strips {
       const t = x * this._span(strip);
       return shared ? this.player.fromShared(key, t) : Math.min(t, this.player.duration(key));
     };
-    scrub(
+    if (pick) scrub(paper, (x) => pick.move(x * pick.total()), (x) => pick.move(x * pick.total()));
+    else scrub(
       paper,
       (x) => this._go(strip, () => timeAt(x)),
       (x) => { if (this.player.active === key) this.player.seek(timeAt(x)); },
@@ -108,6 +116,10 @@ export class Strips {
       const delta = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[event.key];
       if (!delta && event.key !== 'Home' && event.key !== 'End') return;
       event.preventDefault();
+      if (pick) {
+        pick.move(event.key === 'Home' ? 0 : event.key === 'End' ? pick.total() : pick.at() + delta);
+        return;
+      }
       const time = () => event.key === 'Home' ? 0
         : event.key === 'End' ? Math.max(0, this.player.duration(key) - 0.1)
         : Math.max(0, Math.min(this.player.duration(key) - 0.1, (this.player.timeOn(key) ?? 0) + delta));
@@ -192,7 +204,7 @@ export class Strips {
   _draw(strip) {
     if (!strip?.print) return;
     const duration = this.player.duration(strip.key);
-    if (!duration) return drawPrint(strip.canvas, strip.print, strip.inks);
+    if (!duration || strip.options.pick) return drawPrint(strip.canvas, strip.print, strip.inks);
     const span = this._span(strip);
     const pieces = strip.shared && this.player.pieces(strip.key)
       .map(({ from, to, at }) => ({ from: from / span, to: to / span, at: at / span }));
@@ -217,8 +229,12 @@ export class Strips {
       strip.host.classList.toggle('is-active', active);
       strip.host.classList.toggle('is-playing', playing);
       strip.button.setAttribute('aria-label', t(playing ? 'Pause {name}' : 'Play {name}', { name: strip.label }));
-      strip.paper.setAttribute('aria-valuemax', String(Math.round(this.player.duration(strip.key))));
-      if (!active) {
+      const { pick } = strip.options;
+      strip.paper.setAttribute('aria-valuemax', String(Math.round(pick?.total() ?? this.player.duration(strip.key))));
+      if (pick) {
+        strip.paper.setAttribute('aria-valuenow', String(Math.round(pick.at())));
+        strip.paper.setAttribute('aria-valuetext', formatTime(pick.at()));
+      } else if (!active) {
         strip.paper.setAttribute('aria-valuenow', '0');
         strip.paper.removeAttribute('aria-valuetext');
       }
@@ -240,7 +256,7 @@ export class Strips {
       const t = this.player.time();
       const at = strip.shared ? this.player.toShared(active, t) : t;
       strip.head.style.left = `${Math.min(100, (at / span) * 100)}%`;
-      if (!holds) continue;
+      if (!holds || strip.options.pick) continue;
       strip.paper.setAttribute('aria-valuemax', String(Math.round(this.player.duration())));
       strip.paper.setAttribute('aria-valuenow', String(Math.round(t)));
       strip.paper.setAttribute('aria-valuetext', formatTime(t));

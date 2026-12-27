@@ -328,7 +328,10 @@
         <p>We added noise and other recording problems to AI-generated voices for the sample. <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet3</a> reduces noise. Studio can also use <a href="https://huggingface.co/Ceva-IP/DPDFNet">DPDFNet8</a> for noise and <a href="https://github.com/FireRedTeam/FireRedVAD">FireRedVAD</a> to check pauses for speech.</p>
         <p>Transcripts stay in the spoken language. Auto uses <a href="https://github.com/openai/whisper">Whisper</a> for 99 languages. If your language is missing or the words look wrong, try Auto 1,600+ with <a href="https://github.com/facebookresearch/omnilingual-asr">Omnilingual ASR</a>. It detects the language itself and may omit punctuation. English Fast uses <a href="https://huggingface.co/nvidia/parakeet-tdt_ctc-110m">Parakeet</a>. All three run on your device.</p>
       </details>
-      <p>Google Analytics counts visits, button clicks, changed settings, cleanups, transcripts and downloads. Your audio, file names, transcript text and searches stay on this device.</p>
+      <details id="privacy" class="fold">
+        <summary>Privacy <span class="fold-note">Google Analytics counts visits and clicks</span></summary>
+        <p>Google Analytics counts visits, button clicks, changed settings, cleanups, transcripts and downloads. Your audio, file names, transcript text and searches stay on this device.</p>
+      </details>
     </div>
   </footer>
 
@@ -341,11 +344,6 @@
         <button id="loudness-match" type="button" class="deck-btn" aria-pressed="true" title="Plays every version equally loud, so you compare the sound and not the volume">Same volume</button>
         <!-- app.js shows the two versions that the open step compares. -->
         <div class="versions">
-          <label id="live-place" class="live-place" for="live-range">
-            <span>Preview from <output id="live-start" class="num">0:00</output></span>
-            <input id="live-range" type="range" min="0" step="0.5">
-            <small>5 seconds on repeat. Pauses are kept.</small>
-          </label>
           <div id="pair-demo" class="pair" role="group" aria-label="Sample recording, before and after">
             <div id="demo-before"></div>
             <div id="demo-after"></div>
