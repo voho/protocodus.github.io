@@ -4,7 +4,12 @@
  */
 
 import {
+  DEFAULT_CONFIG,
   normalizeConfig,
+  repairMix,
+  stageStrength,
+  correctionAmount,
+  pauseAmounts,
   dbToLin,
   linToDb,
   eqCorrection,
@@ -292,6 +297,7 @@ export function declickTrack(track, cfg, ctx = {}) {
   const sr = c.sr;
   const audio = track.audio;
   const crest = declickCrest(c);
+  const mix = repairMix(c, 'declick');
   const nBlocks = Math.floor(audio.length / DC_BLOCK);
   const reach = DC_GUARD_BLOCKS + DC_SIDE_BLOCKS;
   if (nBlocks <= 2 * reach || DC_HP_HZ >= sr * 0.45) {
@@ -358,7 +364,7 @@ export function declickTrack(track, cfg, ctx = {}) {
       gains[Math.floor((j * DC_BLOCK - start) / DC_BLOCK)] = Math.sqrt(Math.min(1.0, ref / energy[j]));
     }
     const env = gainToSamples(gains, DC_BLOCK, seg.length);
-    for (let i = 0; i < seg.length; i++) seg[i] -= treble[i] * (1.0 - env[i]);
+    for (let i = 0; i < seg.length; i++) seg[i] -= treble[i] * (1.0 - env[i]) * mix;
     count++;
     k = k1 + DC_GUARD_BLOCKS;
   }
@@ -557,6 +563,62 @@ export function resonanceTrack(track, cfg, ctx = {}) {
 
 const GATE_HOP = 256;
 
+// Studio can distinguish a soft reply from residual background even
+// when they have the same RMS. Use the neural score to open the gate
+// for speech. Only add attenuation in short, quiet gaps bounded by
+// speech on both sides. Leave intros, outros and music breaks alone.
+function guideGaps(gains, rms, sr, scores, depth) {
+  const blockS = GATE_HOP / sr;
+  const reference = percentile(rms, 95);
+  if (!reference) return 0;
+  const margin = Math.ceil(0.08 / blockS);
+  const min = Math.ceil(0.32 / blockS);
+  const max = Math.floor(3.5 / blockS);
+  let last = -1, gaps = 0;
+  for (let i = 0; i < gains.length; i++) {
+    if (!(scores[Math.floor(i * blockS * 100)] >= 0.18)) continue;
+    gains[i] = 1;
+    if (last >= 0 && i - last >= min && i - last <= max) {
+      // Avoid pumping an already quiet noise floor. Measure the interior
+      // of the pause, excluding both word boundaries.
+      let sum = 0;
+      const start = last + margin, end = i - margin;
+      for (let j = start; j < end; j++) sum += rms[j] * rms[j];
+      const bed = linToDb(Math.sqrt(sum / (end - start)) / reference);
+      const audible = clamp((bed + 46) / 10, 0, 1);
+      let changed = false;
+      for (let j = start; j < end; j++) {
+        const quiet = clamp((-16 - linToDb(rms[j] / reference)) / 10, 0, 1);
+        const target = 1 - (1 - depth) * quiet * audible;
+        if (target < gains[j]) {
+          gains[j] = target;
+          changed = true;
+        }
+      }
+      if (changed) gaps++;
+    }
+    last = i;
+  }
+  return gaps;
+}
+
+export async function gateWithSpeechCheck(track, cfg, ctx = {}) {
+  if (!cfg.denoise || cfg.denoiseEngine !== 'studio' || !stageStrength(cfg, 'denoise') ||
+      gateDepthDb(cfg) <= 0 || track.audio.length < cfg.sr || track.clear) return gateTrack(track, cfg, ctx);
+  let speech;
+  try {
+    const { speechScores } = await import('./speech-guard.js');
+    speech = await speechScores(track.audio, cfg.sr, [[0, track.audio.length / cfg.sr]], ctx);
+  } catch (error) {
+    if (error?.__podcareAbort) throw error;
+    ctx.onStatus?.('');
+    const result = gateTrack(track, cfg, ctx);
+    result.metrics.speechCheckUnavailable = true;
+    return result;
+  }
+  return gateTrack(track, cfg, { ...ctx, speech });
+}
+
 export function gateTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const audio = track.audio;
@@ -588,6 +650,7 @@ export function gateTrack(track, cfg, ctx = {}) {
   }
 
   ctx.checkAbort?.();
+  const guided = ctx.speech ? guideGaps(gains, rms, c.sr, ctx.speech, depth) : 0;
   // Check only ambiguous frames, at most once every 20 ms. An isolated soft vowel
   // should still open the gate even when there is a much louder voice on this mic.
   const hop = Math.max(1, Math.round(c.sr * 0.02 / GATE_HOP));
@@ -613,8 +676,9 @@ export function gateTrack(track, cfg, ctx = {}) {
   ctx.onProgress?.(1);
   return {
     audio: gated,
-    log: `gate: ${track.name} — gaps down by up to ${gateDepthDb(c).toFixed(0)} dB`,
-    metrics: { bypassed: false },
+    log: `gate: ${track.name} — gaps down by up to ${gateDepthDb(c).toFixed(0)} dB` +
+      (ctx.speech ? ' · checked for quiet words' : ''),
+    metrics: { bypassed: false, guidedGaps: guided },
   };
 }
 
@@ -632,7 +696,9 @@ const BR_AUDIBLE_REL_DB = -45.0;
 const BR_SPEECH_REL_DB = -25.0;
 const BR_ZCR_MIN = 0.05;
 const BR_VOICED_MAX = 0.5;
-const BR_WORD_GUARD_BLOCKS = 2;
+// Allow a short stop before a word. An initial fricative can be separated
+// from its vowel by more than two 20 ms frames, especially after denoising.
+const BR_WORD_GUARD_BLOCKS = 5;
 const BR_HF_HZ = 4500.0;
 
 function brBlockZcr(audio, hop, nBlocks) {
@@ -1085,11 +1151,43 @@ export function crosstalkGains(tracks, sr, depthDb) {
 const MIX_SPEAKER_LUFS = -17.0;
 const MIX_MAX_MATCH_DB = 12.0;
 
+// If the preferred reference would leave one voice outside the correction
+// range, move it just enough to use the available gain on both sides.
+function reachableTarget(preferred, quiet, loud, limit) {
+  const radius = Math.max(limit, (loud - quiet) / 2);
+  return clamp(preferred, loud - radius, quiet + radius);
+}
+
+// A mic that contains only steady room tone must not pull down the
+// reference for every speaker or get a 12 dB boost of its own.
+function hasSpeechDynamics(audio, sr) {
+  const hop = Math.round(0.1 * sr);
+  const levels = blockRms(audio, hop);
+  if (levels.length < 5) return true;
+  const floor = percentile(levels, 20);
+  if (percentile(levels, 98) > 2 * floor) return true;
+  // Allow sparse contributions and sustained voiced sounds.
+  let peak = 0;
+  for (let i = 1; i < levels.length; i++) if (levels[i] > levels[peak]) peak = i;
+  if (levels[peak] > 3 * floor) return true;
+  const from = Math.max(0, peak - 1) * hop;
+  return containsVoicing(audio.subarray(from, from + 3 * hop), sr);
+}
+
 /** Keep the matching gain separate until the sum. No normalized stem copies. */
-function matchLevel(track, sr) {
-  const lufs = measureLoudness(track.audio, sr, false).lufsDualMono;
-  const matchDb = Number.isFinite(lufs) ? clamp(MIX_SPEAKER_LUFS - lufs, -MIX_MAX_MATCH_DB, MIX_MAX_MATCH_DB) : 0.0;
-  return { ...track, gain: dbToLin(matchDb), matchDb };
+function matchLevels(tracks, sr, amount) {
+  const levels = tracks.map(({ audio }) => {
+    const level = measureLoudness(audio, sr, false).lufsDualMono;
+    return Number.isFinite(level) && hasSpeechDynamics(audio, sr) ? level : null;
+  });
+  const voices = levels.filter(Number.isFinite);
+  const target = voices.length > 1
+    ? reachableTarget(MIX_SPEAKER_LUFS, Math.min(...voices), Math.max(...voices), MIX_MAX_MATCH_DB)
+    : MIX_SPEAKER_LUFS;
+  return tracks.map((track, i) => {
+    const matchDb = levels[i] === null ? 0 : amount * clamp(target - levels[i], -MIX_MAX_MATCH_DB, MIX_MAX_MATCH_DB);
+    return { ...track, gain: dbToLin(matchDb), matchDb };
+  });
 }
 
 /** Sum with double precision and a fixed scratch buffer, shared by the dry
@@ -1127,8 +1225,9 @@ export function mixdownSession(session, cfg, ctx = {}) {
   }
 
   ctx.checkAbort?.();
-  const match = c.s > 0 && session.tracks.length > 1;
-  const tracks = match ? session.tracks.map((t) => matchLevel(t, c.sr)) : session.tracks.map((t) => ({ ...t, matchDb: 0.0 }));
+  const amount = Math.min(1, stageStrength(c, 'mixdown') / DEFAULT_CONFIG.strength);
+  const match = amount > 0 && session.tracks.length > 1;
+  const tracks = match ? matchLevels(session.tracks, c.sr, amount) : session.tracks.map((t) => ({ ...t, matchDb: 0.0 }));
   const levelLog = match ? `, level ${tracks.map((t) => `${t.name} ${fmtSigned(t.matchDb, 1)} dB`).join(', ')}` : '';
   const levelMatchDb = tracks.map((t) => t.matchDb);
   if (tracks.length === 1) {
@@ -1155,7 +1254,7 @@ export function mixdownSession(session, cfg, ctx = {}) {
     };
   }
 
-  const depthDb = crosstalkDepthDb(c);
+  const depthDb = match ? crosstalkDepthDb(c) : 0;
   const crosstalk = crosstalkGains(tracks, c.sr, depthDb);
   const closedShare = [];
   if (crosstalk) {
@@ -1206,7 +1305,7 @@ const TIGHTEN_MATCH_S = 0.02;
 const TIGHTEN_WORD_REL_DB = -32.0;
 const TIGHTEN_MIN_WORD_S = 0.04;
 
-function findPauseCuts(speech, blockS, totalS, { maxPauseS, targetPauseS, leadTrailS }) {
+function findPauseCuts(speech, blockS, totalS, { maxPauseS, targetPauseS, leadTrailS, gap, outer }) {
   let firstIdx = -1;
   let lastIdx = -1;
   for (let i = 0; i < speech.length; i++) {
@@ -1229,10 +1328,10 @@ function findPauseCuts(speech, blockS, totalS, { maxPauseS, targetPauseS, leadTr
   const trail = Math.max(leadTrailS, TIGHTEN_KEEP_AFTER_S);
 
   if (firstS > lead) {
-    cuts.push([0.0, firstS - lead]);
+    cuts.push([0.0, (firstS - lead) * outer]);
   }
   if (totalS - lastS > trail) {
-    cuts.push([lastS + trail, totalS]);
+    cuts.push([totalS - (totalS - lastS - trail) * outer, totalS]);
   }
 
   let i = firstIdx;
@@ -1247,8 +1346,9 @@ function findPauseCuts(speech, blockS, totalS, { maxPauseS, targetPauseS, leadTr
     const startS = runStart * blockS;
     const dur = (runEnd - runStart) * blockS;
     // A cut shorter than the search for its join is not worth a join.
-    if (dur > maxPauseS && dur - after - before > TIGHTEN_MATCH_S) {
-      cuts.push([startS + after, startS + dur - before]);
+    const extra = (dur - after - before + TIGHTEN_XFADE_S) * (1 - gap);
+    if (dur > maxPauseS && dur - after - before - extra > TIGHTEN_MATCH_S) {
+      cuts.push([startS + after + extra / 2, startS + dur - before - extra / 2]);
     }
   }
   return mergeIntervals(cuts);
@@ -1294,7 +1394,7 @@ function proposeCuts(track, c) {
   // A quiet reply or a breath between two words needs much less energy than
   // the loudest speaker. Compare the speech band as well, so bass rumble
   // does not cover up a quiet word. A single tick is too brief to count.
-  if (!n || c.nocut || !c.s) return [];
+  if (!n || c.nocut || !stageStrength(c, 'tighten')) return [];
   const speechEnergy = filteredEnergy(butterworthSos(3, [280, Math.min(6800, sr * 0.46)], 'bandpass', sr), audio, hop, true);
   const band = Float32Array.from(speechEnergy, (v, i) => Math.sqrt(v / Math.min(hop, n - i * hop)));
   const limit = (levels, speechRelDb) => speechThreshold(levels, {
@@ -1346,6 +1446,7 @@ function proposeCuts(track, c) {
     maxPauseS: effMaxPause(c),
     targetPauseS: effTargetPause(c),
     leadTrailS: c.leadTrailS,
+    ...pauseAmounts(c),
   });
 }
 
@@ -1359,7 +1460,9 @@ export function tightenTrack(track, cfg, ctx = {}) {
 export async function tightenWithSpeechCheck(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const pauses = proposeCuts(track, c);
-  if (!pauses.length || !c.denoise || c.denoiseEngine !== 'studio') return applyCuts(track.audio, c, pauses, ctx);
+  if (!pauses.length || !c.denoise || c.denoiseEngine !== 'studio' || !stageStrength(c, 'denoise')) {
+    return applyCuts(track.audio, c, pauses, ctx);
+  }
   let scores;
   try {
     const { speechScores } = await import('./speech-guard.js');
@@ -1548,24 +1651,36 @@ export function levelerTrack(track, cfg, ctx = {}) {
   }
 
   const speechDbArr = Float64Array.from(speechDb);
-  const target = percentile(speechDbArr, 50.0);
-  const spreadDb = percentile(speechDbArr, 90.0) - percentile(speechDbArr, 10.0);
-  if (spreadDb < 2.0) {
+  const quiet = percentile(speechDbArr, 10);
+  const loud = percentile(speechDbArr, 90);
+  const spreadDb = loud - quiet;
+  // In a quiet, dry take preserve natural emphasis and acting. Only a
+  // substantial imbalance warrants gain riding there.
+  const tolerance = track.clear ? 9 : 2;
+  if (spreadDb <= tolerance || !stageStrength(c, 'leveler')) {
     ctx.onProgress?.(1);
     return {
       audio,
-      log: `leveler: ${track.name} — speech loudness already even (<2 dB spread), holding`,
+      log: `leveler: ${track.name} — keeping speech dynamics (${spreadDb.toFixed(1)} dB spread)`,
       metrics: { skipped: true, spreadDb, minDb: 0, maxDb: 0 },
     };
   }
 
+  // Fade in over the first 2 dB of audible imbalance. Two voices with
+  // the same RMS can still differ by 4 LU purely because of timbre.
+  // Put the extra range to work only for a substantial speaker mismatch.
+  // Leave the smaller changes inside a natural phrase alone.
+  const s = stageStrength(c, 'leveler');
+  const amount = s + (correctionAmount(s) - s) * clamp((spreadDb - 6) / 6, 0, 1);
+  const ride = amount * Math.min(1, (spreadDb - tolerance) / (track.clear ? 4 : 2));
+  const target = reachableTarget(percentile(speechDbArr, 50), quiet, loud, maxDb / ride);
   // Long silences have no level of their own: the gain crosses them in a straight line, so the
   // background neither jumps nor swells there.
   const rawDb = new Float64Array(n);
   let last = -1;
   for (let i = 0; i < n; i++) {
     if (Number.isNaN(around[i])) continue;
-    rawDb[i] = clamp((target - around[i]) * (0.25 + 0.75 * c.s), -maxDb, maxDb);
+    rawDb[i] = clamp((target - around[i]) * ride, -maxDb, maxDb);
     for (let j = last + 1; j < i; j++) {
       rawDb[j] = last < 0 ? rawDb[i] : rawDb[last] + ((rawDb[i] - rawDb[last]) * (j - last)) / (i - last);
     }
@@ -1597,7 +1712,7 @@ export function levelerTrack(track, cfg, ctx = {}) {
   ctx.onProgress?.(1);
   return {
     audio: out,
-    log: `leveler: ${track.name} — ride ${fmtSigned(minDbOut, 1)}..${fmtSigned(maxDbOut, 1)} dB toward median speech loudness`,
-    metrics: { skipped: false, spreadDb, minDb: minDbOut, maxDb: maxDbOut },
+    log: `leveler: ${track.name} — ride ${fmtSigned(minDbOut, 1)}..${fmtSigned(maxDbOut, 1)} dB to balance speech`,
+    metrics: { skipped: false, spreadDb, minDb: minDbOut, maxDb: maxDbOut, ride },
   };
 }

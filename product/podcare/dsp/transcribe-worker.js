@@ -4,9 +4,10 @@ import * as ort from '../vendor/transcript/ort.wasm.bundle.min.mjs';
 import { rfft, resampleAudio } from './core.js';
 import { modelAsset } from './model-assets.js';
 
-// Printed by scripts/podcare-transcript-model.mjs.
-const MODEL = { parts: 5, packed: 99851137, size: 131652171 };
-const RUNTIME_SIZE = 14848852;
+import { MODELS, downloadBytes, recognizer, RUNTIME_SIZE } from './languages.js';
+import { melBands } from './speech-mel.js';
+import { readCharacters } from './timed-text.js';
+import { readVocabulary, recognizeWhisper } from './whisper.js';
 
 const SR = 16000;
 const HOP = 160;
@@ -21,53 +22,60 @@ const BLOCKS = 50; // per second, for telling sound from silence
 // ---------------------------------------------------------------------------
 // Loading
 // ---------------------------------------------------------------------------
-/** Reads a file next to the runtime, from the browser's cache once it was loaded. */
-function load(name, onBytes) {
-  return modelAsset(new URL(`../vendor/transcript/${name}`, import.meta.url), onBytes,
-    name.endsWith('.wasm') ? RUNTIME_SIZE : undefined);
+const PART = 20 * 1024 * 1024 - 1;
+
+function load(name, onBytes, bytes) {
+  return modelAsset(new URL(`../vendor/transcript/${name}`, import.meta.url), onBytes, bytes);
 }
 
-async function loadModel(onBytes) {
-  const model = new Uint8Array(MODEL.size);
+/** Send one part at a time through the inflater, without keeping a second
+ * copy of a large model. A failed transfer must also stop the reader. */
+async function asset({ path, packed, size }, onBytes) {
+  if (!packed) return load(path, onBytes, size);
+  const model = new Uint8Array(size);
   const gunzip = new DecompressionStream('gzip');
-  const unpacked = (async () => {
+  const writer = gunzip.writable.getWriter();
+  const reader = gunzip.readable.getReader();
+  const unpack = async () => {
     let at = 0;
-    for await (const chunk of chunks(gunzip.readable)) {
-      model.set(chunk, at);
-      at += chunk.length;
+    for (let next = await reader.read(); !next.done; next = await reader.read()) {
+      model.set(next.value, at);
+      at += next.value.length;
     }
-    if (at !== MODEL.size) throw new Error('The model is incomplete');
-  })();
-  const packed = (async () => {
-    const writer = gunzip.writable.getWriter();
-    for (let n = 1; n <= MODEL.parts; n++) await writer.write(await load(`model.gz.${n}`, onBytes));
+    if (at !== size) throw new Error('The model is incomplete');
+  };
+  const fetchParts = async () => {
+    let part = 0;
+    for (let left = packed; left > 0; left -= PART) {
+      await writer.write(await load(path + '.gz.' + ++part, onBytes, Math.min(PART, left)));
+    }
     await writer.close();
-  })();
-  await Promise.all([packed, unpacked]);
+  };
+  try {
+    await Promise.all([unpack(), fetchParts()]);
+  } catch (error) {
+    await Promise.allSettled([writer.abort(error), reader.cancel(error)]);
+    throw error;
+  }
   return model;
 }
 
-/** Safari cannot loop over a stream itself. */
-async function* chunks(stream) {
-  const reader = stream.getReader();
-  for (let next = await reader.read(); !next.done; next = await reader.read()) yield next.value;
-}
-
-let engine; // Promise of { session, tokens }
-
-async function start(onProgress) {
+export async function start(language, onProgress) {
   let loaded = 0;
-  const onBytes = (n) => {
-    loaded += n;
-    onProgress(Math.min(1, loaded / (MODEL.packed + RUNTIME_SIZE)));
-  };
-  const text = new TextDecoder().decode(await load('tokens.txt', () => {}));
-  const runtime = await load('ort-wasm-simd-threaded.wasm', onBytes);
-  const model = await loadModel(onBytes);
-  ort.env.wasm.wasmBinary = runtime;
+  const total = downloadBytes(language);
+  const onBytes = n => onProgress(Math.min(1, (loaded += n) / total));
+  const type = recognizer(language);
+  const files = MODELS[type];
+  const text = async file => new TextDecoder().decode(await asset(file, onBytes));
+  const open = async file => ort.InferenceSession.create(await asset(file, onBytes), { executionProviders: ['wasm'] });
   ort.env.wasm.numThreads = 1;
-  const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
-  return { session, tokens: readTokens(text) };
+  ort.env.wasm.wasmBinary = await load('ort-wasm-simd-threaded.wasm', onBytes, RUNTIME_SIZE);
+  if (type === 'whisper') {
+    const config = JSON.parse(await text(files.config));
+    const tokens = readVocabulary(await asset(files.tokens, onBytes));
+    return { type, config, tokens, encoder: await open(files.encoder), decoder: await open(files.decoder) };
+  }
+  return { type, tokens: readTokens(await text(files.tokens)), session: await open(files.model) };
 }
 
 export function readTokens(text) {
@@ -79,25 +87,7 @@ export function readTokens(text) {
 // ---------------------------------------------------------------------------
 const windowed = Float64Array.from({ length: WINDOW }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (WINDOW - 1)));
 
-/** The mel bands the model was trained on: Slaney's scale, each band with the same area. */
-const bands = (() => {
-  const step = Math.log(6.4) / 27;
-  const top = 15 + Math.log(8) / step;
-  const edges = Array.from({ length: BANDS + 2 }, (_, i) => {
-    const mel = (top * i) / (BANDS + 1);
-    return mel < 15 ? (mel * 200) / 3 : 1000 * Math.exp(step * (mel - 15));
-  });
-  return Array.from({ length: BANDS }, (_, b) => {
-    const [low, mid, high] = edges.slice(b, b + 3);
-    const first = Math.ceil((low * NFFT) / SR);
-    const weights = [];
-    for (let k = first; (k * SR) / NFFT < high; k++) {
-      const hz = (k * SR) / NFFT;
-      weights.push((Math.min((hz - low) / (mid - low), (high - hz) / (high - mid)) * 2) / (high - low));
-    }
-    return { first, weights };
-  });
-})();
+const bands = melBands(NFFT);
 
 /** Log mel spectrogram, band by band, each band with a mean of 0 and a deviation of 1. */
 export function features(audio) {
@@ -129,12 +119,14 @@ export function features(audio) {
 }
 
 /** Where to end a piece so that no word is cut: the middle of its quietest moment. */
-export function quietCut(audio) {
+export function quietCut(audio, minSeconds = MIN_CUT_S, remaining = Infinity) {
   const size = QUIET_S * SR;
   const step = size / 10;
-  let best = audio.length;
+  // Avoid leaving an isolated final syllable with no language context.
+  const limit = Math.min(audio.length, Math.max((minSeconds + 0.3) * SR, (remaining - 3) * SR));
+  let best = Math.floor(limit);
   let bestSum = Infinity;
-  for (let at = MIN_CUT_S * SR; at + size <= audio.length; at += step) {
+  for (let at = minSeconds * SR; at + size <= limit; at += step) {
     let sum = 0;
     for (let i = at; i < at + size; i++) sum += audio[i] * audio[i];
     if (sum < bestSum) [best, bestSum] = [at + size / 2, sum];
@@ -188,8 +180,13 @@ function soundIn(audio) {
     const block = audio.subarray(i * size, (i + 1) * size);
     return Math.sqrt(block.reduce((a, v) => a + v * v, 0) / block.length);
   });
-  const loud = [...levels].sort((a, b) => a - b)[Math.floor(levels.length * 0.95)];
-  return levels.map((level) => level > loud * 0.03);
+  const sorted = [...levels].sort((a, b) => a - b);
+  const loud = sorted[Math.floor(levels.length * 0.95)];
+  // A fan, steady hiss or test tone can produce fluent invented words.
+  // Only skip near-constant levels. Sparse words after a long silence
+  // can fall above the 95th percentile, so check the peak as well.
+  const steady = sorted.length >= BLOCKS && sorted.at(-1) < 1.5 * sorted[Math.floor(levels.length * 0.1)];
+  return levels.map(level => !steady && level > Math.max(1e-6, loud * 0.03));
 }
 
 /**
@@ -228,8 +225,7 @@ async function listen({ session, tokens }, audio) {
  * The words of one piece. `audio` is at 16 kHz. The model sometimes skips a whole sentence when
  * the speaker changes, so what it left out is played to it again on its own.
  */
-export async function transcribe(model, audio) {
-  const sound = soundIn(audio);
+export async function transcribe(model, audio, sound = soundIn(audio)) {
   if (!sound.includes(true)) return [];
   const words = await listen(model, audio);
   moveToSound(words, sound);
@@ -245,19 +241,71 @@ export async function transcribe(model, audio) {
 }
 
 // ---------------------------------------------------------------------------
+// Other languages
+// ---------------------------------------------------------------------------
+
+async function omnilingual({ session, tokens }, audio) {
+  // This recognizer expects zero-mean, variance-normalized 16 kHz PCM.
+  const mean = audio.reduce((sum, v) => sum + v, 0) / audio.length;
+  const std = Math.sqrt(audio.reduce((sum, v) => sum + (v - mean) ** 2, 0) / audio.length + 1e-5);
+  const x = Float32Array.from(audio, v => (v - mean) / std);
+  const { logits } = await session.run({ x: new ort.Tensor('float32', x, [1, x.length]) });
+  return readCharacters(logits.data, tokens);
+}
+
+export async function transcribePiece(model, audio, requested) {
+  const sound = soundIn(audio);
+  if (sound.filter(Boolean).length < 5) return { words: [] };
+  const result = model.type === 'english'
+    ? { language: 'en', words: await transcribe(model, audio, sound) }
+    : model.type === 'omni'
+    ? { language: requested === 'hi' ? 'hi' : undefined, words: await omnilingual(model, audio) }
+    : await recognizeWhisper(model, audio, requested);
+  // Keep the text anchored to audible speech. DTW may allocate a whole
+  // pause to one word and two fragments can share a timestamp.
+  const duration = audio.length / SR;
+  const words = [];
+  for (const word of result.words) {
+    const prev = words.at(-1);
+    word.start = Math.min(word.start, duration - 0.02);
+    word.end = Math.min(duration, word.end);
+    while (word.start + 0.06 < word.end && !sound[Math.floor(word.start * BLOCKS)]) word.start += 1 / BLOCKS;
+    while (word.end - 0.06 > word.start && !sound[Math.ceil(word.end * BLOCKS) - 1]) word.end -= 1 / BLOCKS;
+    word.end = Math.min(duration, Math.max(word.start + 0.02, word.end));
+    if (prev && word.start <= prev.start) {
+      prev.text += (word.joined ? '' : ' ') + word.text;
+      prev.end = Math.max(prev.end, word.end);
+      continue;
+    }
+    if (prev) prev.end = Math.min(prev.end, word.start);
+    words.push(word);
+  }
+  return { ...result, words };
+}
+
+// ---------------------------------------------------------------------------
 // Messages
 // ---------------------------------------------------------------------------
-globalThis.onmessage = async ({ data: { id, type, audio, sr, isLast } }) => {
+let engine, language;
+globalThis.onmessage = async ({ data: { id, type, language: requested, audio, sr, isLast, remaining } }) => {
   try {
     if (type === 'load') {
-      engine ||= start((progress) => postMessage({ id, progress }));
-      await engine;
+      language = requested;
+      if (engine?.type !== recognizer(language)) {
+        if (engine) {
+          // Reusing an offline worker across languages. Release WASM
+          // sessions before loading a different set of weights.
+          for (const session of [engine.session, engine.encoder, engine.decoder]) await session?.release();
+          engine = null;
+        }
+        engine = await start(language, progress => postMessage({ id, progress }));
+      }
       postMessage({ id });
     } else {
       const sound = resampleAudio(audio, sr, SR);
-      const end = isLast ? sound.length : quietCut(sound);
-      const words = await transcribe(await engine, sound.subarray(0, end));
-      postMessage({ id, words, seconds: end / SR });
+      const end = isLast ? sound.length : quietCut(sound, engine.type === 'whisper' ? 19 : MIN_CUT_S, remaining);
+      const result = await transcribePiece(engine, sound.subarray(0, end), language);
+      postMessage({ id, ...result, seconds: end / SR });
     }
   } catch (err) {
     if (type === 'load') engine = null;

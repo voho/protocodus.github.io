@@ -6,7 +6,9 @@
  */
 
 import {
+  DEFAULT_CONFIG,
   normalizeConfig,
+  stageStrength,
   dbToLin,
   linToDb,
   compRatio,
@@ -595,13 +597,20 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
   }
 
   let audio = inputAudio;
+  const enabled = stageStrength(c, 'master') > 0;
+  const manual = c.stageOverrides.master || {};
+  const automatic = track.clear && !Number.isFinite(manual.strength);
+  const keepDynamics = automatic && !Number.isFinite(manual.compRatio) && !Number.isFinite(manual.compThreshold);
+  const keepTone = automatic && !Number.isFinite(manual.exciterAmount) && c.exciterAmount === null &&
+    c.exciterDrive === DEFAULT_CONFIG.exciterDrive;
+  if (keepDynamics && keepTone) logs.push('clean recording, kept the original dynamics and tone');
 
   // Steps 1 and 2 are set for a programme at the usual loudness; a quieter or louder one moves them along.
   const inputLufs = measureLoudness(audio, sr, false).lufsDualMono;
   const level = Number.isFinite(inputLufs) ? dbToLin(inputLufs - COMP_REFERENCE_LUFS) : 1.0;
 
   // Step 1: compression
-  if (c.compress && c.s > 0 && compRatio(c) > 1.001) {
+  if (!keepDynamics && c.compress && enabled && compRatio(c) > 1.001) {
     onProgress?.(0.15);
     audio = compress(audio, sr, c, level);
     logs.push(`comp ${compRatio(c).toFixed(1)}:1@${compThreshold(c).toFixed(2)}`);
@@ -609,7 +618,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
   }
 
   // Step 2: Harmonic air exciter
-  if (c.exciter && c.s > 0 && effExciterAmount(c) > 0) {
+  if (!keepTone && c.exciter && enabled && effExciterAmount(c) > 0) {
     onProgress?.(0.35);
     const before = audio;
     audio = applyExciter(audio, sr, c, level);

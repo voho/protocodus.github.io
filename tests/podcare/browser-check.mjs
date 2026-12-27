@@ -310,6 +310,7 @@ try {
 
   current = 'settings';
   await page.locator('#wizard-next').click();
+  check(await page.locator('#protect-clear').isChecked(), 'clean recordings are protected by default');
 
   current = 'live preview';
   await page.locator('[name="engine"][value="spectral"]').check();
@@ -322,6 +323,7 @@ try {
   await page.locator('#strength').fill('10');
   await page.locator('#live-after.is-updating').waitFor();
   await page.locator('#strength').fill('0');
+  check((await page.locator('#strength-hint').innerText()).includes('pause cuts off'), 'zero strength explains the bypass');
   await page.locator('#live-after.is-updating').waitFor();
   await settled();
   const weak = await print();
@@ -355,7 +357,12 @@ try {
   await page.locator('#reset-order-btn').click();
   check((await order()).join() === factoryOrder.join(), 'the order can be reset');
   await page.locator('[data-focus="denoise-open"]').click();
+  check(await page.locator('#param-denoise-restoreDetail').isChecked(), 'voice detail recovery is on by default');
+  await page.locator('#param-denoise-restoreDetail').uncheck();
+  check(!await page.locator('#param-denoise-restoreDetail').isChecked(), 'detail recovery can be turned off');
+  await page.locator('#param-denoise-restoreDetail').check();
   await page.locator('#param-denoise-denoiseEngine').selectOption('spectral');
+  check(/12[.,]3\d? dB/.test(await page.locator('#strength-hint').innerText()), 'the strength hint follows the Classic ceiling');
   await page.locator('#mode-simple').click();
   check(await page.locator('[name="engine"][value="spectral"]').isChecked(), 'both views show the same noise removal');
   check(/\(changed\)/.test(await page.locator('#preset-select option:checked').innerText()), 'the preset menu shows that settings changed');
@@ -454,6 +461,7 @@ try {
   check(await page.locator('#result-final canvas').evaluate(c => c.toDataURL()) === spectrum, 'restores the original spectrogram');
 
   current = 'transcript';
+  check(await page.locator('#transcript-language').inputValue() === 'en', 'the bundled English demo uses the fast recognizer');
   await page.locator('#transcript-write').click();
   await page.locator('#transcript-cancel').click();
   check(await page.locator('#transcript-write').isVisible() && await page.locator('#transcript-text').isHidden(), 'a transcript can be cancelled');
@@ -591,7 +599,11 @@ try {
   current = 'small screen and one-click cleanup';
   const narrow = await openPage({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, acceptDownloads: true });
   const secondModel = [];
+  const transcriptFiles = [];
   narrow.context().on('request', (r) => { if (r.url().includes('dpdfnet8-')) secondModel.push(r.url()); });
+  narrow.context().on('request', r => {
+    if (/\/transcript\/(whisper|omni|model\.gz)/.test(r.url())) transcriptFiles.push(r.url());
+  });
   await narrow.goto(origin + '/product/podcare/', { waitUntil: 'load' });
   await narrow.evaluate(() => document.fonts.ready);
   await checkOpeningActions(narrow);
@@ -659,6 +671,48 @@ try {
   const converted = await narrow.evaluate(() => window.dataLayer.filter(e => e.event === 'protocodus.podcare_download').map(e => e.analytics));
   check(converted.length === 1 && converted[0].action === 'own_recording' && converted[0].method === 'quick', 'one-click exports retain their origin');
   check(await narrow.evaluate(() => !JSON.stringify([localStorage, window.dataLayer]).includes('my-private-episode')), 'filenames stay out of analytics and saved settings');
+
+  current = 'automatic transcript on a personal recording';
+  const picker = narrow.locator('#transcript-language');
+  check(await picker.inputValue() === 'auto', 'personal recordings start with automatic detection');
+  const options = await picker.locator('option').evaluateAll(nodes => nodes.map(n => n.value));
+  check(options.length === 101 && ['en', 'auto', 'cs', 'hi', 'ar', 'ja', 'omni'].every(v => options.includes(v)),
+    'the language menu offers manual selection and both automatic modes');
+  await picker.selectOption('omni');
+  check((await narrow.locator('#transcript-note').innerText()).includes('299 MB'), 'the larger download is disclosed before starting');
+  await picker.selectOption('auto');
+  check(!transcriptFiles.length, 'the picker, cleanup and audio downloads never load transcription weights');
+  await narrow.locator('#transcript-write').click();
+  check(await narrow.locator('#transcript-cancel').evaluate(button => {
+    const r = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }), 'the transcript progress and Cancel button stay visible on a short phone screen');
+  await narrow.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 90000 });
+  check(await narrow.locator('#transcript-error').isHidden(), 'automatic recognition runs locally');
+  const text = await narrow.locator('#transcript-text').innerText();
+  check(/welcome back/i.test(text) && /English/.test(await narrow.locator('#transcript-note').innerText()),
+    `automatic detection should write English for the sample clip: ${text}`);
+  check(transcriptFiles.length > 0 && transcriptFiles.every(url => url.includes('/whisper/')), 'only the requested model loaded');
+  check(await narrow.locator('#transcript-text [data-word]').first().evaluate(word => {
+    const r = word.getBoundingClientRect();
+    return word.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }), 'the transcript starts above the player on a short phone screen');
+  await narrow.locator('#transcript-query').fill('back');
+  check(await narrow.locator('#transcript-next').isVisible(), 'searching reveals match navigation on small screens');
+  await narrow.locator('#transcript-query').clear();
+  await checkLayout(narrow, 'small-4-transcript');
+  await picker.selectOption('cs');
+  await narrow.locator('#transcript-write').click();
+  await narrow.locator('#transcript-cancel').click();
+  check(await narrow.locator('#transcript-text').innerText() === text, 'cancelling a language change restores the last transcript');
+  await narrow.context().route('**/omni/tokens.txt', route => route.fulfill({ status: 200, body: 'incomplete' }));
+  await picker.selectOption('omni');
+  await narrow.locator('#transcript-write').click();
+  await narrow.locator('#transcript-error').waitFor({ timeout: 30000 });
+  check(await narrow.locator('#transcript-text').innerText() === text && await narrow.locator('#transcript-txt').isVisible(),
+    'a broken model download keeps the last transcript available');
+  check(await narrow.evaluate(() => !/welcome back|my-private-episode|transcript_language/i.test(JSON.stringify([localStorage, window.dataLayer]))),
+    'speech, file names and transcript language stay private');
   await narrow.context().close();
 
   current = 'Studio available offline except for the second model';

@@ -1,14 +1,41 @@
 // The transcript under the finished version: writes it, plays from a word, marks the word that is
 // spoken and searches. dsp/transcribe-worker.js does the listening.
 import { formatTime } from './player.js';
+import { LANGUAGES, downloadBytes, recognizer } from './dsp/languages.js';
 
-const PIECE_S = 14; // The model misses more words in longer pieces.
-const LOAD_MB = 100;
 const LEAD_S = 0.05;
-const NOTE = `English only · ${LOAD_MB} MB model · Runs on your device`;
 const NOTE_DONE = 'Select a word to listen. Check the text before publishing.';
+const SENTENCE = /[.?!…。！？؟۔।॥]["’”」』]?$/u;
+const NO_SPACE = /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}。，！？、。]$/u;
 
 const $ = (id) => document.getElementById(`transcript-${id}`);
+
+function displayLanguage(code) {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code);
+  } catch {
+    return code.toUpperCase();
+  }
+}
+
+function fillLanguages() {
+  const group = document.createElement('optgroup');
+  group.label = 'Choose a language';
+  const options = LANGUAGES.filter(code => code !== 'en').map(code => new Option(displayLanguage(code), code));
+  options.sort((a, b) => a.text.localeCompare(b.text, 'en'));
+  group.append(...options);
+  $('language').append(group);
+}
+
+// Wide CJK characters use two columns. Combining marks take no extra space.
+function columns(text) {
+  let width = 0;
+  for (const ch of text) {
+    if (/\p{M}/u.test(ch)) continue;
+    width += /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}。，、！？]/u.test(ch) ? 2 : 1;
+  }
+  return width;
+}
 
 // SubRip uses milliseconds and a comma decimal separator. Use the timestamps of the cleaned
 // episode (including any intro) and break at a pause, a sentence or two lines of dialogue.
@@ -21,16 +48,16 @@ export function subtitles(words, duration) {
     const lines = [''];
     let end;
     do {
-      const { text, start: at, end: until } = words[i];
+      const { text, joined, start: at, end: until } = words[i];
       if (lines[0] && (at - end > 0.65 || until * 1000 - start > 6000)) break;
-      if (lines.at(-1) && lines.at(-1).length + 1 + text.length > 42) {
+      if (lines.at(-1) && columns(lines.at(-1)) + (joined ? 0 : 1) + columns(text) > 42) {
         if (lines.length === 2) break;
         lines.push('');
       }
-      lines[lines.length - 1] += (lines.at(-1) ? ' ' : '') + text;
+      lines[lines.length - 1] += (lines.at(-1) && !joined ? ' ' : '') + text;
       end = until;
       i++;
-      if (/[.?!]["’”]?$/.test(text)) break;
+      if (SENTENCE.test(text)) break;
     } while (i < words.length);
     // Leave a short reading tail without overlapping the next cue or running past the file.
     const limit = Math.round(Math.min(words[i]?.start ?? duration, duration) * 1000);
@@ -44,11 +71,14 @@ export function subtitles(words, duration) {
 const PLAIN = { ł: 'l', đ: 'd', ß: 'ss', ø: 'o', æ: 'ae', œ: 'oe' };
 
 /** The letters and digits of a text, so that case, accents and punctuation do not matter. */
-function searchable(text) {
-  return text.toLowerCase().normalize('NFD')
+export function searchable(text) {
+  return text.toLowerCase()
+    .replace(/[。，、！？；：「」『』]/gu, '')
+    .replace(/([\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}])[,!?;:.]+/gu, '$1')
+    .normalize('NFKD')
     .replace(/[łđßøæœ]/g, (c) => PLAIN[c])
-    .replace(/[\p{M}'’]/gu, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[\u0300-\u036f\u0640\u064b-\u065f'’]/gu, '')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
 }
 
@@ -72,10 +102,15 @@ export class Transcript {
     this.box = $('text');
     this.requests = 0;
 
+    fillLanguages();
+    $('language').addEventListener('change', () => {
+      if (!this.isSample) this.preference = $('language').value;
+      this._render(this.completed ? 'done' : 'idle');
+    });
     $('write').addEventListener('click', () => this.write());
     $('cancel').addEventListener('click', () => {
-      this.drop();
-      $('write').focus();
+      this._restore();
+      ($('write').hidden ? $('language') : $('write')).focus();
     });
     this.box.addEventListener('click', (event) => {
       const word = event.target.closest('[data-word]');
@@ -100,13 +135,34 @@ export class Transcript {
     this.drop();
   }
 
+  setSource(isSample) {
+    this.isSample = isSample;
+    $('language').value = isSample ? 'en' : this.preference || 'auto';
+    this._render('idle');
+  }
+
+  // A retry can fail for reasons unrelated to the recording. Keep the
+  // last complete text in memory until its replacement has succeeded.
+  _restore(error = '') {
+    const previous = this.previous;
+    this.drop();
+    if (previous) {
+      this._append(previous.words, 0);
+      this.completed = previous.language;
+      this._render('done', error);
+    } else {
+      this._render('idle', error);
+    }
+  }
+
   /** Forgets the text and stops writing. */
   drop() {
     if (this.job) {
       this._rest();
       this.onDone('cancelled');
     }
-    this.words = []; // { text, start, end, node }
+    this.previous = this.completed = null;
+    this.words = []; // { text, start, end, joined, language, node }
     this.paragraph = null; // { node, words } of the last one
     this.flat = ''; // the searchable text, and where in it every word starts
     this.offsets = [];
@@ -137,32 +193,52 @@ export class Transcript {
 
   async write() {
     const { audio, sr } = this.player.sources.get('final');
+    const language = $('language').value;
+    const mb = Math.ceil(downloadBytes(language) / 1e6);
+    const secondsPerPiece = recognizer(language) === 'whisper' ? 28 : 14;
+    const previous = this.completed && { language: this.completed, words: this.words.map(({ node, ...word }) => word) };
     this.drop();
+    this.previous = previous;
     const job = {};
     this.job = job;
-    const startedAt = performance.now();
     this._render('busy');
-    this._progress('Loading', 0, `0 of ${LOAD_MB} MB`);
-    this.section.scrollIntoView({ block: 'end' });
+    this._progress('Loading', 0, `0 of ${mb} MB`);
+    // Keep progress and Cancel just below the sticky download controls.
+    // Bottom alignment scrolls past them on shorter phone screens.
+    this.section.scrollIntoView({ block: 'start' });
     $('cancel').focus({ preventScroll: true });
     let loaded = false;
     try {
-      await this._ask({ type: 'load' }, (part) => {
+      await this._ask({ type: 'load', language }, (part) => {
         if (this.job !== job) return;
         loaded = part === 1; // From here on, only memory can run out.
-        this._progress('Loading', part, `${Math.round(part * LOAD_MB)} of ${LOAD_MB} MB`);
+        this._progress(loaded ? 'Preparing' : 'Loading', part, `${Math.round(part * mb)} of ${mb} MB`);
       });
       if (this.job !== job) return;
       loaded = true;
+      const startedAt = performance.now();
       for (let at = 0; at < audio.length;) {
-        this._progress('Writing', at / audio.length, `${Math.round((at / audio.length) * 100)}%, ${formatTime((performance.now() - startedAt) / 1000)}`);
-        const piece = audio.slice(at, at + PIECE_S * sr);
-        const { words, seconds } = await this._ask({ type: 'piece', audio: piece, sr, isLast: at + piece.length === audio.length });
+        const part = at / audio.length;
+        const left = part ? (performance.now() - startedAt) / 1000 * (1 - part) / part : 0;
+        this._progress('Writing', part, part ? `${Math.floor(part * 100)}% · ~${formatTime(Math.ceil(left))} left` : 'Starting…');
+        const piece = audio.slice(at, at + secondsPerPiece * sr);
+        const isLast = at + piece.length === audio.length;
+        const { words, seconds, language: detected } = await this._ask({
+          type: 'piece', audio: piece, sr, isLast, remaining: (audio.length - at) / sr,
+        });
         if (this.job !== job) return;
-        this._append(words, at / sr);
-        at += Math.round(seconds * sr);
+        this._append(words, at / sr, detected);
+        if (isLast) break;
+        at += Math.max(1, Math.round(seconds * sr));
       }
       this._rest();
+      if (!this.words.length && this.previous) {
+        this._restore('No words were found. Your previous transcript is still here.');
+        this.onDone('complete');
+        return;
+      }
+      this.completed = this.words.length ? language : null;
+      this.previous = null;
       if (document.activeElement === $('cancel')) this.focusable?.focus({ preventScroll: true });
       this._render('done');
       this.onDone('complete');
@@ -170,8 +246,9 @@ export class Transcript {
       if (this.job !== job) return;
       this._rest();
       this.onDone('error');
-      this._render('idle', loaded
-        ? 'The transcript stopped. Your browser may have run out of memory. Close other tabs and try again.'
+      const tip = recognizer(language) === 'omni' ? 'Try Auto 99 languages or switch to a computer.' : 'Close other tabs and try again.';
+      this._restore(loaded
+        ? 'The transcript stopped. Your browser may have run out of memory. ' + tip
         : 'The transcript could not start. It needs the internet the first time, to load the language model. Check your connection and try again.');
     }
   }
@@ -210,6 +287,7 @@ export class Transcript {
    */
   _rest() {
     this.job = null;
+    this.waiting?.reject(new Error('Transcript stopped'));
     this.waiting = null;
     if (!this.worker || !navigator.onLine) return;
     this.worker.terminate();
@@ -218,15 +296,21 @@ export class Transcript {
   }
 
   // Text --------------------------------------------------------------------
-  _append(words, offset) {
-    for (const { text, start, end } of words) {
+  _append(words, offset, detected) {
+    for (const word of words) {
+      const { text, start, end, language = detected } = word;
       const last = this.words.at(-1);
+      const joined = word.joined || (word === words[0] && NO_SPACE.test(last?.text || '') && NO_SPACE.test(text[0]));
       const pause = last ? offset + start - last.end : 0;
-      const sentenceEnds = /[.?!]$/.test(last?.text);
-      if (!last || pause > 1.5 || (sentenceEnds && (pause > 0.5 || (pause > 0.25 && this.paragraph.words > 60)))) {
+      const sentenceEnds = SENTENCE.test(last?.text);
+      // Character recognizers often omit punctuation entirely.
+      if (!last || last.language !== language || pause > 1.5 || (sentenceEnds && pause > 0.5) ||
+          (this.paragraph.words >= 60 && (sentenceEnds || pause > 0.25 || this.paragraph.words >= 100))) {
         const time = document.createElement('time');
         time.textContent = formatTime(offset + start);
         const body = document.createElement('span');
+        body.dir = 'auto';
+        if (language) body.lang = language;
         const p = document.createElement('p');
         p.append(time, body);
         this.box.append(p);
@@ -235,13 +319,14 @@ export class Transcript {
       const node = document.createElement('span');
       node.dataset.word = this.words.length;
       node.textContent = text;
-      this.paragraph.node.append(node, ' ');
+      if (this.paragraph.words && !joined) this.paragraph.node.append(' ');
+      this.paragraph.node.append(node);
       this.paragraph.words++;
-      this.words.push({ text, start: offset + start, end: offset + end, node });
+      this.words.push({ text, start: offset + start, end: offset + end, joined, language, node });
 
+      if (this.flat && !joined) this.flat += ' ';
       this.offsets.push(this.flat.length);
-      const plain = searchable(text);
-      if (plain) this.flat += `${plain} `;
+      this.flat += searchable(text);
     }
     if (!this.focusable && this.words.length) this._setFocusable(0);
     this._search();
@@ -250,15 +335,27 @@ export class Transcript {
 
   _render(phase, error = '') {
     const busy = phase === 'busy';
+    const language = $('language').value;
+    const current = this.completed === language;
+    const detected = new Set(this.words.map(w => w.language).filter(Boolean));
+    const label = current && language === 'auto' ? [...detected].map(displayLanguage).join(', ') : '';
+    const size = Math.ceil(downloadBytes(language) / 1e6);
+    const extra = recognizer(language) === 'omni' ? ' · Slower, best on desktop'
+      : language === 'auto' ? ' · More languages in Auto 1,600+' : '';
+    const tip = language === 'auto' && detected.has('hi') ? 'Select Hindi for Devanagari text.' : NOTE_DONE;
     this.section.classList.toggle('is-busy', busy);
-    $('write').hidden = busy || (phase === 'done' && Boolean(this.words.length));
+    $('language').disabled = busy;
+    $('write').hidden = busy || current;
+    $('write').textContent = this.completed ? 'Rewrite transcript' : 'Write the transcript';
     $('exports').hidden = phase !== 'done' || !this.words.length;
     $('progress').hidden = !busy;
     $('search').hidden = phase === 'idle' || !this.words.length;
     $('text').hidden = !busy && !this.words.length;
     $('error').textContent = error;
     $('error').hidden = !error;
-    $('note').textContent = phase !== 'done' ? NOTE : this.words.length ? NOTE_DONE : 'No words were found.';
+    $('note').textContent = current ? [label, tip].filter(Boolean).join(' · ')
+      : phase === 'done' && !this.words.length ? 'No words found. Try selecting the spoken language.'
+      : `On this device · Up to ${size} MB on first use${extra}`;
     $('note').hidden = busy;
   }
 
@@ -299,10 +396,11 @@ export class Transcript {
       return;
     }
     const paragraph = event.target.closest('p');
+    const rtl = getComputedStyle(event.target).direction === 'rtl';
     const firstOf = (p) => Number(p?.querySelector('[data-word]').dataset.word ?? from);
     const to = {
-      ArrowLeft: () => from - 1,
-      ArrowRight: () => from + 1,
+      ArrowLeft: () => from + (rtl ? 1 : -1),
+      ArrowRight: () => from + (rtl ? -1 : 1),
       ArrowUp: () => firstOf(paragraph.previousSibling),
       ArrowDown: () => firstOf(paragraph.nextSibling),
       Home: () => 0,

@@ -1,7 +1,7 @@
 // Ceva DPDFNet8 HR. This module (including ONNX Runtime) loads only for
 // Studio on a track where the first pass found both speech and interference.
 import { ort, speechSession } from './ort-session.js';
-import { transformComplex } from './core.js';
+import { realTransform } from './core.js';
 import { modelAsset } from './model-assets.js';
 
 const HOP = 480;
@@ -23,64 +23,8 @@ async function load() {
   return { session, initial: new Float32Array(means.buffer, means.byteOffset, means.length / 4) };
 }
 
-/** Bluestein transform. The model requires exactly 960 points; padding its
- * analysis window to 1024 would shift every frequency bin. All scratch arrays
- * are reused across a track. The inverse uses conj(FFT(conj(x))) / N. */
 export function fourier960() {
-  const size = 2048; // power of two >= 2N-1
-  const cos = new Float64Array(N);
-  const sin = new Float64Array(N);
-  const cr = new Float64Array(size);
-  const ci = new Float64Array(size);
-  const re = new Float64Array(size);
-  const im = new Float64Array(size);
-  for (let k = 0; k < N; k++) {
-    const angle = Math.PI * k * k / N;
-    cos[k] = cr[k] = Math.cos(angle);
-    sin[k] = ci[k] = Math.sin(angle);
-    if (k) {
-      cr[size - k] = cos[k];
-      ci[size - k] = sin[k];
-    }
-  }
-  transformComplex(cr, ci);
-
-  function convolve() {
-    re.fill(0, N);
-    im.fill(0, N);
-    transformComplex(re, im);
-    for (let k = 0; k < size; k++) {
-      const r = re[k], i = im[k];
-      re[k] = r * cr[k] - i * ci[k];
-      im[k] = r * ci[k] + i * cr[k];
-    }
-    transformComplex(re, im, true);
-  }
-  return {
-    forward(frame, spec) {
-      for (let k = 0; k < N; k++) {
-        re[k] = frame[k] * cos[k];
-        im[k] = -frame[k] * sin[k];
-      }
-      convolve();
-      for (let k = 0; k <= HOP; k++) {
-        spec[2 * k] = re[k] * cos[k] + im[k] * sin[k];
-        spec[2 * k + 1] = im[k] * cos[k] - re[k] * sin[k];
-      }
-      spec[1] = spec[N + 1] = 0;
-    },
-    inverse(spec, frame) {
-      for (let k = 0; k < N; k++) {
-        const bin = k <= HOP ? k : N - k;
-        const r = spec[2 * bin];
-        const i = k === 0 || k === HOP ? 0 : (k > HOP ? 1 : -1) * spec[2 * bin + 1];
-        re[k] = r * cos[k] + i * sin[k];
-        im[k] = i * cos[k] - r * sin[k];
-      }
-      convolve();
-      for (let k = 0; k < N; k++) frame[k] = (re[k] * cos[k] + im[k] * sin[k]) / N;
-    },
-  };
+  return realTransform(N);
 }
 
 /** Stream a centered Vorbis STFT through one continuous recurrent state per

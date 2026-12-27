@@ -1,5 +1,5 @@
 // Factory and user preset management for Podcare Browser Studio.
-import { DEFAULT_STAGE_ORDER, normalizeConfig } from './dsp/core.js';
+import { DEFAULT_CONFIG, DEFAULT_STAGE_ORDER, normalizeConfig } from './dsp/core.js';
 
 export const USER_PRESETS_KEY = 'podcare_studio_presets_v1';
 export const STUDIO_STATE_KEY = 'podcare_studio_state_v1';
@@ -25,7 +25,7 @@ export const FACTORY_PRESETS = Object.freeze([
     name: 'Strong',
     description: 'Noisy rooms or strong echo',
     factory: true,
-    config: { strength: 0.95, hpfHz: 90 },
+    config: { strength: 0.95 },
   }),
 ]);
 
@@ -212,6 +212,10 @@ export function loadStudioState() {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
     const config = plainConfig(parsed.config || FACTORY_PRESETS[0].config);
+    // Strong used to force a 90 Hz cut even on deep, clean voices.
+    // Adopt the new automatic setting only for that old factory value.
+    if (parsed.activePresetId === 'strong' && parsed.config?.protectClear === undefined &&
+        config.hpfHz === 90 && config.strength === 0.95) config.hpfHz = DEFAULT_CONFIG.hpfHz;
     // Migrate only the automatic order of an old built-in preset. User-saved
     // presets and any deliberate reordering remain exactly as saved.
     if (!parsed.orderVersion && getFactoryPreset(parsed.activePresetId)) {

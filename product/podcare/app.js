@@ -1,6 +1,9 @@
 // Podcare: free podcast cleanup in the browser. This file is the interface; the audio work is
 // in dsp/, run by a web worker.
-import { DEFAULT_CONFIG, DEFAULT_STAGE_ORDER, normalizeConfig, decodeWavFallback, readWavFile, downmix } from './dsp/core.js';
+import {
+  DEFAULT_CONFIG, DEFAULT_STAGE_ORDER, normalizeConfig, decodeWavFallback, readWavFile, downmix,
+  denoiseCeilingDb, dfAttenLimDb, levelerRangeDb, effMaxPause,
+} from './dsp/core.js';
 import { STAGE_CATALOG, SIMPLE_GROUPS, PREVIEW_S } from './dsp/pipeline.js';
 import {
   FACTORY_PRESETS,
@@ -19,6 +22,7 @@ import { StudioPlayer, formatTime } from './player.js';
 import { Strips, scrub } from './strips.js';
 import { drawPrint } from './print.js';
 import { Transcript } from './transcript.js';
+import { mp3Bitrate } from './dsp/voice-detail.js';
 
 // Red ink is the recording as it came in, blue is the finished version.
 const RED = [196, 30, 48];
@@ -164,6 +168,7 @@ function persist() {
 
 /** Call after any change to state.config. */
 function configChanged() {
+  renderStrengthHint();
   persist();
   scheduleLive();
   renderPresets();
@@ -237,6 +242,7 @@ function baseName() {
 // ---------------------------------------------------------------------------
 async function decode(buffer, name) {
   let decoded;
+  const kbps = mp3Bitrate(buffer); // decodeAudioData detaches this buffer
   // Keep the original PCM sample grid, including on 24-bit / float WAVs.
   // The worker does one high-quality rate conversion if needed.
   if (buffer.byteLength >= 12 && new DataView(buffer).getUint32(8) === 0x57415645) {
@@ -258,7 +264,8 @@ async function decode(buffer, name) {
     throw new Error(`“${name}” could not be read. Try exporting it as WAV or MP3.`);
   }
   if (!decoded.audio.length) throw new Error(`“${name}” has no sound in it.`);
-  return { name, ...decoded };
+  const lowRateMp3 = kbps > 0 && kbps <= (decoded.channels > 1 ? 120 : 80);
+  return { name, ...decoded, lowRateMp3 };
 }
 
 async function decodeFile(file) {
@@ -517,8 +524,27 @@ function presetAction(action) {
   persist();
 }
 
+function renderStrengthHint() {
+  const c = normalizeConfig(state.config);
+  const on = (id) => STAGES.get(id).isEnabled(c);
+  const notes = [];
+  if (!c.s) {
+    notes.push('Cleanup and pause cuts off');
+    if (on('align') && state.tracks.length > 1) notes.push('Mic alignment on');
+    if (c.master) notes.push(`${decimal(c.lufs, 0)} LUFS target`);
+  } else {
+    if (on('denoise')) notes.push(`Noise reduction up to ${decimal(dfAttenLimDb(c))} dB`);
+    if (on('leveler')) notes.push(`Voice levels ±${decimal(levelerRangeDb(c))} dB`);
+    if (on('tighten')) notes.push(`Pauses over ${decimal(effMaxPause(c), 2)} s`);
+    if (Object.values(c.stageOverrides).some(o => Object.keys(o).length)) notes.push('Manual settings take priority');
+  }
+  $('strength-hint').textContent = notes.join(' · ') || 'Strength adjusts the enabled cleanup steps.';
+  $('protect-clear').checked = c.protectClear;
+}
+
 function renderSettings() {
   const { config } = state;
+  renderStrengthHint();
   const pct = Math.round(config.strength * 100);
   $('strength').value = pct;
   $('strength').style.setProperty('--fill', `${pct}%`);
@@ -723,8 +749,8 @@ function renderParams(meta) {
     // Either a setting of its own, or a value that follows the strength until someone sets it.
     const isSetting = p.target === 'config';
     const own = config.stageOverrides[meta.id]?.[p.key];
-    const auto = isSetting ? DEFAULT_CONFIG[p.key] : p.autoFn(normalizeConfig({ ...config, stageOverrides: {} }));
-    const value = isSetting ? config[p.key] : own ?? auto;
+    const auto = DEFAULT_CONFIG[p.key];
+    const value = isSetting ? config[p.key] : p.autoFn(normalizeConfig(config));
 
     const set = (next) => {
       if (isSetting) {
@@ -748,13 +774,14 @@ function renderParams(meta) {
         ...p.options.map((o) => el('option', { value: o.value, selected: o.value === value }, o.label)));
     } else {
       const shown = Number(value.toFixed(3));
-      const range = el('input', { id, type: 'range', min: p.min, max: p.max, step: p.step, value: shown, dataset: focus });
-      const number = el('input', { type: 'number', min: p.min, max: p.max, step: p.step, value: shown, 'aria-label': p.label, dataset: { focus: `${id}-number` } });
+      const max = p.key === 'attenLimDb' ? denoiseCeilingDb(config.denoiseEngine) : p.max;
+      const range = el('input', { id, type: 'range', min: p.min, max, step: p.step, value: shown, dataset: focus });
+      const number = el('input', { type: 'number', min: p.min, max, step: 'any', value: shown, 'aria-label': p.label, dataset: { focus: `${id}-number` } });
       range.addEventListener('input', () => { number.value = range.value; });
       range.addEventListener('change', () => { set(Number(range.value)); renderRack(); });
       number.addEventListener('change', () => {
         const typed = number.value === '' ? shown : Number(number.value);
-        set(Math.max(p.min, Math.min(p.max, typed)));
+        set(Math.max(p.min, Math.min(max, typed)));
         renderRack();
       });
       control = el('div', { className: 'param-range' }, range, number, el('span', { className: 'param-unit' }, p.unit));
@@ -775,7 +802,8 @@ function renderParams(meta) {
 // ---------------------------------------------------------------------------
 // Step 2: the live preview, a passage that follows the settings
 // ---------------------------------------------------------------------------
-/** The passage where even the quietest microphone has the most to say. */
+/** Prefer a passage with active voices on several mics. A silent or
+ * shorter track must not force a preview of silence at the start. */
 function busiestPassage() {
   const hop = 0.5;
   const span = LIVE_S / hop;
@@ -792,7 +820,12 @@ function busiestPassage() {
   let best = 0;
   let bestScore = -1;
   for (let at = 0; at + span <= Math.max(...levels.map((l) => l.length)); at++) {
-    const score = Math.min(...levels.map((l) => l.slice(at, at + span).reduce((a, b) => a + b, 0)));
+    let score = 0;
+    for (const track of levels) {
+      let total = 0;
+      for (let b = at; b < Math.min(track.length, at + span); b++) total += track[b];
+      score += Math.sqrt(total);
+    }
     if (score > bestScore) [best, bestScore] = [at * hop, score];
   }
   return best;
@@ -863,8 +896,8 @@ function runLive() {
       jobId: live.jobId,
       passage,
       config,
-      tracks: state.tracks.map(({ name, audio, sr }) => ({
-        name, sr, audio: audio.slice(Math.round(live.start * sr), Math.round((live.start + LIVE_S) * sr)),
+      tracks: state.tracks.map(({ name, audio, sr, lowRateMp3 }) => ({
+        name, sr, lowRateMp3, audio: audio.slice(Math.round(live.start * sr), Math.round((live.start + LIVE_S) * sr)),
       })),
     });
   } catch {
@@ -921,7 +954,7 @@ function renderSummary() {
   const files = tracks.length === 1 ? 'One recording' : `${tracks.length} recordings`;
   const steps = DEFAULT_STAGE_ORDER.filter((id) => isStageOn(id, config)).length;
   const loudness = config.master ? `${decimal(config.lufs, 0)} LUFS target` : 'No final loudness adjustment';
-  const timing = config.nocut ? 'Keep exact timing' : config.tighten ? 'Shorten long pauses' : 'Keep pauses';
+  const timing = config.nocut ? 'Keep exact timing' : isStageOn('tighten', config) ? 'Shorten long pauses' : 'Keep pauses';
   $('track-hint').textContent = tracks.length > 1
     ? (config.align && !config.nocut ? 'The first mic is the timing reference. Podcare checks the other mics for a matching signal.' : 'The tracks will be mixed together from the start, without shifting them.')
     : 'Your original stays unchanged. Download the cleaned version as a new mono file.';
@@ -1006,7 +1039,7 @@ function startJob(method = 'guided') {
   renderWizard();
   $('cancel-btn').focus({ preventScroll: true });
 
-  const clip = (c) => c && { name: c.name, audio: c.audio, sr: c.sr };
+  const clip = (c) => c && { name: c.name, audio: c.audio, sr: c.sr, lowRateMp3: c.lowRateMp3 };
   try {
     getWorker().postMessage({
       type: 'process',
@@ -1159,6 +1192,7 @@ function addPreview(job, { stageId, audio, sr }) {
 // Step 4: result
 // ---------------------------------------------------------------------------
 function showResult(msg, job) {
+  transcript.setSource(job.action === 'sample');
   state.result = {
     ...msg, settings: job.settings, tracksVersion: job.tracksVersion, name: baseName(), downloads: {},
     action: job.action, method: job.method,
@@ -1210,6 +1244,14 @@ function renderQc(msg) {
   $('qc-list').replaceChildren(...rows.map(([name, value, note]) =>
     el('div', {}, el('dt', {}, name), el('dd', { className: 'num' }, value, note ? el('small', {}, ` ${note}`) : null))));
   const warnings = new Set([...msg.qc.warnings, ...qc.warnings]);
+  const protectedTracks = new Set();
+  for (const stage of msg.stageLogs) {
+    for (const [name, m] of Object.entries(stage.metrics || {})) if (m?.protected) protectedTracks.add(name);
+  }
+  $('qc-protection').hidden = !protectedTracks.size;
+  $('qc-protection').textContent = protectedTracks.size === 1
+    ? 'One recording sounded clear. Podcare skipped unnecessary voice effects.'
+    : `${protectedTracks.size} recordings sounded clear. Podcare skipped unnecessary voice effects.`;
   $('qc-warnings').replaceChildren(...Array.from(warnings, (w) => el('li', {}, w)));
 }
 
@@ -1552,6 +1594,10 @@ $('strength').addEventListener('input', (e) => {
   state.config.strength = Number(e.target.value) / 100;
   configChanged();
   renderSettings();
+});
+$('protect-clear').addEventListener('change', (e) => {
+  state.config.protectClear = e.target.checked;
+  configChanged();
 });
 for (const id of ['quick-nocut', 'nocut']) $(id).addEventListener('change', (e) => {
   state.config.nocut = e.target.checked;

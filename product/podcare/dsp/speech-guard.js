@@ -1,5 +1,5 @@
-// FireRedVAD non-streaming model. Only used to protect speech from an
-// already proposed edit. A missed word can never create a new edit.
+// FireRedVAD non-streaming model. Guides the Studio expander and can
+// veto a proposed pause cut. A missed word cannot create a new cut.
 import { resampleAudio, transformComplex } from './core.js';
 import { ort, speechSession } from './ort-session.js';
 import { modelAsset } from './model-assets.js';
@@ -62,7 +62,7 @@ function features(audio, frames, { means, scales }) {
   return out;
 }
 
-/** One score per 10 ms. Process only the neighbourhood of proposed cuts,
+/** One score per 10 ms. Process only the requested neighbourhoods,
  * with a second of context on each side and bounded memory on long shows. */
 export async function speechScores(audio, sr, pauses, ctx = {}) {
   ctx.onStatus?.('Checking pauses for quiet words…');
