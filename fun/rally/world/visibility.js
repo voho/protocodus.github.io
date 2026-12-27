@@ -79,7 +79,7 @@ export async function bakeVisibility(renderer, scene, world, route, { step, size
         camera.position.set(p.x, p.y + 2.2, p.z);
         camera.rotation.set(0, p.heading + (turn * Math.PI) / 2, 0);
         camera.updateMatrixWorld();
-        world.update(camera, 0, true);
+        world.update(camera, 0);
         renderer.render(scene, camera);
       }
       const answers = asked;

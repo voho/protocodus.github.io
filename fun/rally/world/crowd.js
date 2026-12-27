@@ -823,16 +823,16 @@ export function* gatherCrowd(c) {
     // What a walk over the scene would not find to dispose of.
     owned,
     heard,
-    update({ position: { x, z }, matrixWorld: { elements } }, detail) {
+    update({ position: { x, z }, matrixWorld: { elements } }, detail, reach) {
       heard.crowd = 0;
       flash.visible = weather.lamps.value.z > 0.5;
-      const reach = detail === 2 ? 110 : detail === 1 ? 170 : 260;
+      const range = detail === 2 ? 110 : detail === 1 ? 170 : 260;
       for (const mesh of group.children)
         if (mesh.isInstancedMesh) {
           const { center, radius } = mesh.boundingSphere;
           const dx = center.x - x, dz = center.z - z, away = Math.max(0, Math.hypot(dx, dz) - radius * 0.6);
-          mesh.visible = away < reach;
-          mesh.geometry = away < 30 && detail === 0 ? mesh.userData.near : mesh.userData.far;
+          mesh.visible = away < range;
+          mesh.geometry = away < 30 * reach && detail === 0 ? mesh.userData.near : mesh.userData.far;
           const loud = Math.max(0, 1 - away / 85) ** 2;
           if (loud > heard.crowd) {
             heard.crowd = loud;

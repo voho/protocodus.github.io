@@ -716,13 +716,14 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       for (const cell of casters) cell.node.visible = cell.colourVisible;
       shadowing = false;
     },
-    update(camera, detail = 0) {
-      ctx.eye.copy(camera.position).setW(detail === 2 ? 26 : detail === 1 ? 44 : 60);
+    // `reach` above 1 carries the full detail further into the distance.
+    update(camera, detail = 0, reach = 1) {
+      ctx.eye.copy(camera.position).setW(detail === 2 ? 26 : detail === 1 ? 44 : 60 * reach);
       ctx.windTime.value = performance.now() * 0.001;
       weather.clouds.value.y = ctx.windTime.value;
       const x = camera.position.x,
         z = camera.position.z;
-      crowd.update(camera, detail);
+      crowd.update(camera, detail, reach);
       cattle.update(camera, detail);
       camera.getWorldDirection(_camDir);
       const fwdLen = Math.hypot(_camDir.x, _camDir.z) || 1;
@@ -737,6 +738,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       const turned = Math.abs(fwdX - lastFwdX) + Math.abs(fwdZ - lastFwdZ);
       if (
         detail === ctx.lastDetail &&
+        reach === ctx.lastReach &&
         Math.abs(halfHorizFov - lastCone) < 0.035 &&
         lastVisibility === world.visibility &&
         travelled < (detail ? 4 : 25) &&
@@ -744,9 +746,10 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       )
         return;
       ctx.lastDetail = detail;
+      ctx.lastReach = reach;
       lastCone = halfHorizFov;
       lastVisibility = world.visibility;
-      if (ctx.surfaceReliefRange) ctx.surfaceReliefRange.value = detail === 2 ? 23 : detail === 1 ? 41 : 72;
+      if (ctx.surfaceReliefRange) ctx.surfaceReliefRange.value = detail === 2 ? 23 : detail === 1 ? 41 : 72 * reach;
       lastX = x;
       lastZ = z;
       lastFwdX = fwdX;
@@ -756,7 +759,8 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         const dx = cx - x,
           dz = cz - z;
         const distSq = dx * dx + dz * dz;
-        const visibleRange = detail && isUnderstory ? range * (detail === 1 ? 0.79 : 0.6) : range;
+        // The models up to 62 m stand for what is painted or left out beyond them.
+        const visibleRange = detail && isUnderstory ? range * (detail === 1 ? 0.79 : 0.6) : range <= 62 ? range * reach : range;
         const rLimit = visibleRange + r;
         let vis = distSq < rLimit * rLimit;
         const fwd = dx * fwdX + dz * fwdZ;
@@ -766,8 +770,8 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         if (vis && branches && !anyTreeNear(node, x, z, ctx.eye.w + 5)) vis = false;
         node.visible = vis;
         if (node.userData.levels) {
-          const l0 = 44 + r,
-            l1 = 145 + r;
+          const l0 = 44 * reach + r,
+            l1 = 145 * reach + r;
           const lod = distSq < l0 * l0 ? 0 : distSq < l1 * l1 ? 1 : 2;
           const index = node.userData.levels[lod];
           if (node.geometry.index !== index) node.geometry.setIndex(index);
@@ -784,26 +788,28 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         coarse.visible = distant && inCone;
         for (const tile of tiles) tile.visible = !distant;
       }
-      updateGrass(camera, detail);
+      updateGrass(camera, detail, reach);
       const seen = world.visibility;
       if (!seen) return;
       // The table holds only what the bake saw from the road and its verges.
       route.projectInto(x, z, undefined, onRoad);
-      if (onRoad.offset > seen.reach) return updateGrass.batchVisible(camera, detail);
+      if (onRoad.offset > seen.reach) return updateGrass.batchVisible(camera, detail, reach);
       const row = Math.min(seen.rows - 1, Math.round(onRoad.distance / seen.step)) * seen.width;
       for (let i = 0; i < renderCells.length; i++) {
-        const { node, cx, cz, r, isTerrain } = renderCells[i];
+        const { node, cx, cz, r, isTerrain, branches } = renderCells[i];
         // Keep close scenery where the chase camera can swing lower or
         // wider than the viewpoints used to bake the table.
         if (
           node.visible &&
           !isTerrain &&
+          // The bake saw only the trees within the usual reach of their models.
+          !branches &&
           !(seen.bits[row + (i >> 3)] & (1 << (i & 7))) &&
           (cx - x) ** 2 + (cz - z) ** 2 > (r + 70) ** 2
         )
           node.visible = false;
       }
-      updateGrass.batchVisible(camera, detail);
+      updateGrass.batchVisible(camera, detail, reach);
     },
     dispose() {
       if (disposed) return;

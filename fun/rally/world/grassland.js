@@ -158,7 +158,7 @@ const grassVertex = `
   attribute vec3 bladeRoot;
   attribute vec4 fieldCell, fieldBed, fieldGrowth, fieldColor;
   attribute vec2 fieldRotation;
-  uniform float grassTime;
+  uniform float grassTime, grassReach;
   uniform vec4 uCarWake;
   uniform sampler2D tReflections;
   uniform float uEnvironment;
@@ -221,7 +221,7 @@ const grassVertex = `
     vec2 base = fieldCell.xy + uv2 * fieldCell.z;
     float h = max(0., interpolateTriangle(fieldGrowth, uv2));
     vec2 worldBase = base + modelMatrix[3].xz;
-    float distanceToEye = length(worldBase - cameraPosition.xz);
+    float distanceToEye = length(worldBase - cameraPosition.xz), thinning = distanceToEye / grassReach;
     GROWTH
     float crushed = trampled(worldBase);
     // Only the taller stems reach out of the snow.
@@ -284,13 +284,14 @@ const grassVertex = `
 const rich = 'float rich = mix(.4, 1., smoothstep(.04, .17, h));';
 const poor = 'smoothstep(0., .02, h - .1 * fract(bladeRoot.z * 91.7))';
 // The distance at which each blade or tuft fades, from its rank in the list.
+// `thinning` is the distance as the level of detail counts it, in step with tierAt.
 const growth = {
-  blades: 'h *= 1. - smoothstep(8., 14., distanceToEye);',
+  blades: 'h *= 1. - smoothstep(8., 14., thinning);',
   tufts: `
-    float keep = 1. - .4 * smoothstep(8., 16., distanceToEye) - .25 * smoothstep(16., 30., distanceToEye)
-      - .15 * smoothstep(30., 55., distanceToEye) - .08 * smoothstep(55., 90., distanceToEye);
+    float keep = 1. - .4 * smoothstep(8., 16., thinning) - .25 * smoothstep(16., 30., thinning)
+      - .15 * smoothstep(30., 55., thinning) - .08 * smoothstep(55., 90., thinning);
     ${rich}
-    float turf = normal.z, wider = 1. + 1.2 * smoothstep(8., 70., distanceToEye);
+    float turf = normal.z, wider = 1. + 1.2 * smoothstep(8., 70., thinning);
     h = ${poor} * mix(max(h * 1.12, .1), (.09 + .07 * fract(bladeRoot.z * 37.7)) * (.5 + .5 * wider), turf) * (1. - smoothstep(keep - .05, keep, bladeRoot.z)) * (1. - smoothstep(90., 110., distanceToEye));`,
   far: `
     // Fade in where the near tufts thin out, and all over the open hillsides.
@@ -367,6 +368,7 @@ function grassMaterial(ctx, kind) {
       tReflections: weather.reflections,
       uEnvironment: weather.environment,
       grassTime: ctx.windTime,
+      grassReach: ctx.grassReach,
       uCarWake: ctx.carWake,
       uTrample: ctx.trample.uniform,
     },
@@ -397,6 +399,7 @@ export function placeGrassland(ctx) {
 }
 
 export function* placeGrasslandSteps(ctx) {
+  ctx.grassReach = { value: 1 };
   const { route, root } = ctx,
     { land } = route,
     margins = fieldMargins(ctx),
@@ -688,7 +691,7 @@ export function* placeGrasslandSteps(ctx) {
   }
 
   function addToBatch({ shapes, levels, material: mat, buckets }, span, closest, x, z, source, i) {
-    const lod = tierAt(closest, levels);
+    const lod = tierAt(closest / ctx.grassReach.value, levels);
     const bucket = buckets[span][lod];
     const batch = (bucket.meshes[Math.floor(bucket.count / batchSize)] ??= makeBatch(shapes[span], lod, mat));
     const row = bucket.count++ % batchSize;
@@ -701,7 +704,8 @@ export function* placeGrasslandSteps(ctx) {
     batch.visible = true;
   }
 
-  function updateGrass(camera, detail = 0) {
+  function updateGrass(camera, detail, reach) {
+    ctx.grassReach.value = reach;
     for (const mesh of batches) mesh.visible = false;
     nearby.length = 0;
     camera.getWorldDirection(_camFwd);
@@ -734,7 +738,7 @@ export function* placeGrasslandSteps(ctx) {
       let count;
       if (detail === 0) {
         // Keep the original per-chunk draw available for the visibility bake.
-        count = cell.shape.limits[tierAt(closest, tuftTiers)];
+        count = cell.shape.limits[tierAt(closest / reach, tuftTiers)];
         nearby.push(cell);
       } else {
         // Prefixes are spatially distributed, so this thins the whole field.
@@ -768,7 +772,7 @@ export function* placeGrasslandSteps(ctx) {
   // filtered them, batch surviving 1 m and 2 m patches by blade prefix, so
   // only grass close to the camera incurs the full density. Reuse fixed-size
   // buffers and upload only occupied rows when scenery visibility changes.
-  updateGrass.batchVisible = (camera, detail = 0) => {
+  updateGrass.batchVisible = (camera, detail, reach) => {
     if (detail) return;
     for (const { buckets } of [tufts, blades])
       for (const span of [1, 2]) for (const bucket of buckets[span]) bucket.count = 0;
@@ -787,7 +791,7 @@ export function* placeGrasslandSteps(ctx) {
         const closest = Math.max(0, Math.sqrt(dx * dx + dz * dz) - margin);
         if (closest >= 110) continue;
         addToBatch(tufts, span, closest, x, z, source, i);
-        if (closest < bladeRange) addToBatch(blades, span, closest, x, z, source, i);
+        if (closest < bladeRange * reach) addToBatch(blades, span, closest, x, z, source, i);
       }
     }
     for (const mesh of batches) {
