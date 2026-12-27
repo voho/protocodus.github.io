@@ -74,14 +74,10 @@ export function createVehicle(car, stage, route, condition, fit = {}) {
   const state = {
     carId: car.id, wheelRadius: car.wheelRadius || 0.315,
     setup,
-    // Rain wets the whole road, on top of the springs along the stage.
-    stageWet: condition?.wet ?? 0, stageGrip: condition?.grip ?? 1,
-    snow: condition?.snow ?? 0,
     manual: Boolean(fit.manual), fragile: Boolean(fit.fragile),
     damage: fit.damage?.amount ?? 0, bend: fit.damage?.bend ?? 0,
     // Front, rear, left and right.
     dents: [...(fit.damage?.dents ?? [0, 0, 0, 0])],
-    defaultSurface: condition?.snow ? 'snow' : stage.surface?.toLowerCase() || 'asphalt',
     track: car.track || 1.5, frontAxle: -(car.frontZ ?? -((car.wheelbase || 2.52) * .5)),
     wheelbase: car.wheelbase || setup.wheelbase || 2.52,
     length: car.length || 4.2, width: car.width || 1.77,
@@ -96,8 +92,17 @@ export function createVehicle(car, stage, route, condition, fit = {}) {
     // Roadside things this run has knocked down, in order, with the car's velocity at each hit.
     knocked: new Map()
   };
+  setRoadWeather(state, stage, condition);
   state.suspension = suspensionRates(state, car.mass || 1250);
   return resetVehicle(state, route, 0, car.mass || 1250);
+}
+
+export function setRoadWeather(state, stage, condition) {
+  // Rain wets the whole road, on top of the springs along the stage.
+  state.stageWet = condition?.wet ?? 0;
+  state.stageGrip = condition?.grip ?? 1;
+  state.snow = condition?.snow ?? 0;
+  state.defaultSurface = condition?.snow ? 'snow' : stage.surface?.toLowerCase() || 'asphalt';
 }
 
 export function resetVehicle(state, route, distance = 0, mass = 1250) {

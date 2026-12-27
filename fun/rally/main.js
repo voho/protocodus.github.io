@@ -180,14 +180,15 @@ function renderWeather() {
   const rally = mode === 'rally';
   $('weather-shelf').hidden = mode === 'daily';
   $('weather-title').textContent = rally ? 'Rally itinerary' : 'Conditions';
+  $('weather-note').textContent = rally ? '' : condition.note;
   $('weather-cards').innerHTML = (rally ? LEGS.map((leg) => conditionById(leg.condition)) : CONDITIONS)
     .map((c, i) => {
       const driven = event.times[i];
-      const note = !rally ? c.note : driven ? stageTime(driven) : LEGS[i].reverse ? 'Reverse' : 'Forward';
+      const note = driven ? stageTime(driven) : LEGS[i].reverse ? 'Reverse' : 'Forward';
       const selected = rally ? i === legIndex() && !rallyDone() : c === condition;
       return `<button class="weather-card" data-condition="${c.id}" aria-pressed="${selected}" ${rally ? 'disabled' : ''}>
         <img src="${pictureOf(rally ? stageById(LEGS[i].stage) : stage, c, '-small')}" width="480" height="270" alt="" loading="lazy">
-        <span class="weather-copy">${rally ? `<small>Leg ${i + 1} · ${stageById(LEGS[i].stage).name}</small>` : ''}<strong>${c.name}</strong><span>${note}</span></span>
+        <span class="weather-copy">${rally ? `<small>Leg ${i + 1} · ${stageById(LEGS[i].stage).name}</small>` : ''}<strong>${c.name}</strong>${rally ? `<span>${note}</span>` : ''}</span>
         ${driven && rally ? icon('check') : ''}${!rally ? wonMedal(reverse, c.id) : ''}
       </button>`;
     })
@@ -571,13 +572,17 @@ async function prepareGhost(signal) {
   return createGhost({ ...pick, trace: step.value.trace });
 }
 
-function finish(time, splits, trace, damage, autopiloted) {
+function finish(time, splits, trace, damage, { autopiloted, reweathered }) {
   const old = currentBest();
-  if (autopiloted)
+  if (autopiloted || reweathered) {
+    const [title, reason, remedy] = autopiloted
+      ? ['Autopilot', 'It drove at least part of the stage', 'Drive the leg yourself to go on.']
+      : ['Changed weather', 'The weather changed during the run', 'Drive the leg in its own weather to go on.'];
     return {
       previous: old?.time,
-      report: `<p class="medal-line"><b>Autopilot</b><span>It drove at least part of the stage, so this time does not count.${mode === 'rally' ? ' Drive the leg yourself to go on.' : ''}</span></p>`,
+      report: `<p class="medal-line"><b>${title}</b><span>${reason}, so this time does not count.${mode === 'rally' ? ' ' + remedy : ''}</span></p>`,
     };
+  }
   const best = !old || time < old.time;
   const run = { time, car: car.id, splits }, ghostRun = { time, car: car.id, trace: encodeTrace(trace) };
   if (mode === 'daily' && best) {
@@ -672,7 +677,8 @@ const loadTips = [
   'Tip: Finish braking before crests. The road drops away fast behind them.',
   'Tip: Tap Handbrake (Space) on hairpins to rotate the nose cleanly around the apex.',
   'Tip: Press C to switch between the chase, cockpit, bonnet and bumper cameras · M mutes audio.',
-  'Tip: Press A to switch between normal driving, a little help and the autopilot.',
+  'Tip: Press O to change the weather while you drive. The time of that run does not count.',
+  'Tip: Press P to switch between normal driving, a little help and the autopilot.',
   'Tip: The finish report names your weakest sector. One button starts it on its own, with the ghost beside you.',
   'Tip: Watch the replay after the finish. Press P there to stop and take a picture.',
   'Tip: Water and ice lie where the springs cross the road in the woods. Cross them with the wheel straight.',

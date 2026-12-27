@@ -79,10 +79,19 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
   const fog = new THREE.FogExp2(0xa9b6c8, 0.00095);
   scene.fog = fog;
   const skyLoading = new AbortController();
-  // Also called on a finished stage, which keeps its scenery between runs.
-  async function applyCondition(next, signal) {
+  // Also called on a finished stage, which keeps its scenery between runs, and
+  // during a drive. `upload` hands a new sky to the graphics card before it shows.
+  async function applyCondition(next, signal, upload) {
     if (skyName !== next.id) {
       const loaded = await loadSky(next, signal);
+      try {
+        for (const texture of upload ? [loaded.radiance, loaded.reflections] : []) await upload(texture);
+        signal?.throwIfAborted();
+      } catch (error) {
+        loaded.radiance.dispose();
+        loaded.reflections.dispose();
+        throw error;
+      }
       sky?.dispose();
       reflections?.dispose();
       sky = dome.material.uniforms.tSky.value = loaded.radiance;

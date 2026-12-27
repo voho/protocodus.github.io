@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { imageElement } from './stage-textures.js';
 
 // Every material, shadow map and effect reads this one vector, so changing the
 // time of day only has to move it. It starts at the dusk stage's sun.
@@ -67,8 +68,7 @@ export function setDaylight(condition, { clarity, mistTop, mistLayer }) {
 // A logarithmic WebP retains the bright sky in a small browser download. Decode
 // to linear half-floats before Three filters it for the sky, paint and water.
 async function decodeOnPage(url, table, signal) {
-  const image = await new THREE.ImageLoader().loadAsync(url);
-  signal.throwIfAborted();
+  const image = await imageElement(url, signal);
   const canvas = document.createElement('canvas');
   canvas.width = image.width;
   canvas.height = image.height;

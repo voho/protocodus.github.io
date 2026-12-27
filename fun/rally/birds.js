@@ -91,6 +91,9 @@ export function makeBirds(scene, route) {
       mesh.visible = next !== undefined && Math.abs(next - distance) < 260;
       flying = mesh.visible && Math.hypot(car.x - middle.x, car.z - middle.z) < 20 + Math.abs(car.speed) * 0.75;
     },
+    hide() {
+      flying = mesh.visible = false;
+    },
     dispose() {
       mesh.removeFromParent();
       mesh.geometry.dispose();

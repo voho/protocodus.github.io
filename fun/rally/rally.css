@@ -973,14 +973,16 @@ svg:not(.symbols) {
 }
 .weather-cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
 }
 .weather-card {
   position: relative;
   isolation: isolate;
+  display: grid;
+  align-items: end;
   aspect-ratio: 2/1;
-  padding: 0;
+  padding: 9px 10px;
   overflow: hidden;
   text-align: left;
   border-radius: 8px;
@@ -1002,6 +1004,9 @@ svg:not(.symbols) {
   inset: 0;
   z-index: -1;
   background: linear-gradient(transparent 25%, rgba(8, 11, 16, 0.92) 92%);
+}
+.weather-card:disabled::after {
+  background: linear-gradient(rgba(8, 11, 16, 0.25), rgba(8, 11, 16, 0.8) 45%, rgba(8, 11, 16, 0.92));
 }
 .weather-card:not(:disabled):hover {
   transform: translateY(-3px);
@@ -1030,10 +1035,8 @@ svg:not(.symbols) {
   height: 20px;
 }
 .weather-copy {
-  position: absolute;
-  inset: auto 14px 12px;
   display: grid;
-  gap: 4px;
+  gap: 3px;
 }
 .weather-copy small {
   font: var(--label);
@@ -1044,7 +1047,7 @@ svg:not(.symbols) {
 }
 .weather-copy strong {
   font: var(--headline);
-  font-size: clamp(22px, 1.9vw, 28px);
+  font-size: 19px;
   text-transform: uppercase;
 }
 .weather-copy span {
@@ -1053,7 +1056,6 @@ svg:not(.symbols) {
   color: #d3d8dc;
 }
 .weather-card:disabled .weather-copy span {
-  font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
 .standings {
@@ -1706,6 +1708,12 @@ kbd {
   .stage-choice {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
+  .weather-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .weather-card {
+    aspect-ratio: 5/2;
+  }
 }
 @media (max-width: 900px) {
   .hero,
@@ -1885,14 +1893,17 @@ kbd {
     gap: 10px 16px;
   }
   .weather-cards {
-    grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
-  .weather-cards .weather-card {
+  .weather-card {
     aspect-ratio: 4/3;
+    padding: 7px;
   }
-  .weather-card:not(:disabled) .weather-copy span {
+  #weather-note {
     display: none;
+  }
+  .weather-copy strong {
+    font-size: 16px;
   }
   .standings :is(td, th):nth-child(3) {
     display: none;
@@ -1927,6 +1938,14 @@ kbd {
   }
   #load-percent {
     font-size: 52px;
+  }
+}
+@media (max-width: 380px) {
+  .weather-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+  .weather-card {
+    aspect-ratio: 5/3;
   }
 }
 @media (max-height: 520px) and (min-width: 561px) {

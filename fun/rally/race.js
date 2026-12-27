@@ -1,5 +1,6 @@
 import { makeRouteMap } from './map.js';
-import { blendVehicle, createVehicle, stepVehicle, resetVehicle } from './physics.js';
+import { blendVehicle, createVehicle, stepVehicle, resetVehicle, setRoadWeather } from './physics.js';
+import { CONDITIONS } from './conditions.js';
 import { createAutopilot, pushKey, readPush } from './autopilot.js';
 import { PUSH } from './autopilot-table.js';
 import { easyGuide, turnWheel } from './controls.js';
@@ -41,7 +42,7 @@ export async function startRace({
   route,
   reverse,
   car,
-  condition,
+  condition: chosen,
   gameMode,
   legLabel,
   getFit,
@@ -59,11 +60,14 @@ export async function startRace({
   onProgress,
 }) {
   const canvas = $('road-view');
+  // The weather that the car feels, the one asked for and the one in view. The
+  // O key changes them, and they differ while a sky loads.
+  let condition = chosen, wanted = chosen, onScreen = chosen;
   const track = (kind, fields) =>
     window.protocodusAnalytics?.track(kind, {
       game_name: 'rally',
       game_mode: practice ? 'practice' : gameMode,
-      level: stage.id + (reverse ? '_reverse' : '_forward') + (condition.id === 'dusk' ? '' : '_' + condition.id),
+      level: stage.id + (reverse ? '_reverse' : '_forward') + (chosen.id === 'dusk' ? '' : '_' + chosen.id),
       ...fields,
     });
   const state = createVehicle(car, stage, route, condition, getFit());
@@ -81,10 +85,16 @@ export async function startRace({
   const notes = readNotes(route);
   // The choice in the controls dialog is the driving guide in use. It can change during a run.
   const guide = $('guide');
-  const easy = easyGuide({ car, stage, route, condition });
-  const autopilot = createAutopilot({ car, stage, route, condition, push: readPush(PUSH[pushKey(stage, reverse, condition, car)]) });
+  let easy, autopilot;
+  function planDrive() {
+    easy = easyGuide({ car, stage, route, condition });
+    autopilot = createAutopilot({ car, stage, route, condition, push: readPush(PUSH[pushKey(stage, reverse, condition, car)]) });
+  }
+  planDrive();
   // Whether the autopilot drove any of this run, how far it got, and the seconds since then.
   let autopiloted, furthest, idle;
+  // Whether the weather changed during this run, and the change on its way.
+  let reweathered, weatherLoad, weatherChange = Promise.resolve();
   const pacePanel = $('pace-note'), paceCall = $('pace-call'), paceDistance = $('pace-distance');
   const paceSymbol = $('pace-symbol'), paceNext = $('pace-next');
   let timing,
@@ -156,7 +166,12 @@ export async function startRace({
     timing = createTiming(route, practice?.lead);
     bestSplits = getBestSplits();
     ghost = getGhost();
-    autopiloted = false;
+    autopiloted = reweathered = false;
+    if (condition !== chosen) {
+      condition = chosen;
+      planDrive();
+    }
+    showWeather(chosen);
     trace = [];
     record = createRecorder(getFit());
     Object.assign(state, createVehicle(car, stage, route, condition, record.fit));
@@ -278,6 +293,36 @@ export async function startRace({
     guide.dispatchEvent(new Event('change'));
     showCameraToast(guide.value === 'autopilot' ? 'Autopilot · time does not count' : `${guide.selectedOptions[0].text} driving`);
   }
+  // Puts a weather on screen. Resolves to false if another one was asked for meanwhile.
+  function showWeather(next) {
+    if (next === wanted) return weatherChange;
+    wanted = next;
+    weatherLoad?.abort();
+    const { signal } = (weatherLoad = new AbortController());
+    sound.changeWeather({ rain: next.rain, night: next.id === 'night' });
+    weatherChange = view.setCondition(next, signal).then(() => {
+      onScreen = next;
+      return !signal.aborted;
+    }, () => {
+      if (!signal.aborted) {
+        wanted = onScreen;
+        showCameraToast('The weather could not load');
+      }
+      return false;
+    });
+    return weatherChange;
+  }
+  async function changeWeather() {
+    const next = CONDITIONS[(CONDITIONS.indexOf(wanted) + 1) % CONDITIONS.length];
+    const run = record;
+    showCameraToast(`${next.name} · time does not count`);
+    if (!(await showWeather(next)) || run !== record || mode === 'finished' || mode === 'replay') return;
+    condition = next;
+    reweathered = true;
+    setRoadWeather(state, stage, next);
+    record.changeWeather(next);
+    planDrive();
+  }
   // It can take over anywhere. Where it cannot drive on, it puts the car back like a player would.
   function driveAutopilot() {
     autopiloted = true;
@@ -314,7 +359,7 @@ export async function startRace({
   }
   function finishPractice() {
     mode = 'finished';
-    const { index, start, end } = practice, previous = practiceBest[index], best = !autopiloted && !(previous <= elapsed);
+    const { index, start, end } = practice, previous = practiceBest[index], best = !autopiloted && !reweathered && !(previous <= elapsed);
     if (best) practiceBest[index] = elapsed;
     const target = ghost && (index === route.sectors.length - 1 ? ghost.time : ghost.timeAt(end)) - ghost.timeAt(start);
     const report = ghost ? `<p class="medal-line"><b>${ghost.label} ${signed(elapsed - target)} s</b><span>${stageTime(target)} here</span></p>` : '';
@@ -332,7 +377,7 @@ export async function startRace({
     const times = [...splits, elapsed];
     const sectorDurations = route.sectors.map((_, i) => times[i] - (times[i - 1] ?? 0));
     recordTrace(trace, state);
-    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents }, autopiloted);
+    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents }, { autopiloted, reweathered });
     track('game_end', { result: 'win', duration_seconds: Math.round(elapsed) });
     renderHud();
     $('run-facts').innerHTML = [
@@ -355,7 +400,8 @@ export async function startRace({
     showMenu(true, finishSummary);
   }
   function startReplay() {
-    replay = createReplay({ record, car, stage, route, condition });
+    replay = createReplay({ record, car, stage, route, condition: chosen });
+    showWeather(chosen);
     mode = 'replay';
     clear();
     view.reset();
@@ -381,8 +427,10 @@ export async function startRace({
   function drawReplay(delta, active) {
     // The film slows down while the car is in the air.
     pace += ((replay.state.air > 0.12 ? 0.35 : 1) - pace) * (1 - Math.exp(-active * 9));
+    const before = replay.condition;
     const { shown: seen, moved } = replay.advance(photo ? 0 : active * pace);
     if (moved) view.snap();
+    if (replay.condition !== before) showWeather(replay.condition);
     const pose = ghost?.at(replay.elapsed);
     view.chase(pose && !pose.finished ? pose : null);
     if (photo) {
@@ -568,9 +616,12 @@ export async function startRace({
     previousGap = delta;
     if (mode === 'replay') return drawReplay(delta, activeDelta);
     if (mode === 'countdown') {
-      countdown -= activeDelta;
+      // The clock waits for a sky that is still loading.
+      if (wanted === onScreen) countdown -= activeDelta;
       if (countdown <= 0) {
         mode = 'running';
+        // The chosen sky may have failed to come back after a restart.
+        reweathered ||= onScreen !== chosen;
         track('game_start');
         $('countdown').textContent = 'Go';
         $('countdown').dataset.step = 'Go';
@@ -687,6 +738,7 @@ export async function startRace({
     }
     if (!e.repeat && (e.code === 'KeyE' || e.code === 'KeyQ')) shift = e.code === 'KeyE' ? 1 : -1;
     if (!e.repeat && e.code === 'KeyP') changeGuide();
+    if (!e.repeat && e.code === 'KeyO') changeWeather();
     if (!e.repeat && e.code === 'KeyR') recover();
     if (!e.repeat && e.code === 'KeyC') showCameraToast(view.changeCamera());
     if (!e.repeat && e.code === 'KeyM') $('race-sound')?.click();
@@ -851,10 +903,11 @@ export async function startRace({
       $('camera-toast').hidden = true;
       endReplay();
       restoreController?.abort();
+      weatherLoad?.abort();
       events.abort();
       perfReadout?.remove();
       clear();
-      return restoring;
+      return Promise.all([restoring, weatherChange]);
     },
   };
 }

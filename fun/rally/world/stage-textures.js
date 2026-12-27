@@ -1,6 +1,6 @@
 import { Box2, Texture, Vector2 } from 'three';
 
-async function imageElement(url, signal) {
+export async function imageElement(url, signal) {
   const image = new Image();
   const abort = () => image.removeAttribute('src');
   signal.addEventListener('abort', abort, { once: true });

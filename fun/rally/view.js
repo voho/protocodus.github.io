@@ -221,16 +221,23 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   const lastSceneStats = { calls: 0, triangles: 0 };
 
   let worldWarm = false, sectorsWarm = false;
+  // The old weather stays on screen until the new sky is ready.
+  async function setCondition(next, signal) {
+    await world.setCondition(next, signal, (texture) => uploadStageTexture(renderer, texture, signal));
+    condition = next;
+    fitShadows();
+    if (condition.id === 'night') birds?.hide();
+    // The shadow of the car takes its strength when the level is applied.
+    renderedLevel = -1;
+    snapped = true;
+  }
   async function configure(nextRoute, nextCar, { signal, onProgress, condition: nextCondition = condition, ghostCar: nextGhost = ghostCar } = {}) {
     signal?.throwIfAborted();
     // A restored context has lost its extensions.
     timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     if (nextCondition !== condition) {
       onProgress?.(0.56, 'Changing the weather');
-      await world.setCondition(nextCondition, signal);
-      condition = nextCondition;
-      fitShadows();
-      for (const texture of [world.sky, scene.environment]) await uploadStageTexture(renderer, texture, signal);
+      await setCondition(nextCondition, signal);
     }
     route = nextRoute;
     car = nextCar;
@@ -780,6 +787,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     },
     startingGrid,
     configure,
+    setCondition,
     // Entry point of scripts/rally/bake-visibility.mjs.
     async bakeVisibility(options) {
       model.group.visible = false;
