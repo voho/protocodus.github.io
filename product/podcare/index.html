@@ -14,14 +14,14 @@
   <meta property="og:url" content="https://protocodus.cz/product/podcare/">
   <meta property="og:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta property="og:description" content="Free podcast cleanup that runs in your browser. Removes hum, noise, echo and distortion, evens out voices and sets the right loudness. No upload, no account: your audio never leaves your computer.">
-  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261226b">
+  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227a">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Podcare with a finished cleanup: before in red, after in blue, and the sound after each step.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta name="twitter:description" content="Free podcast cleanup that runs in your browser. Removes hum, noise, echo and distortion, evens out voices and sets the right loudness. No upload, no account: your audio never leaves your computer.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261226b">
+  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227a">
   <meta name="twitter:image:alt" content="Podcare with a finished cleanup: before in red, after in blue, and the sound after each step.">
   <link rel="preload" href="./fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
@@ -32,7 +32,7 @@
       "@type": "WebApplication",
       "name": "Podcare",
       "url": "https://protocodus.cz/product/podcare/",
-      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261226b",
+      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227a",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web browser",
       "description": "Free podcast cleanup that runs in your browser. Removes hum, noise, echo and distortion, evens out voices and sets the right loudness. No upload, no account: your audio never leaves your computer.",
@@ -76,7 +76,7 @@
 
   <header class="site-header">
     <div class="wrap header-bar">
-      <a class="brand" href="/" aria-label="Protocodus home" data-analytics-cta="header_brand" data-analytics-action="navigate_home">
+      <a class="brand" href="/" aria-label="Protocodus Podcare – home" data-analytics-cta="header_brand" data-analytics-action="navigate_home">
         <img src="/assets/images/logo.svg?v=20260911" alt="" width="32" height="32">
         <span>Protocodus</span> <span class="brand-tool">Podcare</span>
       </a>
@@ -94,7 +94,7 @@
   <main id="main" data-analytics-ignore>
     <section id="intro" class="intro wrap" aria-labelledby="intro-heading">
       <div class="intro-copy">
-        <h1 id="intro-heading"><span>Free podcast cleanup.</span> <span>Your audio never leaves your computer.</span></h1>
+        <h1 id="intro-heading" tabindex="-1"><span>Free podcast cleanup.</span> <span>Your audio never leaves your computer.</span></h1>
         <p class="intro-sub">Podcare takes out hum, noise, echo and distortion, evens out the voices and sets the right loudness.</p>
       </div>
       <div class="demo" aria-label="Sample recording before and after">
@@ -103,14 +103,15 @@
       </div>
       <dl class="promise">
         <div><dt>Free</dt><dd>All of it. No account, no trial, no watermark.</dd></div>
-        <div><dt>In your browser</dt><dd>Nothing to install. Your own processor does the work.</dd></div>
-        <div><dt>Private</dt><dd>No upload. After one cleanup it even works offline.</dd></div>
+        <div><dt>In your browser</dt><dd>Nothing to install. Runs locally.</dd></div>
+        <div><dt>Private</dt><dd>No upload. Your recordings stay on this device.</dd></div>
       </dl>
     </section>
 
     <noscript><p class="wrap noscript-note">Podcare needs JavaScript, because all the work happens on this page.</p></noscript>
 
     <div id="studio-shell" class="wrap studio">
+      <h1 class="sr-only" id="studio-title" hidden>Podcare</h1>
       <div id="wizard-announce" class="sr-only" aria-live="polite"></div>
 
       <div id="error-banner" class="notice is-error" role="alert" hidden>
@@ -130,25 +131,34 @@
           </div>
         </div>
         <div id="dropzone" class="dropzone">
-          <p><strong class="dropzone-title">Drop audio files here</strong> <span class="dropzone-hint">Best with one file per microphone. A single mixed file is fine too.</span></p>
+          <p><strong class="dropzone-title">Drop audio files here</strong> <span id="drop-hint" class="dropzone-hint">One mixed episode or a file for each microphone.</span></p>
           <div class="dropzone-actions">
             <button id="browse-tracks" type="button" class="btn">Choose files</button>
-            <button id="load-sample" type="button" class="btn btn-quiet">Use the sample recording</button>
+            <button id="load-sample" type="button" class="btn btn-quiet">Use <span>the </span>sample<span> recording</span></button>
           </div>
           <input id="track-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" multiple hidden>
         </div>
         <p id="decode-status" class="status-line" role="status" aria-live="polite" hidden></p>
 
         <div id="track-section" hidden>
+          <div class="quick-options">
+            <label for="quick-preset">Preset</label>
+            <select id="quick-preset" aria-describedby="preset-desc"></select>
+            <label class="check" for="quick-nocut">
+              <input id="quick-nocut" type="checkbox" class="switch">
+              Keep in sync with video
+            </label>
+            <button id="quick-start" type="button" class="btn">Clean up now</button>
+          </div>
           <div class="section-head">
-            <h3>Recordings</h3>
+            <h3 id="track-count">Recordings</h3>
             <button id="clear-tracks" type="button" class="btn-text">Remove all</button>
           </div>
           <ul id="track-list" class="strips" aria-label="Recordings"></ul>
-          <p id="track-hint" class="hint" hidden>The others are lined up with the first one.</p>
+          <p id="track-hint" class="hint"></p>
         </div>
 
-        <details class="fold">
+        <details class="fold" id="bookends">
           <summary>Intro and outro <span id="bookends-status" class="fold-note">Optional</span></summary>
           <p class="hint">Finished music or a jingle. Podcare matches its loudness and joins it on, without cleaning it.</p>
           <div class="bookends">
@@ -188,7 +198,7 @@
         <p id="preset-desc" class="sr-only"></p>
         <form id="preset-dialog" class="preset-dialog" hidden>
           <label id="preset-dialog-label" for="preset-dialog-input">Preset name</label>
-          <input id="preset-dialog-input" type="text" maxlength="64" required>
+          <input id="preset-dialog-input" type="text" maxlength="64" required autocomplete="off" spellcheck="false">
           <button type="submit" class="btn">Save</button>
           <button id="preset-dialog-cancel" type="button" class="btn-text">Cancel</button>
         </form>
@@ -198,6 +208,7 @@
             <h3 id="live-heading">Listen while you adjust</h3>
             <label id="live-place" class="live-place"><span>Five seconds from <output id="live-start" class="num">0:00</output></span> <input id="live-range" type="range" min="0" step="0.5"></label>
           </div>
+          <p id="preview-hint" class="hint">Press play to hear this section on repeat. Adjust settings as you listen.</p>
           <div id="live-before"></div>
           <div id="live-after"></div>
         </section>
@@ -220,13 +231,14 @@
               <label><input type="radio" name="delivery" value="podcast"> Podcast <small>−16 LUFS</small></label>
               <label><input type="radio" name="delivery" value="streaming"> Streaming <small>−14 LUFS</small></label>
               <label><input type="radio" name="delivery" value="broadcast"> Broadcast <small>−23 LUFS</small></label>
-              <label><input type="radio" name="delivery" value="raw"> Leave as it is</label>
+              <label><input type="radio" name="delivery" value="raw"> Skip final mastering</label>
               <label id="delivery-custom" hidden><input type="radio" name="delivery" value="custom"> Custom <small></small></label>
             </fieldset>
             <fieldset id="engine-choices" class="choices">
               <legend>Noise removal</legend>
-              <label><input type="radio" name="engine" value="neural"> Neural network <small>Best. Loads 22 MB once.</small></label>
-              <label><input type="radio" name="engine" value="spectral"> Classic <small>Quicker, less thorough.</small></label>
+              <label><input type="radio" name="engine" value="neural"> Neural <small>For speech · 23 MB</small></label>
+              <label><input type="radio" name="engine" value="studio"> Studio <small>Extra checks · Slower · Up to 55 MB</small></label>
+              <label><input type="radio" name="engine" value="spectral"> Classic <small>Faster · No model needed</small></label>
             </fieldset>
           </div>
         </div>
@@ -258,7 +270,7 @@
         <p id="process-summary" class="hint"></p>
         <div id="progress-box" class="progress" hidden>
           <div id="progress-bar" class="progress-track" role="progressbar" aria-label="Cleanup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="progress-fill"></i></div>
-          <p><span id="progress-stage"></span> <span id="progress-meta" class="num"></span></p>
+          <p><span id="progress-stage" role="status"></span> <span id="progress-meta" class="num"></span></p>
         </div>
         <div id="ledger-slot-3"></div>
       </section>
@@ -267,15 +279,16 @@
       <section id="wizard-step-4" aria-labelledby="step4-heading" hidden>
         <div class="step-head">
           <h2 id="step4-heading" tabindex="-1">Listen and download</h2>
-          <div class="export">
+          <div class="export" id="export-actions">
             <label class="sr-only" for="export-format">File format</label>
-            <select id="export-format"></select>
+            <select id="export-format" aria-describedby="format-help"></select>
             <button id="download-audio" type="button" class="btn btn-go">Download</button>
           </div>
         </div>
+        <p id="format-help" class="hint"></p>
         <p id="export-status" class="hint export-status" aria-live="polite"></p>
         <div id="stale-result-banner" class="notice" hidden>
-          <span>You changed something since this version was made.</span>
+          <span>This download still uses your previous recordings and settings.</span>
           <button id="reprocess-from-step4" type="button" class="btn-text">Clean up again</button>
         </div>
         <div class="strips-large">
@@ -285,6 +298,7 @@
         <div class="qc">
           <h3 id="qc-heading">Delivery check</h3>
           <dl id="qc-list"></dl>
+          <button id="toggle-waveform" type="button" class="btn-text" aria-pressed="false">Waveform</button>
           <button id="download-qc" type="button" class="btn-text">Report</button>
           <button id="wizard-start-over" type="button" class="btn-text">Start over</button>
         </div>
@@ -296,6 +310,10 @@
             <h3 id="transcript-heading">Transcript</h3>
             <p id="transcript-note" class="hint" aria-live="polite"></p>
             <button id="transcript-write" type="button" class="btn-text">Write the transcript</button>
+            <div id="transcript-exports" hidden>
+              <button id="transcript-txt" type="button" class="btn-text">Text (.txt)</button>
+              <button id="transcript-srt" type="button" class="btn-text">Subtitles (.srt)</button>
+            </div>
             <form id="transcript-search" class="transcript-search" role="search" hidden>
               <output id="transcript-count" class="num" for="transcript-query"></output>
               <button id="transcript-previous" type="button" class="btn btn-quiet"><span aria-hidden="true">↑</span> Previous</button>
@@ -325,18 +343,21 @@
 
   <footer class="site-footer">
     <div class="wrap">
-      <p>The sample voices are AI-generated and the faults were added on purpose. Noise removal is <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet3</a>, running on this page. Transcripts are written by <a href="https://huggingface.co/nvidia/parakeet-tdt_ctc-110m">Parakeet</a> by NVIDIA and Suno, also on this page.</p>
-      <p>Google Analytics counts visits, cleanups, transcripts and downloads on this page. Your sound and your file names are never part of it.</p>
-      <p><a href="/" data-analytics-cta="footer_brand" data-analytics-action="navigate_home">Protocodus</a> · <a href="/#tools" data-analytics-cta="footer_tools" data-analytics-action="navigate_section">Tools</a> · <a href="/fun/" data-analytics-cta="footer_fun" data-analytics-action="navigate_section">Fun</a> · <a href="https://buymeacoffee.com/protocodus" class="coffee-link" target="_blank" rel="noopener" data-analytics-cta="footer_buy_me_a_coffee" data-analytics-action="open_support"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg> Buy me a coffee</a></p>
+      <details class="about-sound">
+        <summary>About the sample and audio models</summary>
+        <p>We added noise and other recording problems to AI-generated voices for the sample. <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet3</a> reduces noise. Studio can also use <a href="https://huggingface.co/Ceva-IP/DPDFNet">DPDFNet8</a> for noise and <a href="https://github.com/FireRedTeam/FireRedVAD">FireRedVAD</a> to check pauses for speech. <a href="https://huggingface.co/nvidia/parakeet-tdt_ctc-110m">Parakeet</a> by NVIDIA and Suno writes English transcripts. All run on your device.</p>
+      </details>
+      <p>Google Analytics counts visits, sample plays, cleanups, transcripts and downloads. Your audio, file names, transcript text and searches stay on this device.</p>
+      <p><a href="/" data-analytics-cta="footer_brand" data-analytics-action="navigate_home">Protocodus</a> · <a href="/#tools" data-analytics-cta="footer_tools" data-analytics-action="navigate_section">Tools</a> · <a href="/fun/" data-analytics-cta="footer_fun" data-analytics-action="navigate_section">Fun</a> · <a href="https://buymeacoffee.com/protocodus" class="coffee-link" target="_blank" rel="noopener" data-analytics-cta="footer_buy_me_a_coffee" data-analytics-action="open_support"><img width="20" height="20" src="/assets/images/buymeacoffee.svg" alt=""> Buy me a coffee</a></p>
     </div>
   </footer>
 
   <!-- What is playing and where in it -->
   <div class="deck" role="region" aria-label="Player">
     <div class="private">
-      <div class="wrap">
-        <p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg> <strong>On your computer. Nothing is uploaded.</strong> <span>Free, with no account.</span></p>
-        <a href="https://buymeacoffee.com/protocodus" class="coffee-btn" target="_blank" rel="noopener" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg> <span>Happy with the result?</span> Buy me a coffee ;)</a>
+      <div class="wrap" id="privacy-bar">
+        <p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg> <strong><span>On your computer. </span>Nothing is uploaded.</strong> <span>Free, with no account.</span></p>
+        <a href="https://buymeacoffee.com/protocodus" id="coffee" class="coffee-btn" target="_blank" rel="noopener" title="Buy me a coffee (opens in a new tab)" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><img width="20" height="20" src="/assets/images/buymeacoffee.svg" alt=""> <span class="coffee-prompt">Happy with the result?</span> <span aria-hidden="true" class="coffee-label">Buy me a coffee</span><span aria-hidden="true" class="coffee-short">Coffee</span><span class="sr-only">Buy me a coffee (opens in a new tab)</span></a>
       </div>
     </div>
     <div class="wrap deck-bar" data-analytics-ignore>

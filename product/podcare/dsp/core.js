@@ -6,8 +6,8 @@
 export const DEFAULT_STAGE_ORDER = Object.freeze([
   'dropouts',
   'repair',
-  'dethump',
   'dehum',
+  'dethump',
   'align',
   'denoise',
   'dereverb',
@@ -27,7 +27,8 @@ const KNOWN_STAGES = new Set(DEFAULT_STAGE_ORDER);
 
 export const DEFAULT_CONFIG = Object.freeze({
   sr: 48000,
-  outSr: 44100,
+  // Keep the processing rate through delivery unless the listener requests a conversion.
+  outSr: 48000,
   outFormat: 'wav16',
   lossyBitrate: 192000,
   nocut: false,
@@ -41,7 +42,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   alignWindowS: 300,
   alignMinConfidence: 12,
   denoise: true,
-  denoiseEngine: 'neural', // 'neural' (DeepFilterNet3 WASM) | 'spectral' (fast MMSE-LSA)
+  denoiseEngine: 'neural', // 'neural' (DFN3) | 'studio' (DFN3 + DPDFNet8) | 'spectral' (MMSE-LSA)
   dereverb: true,
   dereverbChunkS: 15,
   wpeDelay: 3,
@@ -185,14 +186,14 @@ export function normalizeConfig(raw = {}) {
   }
   if (typeof src.denoiseEngine === 'string') {
     const eng = src.denoiseEngine.trim().toLowerCase();
-    cfg.denoiseEngine = eng === 'spectral' ? 'spectral' : 'neural';
+    cfg.denoiseEngine = ['spectral', 'studio'].includes(eng) ? eng : 'neural';
   }
 
   cfg.sr = Math.max(8000, Math.round(cfg.sr));
   cfg.outSr = Math.max(8000, Math.round(cfg.outSr));
   cfg.lossyBitrate = Math.max(32000, Math.round(cfg.lossyBitrate));
   cfg.strength = clamp(cfg.strength, 0, 1);
-  cfg.hpfHz = Math.max(0, cfg.hpfHz);
+  cfg.hpfHz = clamp(cfg.hpfHz, 0, cfg.sr * 0.48);
   cfg.alignWindowS = Math.max(1, cfg.alignWindowS);
   cfg.alignMinConfidence = Math.max(0, cfg.alignMinConfidence);
   cfg.dereverbChunkS = Math.max(1, cfg.dereverbChunkS);
@@ -414,25 +415,25 @@ export function levelerRangeDb(cfg) {
 export function compRatio(cfg) {
   const o = getOverride(cfg, 'master', 'compRatio');
   if (o !== undefined) return Math.max(1.0, o);
-  return lerp(1.0, 3.5, stageStrength(cfg, 'master'));
+  return lerp(1.0, 3.5, stageStrength(cfg, 'master') ** 3);
 }
 
 export function compThreshold(cfg) {
   const o = getOverride(cfg, 'master', 'compThreshold');
   if (o !== undefined) return clamp(o, 1e-4, 1.0);
-  return lerp(0.30, 0.10, stageStrength(cfg, 'master'));
+  return lerp(0.30, 0.10, stageStrength(cfg, 'master') ** 2);
 }
 
 // ---------------------------------------------------------------------------
 // Envelopes, filters, morphology, intervals, chunking
 // ---------------------------------------------------------------------------
 
-export function blockRms(audio, hop) {
+export function blockRms(audio, hop, includeTail = false) {
   if (!audio || audio.length === 0) {
     return new Float32Array([Math.sqrt(1e-20)]);
   }
   const h = Math.max(1, hop | 0);
-  const nBlocks = Math.floor(audio.length / h);
+  const nBlocks = includeTail ? Math.ceil(audio.length / h) : Math.floor(audio.length / h);
   if (nBlocks === 0) {
     let sum = 0.0;
     for (let i = 0; i < audio.length; i++) {
@@ -445,11 +446,12 @@ export function blockRms(audio, hop) {
   for (let b = 0; b < nBlocks; b++) {
     let sum = 0.0;
     const base = b * h;
-    for (let i = 0; i < h; i++) {
+    const width = Math.min(h, audio.length - base);
+    for (let i = 0; i < width; i++) {
       const v = audio[base + i];
       sum += v * v;
     }
-    out[b] = Math.sqrt(sum / h + 1e-20);
+    out[b] = Math.sqrt(sum / width + 1e-20);
   }
   return out;
 }
@@ -659,18 +661,19 @@ export function mergeIntervals(intervals, minGap = 0) {
 
 export function crossfadeConcat(segments, xf) {
   const nonEmpty = [];
+  const xfInt = Math.max(0, xf | 0);
   let total = 0;
   for (const seg of segments || []) {
     if (seg && seg.length > 0) {
       nonEmpty.push(seg);
-      total += seg.length;
+      const overlap = Math.min(xfInt, total, seg.length);
+      total += seg.length - (overlap >= 2 ? overlap : 0);
     }
   }
   if (nonEmpty.length === 0) return new Float32Array(0);
   const out = new Float32Array(total);
   out.set(nonEmpty[0], 0);
   let pos = nonEmpty[0].length;
-  const xfInt = Math.max(0, xf | 0);
   for (let s = 1; s < nonEmpty.length; s++) {
     const seg = nonEmpty[s];
     const n = Math.min(xfInt, pos, seg.length);
@@ -690,7 +693,7 @@ export function crossfadeConcat(segments, xf) {
       pos += seg.length;
     }
   }
-  return pos === out.length ? out : out.slice(0, pos);
+  return out;
 }
 
 export function processChunked(
@@ -721,7 +724,6 @@ export function processChunked(
 
   const nChunks = Math.ceil((nTotal - chunk - overlap) / chunk) + 1;
   const out = new Float32Array(nTotal);
-  const weight = new Float32Array(nTotal);
   let start = 0;
   let done = 0;
 
@@ -733,24 +735,14 @@ export function processChunked(
     if (piece.length !== len) {
       throw new Error(`chunk fn changed length: ${len} -> ${piece.length}`);
     }
-    const n = Math.min(overlap, len);
-    const fadeIn = start > 0 && n > 0;
-    const fadeOut = end < nTotal && n > 0;
-    const denom = n > 1 ? n - 1 : 1;
-
-    for (let i = 0; i < len; i++) {
-      let w = 1.0;
-      if (fadeIn && i < n) {
-        w = n > 1 ? i / denom : 0.0;
-      }
-      if (fadeOut && i >= len - n) {
-        const idx = i - (len - n);
-        const wOut = n > 1 ? 1.0 - idx / denom : 1.0;
-        if (wOut < w) w = wOut;
-      }
-      out[start + i] += piece[i] * w;
-      weight[start + i] += w;
+    // Complementary raised cosines. Only the overlap needs a blend. Equal inputs
+    // stay bit-identical, and an hour of 48 kHz audio no longer needs a 691 MB weight array.
+    const n = start ? Math.min(overlap, len) : 0;
+    for (let i = 0; i < n; i++) {
+      const w = n === 1 ? 0.5 : 0.5 - 0.5 * Math.cos(Math.PI * i / (n - 1));
+      out[start + i] += w * (piece[i] - out[start + i]);
     }
+    out.set(piece.subarray ? piece.subarray(n) : piece.slice(n), start + n);
 
     done++;
     onProgress?.(done, nChunks);
@@ -758,9 +750,6 @@ export function processChunked(
     start += chunk;
   }
 
-  for (let i = 0; i < nTotal; i++) {
-    out[i] /= Math.max(weight[i], 1e-9);
-  }
   return out;
 }
 
@@ -856,6 +845,12 @@ function fftInPlace(re, im, n, inverse, plan) {
       im[i] *= invN;
     }
   }
+}
+
+/** Complex transform with reusable storage for streaming analysis. */
+export function transformComplex(re, im, inverse = false) {
+  if (re.length !== im.length) throw new RangeError('FFT buffer size mismatch');
+  fftInPlace(re, im, re.length, inverse, getFftPlan(re.length));
 }
 
 export function rfft(real, nfft = real.length) {
@@ -1190,10 +1185,9 @@ export function rbjNotch(f0, q, fs) {
 const SOS_BLOCK = 4096;
 
 /** Filters `src` into `dst`, which may be the same array. In blocks, so that an hour of sound needs no 64-bit copy. */
-function sosfiltInto(sos, src, dst, backwards = false) {
+function sosfiltInto(sos, src, dst, backwards = false, steady = false, state = new Float64Array(2 * sos.length)) {
   const n = src.length;
   const buf = new Float64Array(SOS_BLOCK);
-  const state = new Float64Array(2 * sos.length);
   for (let start = 0; start < n; start += SOS_BLOCK) {
     const m = Math.min(SOS_BLOCK, n - start);
     const first = backwards ? n - 1 - start : start;
@@ -1209,6 +1203,13 @@ function sosfiltInto(sos, src, dst, backwards = false) {
       const a2 = sec[5] / a0;
       let z1 = state[2 * s];
       let z2 = state[2 * s + 1];
+      // Start both passes of a zero-phase filter in equilibrium at the reflected edge.
+      // Zero initialization would turn even a constant offset into a bass transient.
+      if (steady && !start) {
+        const dc = buf[0] * (b0 + b1 + b2) / Math.max(1e-18, 1 + a1 + a2);
+        z1 = dc - b0 * buf[0];
+        z2 = b2 * buf[0] - a2 * dc;
+      }
       for (let i = 0; i < m; i++) {
         const x = buf[i];
         const y = b0 * x + z1;
@@ -1231,29 +1232,70 @@ export function sosfilt(sos, audio) {
   return out;
 }
 
-export function sosfiltfilt(sos, audio) {
+/** Sum of squares by hop, carrying the filter state through every block.
+ * The detector keeps at most ~1.5 s of temporary audio at 48 kHz. */
+export function filteredEnergy(sos, audio, hop, includeTail = false, state = new Float64Array(2 * sos.length)) {
+  const n = Math.max(1, includeTail ? Math.ceil(audio.length / hop) : Math.floor(audio.length / hop));
+  const out = new Float64Array(n);
+  const batch = Math.max(1, Math.floor(65536 / hop));
+  const buf = new Float32Array(Math.min(audio.length, batch * hop));
+  for (let b = 0; b < n; b += batch) {
+    const end = Math.min(n, b + batch);
+    const chunk = audio.subarray(b * hop, end * hop);
+    sosfiltInto(sos, chunk, buf, false, false, state);
+    for (let j = b; j < end; j++) {
+      const start = (j - b) * hop;
+      const stop = Math.min(chunk.length, start + hop);
+      let sum = 0;
+      for (let i = start; i < stop; i++) sum += buf[i] * buf[i];
+      out[j] = sum;
+    }
+  }
+  return out;
+}
+
+/** De Man bilinear design. At 48 kHz these are the two sections in
+ * BS.1770 Annex 1. Measure delivery rates directly without resampling. */
+export function kWeighting(sr) {
+  let k = Math.tan(Math.PI * 1681.974450955533 / sr);
+  let q = 0.7071752369554196;
+  const vh = dbToLin(3.999843853973347);
+  const vb = vh ** 0.4996667741545416;
+  const shelf = [vh + vb * k / q + k * k, 2 * (k * k - vh), vh - vb * k / q + k * k,
+    1 + k / q + k * k, 2 * (k * k - 1), 1 - k / q + k * k];
+  k = Math.tan(Math.PI * 38.13547087602444 / sr);
+  q = 0.5003270373238773;
+  const a0 = 1 + k / q + k * k;
+  return [shelf.map(v => v / shelf[3]), [1, -2, 1, 1, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0]];
+}
+
+export function sosfiltfilt(sos, audio, extension = 3 * (2 * (sos?.length || 0) + 1)) {
   const n = audio ? audio.length : 0;
   if (n === 0) return new Float32Array(0);
   if (!sos || sos.length === 0 || n <= 1) {
     return audio instanceof Float32Array ? audio.slice() : Float32Array.from(audio);
   }
-  const padlen = Math.min(3 * (2 * sos.length + 1), n - 1);
-  const total = n + 2 * padlen;
-  const buf = new Float32Array(total);
+  // Keep the extension separate so the worker can transfer the whole
+  // output buffer, including after a zero-phase filter on a long track.
+  const padlen = Math.min(Math.max(0, Math.round(extension)), n - 1);
+  const edge = new Float32Array(padlen);
+  const buf = new Float32Array(n);
+  const state = new Float64Array(2 * sos.length);
   const x0 = audio[0];
   const xLast = audio[n - 1];
   for (let k = 0; k < padlen; k++) {
-    buf[k] = 2.0 * x0 - audio[padlen - k];
+    edge[k] = 2.0 * x0 - audio[padlen - k];
   }
-  for (let i = 0; i < n; i++) {
-    buf[padlen + i] = audio[i];
-  }
+  sosfiltInto(sos, edge, edge, false, true, state);
+  sosfiltInto(sos, audio, buf, false, !padlen, state);
   for (let k = 0; k < padlen; k++) {
-    buf[padlen + n + k] = 2.0 * xLast - audio[n - 2 - k];
+    edge[k] = 2.0 * xLast - audio[n - 2 - k];
   }
-  sosfiltInto(sos, buf, buf);
-  sosfiltInto(sos, buf, buf, true);
-  return buf.subarray(padlen, padlen + n);
+  sosfiltInto(sos, edge, edge, false, false, state);
+  state.fill(0);
+  sosfiltInto(sos, edge, edge, true, true, state);
+  sosfiltInto(sos, buf, buf, true, !padlen, state);
+  return buf;
 }
 
 // ---------------------------------------------------------------------------
@@ -1305,7 +1347,9 @@ function buildPhaseCoeffs(frac, half, fc, beta, invI0Beta) {
   return coeffs;
 }
 
-export function resampleAudio(audio, srcSr, dstSr) {
+const resamplePlans = new Map();
+
+export function resampleAudio(audio, srcSr, dstSr, analysisOnly = false) {
   const n = audio ? audio.length : 0;
   if (n === 0) return new Float32Array(0);
   if (!(srcSr > 0 && dstSr > 0)) {
@@ -1318,12 +1362,14 @@ export function resampleAudio(audio, srcSr, dstSr) {
   if (n === 1) return new Float32Array(outLen).fill(audio[0]);
 
   const ratio = dstSr / srcSr;
-  const fc = ratio < 1.0 ? 0.90 * ratio : 0.95;
-  const beta = 7.0;
+  // Match a high-quality audio converter's ~91% pass band and >100 dB
+  // rejection. The low-frequency hum detector needs only the middle of
+  // its passband and uses a shorter kernel. Never use that for delivery.
+  const bandwidth = Math.min(1, ratio);
+  const fc = (analysisOnly ? 0.9 : 0.956) * bandwidth;
+  const beta = analysisOnly ? 7 : 11;
   const invI0Beta = 1.0 / besselI0(beta);
-  // Transition margin in units of srcSr; Kaiser beta=7 gives half-transition ~2.1 / N_taps.
-  const halfTrans = ratio < 1.0 ? 0.5 * (ratio - fc) : 0.044;
-  const half = clamp(Math.ceil(2.1 / Math.max(halfTrans, 0.006)), 24, 180);
+  const half = Math.min(analysisOnly ? 180 : 1200, Math.ceil((analysisOnly ? 42 : 164) / bandwidth));
   const taps = 2 * half + 1;
 
   const g = gcd(Math.round(srcSr), Math.round(dstSr));
@@ -1333,9 +1379,15 @@ export function resampleAudio(audio, srcSr, dstSr) {
 
   const nPhases = exactPoly ? up : 256;
   const tableLen = exactPoly ? nPhases : nPhases + 1;
-  const phases = new Array(tableLen);
-  for (let p = 0; p < tableLen; p++) {
-    phases[p] = buildPhaseCoeffs(p / nPhases, half, fc, beta, invI0Beta);
+  const key = `${srcSr}/${dstSr}/${analysisOnly}`;
+  let phases = resamplePlans.get(key);
+  if (!phases) {
+    phases = new Array(tableLen);
+    for (let p = 0; p < tableLen; p++) phases[p] = buildPhaseCoeffs(p / nPhases, half, fc, beta, invI0Beta);
+    if (taps * tableLen <= 160000) {
+      if (resamplePlans.size >= 4) resamplePlans.delete(resamplePlans.keys().next().value);
+      resamplePlans.set(key, phases);
+    }
   }
 
   const out = new Float32Array(outLen);
@@ -1407,113 +1459,131 @@ function readFourCC(view, offset) {
   );
 }
 
-export function decodeWavFallback(arrayBuffer) {
-  const buf = arrayBuffer instanceof ArrayBuffer
-    ? arrayBuffer
-    : arrayBuffer.buffer.slice(arrayBuffer.byteOffset, arrayBuffer.byteOffset + arrayBuffer.byteLength);
-  const view = new DataView(buf);
-  if (view.byteLength < 12) throw new Error('Invalid WAV: file too short');
-  if (readFourCC(view, 0) !== 'RIFF' || readFourCC(view, 8) !== 'WAVE') {
+/** Measure polarity across the whole recording, including when a WAV is read
+ * a block at a time. Never switch polarity in the middle of a conversation. */
+function monoMix(channels, frames) {
+  const samples = new Float32Array(frames);
+  let l = 0, r = 0, ll = 0, rr = 0, lr = 0;
+  function add(read, offset, count, invert) {
+    if (channels === 2 && !invert) {
+      for (let i = 0; i < count; i++) {
+        const a = read(i, 0), b = read(i, 1);
+        samples[offset + i] = (a + b) / 2;
+        l += a;
+        r += b;
+        ll += a * a;
+        rr += b * b;
+        lr += a * b;
+      }
+    } else if (invert) {
+      for (let i = 0; i < count; i++) samples[offset + i] = (read(i, 0) - read(i, 1)) / 2;
+    } else {
+      for (let i = 0; i < count; i++) {
+        let sum = 0;
+        for (let c = 0; c < channels; c++) sum += read(i, c);
+        samples[offset + i] = sum / channels;
+      }
+    }
+  }
+  function finish() {
+    if (channels !== 2) return { samples, note: '' };
+    if ((ll === 0) !== (rr === 0)) {
+      for (let i = 0; i < frames; i++) samples[i] *= 2;
+      return { samples, note: ll === 0 ? 'Right mic only' : 'Left mic only' };
+    }
+    const scale = Math.sqrt(Math.max(0, ll - l * l / frames) * Math.max(0, rr - r * r / frames));
+    const inverted = scale > 1e-12 && (lr - l * r / frames) < -0.6 * scale;
+    return { samples, note: inverted ? 'Polarity corrected' : '', inverted };
+  }
+  return { add, finish };
+}
+
+export function downmix(channels, frames, read) {
+  const mix = monoMix(channels, frames);
+  mix.add(read, 0, frames, false);
+  const { samples, note, inverted } = mix.finish();
+  if (inverted) mix.add(read, 0, frames, true);
+  return { samples, note };
+}
+
+function wavHeader(view, fileSize) {
+  if (view.byteLength < 12 || !['RIFF', 'RF64', 'BW64'].includes(readFourCC(view, 0)) || readFourCC(view, 8) !== 'WAVE') {
     throw new Error('Invalid WAV: missing RIFF/WAVE header');
   }
-
-  let audioFormat = 0;
-  let channels = 0;
-  let sampleRate = 0;
-  let bitsPerSample = 0;
-  let blockAlign = 0;
-  let dataOffset = -1;
-  let dataSize = 0;
-
-  let off = 12;
-  while (off + 8 <= view.byteLength) {
+  let audioFormat, channels, sampleRate, bits, blockAlign, dataOffset, dataSize, size64;
+  for (let off = 12; off + 8 <= view.byteLength;) {
     const id = readFourCC(view, off);
     const size = view.getUint32(off + 4, true);
     const payload = off + 8;
-    if (id === 'fmt ' && payload + 16 <= view.byteLength) {
+    if (id === 'ds64' && size >= 28 && payload + 28 <= view.byteLength) {
+      size64 = Number(view.getBigUint64(payload + 8, true));
+    } else if (id === 'fmt ' && size >= 16 && payload + 16 <= view.byteLength) {
       audioFormat = view.getUint16(payload, true);
       channels = view.getUint16(payload + 2, true);
       sampleRate = view.getUint32(payload + 4, true);
       blockAlign = view.getUint16(payload + 12, true);
-      bitsPerSample = view.getUint16(payload + 14, true);
-      if (audioFormat === 0xfffe && size >= 40 && payload + 26 <= view.byteLength) {
+      bits = view.getUint16(payload + 14, true);
+      if (audioFormat === 0xfffe && size >= 40 && payload + 40 <= view.byteLength) {
         audioFormat = view.getUint16(payload + 24, true);
       }
     } else if (id === 'data') {
       dataOffset = payload;
-      dataSize = Math.min(size, view.byteLength - payload);
+      dataSize = Math.min(size === 0xffffffff && size64 ? size64 : size, fileSize - payload);
+      if (audioFormat) break;
     }
     off = payload + size + (size & 1);
   }
-
-  if (dataOffset < 0 || channels <= 0 || sampleRate <= 0 || bitsPerSample <= 0) {
+  if (!dataOffset || !channels || !(sampleRate >= 8000 && sampleRate <= 192000) || !bits) {
     throw new Error('Invalid WAV: missing fmt or data chunk');
   }
-  const bytesPerSample = bitsPerSample >>> 3;
-  if (bytesPerSample <= 0) throw new Error(`Unsupported WAV bit depth: ${bitsPerSample}`);
-  const frameBytes = blockAlign > 0 ? blockAlign : channels * bytesPerSample;
-  const nFrames = Math.floor(dataSize / frameBytes);
-  const samples = new Float32Array(nFrames);
-  const invCh = 1.0 / channels;
-
+  if (blockAlign < channels * bits / 8) throw new Error('Invalid WAV channel layout');
+  let sample;
   if (audioFormat === 1) {
-    if (bitsPerSample === 8) {
-      for (let i = 0; i < nFrames; i++) {
-        let sum = 0.0;
-        const base = dataOffset + i * frameBytes;
-        for (let c = 0; c < channels; c++) sum += (view.getUint8(base + c) - 128) / 128.0;
-        samples[i] = sum * invCh;
-      }
-    } else if (bitsPerSample === 16) {
-      for (let i = 0; i < nFrames; i++) {
-        let sum = 0.0;
-        const base = dataOffset + i * frameBytes;
-        for (let c = 0; c < channels; c++) sum += view.getInt16(base + c * 2, true) / 32768.0;
-        samples[i] = sum * invCh;
-      }
-    } else if (bitsPerSample === 24) {
-      for (let i = 0; i < nFrames; i++) {
-        let sum = 0.0;
-        const base = dataOffset + i * frameBytes;
-        for (let c = 0; c < channels; c++) {
-          const p = base + c * 3;
-          let v = view.getUint8(p) | (view.getUint8(p + 1) << 8) | (view.getUint8(p + 2) << 16);
-          if (v & 0x800000) v |= 0xff000000;
-          sum += v / 8388608.0;
-        }
-        samples[i] = sum * invCh;
-      }
-    } else if (bitsPerSample === 32) {
-      for (let i = 0; i < nFrames; i++) {
-        let sum = 0.0;
-        const base = dataOffset + i * frameBytes;
-        for (let c = 0; c < channels; c++) sum += view.getInt32(base + c * 4, true) / 2147483648.0;
-        samples[i] = sum * invCh;
-      }
-    } else {
-      throw new Error(`Unsupported PCM bit depth: ${bitsPerSample}`);
-    }
+    if (bits === 8) sample = (v, p) => (v.getUint8(p) - 128) / 128;
+    if (bits === 16) sample = (v, p) => v.getInt16(p, true) / 32768;
+    if (bits === 24) sample = (v, p) => ((v.getInt8(p + 2) << 16) | v.getUint16(p, true)) / 8388608;
+    if (bits === 32) sample = (v, p) => v.getInt32(p, true) / 2147483648;
   } else if (audioFormat === 3) {
-    if (bitsPerSample === 32) {
-      for (let i = 0; i < nFrames; i++) {
-        let sum = 0.0;
-        const base = dataOffset + i * frameBytes;
-        for (let c = 0; c < channels; c++) sum += view.getFloat32(base + c * 4, true);
-        samples[i] = sum * invCh;
-      }
-    } else if (bitsPerSample === 64) {
-      for (let i = 0; i < nFrames; i++) {
-        let sum = 0.0;
-        const base = dataOffset + i * frameBytes;
-        for (let c = 0; c < channels; c++) sum += view.getFloat64(base + c * 8, true);
-        samples[i] = sum * invCh;
-      }
-    } else {
-      throw new Error(`Unsupported IEEE float bit depth: ${bitsPerSample}`);
-    }
-  } else {
-    throw new Error(`Unsupported WAV format tag: ${audioFormat}`);
+    if (bits === 32) sample = (v, p) => v.getFloat32(p, true);
+    if (bits === 64) sample = (v, p) => v.getFloat64(p, true);
   }
+  if (!sample) throw new Error(`Unsupported WAV format: ${audioFormat}, ${bits} bit`);
+  const frames = Math.floor(dataSize / blockAlign);
+  const reader = (data, base) => (i, c) => {
+    const value = sample(data, base + i * blockAlign + c * (bits / 8));
+    return Number.isFinite(value) ? value : 0;
+  };
+  return { sampleRate, channels, frames, dataOffset, blockAlign, reader };
+}
 
-  return { samples, sampleRate, channels };
+export function decodeWavFallback(arrayBuffer) {
+  const view = arrayBuffer instanceof ArrayBuffer ? new DataView(arrayBuffer)
+    : new DataView(arrayBuffer.buffer, arrayBuffer.byteOffset, arrayBuffer.byteLength);
+  const { sampleRate, channels, frames, dataOffset, reader } = wavHeader(view, view.byteLength);
+  return { sampleRate, channels, ...downmix(channels, frames, reader(view, dataOffset)) };
+}
+
+// Keep only mono samples and one short piece of the original PCM in memory.
+// Yield between reads so a long import can paint progress and respond to input.
+export async function readWavFile(file, onProgress) {
+  const header = await file.slice(0, 131072).arrayBuffer();
+  let info;
+  try { info = wavHeader(new DataView(header), file.size); }
+  catch { return null; } // Compressed audio or an unusually long header. Try the platform decoder.
+  const { sampleRate, channels, frames, dataOffset, blockAlign, reader } = info;
+  const mix = monoMix(channels, frames);
+  const blockFrames = Math.max(1, Math.floor(524288 / blockAlign));
+  async function read(invert) {
+    for (let i = 0; i < frames; i += blockFrames) {
+      const n = Math.min(frames - i, blockFrames);
+      const start = dataOffset + i * blockAlign;
+      const buffer = await file.slice(start, start + n * blockAlign).arrayBuffer();
+      mix.add(reader(new DataView(buffer), 0), i, n, invert);
+      onProgress?.((i + n) / frames, invert);
+    }
+  }
+  await read(false);
+  const { samples, note, inverted } = mix.finish();
+  if (inverted) await read(true);
+  return { samples, sampleRate, channels, note };
 }

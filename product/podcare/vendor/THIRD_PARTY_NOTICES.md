@@ -34,3 +34,56 @@ weights so Podcare runs 100% locally in the browser with no external CDN request
 - **Source package**: [`onnxruntime-web`](https://github.com/microsoft/onnxruntime) v1.31.1 (`dist/`), unchanged
   except for the removed source map link
 - License: **MIT License** — Copyright (c) Microsoft Corporation
+
+## 5. Studio noise removal (`dpdfnet8-48k.onnx`, `dpdfnet8-init.f32`)
+
+- [DPDFNet8 48 kHz HR](https://huggingface.co/Ceva-IP/DPDFNet/tree/dd6818d00f50c836fed43a6243ebe49116de5964/onnx)
+  by Ceva Inc., [Apache License 2.0](LICENSE-Apache-2.0.txt).
+- The unchanged `dpdfnet8_48khz_hr.onnx` has SHA-256
+  `7b3afbb260a08fe9af3d16e3bda992971be1e7e951d1dee7c2d235f5c43f5631`.
+  To reproduce `dpdfnet8-init.f32`, read the model's ONNX metadata entries
+  `erb_norm_init` and `spec_norm_init` in that order. Split each at commas,
+  convert the 577 numbers to little-endian 32-bit floats and concatenate
+  without a header. The SHA-256 of the result is
+  `a5e681599ecb11cba78f94a5be6f21bbda920f6e4bd2a06e1b5e38cf9f30c034`.
+
+## 6. Studio speech detection (`fireredvad.onnx`, `fireredvad-cmvn.ark`)
+
+- [FireRedVAD](https://github.com/FireRedTeam/FireRedVAD/tree/c30ec49e8cc69642b0ee65362eba11b9d11c6e54/pretrained_models/onnx_models)
+  by FireRedTeam, [Apache License 2.0](LICENSE-Apache-2.0.txt).
+- Unchanged non-streaming `fireredvad_vad.onnx` and `cmvn.ark`. SHA-256
+  `a226e68e695548754a9ab5480a55bbcb8522aa69111cb97e4f093ddce63ad5dc` and
+  `c87f6f13edf0f0ec7535ddfc9cc3387d9268cb234b70182d566c5e2edf3ca473`.
+
+## 7. MP3 verification (`mpg123-decoder.min.mjs`)
+
+- [mpg123-decoder 1.0.3](https://github.com/eshaz/wasm-audio-decoders/tree/8f2428c1cd96b54dab74836c8471ff75fe35cbee/src/mpg123-decoder)
+  by Ethan Halsall. The distribution's UMD registration was replaced with an ES module
+  export of MPEGDecoder. The embedded WASM is unchanged.
+- [libmpg123 source](https://github.com/madebr/mpg123/tree/08247b317163175e62035893af3ff9e71a5dfefd),
+  copyright (c) 1995–2020 by Michael Hipp and others, free software under the
+  [LGPL v2.1](LICENSE-mpg123.txt). This decoder module is loaded separately and can
+  be replaced independently. The [build scripts and pinned source tree](https://github.com/eshaz/wasm-audio-decoders/tree/8f2428c1cd96b54dab74836c8471ff75fe35cbee)
+  are available upstream.
+
+### MIT License for mpg123-decoder
+
+Copyright (c) 2021–2025 Ethan Halsall
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -5,7 +5,7 @@
   if (window.protocodusAnalytics) return;
 
   // Pages need only this stable script URL; sibling versions are managed here.
-  const version = '20261105.3';
+  const version = '20261227.1';
   const scriptUrl = document.currentScript?.src || new URL('/assets/js/analytics.js', location.href).href;
   const scriptStates = {};
   const eventCounts = {};
@@ -19,7 +19,7 @@
   const production = /^(?:www\.)?protocodus\.cz$/.test(location.hostname) && /^https?:$/.test(location.protocol);
   const eligible = production || config.debug === true;
   let enabled = eligible && window.protocodusAnalyticsEnabled !== false;
-  const events = new Set(('page_view view_item view_item_list select_item shop_click file_download contact_click social_click navigation_click outbound_click screenshot_open section_view scroll_depth engagement_time disclosure_toggle ui_action video_start video_progress video_pause video_complete video_seek video_error audio_start audio_progress audio_pause audio_complete audio_seek audio_error game_start game_end game_action level_start level_end podcare_start podcare_cleanup podcare_transcript podcare_download web_vital exception').split(' '));
+  const events = new Set(('page_view view_item view_item_list select_item shop_click file_download contact_click social_click navigation_click outbound_click screenshot_open section_view scroll_depth engagement_time disclosure_toggle ui_action video_start video_progress video_pause video_complete video_seek video_error audio_start audio_progress audio_pause audio_complete audio_seek audio_error game_start game_end game_action level_start level_end podcare_demo podcare_start podcare_import_error podcare_cleanup_start podcare_cleanup podcare_transcript podcare_transcript_export podcare_download podcare_export_error web_vital exception').split(' '));
   const fields = new Set(('page_location page_referrer page_title page_type page_path product_id game_name game_mode difficulty level checkpoint result score duration_seconds hints_used action theme cta_id cta_location link_url link_domain link_id section_id method file_name file_extension percent engagement_time_msec media_provider media_id media_duration current_time chapter_seconds watched_seconds error_code metric_name metric_value metric_rating error_type error_source fatal item_list_id items').split(' '));
   const products = new Set(['youknow', 'maremba', 'acustra', 'ceres', 'press78', 'aculele', 'respira', 'aculyre', 'lamer', 'acukoto', 'binaurel', 'remix', 'keyra', 'retra', 'electry', 'basstra', 'oregana', 'remit', 'fluxor', 'unrest', 'reboot', 'churech', 'trancera', 'reform', 'recut', 'reelism', 'samplibro', 'podcare', 'bloomer']);
   const games = new Set(['tyran', 'ashline', 'alpen', 'meteora', 'puzzles', 'bridger', 'fortress', 'rally']);
@@ -69,6 +69,31 @@
     }
     return clean;
   }
+  // The general site schema permits file names and URLs. The audio editor never needs either.
+  // Constrain it before BOTH the GTM push and direct GA4 delivery, including on failure paths.
+  function podcareParams(name, params) {
+    if (product !== 'podcare' || !['own_recording', 'sample'].includes(params?.action)) return null;
+    const data = { action: params.action };
+    if (name === 'podcare_demo') {
+      if (data.action !== 'sample' || !['before', 'after'].includes(params.method)) return null;
+      data.method = params.method;
+    }
+    if (['podcare_cleanup_start', 'podcare_cleanup', 'podcare_download', 'podcare_export_error'].includes(name)
+      && ['quick', 'guided'].includes(params.method)) data.method = params.method;
+    if (name === 'podcare_cleanup' || name === 'podcare_transcript') {
+      if (!['complete', 'cancelled', 'error'].includes(params.result)) return null;
+      data.result = params.result;
+      if (name === 'podcare_cleanup' && Number.isFinite(params.duration_seconds) && params.duration_seconds >= 0) {
+        data.duration_seconds = Math.round(params.duration_seconds);
+      }
+    }
+    if (name === 'podcare_download' || name === 'podcare_export_error' || name === 'podcare_transcript_export') {
+      const formats = name === 'podcare_transcript_export' ? ['txt', 'srt'] : ['mp3', 'wav', 'flac'];
+      if (!formats.includes(params.file_extension)) return null;
+      data.file_extension = params.file_extension;
+    }
+    return data;
+  }
   window.dataLayer = window.dataLayer || [];
   window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
   let loaded = false;
@@ -100,6 +125,13 @@
   function initialize() {
     if (loaded || !isEnabled()) return;
     loaded = true;
+    if (product === 'podcare') {
+      // This page uses analytics only. Never grant storage on behalf of the visitor.
+      window.gtag('consent', 'default', {
+        ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
+      });
+      window.gtag('set', 'ads_data_redaction', true);
+    }
     // Set safe URLs before either Google script can send an automatic event.
     window.gtag('set', {
       page_location: safeUrl(location.href, true),
@@ -120,8 +152,10 @@
   function track(name, params = {}) {
     try {
       if (!isEnabled() || !events.has(name)) return;
+      const eventParams = name.startsWith('podcare_') ? podcareParams(name, params) : cleanParams(params);
+      if (!eventParams) return;
       initialize();
-      const payload = Object.assign({}, context, cleanParams(params));
+      const payload = Object.assign({}, context, eventParams);
       // Nested replacement prevents a preceding product/media event leaking fields
       // into a later event when GTM's Version 1 data-layer variable is used.
       window.dataLayer.push({ event: 'protocodus.' + name, analytics: payload });

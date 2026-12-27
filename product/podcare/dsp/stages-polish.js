@@ -20,13 +20,15 @@ import {
   levelerRangeDb,
   crosstalkDepthDb,
   blockRms,
+  filteredEnergy,
+  kWeighting,
   percentile,
   smoothGain,
   gainToSamples,
   speechThreshold,
   mergeIntervals,
   hannWindow,
-  rfft,
+  transformComplex,
   butterworthSos,
   rbjPeaking,
   rbjShelf,
@@ -34,6 +36,7 @@ import {
   sosfiltfilt,
 } from './core.js';
 import { measureLoudness } from './master-codec.js';
+import { voicePeriodicity } from './denoise-mix.js';
 
 function fmtSigned(val, digits = 1) {
   const rounded = Object.is(val, -0) ? 0 : val;
@@ -53,6 +56,14 @@ function meanSquareEnergy(audio) {
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
+}
+
+// The mic may sit idle for most of the show. Estimate speech relative to
+// the loud blocks, and keep the gate below softer turns even in a take
+// where speech fills the entire recording.
+function foregroundThreshold(rms, capDb = -19) {
+  const loud = percentile(rms, 98);
+  return Math.max(1e-8, Math.min(speechThreshold(rms), loud * dbToLin(capDb)));
 }
 
 // ---------------------------------------------------------------------------
@@ -96,7 +107,7 @@ function tbBandMean(arr, lo, hi, last) {
   return count ? sum / count : null;
 }
 
-function tbTonalCorrection(measDb, fraction) {
+function tbTonalCorrection(measDb, fraction, background) {
   const anchor = tbBandMean(measDb, TB_ANCHOR_LO_HZ, TB_ANCHOR_HI_HZ, TB_GRID.length - 1);
   // A band above the source's bandwidth (a phone call, a low-rate codec) holds nothing to correct.
   let lastLive = -1;
@@ -109,7 +120,13 @@ function tbTonalCorrection(measDb, fraction) {
     if (mean === null) continue;
     const level = mean - anchor;
     const off = level < natLo ? natLo - level : level > natHi ? natHi - level : 0.0;
-    const g = clamp(off * fraction, -TB_MAX_CUT_DB, TB_MAX_BOOST_DB);
+    let g = clamp(off * fraction, -TB_MAX_CUT_DB, name === 'body' ? 1.5 : TB_MAX_BOOST_DB);
+    if (g > 0 && background) {
+      // Boost detail only if it rises with the voice. A thin phone recording
+      // can contain plenty of treble in the form of stationary hiss.
+      const gap = tbBandMean(background, lo, hi, lastLive);
+      if (gap !== null) g *= clamp((mean - gap - 4) / 8, 0, 1);
+    }
     specs.push({ name, kind, f0, q, gainDb: g });
   }
   return specs;
@@ -119,7 +136,7 @@ function tbTonalCorrection(measDb, fraction) {
 function speechLtas(audio, sr, ctx, minSpeechS) {
   const vadHop = Math.max(1, Math.trunc(0.02 * sr));
   const rms = blockRms(audio, vadHop);
-  const thresh = speechThreshold(rms);
+  const thresh = foregroundThreshold(rms);
   const speech = new Uint8Array(rms.length);
   let speechBlocks = 0;
   for (let i = 0; i < rms.length; i++) {
@@ -137,36 +154,47 @@ function speechLtas(audio, sr, ctx, minSpeechS) {
 
   const nFrames = Math.floor((audio.length - nperseg) / fftHop) + 1;
   const activeIndices = [];
+  const quietIndices = [];
+  const quiet = Math.min(thresh, percentile(rms, 15) * 1.4);
   for (let f = 0; f < nFrames; f++) {
     const center = f * fftHop + (nperseg >> 1);
     const centerBlock = Math.min(Math.floor(center / vadHop), speech.length - 1);
     if (speech[centerBlock]) activeIndices.push(f);
+    else if (rms[centerBlock] <= quiet && !speech[centerBlock - 2] && !speech[centerBlock + 2]) quietIndices.push(f);
   }
   if (activeIndices.length * fftHop < minSpeechSamples) return null;
 
   const win = hannWindow(nperseg);
   const nBins = (nperseg >> 1) + 1;
-  const powerSum = new Float64Array(nBins);
-  const frameBuf = new Float64Array(nperseg);
-
-  for (let k = 0; k < activeIndices.length; k++) {
-    if ((k & 63) === 0) {
-      ctx.checkAbort?.();
-      ctx.onProgress?.(k / activeIndices.length);
+  const re = new Float64Array(nperseg), im = new Float64Array(nperseg);
+  const cap = 2 * percentile(rms.filter(v => v >= thresh), 95);
+  function average(indices, maxFrames, report) {
+    const power = new Float64Array(nBins);
+    // Sample the whole episode uniformly. Winsorize unusually loud events
+    // so a few bumps or shouts cannot set the EQ for the whole recording.
+    const count = Math.min(maxFrames, indices.length);
+    for (let k = 0; k < count; k++) {
+      if ((k & 63) === 0) {
+        ctx.checkAbort?.();
+        if (report) ctx.onProgress?.(k / count);
+      }
+      const start = indices[Math.floor((k + 0.5) * indices.length / count)] * fftHop;
+      let sum = 0;
+      for (let i = 0; i < nperseg; i++) {
+        re[i] = audio[start + i] * win[i];
+        sum += re[i] * re[i];
+      }
+      const weight = Math.min(1, (cap * cap * nperseg * 0.375) / (sum + 1e-24)) / count;
+      im.fill(0);
+      transformComplex(re, im);
+      for (let b = 0; b < nBins; b++) power[b] += weight * (re[b] * re[b] + im[b] * im[b]);
     }
-    const start = activeIndices[k] * fftHop;
-    for (let i = 0; i < nperseg; i++) {
-      frameBuf[i] = audio[start + i] * win[i];
-    }
-    const { re, im } = rfft(frameBuf, nperseg);
-    for (let b = 0; b < nBins; b++) {
-      powerSum[b] += re[b] * re[b] + im[b] * im[b];
-    }
+    return power;
   }
-
-  const scale = 1.0 / Math.max(1, activeIndices.length);
-  for (let b = 0; b < nBins; b++) powerSum[b] *= scale;
-  return { power: powerSum, binHz: sr / nperseg };
+  const power = average(activeIndices, 8192, true);
+  const background = minSpeechS === TB_MIN_SPEECH_S && quietIndices.length >= 5
+    ? average(quietIndices, 512, false) : null;
+  return { power, background, binHz: sr / nperseg };
 }
 
 // Third-octave band levels: single bins would follow the pitch harmonics.
@@ -174,11 +202,14 @@ function tbBandLevels({ power, binHz }) {
   const sixth = Math.pow(2.0, 1.0 / 6.0);
   const measDb = new Float64Array(TB_GRID.length);
   for (let i = 0; i < TB_GRID.length; i++) {
-    const b0 = Math.ceil(TB_GRID[i] / sixth / binHz);
-    const b1 = Math.min(power.length, Math.ceil((TB_GRID[i] * sixth) / binHz));
+    const b0 = TB_GRID[i] / sixth / binHz;
+    const b1 = Math.min(power.length - 0.5, (TB_GRID[i] * sixth) / binHz);
     let sum = 0.0;
-    for (let b = b0; b < b1; b++) sum += power[b];
-    measDb[i] = 10.0 * Math.log10(sum / Math.max(1, b1 - b0) + 1e-20);
+    for (let b = Math.round(b0); b < b1 + 0.5; b++) {
+      const width = Math.min(b + 0.5, b1) - Math.max(b - 0.5, b0);
+      sum += power[b] * Math.max(0, width);
+    }
+    measDb[i] = 10.0 * Math.log10(sum / Math.max(1e-12, b1 - b0) + 1e-20);
   }
   return measDb;
 }
@@ -206,7 +237,8 @@ export function tonebalanceTrack(track, cfg, ctx = {}) {
     };
   }
 
-  const specs = tbTonalCorrection(tbBandLevels(ltas), frac);
+  const background = ltas.background && tbBandLevels({ power: ltas.background, binHz: ltas.binHz });
+  const specs = tbTonalCorrection(tbBandLevels(ltas), frac, background);
   const active = specs.filter(
     (s) => Math.abs(s.gainDb) >= TB_MIN_APPLY_DB && s.f0 < sr * 0.49
   );
@@ -221,11 +253,11 @@ export function tonebalanceTrack(track, cfg, ctx = {}) {
 
   const sos = active.map((s) =>
     s.kind === 'peak'
-      ? rbjPeaking(s.f0, s.q, s.gainDb, sr)
-      : rbjShelf(s.f0, s.gainDb, sr, s.kind === 'highshelf')
+      ? rbjPeaking(s.f0, s.q, s.gainDb * 0.5, sr)
+      : rbjShelf(s.f0, s.gainDb * 0.5, sr, s.kind === 'highshelf')
   );
   ctx.checkAbort?.();
-  const out = sosfilt(sos, track.audio);
+  const out = sosfiltfilt(sos, track.audio, Math.round(0.02 * sr));
   const summary = active
     .map((s) => `${s.name} ${fmtSigned(s.gainDb, 1)}dB`)
     .join(', ');
@@ -277,8 +309,8 @@ export function declickTrack(track, cfg, ctx = {}) {
   // hiss after it, so a burst that is louder than the sound around it has to
   // tower far higher than one that rides on a vowel.
   const sos = butterworthSos(4, DC_HP_HZ, 'highpass', sr);
-  const energy = blockRms(sosfilt(sos, audio), DC_BLOCK);
-  for (let k = 0; k < nBlocks; k++) energy[k] *= energy[k];
+  const energy = filteredEnergy(sos, audio, DC_BLOCK);
+  for (let k = 0; k < nBlocks; k++) energy[k] /= DC_BLOCK;
   const loud = new Float64Array(nBlocks + 1);
   const full = blockRms(audio, DC_BLOCK);
   for (let k = 0; k < nBlocks; k++) loud[k + 1] = loud[k] + full[k] * full[k];
@@ -394,18 +426,20 @@ export function deessTrack(track, cfg, ctx = {}) {
   // is loud against this voice's own level: the loud blocks of the track.
   const loudest = percentile(fullRms, 99.0);
   const voiced = fullRms.filter((v) => v > loudest * dbToLin(DEESS_VOICE_REL_DB));
-  const limit = (voiced.length ? percentile(voiced, 90.0) : 0.0) * dbToLin(deessThresholdDb(c));
-  const minGain = dbToLin(-maxDb);
-
-  const gains = new Float32Array(bandRms.length);
+  const voice = voiced.length ? percentile(voiced, 88) : 0;
+  // A persistent high-frequency bed is not a sequence of loud S sounds.
+  const limit = Math.max(voice * dbToLin(deessThresholdDb(c)), 2 * percentile(bandRms, 10));
+  const reduction = new Float32Array(bandRms.length);
+  const knee = 4;
   let nSib = 0;
   for (let i = 0; i < bandRms.length; i++) {
-    if (limit > 0.0 && bandRms[i] > limit) {
-      gains[i] = Math.max(minGain, limit / bandRms[i]);
-      nSib++;
-    } else {
-      gains[i] = 1.0;
-    }
+    if (limit <= 0 || bandRms[i] < 0.79 * limit) continue;
+    const over = linToDb(bandRms[i] / limit);
+    const soft = over > knee / 2 ? over : (over + knee / 2) ** 2 / (2 * knee);
+    const share = linToDb(bandRms[i] / Math.max(1e-10, fullRms[i]));
+    // Protect bright vowels with a much stronger body than sibilant band.
+    reduction[i] = -Math.min(maxDb, soft) * clamp((share + 15) / 8, 0, 1);
+    if (reduction[i] < -0.1) nSib++;
   }
 
   if (nSib === 0) {
@@ -417,12 +451,12 @@ export function deessTrack(track, cfg, ctx = {}) {
     };
   }
 
-  const smoothed = smoothGain(gains, 1.0, 11.0);
-  const env = gainToSamples(smoothed, DEESS_HOP, audio.length);
-  const out = new Float32Array(audio.length);
-  for (let i = 0; i < audio.length; i++) {
-    out[i] = audio[i] - band[i] * (1.0 - env[i]);
-  }
+  // Start the smooth dB ramp one block before the S. An isolated peak
+  // should not turn into a long dent in the following vowel.
+  for (let i = 0; i + 1 < reduction.length; i++) reduction[i] = Math.min(reduction[i], reduction[i + 1]);
+  const smoothed = smoothGain(reduction, 0.85, 8);
+  const out = gainToSamples(smoothed.map(dbToLin), DEESS_HOP, audio.length);
+  for (let i = 0; i < audio.length; i++) out[i] = audio[i] - band[i] * (1 - out[i]);
   const sibilanceS = (nSib * DEESS_HOP) / sr;
   ctx.onProgress?.(1);
   return {
@@ -508,10 +542,10 @@ export function resonanceTrack(track, cfg, ctx = {}) {
   }
 
   ctx.checkAbort?.();
-  const sos = peaks.map((p) => rbjPeaking(p.hz, p.q, -p.cutDb, c.sr));
+  const sos = peaks.map((p) => rbjPeaking(p.hz, p.q, -0.5 * p.cutDb, c.sr));
   const summary = peaks.map((p) => `${Math.round(p.hz)} Hz -${p.cutDb.toFixed(1)} dB`).join(', ');
   return {
-    audio: sosfilt(sos, track.audio),
+    audio: sosfiltfilt(sos, track.audio, Math.round(c.sr * 0.04)),
     log: `resonance: ${track.name} — ${summary}`,
     metrics: { notches: peaks.map((p) => ({ hz: p.hz, cutDb: p.cutDb })) },
   };
@@ -522,13 +556,16 @@ export function resonanceTrack(track, cfg, ctx = {}) {
 // ---------------------------------------------------------------------------
 
 const GATE_HOP = 256;
-const GATE_LOOKAHEAD_BLOCKS = 6;
 
 export function gateTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const audio = track.audio;
   const rms = blockRms(audio, GATE_HOP);
-  const thresh = speechThreshold(rms);
+  // Follow the room floor. After neural cleanup the residual may be tens of dB
+  // below a soft response. A speech detector's foreground threshold is too high.
+  const floor = percentile(rms, 10);
+  const threshold = Math.max(floor * 3, percentile(rms, 90) * dbToLin(-42), dbToLin(-70));
+  const thresh = Math.max(1e-8, Math.min(threshold, percentile(rms, 98) * dbToLin(-14)));
   const depth = dbToLin(-gateDepthDb(c));
 
   const gains = new Float32Array(rms.length);
@@ -551,20 +588,27 @@ export function gateTrack(track, cfg, ctx = {}) {
   }
 
   ctx.checkAbort?.();
+  // Check only ambiguous frames, at most once every 20 ms. An isolated soft vowel
+  // should still open the gate even when there is a much louder voice on this mic.
+  const hop = Math.max(1, Math.round(c.sr * 0.02 / GATE_HOP));
+  const frame = new Float32Array(240);
+  const checkAbove = Math.max(1e-5, floor * 1.25);
+  for (let i = hop; i < gains.length - hop; i += hop) {
+    if (gains[i] === 1 || rms[i] < checkAbove) continue;
+    if (voicePeriodicity(audio, i * GATE_HOP, frame, c.sr) > 0.25) gains.fill(1, i - hop + 1, i + hop + 1);
+  }
   // Open ahead of the word, so that a soft first consonant is not cut.
+  const lookahead = Math.ceil(c.sr * 0.05 / GATE_HOP);
   for (let i = 0; i < gains.length; i++) {
-    const end = Math.min(gains.length, i + 1 + GATE_LOOKAHEAD_BLOCKS);
+    const end = Math.min(gains.length, i + 1 + lookahead);
     for (let j = i + 1; j < end; j++) {
       if (gains[j] > gains[i]) gains[i] = gains[j];
     }
   }
   // Open fast (~10 ms release), close slow (~160 ms attack).
-  const smoothed = smoothGain(gains, 30.0, 2.0);
-  const env = gainToSamples(smoothed, GATE_HOP, audio.length);
-  const gated = new Float32Array(audio.length);
-  for (let i = 0; i < audio.length; i++) {
-    gated[i] = audio[i] * env[i];
-  }
+  const smoothed = smoothGain(gains, c.sr * 0.16 / GATE_HOP, c.sr * 0.01 / GATE_HOP);
+  const gated = gainToSamples(smoothed, GATE_HOP, audio.length);
+  for (let i = 0; i < audio.length; i++) gated[i] *= audio[i];
 
   ctx.onProgress?.(1);
   return {
@@ -625,6 +669,37 @@ function brRuns(mask) {
   return runs;
 }
 
+// A quiet word from a thin mic can have almost no fundamental or bass.
+// The remaining upper harmonics still repeat at the voice period.
+function containsVoicing(mid, sr) {
+  const step = Math.max(1, Math.round(sr / 8000));
+  const rate = sr / step;
+  const width = Math.round(0.042 * rate);
+  const reach = Math.floor(rate / 70);
+  const frame = new Float32Array(width);
+  let periodic = 0;
+  for (let start = 0; start + step * width <= mid.length; start += step * Math.floor(width / 2)) {
+    for (let i = 0; i < width; i++) {
+      let sum = 0;
+      for (let j = 0; j < step; j++) sum += mid[start + i * step + j];
+      frame[i] = sum;
+    }
+    let best = 0;
+    for (let lag = Math.floor(rate / 450); lag <= reach; lag++) {
+      let xy = 0, power = 0;
+      for (let i = reach; i < width; i++) {
+        const a = frame[i], b = frame[i - lag];
+        xy += a * b;
+        power += a * a + b * b;
+      }
+      best = Math.max(best, 2 * xy / (power + 1e-24));
+    }
+    periodic = best > 0.53 ? periodic + 1 : 0;
+    if (periodic >= 2) return true;
+  }
+  return false;
+}
+
 function brIsBreath(seg, sr, sosLo, sosMid, sosHi) {
   if (seg.length < Math.trunc(sr / 50) || seg.length < 2) return false;
   let crossSum = 0.0;
@@ -642,7 +717,7 @@ function brIsBreath(seg, sr, sosLo, sosMid, sosHi) {
   if (!(voicedRatio < BR_VOICED_MAX)) return false;
 
   const hi = sosfilt(sosHi, seg);
-  return meanSquareEnergy(hi) <= midMeanSq;
+  return meanSquareEnergy(hi) <= midMeanSq && !containsVoicing(mid, sr);
 }
 
 export function breathTrack(track, cfg, ctx = {}) {
@@ -748,11 +823,8 @@ export function breathTrack(track, cfg, ctx = {}) {
 
   // Duck in over ~40 ms, recover fast (~10 ms) so the next word onset is untouched.
   const smoothed = smoothGain(gains, 2.0, 0.5);
-  const env = gainToSamples(smoothed, hop, audio.length);
-  const out = new Float32Array(audio.length);
-  for (let i = 0; i < audio.length; i++) {
-    out[i] = audio[i] * env[i];
-  }
+  const out = gainToSamples(smoothed, hop, audio.length);
+  for (let i = 0; i < audio.length; i++) out[i] *= audio[i];
   ctx.onProgress?.(1);
   return {
     audio: out,
@@ -829,26 +901,74 @@ function xtSpectra(tracks, sr, from, to, visit) {
   const nBins = XT_NFFT / 2 + 1;
   const win = hannWindow(XT_NFFT);
   const frame = new Float64Array(XT_NFFT);
+  const im = new Float64Array(XT_NFFT);
   const power = tracks.map(() => new Float32Array(nBins));
   const tail = tracks.map(() => new Float32Array(nBins));
   for (let block = Math.max(0, from - XT_WARMUP_BLOCKS); block < to; block++) {
     const start = Math.round((block + 0.5) * XT_HOP - XT_NFFT / 2) * q;
     for (let t = 0; t < tracks.length; t++) {
-      const a = tracks[t].audio;
+      const { audio: a, gain = 1 } = tracks[t];
       for (let j = 0; j < XT_NFFT; j++) {
         const at = start + j * q;
         let sum = 0.0;
         if (at >= 0 && at + q <= a.length) for (let i = 0; i < q; i++) sum += a[at + i];
-        frame[j] = sum * win[j];
+        frame[j] = sum * gain * win[j];
       }
-      const { re, im } = rfft(frame, XT_NFFT);
+      im.fill(0);
+      transformComplex(frame, im);
       for (let k = 0; k < nBins; k++) {
-        power[t][k] = re[k] * re[k] + im[k] * im[k];
+        power[t][k] = frame[k] * frame[k] + im[k] * im[k];
         tail[t][k] = Math.max(power[t][k], tail[t][k] * XT_TAIL);
       }
     }
     if (block >= from) visit(block, power, tail);
   }
+}
+
+// A difference in level does not establish that the mics share any sound.
+// Check for a repeatable acoustic path across the candidate speech frames.
+// Correlate pre-emphasized signals at 8 kHz, testing both polarities and
+// +/- 50 ms, also covering unshifted video takes. Averaging signed correlations rejects unrelated voices, even
+// with similar pitch, while keeping an inverted or slightly delayed leak.
+function sharedPath(a, b, sr, times, candidates) {
+  const step = Math.max(1, Math.round(sr / 8000));
+  const radius = Math.round(0.05 * sr / step);
+  const width = Math.round(0.06 * sr / step);
+  const size = width + radius * 2;
+  const x = new Float32Array(size), y = new Float32Array(size);
+  const sum = new Float64Array(radius * 2 + 1);
+  const n = Math.min(48, candidates.length);
+  let valid = 0;
+  for (let k = 0; k < n; k++) {
+    const b0 = times[candidates[Math.floor((k + 0.5) * candidates.length / n)]];
+    const start = Math.round((b0 + 0.5) * sr / 100 - size * step / 2);
+    if (start < 0 || start + size * step > Math.min(a.length, b.length)) continue;
+    let prevA = 0, prevB = 0, aa = 0;
+    for (let j = 0; j < size; j++) {
+      let p = 0, q = 0;
+      for (let i = start + step * j; i < start + step * (j + 1); i++) {
+        p += a[i];
+        q += b[i];
+      }
+      x[j] = p - 0.92 * prevA;
+      y[j] = q - 0.92 * prevB;
+      prevA = p;
+      prevB = q;
+      if (j >= radius && j < radius + width) aa += x[j] * x[j];
+    }
+    if (aa < 1e-14) continue;
+    valid++;
+    for (let lag = 0; lag < sum.length; lag++) {
+      let ab = 0, bb = 0;
+      for (let i = 0; i < width; i++) {
+        const v = y[i + lag];
+        ab += x[i + radius] * v;
+        bb += v * v;
+      }
+      sum[lag] += ab / Math.sqrt(aa * bb + 1e-24);
+    }
+  }
+  return valid >= 8 && sum.some(v => Math.abs(v) / valid >= 0.16);
 }
 
 /**
@@ -860,9 +980,11 @@ function xtBleed(tracks, sr, nBlocks) {
   const nSamples = Math.min(XT_SAMPLES, Math.floor(nBlocks / XT_SAMPLE_BLOCKS));
   const powers = tracks.map(() => []);
   const tails = tracks.map(() => []);
+  const times = [];
   for (let s = 0; s < nSamples; s++) {
     const from = Math.floor((s * (nBlocks - XT_SAMPLE_BLOCKS)) / Math.max(1, nSamples - 1));
     xtSpectra(tracks, sr, from, from + XT_SAMPLE_BLOCKS, (block, power, tail) => {
+      times.push(block);
       for (let t = 0; t < tracks.length; t++) {
         powers[t].push(power[t].slice());
         tails[t].push(tail[t].slice());
@@ -885,6 +1007,7 @@ function xtBleed(tracks, sr, nBlocks) {
       }
     }
     if (blocks.length < XT_MIN_BLOCKS || percentile(diffs, XT_BLEED_PERCENTILE) < XT_MIN_BLEED_DB) return null;
+    if (!sharedPath(tracks[k].audio, tracks[t].audio, sr, times, blocks)) return null;
     const raw = new Float32Array(nBins);
     const ratios = new Float32Array(blocks.length);
     for (let b = 0; b < nBins; b++) {
@@ -962,14 +1085,39 @@ export function crosstalkGains(tracks, sr, depthDb) {
 const MIX_SPEAKER_LUFS = -17.0;
 const MIX_MAX_MATCH_DB = 12.0;
 
-/** A copy of the track at MIX_SPEAKER_LUFS, and the gain that took it there. */
+/** Keep the matching gain separate until the sum. No normalized stem copies. */
 function matchLevel(track, sr) {
   const lufs = measureLoudness(track.audio, sr, false).lufsDualMono;
   const matchDb = Number.isFinite(lufs) ? clamp(MIX_SPEAKER_LUFS - lufs, -MIX_MAX_MATCH_DB, MIX_MAX_MATCH_DB) : 0.0;
-  const gain = dbToLin(matchDb);
-  const audio = new Float32Array(track.audio.length);
-  for (let i = 0; i < audio.length; i++) audio[i] = track.audio[i] * gain;
-  return { name: track.name, audio, matchDb };
+  return { ...track, gain: dbToLin(matchDb), matchDb };
+}
+
+/** Sum with double precision and a fixed scratch buffer, shared by the dry
+ * reference, stage previews and the final automix. */
+export function sumTracksMono(tracks, hop = 0) {
+  const maxLen = tracks.reduce((n, t) => Math.max(n, t.audio.length), 0);
+  if (tracks.length === 1 && !tracks[0].gain && !hop) return tracks[0].audio.slice();
+  const out = new Float32Array(maxLen);
+  const acc = new Float64Array(Math.min(65536, maxLen));
+  for (let start = 0; start < maxLen; start += acc.length) {
+    acc.fill(0);
+    const n = Math.min(maxLen - start, acc.length);
+    for (const { audio, gain = 1, envelope } of tracks) {
+      const end = Math.min(n, audio.length - start);
+      if (!envelope) {
+        for (let i = 0; i < end; i++) acc[i] += audio[start + i] * gain;
+      } else {
+        for (let i = 0; i < end; i++) {
+          const pos = clamp((start + i) / hop - 0.5, 0, envelope.length - 1);
+          const k = Math.min(envelope.length - 2, Math.floor(pos));
+          const g = envelope[k] + (envelope[k + 1] - envelope[k]) * (pos - k);
+          acc[i] += audio[start + i] * gain * g;
+        }
+      }
+    }
+    out.set(acc.subarray(0, n), start);
+  }
+  return out;
 }
 
 export function mixdownSession(session, cfg, ctx = {}) {
@@ -979,8 +1127,9 @@ export function mixdownSession(session, cfg, ctx = {}) {
   }
 
   ctx.checkAbort?.();
-  const tracks = c.s > 0 ? session.tracks.map((t) => matchLevel(t, c.sr)) : session.tracks.map((t) => ({ ...t, matchDb: 0.0 }));
-  const levelLog = c.s > 0 ? `, level ${tracks.map((t) => `${t.name} ${fmtSigned(t.matchDb, 1)} dB`).join(', ')}` : '';
+  const match = c.s > 0 && session.tracks.length > 1;
+  const tracks = match ? session.tracks.map((t) => matchLevel(t, c.sr)) : session.tracks.map((t) => ({ ...t, matchDb: 0.0 }));
+  const levelLog = match ? `, level ${tracks.map((t) => `${t.name} ${fmtSigned(t.matchDb, 1)} dB`).join(', ')}` : '';
   const levelMatchDb = tracks.map((t) => t.matchDb);
   if (tracks.length === 1) {
     const t = tracks[0];
@@ -992,7 +1141,7 @@ export function mixdownSession(session, cfg, ctx = {}) {
       }
       ctx.onProgress?.(1);
       return {
-        tracks: [{ name: t.name, audio: new Float32Array(t.audio) }],
+        tracks: [{ name: t.name, audio: t.audio }],
         log: `mixdown: 1 track${levelLog}`,
         metrics: { inputTracks: 1, peakDbfs: linToDb(peak + 1e-12), scaledDb: 0, levelMatchDb },
       };
@@ -1006,47 +1155,28 @@ export function mixdownSession(session, cfg, ctx = {}) {
     };
   }
 
-  let maxLen = 0;
-  for (const t of tracks) {
-    if (t.audio.length > maxLen) maxLen = t.audio.length;
-  }
   const depthDb = crosstalkDepthDb(c);
   const crosstalk = crosstalkGains(tracks, c.sr, depthDb);
-  const mix = new Float64Array(maxLen);
   const closedShare = [];
-  tracks.forEach((t, ti) => {
-    const a = t.audio;
-    if (!crosstalk) {
-      for (let i = 0; i < a.length; i++) mix[i] += a[i];
-      return;
+  if (crosstalk) {
+    for (const [i, gains] of crosstalk.gains.entries()) {
+      const envelope = gains.map(dbToLin);
+      tracks[i].envelope = envelope;
+      closedShare.push(envelope.reduce((n, g) => n + (g < 0.9), 0) / envelope.length);
     }
-    const { hop } = crosstalk;
-    const lin = Float32Array.from(crosstalk.gains[ti], dbToLin);
-    closedShare.push(lin.reduce((n, g) => n + (g < 0.9), 0) / lin.length);
-    for (let i = 0; i < a.length; i++) {
-      // Blocks are centred half a hop in; in between, the gain moves in a straight line.
-      const pos = Math.min(lin.length - 1, Math.max(0, i / hop - 0.5));
-      const k = Math.min(lin.length - 2, Math.floor(pos));
-      mix[i] += a[i] * (lin[k] + (lin[k + 1] - lin[k]) * (pos - k));
-    }
-  });
+  }
+  const mix = sumTracksMono(tracks, crosstalk?.hop);
   const crosstalkLog = crosstalk
     ? `, idle microphones down by up to ${depthDb.toFixed(0)} dB (${tracks.map((t, i) => `${t.name} ${Math.round(100 * closedShare[i])}%`).join(', ')} of the time)`
     : '';
   const crosstalkMetrics = { depthDb: crosstalk ? depthDb : 0, closedShare };
 
   if (c.master) {
-    const out = new Float32Array(maxLen);
     let peak = 0.0;
-    for (let i = 0; i < maxLen; i++) {
-      const v = mix[i];
-      out[i] = v;
-      const a = Math.abs(v);
-      if (a > peak) peak = a;
-    }
+    for (let i = 0; i < mix.length; i++) peak = Math.max(peak, Math.abs(mix[i]));
     ctx.onProgress?.(1);
     return {
-      tracks: [{ name: 'mix', audio: out }],
+      tracks: [{ name: 'mix', audio: mix }],
       log: `mixdown: summed ${tracks.length} tracks to mono${levelLog}${crosstalkLog}`,
       metrics: { inputTracks: tracks.length, peakDbfs: linToDb(peak + 1e-12), scaledDb: 0, crosstalk: crosstalkMetrics, levelMatchDb },
     };
@@ -1056,8 +1186,8 @@ export function mixdownSession(session, cfg, ctx = {}) {
   ctx.onProgress?.(1);
   return {
     tracks: [{ name: 'mix', audio: res.audio }],
-    log: `mixdown: summed ${tracks.length} tracks${crosstalkLog} — ${res.log}`,
-    metrics: { inputTracks: tracks.length, peakDbfs: res.peakDbfs, scaledDb: res.scaledDb, crosstalk: crosstalkMetrics },
+    log: `mixdown: summed ${tracks.length} tracks${levelLog}${crosstalkLog} — ${res.log}`,
+    metrics: { inputTracks: tracks.length, peakDbfs: res.peakDbfs, scaledDb: res.scaledDb, crosstalk: crosstalkMetrics, levelMatchDb },
   };
 }
 
@@ -1073,8 +1203,8 @@ const TIGHTEN_KEEP_AFTER_S = 0.15;
 const TIGHTEN_KEEP_BEFORE_S = 0.1;
 // One period of 50 Hz hum: room to find where the background lines up across a cut.
 const TIGHTEN_MATCH_S = 0.02;
-const TIGHTEN_WORD_REL_DB = -30.0;
-const TIGHTEN_MIN_WORD_S = 0.05;
+const TIGHTEN_WORD_REL_DB = -32.0;
+const TIGHTEN_MIN_WORD_S = 0.04;
 
 function findPauseCuts(speech, blockS, totalS, { maxPauseS, targetPauseS, leadTrailS }) {
   let firstIdx = -1;
@@ -1087,13 +1217,14 @@ function findPauseCuts(speech, blockS, totalS, { maxPauseS, targetPauseS, leadTr
   }
   if (firstIdx === -1) return [];
 
-  const effTarget = Math.min(targetPauseS, maxPauseS);
+  // The overlap itself removes one extra fade length from the timeline.
+  const effTarget = Math.min(targetPauseS, maxPauseS) + TIGHTEN_XFADE_S;
   // The crossfade and the search for a matching spot use up audio on the far side of these.
   const after = Math.max(effTarget * 0.5, TIGHTEN_KEEP_AFTER_S + TIGHTEN_XFADE_S);
   const before = Math.max(effTarget * 0.5, TIGHTEN_KEEP_BEFORE_S + TIGHTEN_XFADE_S + TIGHTEN_MATCH_S);
   const cuts = [];
   const firstS = firstIdx * blockS;
-  const lastS = (lastIdx + 1) * blockS;
+  const lastS = Math.min(totalS, (lastIdx + 1) * blockS);
   const lead = Math.max(leadTrailS, TIGHTEN_KEEP_BEFORE_S);
   const trail = Math.max(leadTrailS, TIGHTEN_KEEP_AFTER_S);
 
@@ -1124,7 +1255,7 @@ function findPauseCuts(speech, blockS, totalS, { maxPauseS, targetPauseS, leadTr
 }
 
 /**
- * Where to pick the sound up again after a cut from `start` to `end`: within 20 ms before `end`,
+ * Where to pick the sound up again after a cut from `start` to `end`: within 10 ms of `end`,
  * the spot whose next `n` samples look most like the `n` before `start`. `match` is how alike
  * they are, 0 to 1: a background that hums would beat in a crossfade at any other spot.
  */
@@ -1133,7 +1264,10 @@ function tightenResume(audio, start, end, n, search) {
   for (let i = start - n; i < start; i++) before += audio[i] * audio[i];
   let best = end;
   let match = 0.0;
-  for (let at = end; at > end - search; at--) {
+  if (before <= 1e-18) return { resume: best, match };
+  // Test the requested duration first and break ties in favour of proximity.
+  for (let j = 0; j <= search; j++) {
+    const at = end + (j % 2 ? -(j + 1) / 2 : j / 2);
     let dot = 0.0;
     let energy = 1e-20;
     for (let i = 0; i < n; i++) {
@@ -1145,55 +1279,122 @@ function tightenResume(audio, start, end, n, search) {
     if (r > match) {
       match = r;
       best = at;
+      if (r >= 0.99999) break;
     }
   }
   return { resume: best, match };
 }
 
-export function tightenTrack(track, cfg, ctx = {}) {
-  const c = normalizeConfig(cfg);
+function proposeCuts(track, c) {
   const sr = c.sr;
   const audio = track.audio;
   const n = audio.length;
   const hop = Math.trunc(SIL_BLOCK_S * sr);
-  const rms = blockRms(audio, hop);
-  const thresh = speechThreshold(rms, {
-    floorPercentile: 5.0,
-    floorFactor: 3.0,
-    minDbfs: -60.0,
-    speechRelDb: -45.0,
+  const rms = blockRms(audio, hop, true);
+  // A quiet reply or a breath between two words needs much less energy than
+  // the loudest speaker. Compare the speech band as well, so bass rumble
+  // does not cover up a quiet word. A single tick is too brief to count.
+  if (!n || c.nocut || !c.s) return [];
+  const speechEnergy = filteredEnergy(butterworthSos(3, [280, Math.min(6800, sr * 0.46)], 'bandpass', sr), audio, hop, true);
+  const band = Float32Array.from(speechEnergy, (v, i) => Math.sqrt(v / Math.min(hop, n - i * hop)));
+  const limit = (levels, speechRelDb) => speechThreshold(levels, {
+    floorPercentile: 5.0, floorFactor: 2.4, minDbfs: -78, speechRelDb,
   });
-
-  // A lip smack or a knock left in a pause is no word: a sound counts only if it lasts and
-  // comes near the level of the voice.
+  // Two passes keep a change of room tone from connecting a desk bump to the
+  // next sentence. Find clear words, then test short, quieter islands locally.
+  const thresh = limit(rms, -36);
+  const bandThresh = limit(band, -36);
   const wordLevel = percentile(rms, 90.0) * dbToLin(TIGHTEN_WORD_REL_DB);
   const wordBlocks = Math.round(TIGHTEN_MIN_WORD_S / SIL_BLOCK_S);
   const speech = new Uint8Array(rms.length);
+  const active = (i) => rms[i] >= thresh || (rms[i] >= bandThresh && band[i] >= bandThresh);
   for (let i = 0; i < rms.length; ) {
-    if (rms[i] < thresh) {
+    if (!active(i)) {
       i++;
       continue;
     }
     let end = i;
     let peak = 0.0;
-    while (end < rms.length && rms[end] >= thresh) peak = Math.max(peak, rms[end++]);
-    if (end - i >= wordBlocks && peak >= wordLevel) speech.fill(1, i, end);
+    while (end < rms.length && active(end)) peak = Math.max(peak, rms[end++]);
+    if (end - i >= wordBlocks) {
+      // Desk knocks can ring long after a very brief, bass-only attack.
+      // Keep vowels and quiet answers, including low voices with harmonics.
+      let peakBand = 0, loudBlocks = 0;
+      for (let b = i; b < end; b++) {
+        peakBand = Math.max(peakBand, band[b]);
+        if (rms[b] > 0.5 * peak) loudBlocks++;
+      }
+      const impact = peakBand < 0.24 * peak && loudBlocks < 9 && end - i < 100;
+      if (!impact && (peak >= wordLevel || containsVoicing(audio.subarray(i * hop, end * hop), sr))) speech.fill(1, i, end);
+    }
     i = end;
   }
 
-  const maxPauseS = effMaxPause(c);
-  const targetPauseS = effTargetPause(c);
-  const pauses = findPauseCuts(speech, SIL_BLOCK_S, n / sr, {
-    maxPauseS,
-    targetPauseS,
+  const soft = limit(rms, -48);
+  const softBand = limit(band, -48);
+  const frame = new Float32Array(240);
+  for (let i = 0; i < rms.length; i += 3) {
+    if (speech[i] || (rms[i] < soft && band[i] < softBand)) continue;
+    // A resonating table or mains fundamental is periodic too. Look for
+    // harmonics in the speech band before protecting a low-level sound.
+    if (band[i] < 0.18 * rms[i] || voicePeriodicity(audio, i * hop, frame, sr) < 0.15) continue;
+    const from = Math.max(0, i - 4), to = Math.min(rms.length, i + 5);
+    if (containsVoicing(audio.subarray(from * hop, to * hop), sr)) speech.fill(1, from, to);
+  }
+
+  return findPauseCuts(speech, SIL_BLOCK_S, n / sr, {
+    maxPauseS: effMaxPause(c),
+    targetPauseS: effTargetPause(c),
     leadTrailS: c.leadTrailS,
   });
+}
+
+export function tightenTrack(track, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  return applyCuts(track.audio, c, proposeCuts(track, c), ctx);
+}
+
+/** When Studio is selected, check the exact spans about to disappear.
+ * The network can veto an edit but cannot create or extend one. */
+export async function tightenWithSpeechCheck(track, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  const pauses = proposeCuts(track, c);
+  if (!pauses.length || !c.denoise || c.denoiseEngine !== 'studio') return applyCuts(track.audio, c, pauses, ctx);
+  let scores;
+  try {
+    const { speechScores } = await import('./speech-guard.js');
+    scores = await speechScores(track.audio, c.sr, pauses, ctx);
+  } catch (error) {
+    if (error?.__podcareAbort) throw error;
+    ctx.onStatus?.('');
+    const result = applyCuts(track.audio, c, pauses, ctx);
+    result.metrics.speechCheckUnavailable = true;
+    return result;
+  }
+  const safe = pauses.filter(([start, end]) => {
+    let active = 0;
+    const hi = Math.min(scores.length, Math.ceil(100 * (end + TIGHTEN_XFADE_S)));
+    for (let b = Math.max(0, Math.floor(100 * (start - TIGHTEN_XFADE_S))); b < hi; b++) {
+      active = scores[b] >= 0.25 ? active + 1 : 0;
+      if (active >= 5) return false;
+    }
+    return true;
+  });
+  const result = applyCuts(track.audio, c, safe, ctx);
+  result.metrics.protectedPauses = pauses.length - safe.length;
+  result.log += ` · checked ${pauses.length} possible cuts for speech, kept ${pauses.length - safe.length}`;
+  return result;
+}
+
+function applyCuts(audio, c, pauses, ctx) {
+  const n = audio.length, sr = c.sr;
+  const maxPauseS = effMaxPause(c);
   if (pauses.length === 0) {
     ctx.onProgress?.(1);
     return {
       audio,
       log: `tighten: no pauses longer than ${maxPauseS.toFixed(2)} s to shorten`,
-      metrics: { cutS: 0, pauseCount: 0 },
+      metrics: { cutS: 0, pauseCount: 0, cuts: [] },
     };
   }
 
@@ -1222,7 +1423,8 @@ export function tightenTrack(track, cfg, ctx = {}) {
       // Equal power for noise, equal amplitude for a hum that lines up, and in between.
       out[pos - xf + i] = (a * out[pos - xf + i] + b * audio[resume + i]) / Math.sqrt(1.0 + 2.0 * match * a * b);
     }
-    cuts.push({ start: start / sr, end: resume / sr, shift: (resume - start + xf) / sr });
+    const middle = Math.floor(xf / 2);
+    cuts.push({ start: (start - middle) / sr, end: (resume + xf - middle) / sr, shift: (resume - start + xf) / sr });
     kept = resume + xf;
   }
   out.set(audio.subarray(kept), pos);
@@ -1266,7 +1468,8 @@ export function levelerTrack(track, cfg, ctx = {}) {
     };
   }
 
-  const rms = blockRms(audio, hop);
+  const energiesByHop = filteredEnergy(kWeighting(sr), audio, hop);
+  const rms = Float32Array.from(energiesByHop, e => Math.sqrt(e / hop));
   const n = rms.length;
   if (n < LVL_MIN_SPEECH_BLOCKS) {
     ctx.onProgress?.(1);
@@ -1277,7 +1480,7 @@ export function levelerTrack(track, cfg, ctx = {}) {
     };
   }
 
-  const thresh = speechThreshold(rms);
+  const thresh = foregroundThreshold(rms);
   const speech = new Uint8Array(n);
   let nSpeech = 0;
   for (let i = 0; i < n; i++) {
@@ -1316,6 +1519,7 @@ export function levelerTrack(track, cfg, ctx = {}) {
   // and not at all beyond 6 dB, which is someone else. So the level steps with the speaker
   // instead of sliding. A pause has no level of its own and takes what surrounds it.
   const reach = Math.trunc(LVL_WINDOW_S / LVL_BLOCK_S);
+  const distance = Float64Array.from({ length: reach + 1 }, (_, j) => 0.5 + 0.5 * Math.cos(Math.PI * j / reach));
   const around = new Float64Array(n).fill(NaN);
   const speechDb = [];
   for (let i = 0; i < n; i++) {
@@ -1325,7 +1529,7 @@ export function levelerTrack(track, cfg, ctx = {}) {
     for (let j = Math.max(0, i - reach); j <= end; j++) {
       if (Number.isNaN(nearDb[j])) continue;
       const apart = Number.isNaN(nearDb[i]) ? 0.0 : Math.abs(nearDb[j] - nearDb[i]);
-      const w = clamp(2.0 - apart / LVL_SAME_SPEAKER_DB, 0.0, 1.0);
+      const w = distance[Math.abs(j - i)] * clamp(2.0 - apart / LVL_SAME_SPEAKER_DB, 0.0, 1.0);
       sum += w * nearDb[j];
       weights += w;
     }
@@ -1361,7 +1565,7 @@ export function levelerTrack(track, cfg, ctx = {}) {
   let last = -1;
   for (let i = 0; i < n; i++) {
     if (Number.isNaN(around[i])) continue;
-    rawDb[i] = clamp(target - around[i], -maxDb, maxDb);
+    rawDb[i] = clamp((target - around[i]) * (0.25 + 0.75 * c.s), -maxDb, maxDb);
     for (let j = last + 1; j < i; j++) {
       rawDb[j] = last < 0 ? rawDb[i] : rawDb[last] + ((rawDb[i] - rawDb[last]) * (j - last)) / (i - last);
     }
@@ -1379,11 +1583,8 @@ export function levelerTrack(track, cfg, ctx = {}) {
     for (let j = lo; j <= hi; j++) sum += rawDb[j];
     gains[i] = dbToLin(sum / (hi - lo + 1));
   }
-  const env = gainToSamples(gains, hop, audio.length);
-  const out = new Float32Array(audio.length);
-  for (let i = 0; i < audio.length; i++) {
-    out[i] = audio[i] * env[i];
-  }
+  const out = gainToSamples(gains, hop, audio.length);
+  for (let i = 0; i < audio.length; i++) out[i] *= audio[i];
 
   let minG = Infinity;
   let maxG = -Infinity;

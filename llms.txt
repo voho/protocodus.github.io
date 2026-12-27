@@ -1,6 +1,6 @@
 # Protocodus
 
-> Protocodus s.r.o. is an independent software and audio engineering studio based in Prague, Czech Republic, founded by Vojtěch Hordějčuk on March 5, 2026. Protocodus develops samplibro (a sample library browser, in alpha), Reason Rack Extensions (physically modelled acoustic instruments, circuit-modelled synthesizers, and audio effects for the Reason Studios Rack), command-line audio tools, and ad-free browser games.
+> Protocodus s.r.o. is an independent software and audio engineering studio based in Prague, Czech Republic, founded by Vojtěch Hordějčuk on March 5, 2026. Protocodus develops samplibro (a sample library browser, in alpha), Reason Rack Extensions (physically modelled acoustic instruments, circuit-modelled synthesizers, and audio effects for the Reason Studios Rack), browser audio tools, and ad-free browser games.
 
 ## Studio & Entity Information
 
@@ -58,9 +58,9 @@
 - [Remix — Crossfader](https://protocodus.cz/product/remix/): 5U stereo crossfader Rack Extension (free; Shop release `2.0.1`, device `2.0.1f1`; first released 2026-12-16) with six zero-latency mixing algorithms (Gain, Filter, Stereo Arc, Stereo Focus, Duck, Glue), five symmetrical curves with Tension, Sigmoid and Skew, ±12 dB trims, A/B phase invert, live scope, four CV inputs and Gain A/B CV outputs. [Reason Shop](https://www.reasonstudios.com/shop/rack-extension/remix-crossfader/)
 - [Lamer Degrader — Creative Codec Effect](https://protocodus.cz/product/lamer/): Real-time MP3 and Ogg Vorbis codec degrader Rack Extension (Shop release `1.0.0`, 2026-10-21; latest build `1.0.1f5`, 2026-12-22) with 8–256 kbps targets, 1–4 cascaded passes, and dry/wet mix. [Reason Shop](https://www.reasonstudios.com/shop/rack-extension/lamer-degrader/)
 
-## Command-Line Tools
+## Browser Audio Tools
 
-- [Podcare — Free Podcast Cleanup](https://protocodus.cz/product/podcare/): Free browser tool that cleans up podcast recordings on the visitor's own computer, with no upload or account. It removes hum, noise and echo, repairs distortion and dropouts, lines up and balances separate microphones, shortens long pauses, sets the loudness (−16, −14 or −23 LUFS), and exports WAV, FLAC and MP3. Every step can be played on its own, and an English transcript can be written, searched and clicked to jump in the recording.
+- [Podcare — Free Podcast Cleanup](https://protocodus.cz/product/podcare/) cleans up podcast recordings in the browser, with no upload or account. It reduces hum, noise and echo, repairs clipping and dropouts, lines up and balances microphones, shortens long pauses and sets the loudness (−16, −14 or −23 LUFS). Use one-click cleanup or preview individual steps. An optional mode keeps audio in sync with video. Download checked WAV, FLAC or MP3 audio, an English transcript or SRT subtitles.
 
 ## Browser Games and Musical Instruments
 

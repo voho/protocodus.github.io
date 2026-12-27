@@ -2,11 +2,11 @@
 // waits for each answer, so memory stays small and stopping means sending no more.
 import * as ort from '../vendor/transcript/ort.wasm.bundle.min.mjs';
 import { rfft, resampleAudio } from './core.js';
+import { modelAsset } from './model-assets.js';
 
 // Printed by scripts/podcare-transcript-model.mjs.
 const MODEL = { parts: 5, packed: 99851137, size: 131652171 };
 const RUNTIME_SIZE = 14848852;
-const CACHE = 'podcare-models-v1';
 
 const SR = 16000;
 const HOP = 160;
@@ -22,27 +22,9 @@ const BLOCKS = 50; // per second, for telling sound from silence
 // Loading
 // ---------------------------------------------------------------------------
 /** Reads a file next to the runtime, from the browser's cache once it was loaded. */
-async function load(name, onBytes) {
-  const url = new URL(`../vendor/transcript/${name}`, import.meta.url).href;
-  const cache = await globalThis.caches?.open(CACHE).catch(() => null);
-  const hit = await cache?.match(url);
-  if (hit) {
-    const bytes = new Uint8Array(await hit.arrayBuffer());
-    onBytes(bytes.length);
-    return bytes;
-  }
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
-  const counted = res.body.pipeThrough(new TransformStream({
-    transform(chunk, controller) {
-      onBytes(chunk.length);
-      controller.enqueue(chunk);
-    },
-  }));
-  const bytes = new Uint8Array(await new Response(counted).arrayBuffer());
-  // With no room to keep it, the model still works and is loaded again next time.
-  await cache?.put(url, new Response(bytes)).catch(() => {});
-  return bytes;
+function load(name, onBytes) {
+  return modelAsset(new URL(`../vendor/transcript/${name}`, import.meta.url), onBytes,
+    name.endsWith('.wasm') ? RUNTIME_SIZE : undefined);
 }
 
 async function loadModel(onBytes) {
@@ -182,7 +164,21 @@ export function readWords(scores, tokens) {
     }
     last = best;
   }
-  return words.filter((word) => word.text);
+  // CTC occasionally emits punctuation as a word. Never create an empty
+  // caption or a clickable dot with a timestamp of its own.
+  const joined = [];
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (!word.text) continue;
+    if (/^[.,!?:;…]+$/u.test(word.text)) {
+      const previous = joined.at(-1);
+      const continuation = word.text === '.' && /^\p{Ll}/u.test(words[i + 1]?.text || '');
+      if (previous && !continuation && !/[.,!?:;…]$/u.test(previous.text)) previous.text += word.text;
+    } else {
+      joined.push(word);
+    }
+  }
+  return joined;
 }
 
 /** Which 20 ms blocks have a sound in them. */

@@ -56,12 +56,13 @@ import {
   resonanceTrack,
   gateTrack,
   breathTrack,
+  sumTracksMono,
   mixdownSession,
-  tightenTrack,
+  tightenWithSpeechCheck,
   levelerTrack,
 } from './stages-polish.js';
 
-import { masterTrack, verifyDelivery } from './master-codec.js';
+import { masterTrack, finalizeDelivery } from './master-codec.js';
 
 const HEADROOM_LIN = dbToLin(-1.0);
 
@@ -69,7 +70,7 @@ const HEADROOM_LIN = dbToLin(-1.0);
  * Simple-mode stage groupings matching the studio UI.
  */
 export const SIMPLE_GROUPS = Object.freeze({
-  restore: ['dropouts', 'repair', 'dethump', 'dehum'],
+  restore: ['dropouts', 'repair', 'dehum', 'dethump'],
   denoise: ['denoise', 'dereverb'],
   polish: ['declick', 'deess', 'tonebalance', 'resonance', 'gate', 'breath'],
   pace: ['align', 'tighten'],
@@ -80,8 +81,8 @@ export const SIMPLE_GROUPS = Object.freeze({
 const PRE_MIX_IDS = new Set([
   'dropouts',
   'repair',
-  'dethump',
   'dehum',
+  'dethump',
   'align',
   'denoise',
   'dereverb',
@@ -193,6 +194,47 @@ export const STAGE_CATALOG = [
     fn: repairTrack,
   },
   {
+    id: 'dehum',
+    name: 'Remove mains hum',
+    shortName: 'De-Hum',
+    category: 'Restore',
+    level: 'track',
+    simpleGroup: 'restore',
+    description: 'Tracks steady 50 or 60 Hz hum and its overtones. Removes the buzz before checking for thumps.',
+    timelineEdit: false,
+    reorderable: true,
+    defaultEnabled: true,
+    params: [
+      {
+        key: 'maxHarmonics',
+        label: 'Overtones',
+        unit: '',
+        min: 0,
+        max: 12,
+        step: 1,
+        type: 'range',
+        target: 'override',
+        autoFn: dehumMaxHarmonics,
+        hint: 'How many overtones of the hum may be cut.',
+      },
+      {
+        key: 'marginDb',
+        label: 'Detection margin',
+        unit: 'dB',
+        min: 6,
+        max: 20,
+        step: 0.5,
+        type: 'range',
+        target: 'override',
+        autoFn: dehumMarginDb,
+        hint: 'How far the hum has to stand out. Lower finds more.',
+      },
+    ],
+    isEnabled: (c) => c.s > 0 && c.dehum,
+    describe: (c) => `50 or 60 Hz and up to ${dehumMaxHarmonics(c)} overtones`,
+    fn: dehumTrack,
+  },
+  {
     id: 'dethump',
     name: 'Soften thumps',
     shortName: 'De-Thump',
@@ -232,47 +274,6 @@ export const STAGE_CATALOG = [
     isEnabled: (c) => c.s > 0 && c.dethump,
     describe: (c) => `Down by up to ${dethumpDepthDb(c).toFixed(0)} dB`,
     fn: dethumpTrack,
-  },
-  {
-    id: 'dehum',
-    name: 'Remove mains hum',
-    shortName: 'De-Hum',
-    category: 'Restore',
-    level: 'track',
-    simpleGroup: 'restore',
-    description: 'Finds the hum of mains power, 50 or 60 Hz, and cuts it out together with its overtones.',
-    timelineEdit: false,
-    reorderable: true,
-    defaultEnabled: true,
-    params: [
-      {
-        key: 'maxHarmonics',
-        label: 'Overtones',
-        unit: '',
-        min: 0,
-        max: 12,
-        step: 1,
-        type: 'range',
-        target: 'override',
-        autoFn: dehumMaxHarmonics,
-        hint: 'How many overtones of the hum may be cut.',
-      },
-      {
-        key: 'marginDb',
-        label: 'Detection margin',
-        unit: 'dB',
-        min: 6,
-        max: 20,
-        step: 0.5,
-        type: 'range',
-        target: 'override',
-        autoFn: dehumMarginDb,
-        hint: 'How far the hum has to stand out. Lower finds more.',
-      },
-    ],
-    isEnabled: (c) => c.s > 0 && c.dehum,
-    describe: (c) => `50 or 60 Hz and up to ${dehumMaxHarmonics(c)} overtones`,
-    fn: dehumTrack,
   },
   {
     id: 'align',
@@ -333,9 +334,10 @@ export const STAGE_CATALOG = [
         target: 'config',
         options: [
           { value: 'neural', label: 'Neural network (DeepFilterNet3)' },
+          { value: 'studio', label: 'Studio (DeepFilterNet3 + DPDFNet8)' },
           { value: 'spectral', label: 'Classic, quicker' },
         ],
-        hint: 'Both run on your computer. The neural network loads 22 MB the first time.',
+        hint: 'Neural loads 23 MB. Studio takes longer and can double-check noise and pauses for quiet words. Up to 55 MB on first use. Both run locally.',
       },
       {
         key: 'attenLimDb',
@@ -352,11 +354,11 @@ export const STAGE_CATALOG = [
     ],
     isEnabled: (c) => c.s > 0 && c.denoise,
     describe: (c) =>
-      c.denoiseEngine === 'neural'
-        ? `Neural network, down by up to ${dfAttenLimDb(c).toFixed(0)} dB`
+      c.denoiseEngine !== 'spectral'
+        ? `${c.denoiseEngine === 'studio' ? 'Studio' : 'Neural network'}, down by up to ${dfAttenLimDb(c).toFixed(0)} dB`
         : `Classic, down by up to ${Math.min(dfAttenLimDb(c), DENOISE_CLASSIC_MAX_DB).toFixed(0)} dB`,
     fn: (track, cfg, ctx) =>
-      cfg.denoiseEngine === 'neural'
+      cfg.denoiseEngine !== 'spectral'
         ? denoiseTrackNeural(track, cfg, ctx)
         : denoiseTrack(track, cfg, ctx),
   },
@@ -680,7 +682,7 @@ export const STAGE_CATALOG = [
     category: 'Pace',
     level: 'track',
     simpleGroup: 'pace',
-    description: 'Shortens long silences and trims the start and the end.',
+    description: 'Shortens long silences and trims the ends. Studio checks proposed cuts for speech before removing them.',
     timelineEdit: true,
     reorderable: true,
     defaultEnabled: true,
@@ -723,7 +725,7 @@ export const STAGE_CATALOG = [
     ],
     isEnabled: (c) => c.s > 0 && c.tighten && !c.nocut,
     describe: (c) => `Over ${effMaxPause(c).toFixed(1)} s, down to ${effTargetPause(c).toFixed(1)} s`,
-    fn: tightenTrack,
+    fn: tightenWithSpeechCheck,
   },
   {
     id: 'leveler',
@@ -878,11 +880,11 @@ export const STAGE_CATALOG = [
           { value: 48000, label: '48 kHz' },
           { value: 24000, label: '24 kHz' },
         ],
-        hint: 'Of the finished file.',
+        hint: '48 kHz keeps the processing rate and skips the final conversion.',
       },
     ],
     isEnabled: () => true,
-    describe: (c) => (c.master ? `${c.lufs.toFixed(0)} LUFS, peaks under ${c.truePeakDb.toFixed(1)} dBTP` : 'Loudness left as it is'),
+    describe: (c) => (c.master ? `${c.lufs.toFixed(0)} LUFS, peaks under ${c.truePeakDb.toFixed(1)} dBTP` : 'No final loudness target'),
     fn: masterTrack,
   },
 ];
@@ -914,29 +916,9 @@ function resolveExecutionOrder(stageOrder) {
   return [...pre, 'mixdown', ...post, 'master'].map((id) => STAGE_MAP.get(id));
 }
 
-function sumTracksMono(tracks) {
-  if (tracks.length === 0) return new Float32Array(0);
-  if (tracks.length === 1) {
-    const src = tracks[0].audio;
-    const out = new Float32Array(src.length);
-    out.set(src);
-    return out;
-  }
-  let maxLen = 0;
-  for (const t of tracks) {
-    if (t.audio.length > maxLen) maxLen = t.audio.length;
-  }
-  const acc = new Float64Array(maxLen);
-  for (const t of tracks) {
-    const a = t.audio;
-    for (let i = 0; i < a.length; i++) acc[i] += a[i];
-  }
-  const out = new Float32Array(maxLen);
-  for (let i = 0; i < maxLen; i++) out[i] = acc[i];
-  return out;
-}
 
-function safeHeadroom(audio) {
+
+function applyHeadroomAndGetPeak(audio) {
   let peak = 0;
   for (let i = 0; i < audio.length; i++) {
     const a = Math.abs(audio[i]);
@@ -946,7 +928,7 @@ function safeHeadroom(audio) {
     const scale = HEADROOM_LIN / peak;
     for (let i = 0; i < audio.length; i++) audio[i] *= scale;
   }
-  return audio;
+  return peak;
 }
 
 function toFloat32(arr) {
@@ -985,6 +967,7 @@ function stageKey(stage, cfg) {
  * @param {Float32Array|{audio: Float32Array, sr?: number}|null} [opts.outro]
  * @param {object} [opts.config]
  * @param {function} [opts.onProgress]
+ * @param {function} [opts.onDelivery] final conversion and metering after the last stage
  * @param {function} [opts.onPreview] called with { stageId, audio: Int16Array, sr } for the
  *   untouched mix ('original') and after every stage but mastering, whose sound is the result
  * @param {function} [opts.checkAbort]
@@ -998,6 +981,7 @@ export async function runPipeline({
   config = {},
   onProgress,
   onStageDone,
+  onDelivery,
   onPreview,
   beforeStage,
   cache,
@@ -1066,7 +1050,8 @@ export async function runPipeline({
   }
 
   // Capture dry mono reference before any processing
-  const rawMix48 = safeHeadroom(sumTracksMono(workingTracks));
+  const rawMix48 = sumTracksMono(workingTracks);
+  const inputPeak = applyHeadroomAndGetPeak(rawMix48);
   let inputLen = 0;
   for (const t of workingTracks) {
     if (t.audio.length > inputLen) inputLen = t.audio.length;
@@ -1075,11 +1060,6 @@ export async function runPipeline({
 
   // One scale for all previews, so that subtracting two of them leaves only what the stage
   // changed. Half scale leaves room for peaks that declipping rebuilds.
-  let inputPeak = 0;
-  if (onPreview) {
-    const sum = sumTracksMono(workingTracks);
-    for (let i = 0; i < sum.length; i++) inputPeak = Math.max(inputPeak, Math.abs(sum[i]));
-  }
   const previewScale = 0.5 / Math.max(0.5, inputPeak);
   const preview = (stageId) =>
     onPreview?.({ stageId, audio: previewMix(session.tracks, cfg.sr, previewScale), sr: cfg.sr });
@@ -1222,19 +1202,32 @@ export async function runPipeline({
   // Final single resample to delivery sample rate (cfg.outSr)
   const final48 = session.tracks[0].audio;
   const outputSr = cfg.outSr;
-  const outputAudio = outputSr === cfg.sr ? final48 : resampleAudio(final48, cfg.sr, outputSr);
-  const rawMixAudio = outputSr === cfg.sr ? rawMix48 : resampleAudio(rawMix48, cfg.sr, outputSr);
+  let rendered = final48, rawMixAudio = rawMix48;
+  if (outputSr !== cfg.sr) {
+    onDelivery?.(0, `Converting the finished audio to ${outputSr / 1000} kHz`);
+    rendered = resampleAudio(final48, cfg.sr, outputSr);
+    onDelivery?.(0.5, 'Preparing the original for comparison');
+    rawMixAudio = resampleAudio(rawMix48, cfg.sr, outputSr);
+  }
 
-  const qc = verifyDelivery(outputAudio, outputSr, cfg);
+  onDelivery?.(1, 'Checking final loudness and peaks');
+  const { audio: outputAudio, qc } = finalizeDelivery(rendered, outputSr, cfg);
   const outputDurationS = outputAudio.length / outputSr;
   const totalTimeMs = performance.now() - tStart;
   const metricsOf = (id) => stageLogs.find((entry) => entry.stageId === id)?.metrics;
   if (Object.values(metricsOf('denoise') || {}).some((m) => m.fallback)) {
     qc.warnings.push('The neural network could not run here, so the quicker Classic noise removal was used.');
   }
+  if (Object.values(metricsOf('denoise') || {}).some((m) => m.studioFallback)) {
+    qc.warnings.push('The second Studio model was unavailable. Neural noise removal still ran.');
+  }
+  if (Object.values(metricsOf('tighten') || {}).some((m) => m.speechCheckUnavailable)) {
+    qc.warnings.push('The extra Studio speech check was unavailable. Pauses used the regular timing detector.');
+  }
   // How the result's clock relates to the recording's: see player.js.
   const timeline = {
     cuts: Object.values(metricsOf('tighten') || {})[0]?.cuts || [],
+    leadS: metricsOf('align')?.leadS || 0,
     introS: metricsOf('master')?.introS || 0,
   };
 

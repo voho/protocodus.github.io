@@ -9,6 +9,83 @@ const VALID_CBR_BITRATES = new Set([8, 16, 24, 32, 40, 48, 64, 80, 96, 112, 128,
 const VALID_SAMPLE_RATES = new Set([8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]);
 const CHUNK_SAMPLES = 11520; // 10 MPEG-1 Layer III frames per call
 
+// LAME's audio and tag checksums use the reflected CRC-16/ARC polynomial.
+const CHECKSUM = Uint16Array.from({ length: 256 }, (_, k) => {
+  for (let bit = 0; bit < 8; bit++) k = (k >>> 1) ^ ((k & 1) ? 0xa001 : 0);
+  return k;
+});
+
+function checksum(data) {
+  let value = 0;
+  for (let i = 0; i < data.length; i++) value = (value >>> 8) ^ CHECKSUM[(value ^ data[i]) & 255];
+  return value;
+}
+
+/**
+ * The WASM streaming API can't seek back to write a LAME tag after flushing.
+ * Prefix the completed CBR stream with an Info frame. Timing-aware decoders
+ * remove the codec priming and tail instead of shifting the whole episode.
+ * See libmp3lame/VbrTag.c and libavformat/mp3enc.c.
+ */
+function packFrames(chunks, size, samples) {
+  const first = chunks[0];
+  if (!first || first.length < 4) throw new Error('Empty MP3 stream');
+  const mpeg = (first[1] >> 3) & 3;
+  const framesize = mpeg === 3 ? 1152 : 576;
+  const rates = [44100, 48000, 32000];
+  const rate = rates[first[2] >> 2 & 3] / (mpeg === 3 ? 1 : mpeg === 2 ? 2 : 4);
+  const kbps = (mpeg === 3
+    ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+    : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160])[first[2] >>> 4];
+  const frameBytes = Math.floor(framesize * kbps * 125 / rate);
+  const offset = 4 + (mpeg === 3 ? 17 : 9); // MPEG header and mono side information
+  // The app always supplies 160 or 320 kbps. Preserve raw streams for low
+  // bitrates whose first frame can't hold the full tag.
+  const prefix = frameBytes >= offset + 156 ? frameBytes : 0;
+  const result = new Uint8Array(size + prefix);
+  let pos = prefix;
+  for (const chunk of chunks) {
+    result.set(chunk, pos);
+    pos += chunk.length;
+  }
+  if (!prefix) return result;
+
+  let frames = 0;
+  for (let i = prefix; i < result.length;) {
+    if (result[i] !== 0xff || result[i + 1] !== first[1] || (result[i + 2] & 0xfc) !== (first[2] & 0xfc)) {
+      throw new Error('Unexpected MP3 frame header');
+    }
+    i += frameBytes + (result[i + 2] >> 1 & 1);
+    if (i > result.length) throw new Error('Truncated MP3 frame');
+    frames++;
+  }
+  const delay = 576; // LAME encoder latency only, the player handles its own delay
+  const padding = frames * framesize - samples - delay;
+  if (padding < 0 || padding > 4095) throw new Error('Unexpected MP3 padding');
+
+  result.set(first.subarray(0, 4));
+  result[2] &= ~2; // The Info frame has no extra padding byte.
+  const view = new DataView(result.buffer);
+  const ascii = new TextEncoder();
+  result.set(ascii.encode('Info'), offset);
+  view.setUint32(offset + 4, 15); // frames, bytes, seek table and quality
+  view.setUint32(offset + 8, frames);
+  view.setUint32(offset + 12, result.length);
+  for (let i = 1; i < 100; i++) result[offset + 16 + i] = Math.floor(256 * i / 100);
+  const tag = offset + 120;
+  result.set(ascii.encode('LAME3.100'), tag);
+  result[tag + 9] = 1; // revision 0, CBR
+  result[tag + 20] = Math.min(kbps, 255);
+  result[tag + 21] = delay >> 4;
+  result[tag + 22] = ((delay & 15) << 4) | (padding >> 8);
+  result[tag + 23] = padding & 255;
+  result[tag + 24] = rate <= 32000 ? 0 : rate === 44100 ? 64 : 128;
+  view.setUint32(tag + 28, result.length);
+  view.setUint16(tag + 32, checksum(result.subarray(prefix)));
+  view.setUint16(tag + 34, checksum(result.subarray(0, tag + 34)));
+  return result;
+}
+
 let cachedModulePromise = null;
 
 export async function loadMp3WasmModule() {
@@ -68,9 +145,10 @@ async function createMp3Instance() {
  * @param {Float32Array} audio
  * @param {number} sr
  * @param {number} bitrateKbps
+ * @param {number} gain linear input gain
  * @returns {Promise<Uint8Array>}
  */
-export async function encodeMp3Mono(audio, sr, bitrateKbps = 320) {
+export async function encodeMp3Mono(audio, sr, bitrateKbps = 320, gain = 1) {
   const bitrate = Math.round(Number(bitrateKbps));
   const sampleRate = Math.round(Number(sr));
 
@@ -99,7 +177,7 @@ export async function encodeMp3Mono(audio, sr, bitrateKbps = 320) {
     view.setUint32(paramPtr + 4, sampleRate, true);  // input sample rate
     view.setInt32(paramPtr + 8, bitrate, true);      // CBR bitrate (kbps)
     view.setFloat32(paramPtr + 12, -1.0, true);      // CBR mode (vbrQuality = -1)
-    view.setInt32(paramPtr + 16, 0, true);           // output sample rate = input sample rate
+    view.setInt32(paramPtr + 16, sampleRate, true);  // lock the rate used for the sample count
     ref = wasm.enc_init(paramPtr);
   } finally {
     wasm.free(paramPtr);
@@ -121,7 +199,8 @@ export async function encodeMp3Mono(audio, sr, bitrateKbps = 320) {
       }
       const ch0Ptr = new Int32Array(wasm.memory.buffer, pcmPtrsAddr, 1)[0];
       const pcmBuf = new Float32Array(wasm.memory.buffer, ch0Ptr, len);
-      pcmBuf.set(samples.subarray(offset, offset + len));
+      if (gain === 1) pcmBuf.set(samples.subarray(offset, offset + len));
+      else for (let i = 0; i < len; i++) pcmBuf[i] = gain * samples[offset + i];
 
       const outLen = wasm.enc_encode(ref, len);
       if (outLen < 0) {
@@ -149,11 +228,5 @@ export async function encodeMp3Mono(audio, sr, bitrateKbps = 320) {
     wasm.enc_free(ref);
   }
 
-  const result = new Uint8Array(totalBytes);
-  let pos = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, pos);
-    pos += chunk.length;
-  }
-  return result;
+  return packFrames(chunks, totalBytes, samples.length);
 }

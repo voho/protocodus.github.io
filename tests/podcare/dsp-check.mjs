@@ -9,6 +9,10 @@ import * as restore from '../../product/podcare/dsp/stages-restore.js';
 import * as polish from '../../product/podcare/dsp/stages-polish.js';
 import * as masterCodec from '../../product/podcare/dsp/master-codec.js';
 import * as pipeline from '../../product/podcare/dsp/pipeline.js';
+import { StudioPlayer } from '../../product/podcare/player.js';
+import { fourier960 } from '../../product/podcare/dsp/dpdfnet.js';
+import { mixEstimates } from '../../product/podcare/dsp/denoise-mix.js';
+import { encodeFormat, loadMp3Decoder } from '../../product/podcare/dsp/delivery.js';
 
 const SR = 48000;
 const EPS = 1e-9;
@@ -436,7 +440,7 @@ function approx(actual, expected, tol, label = '') {
 
 check('core: DEFAULT_STAGE_ORDER and normalizeConfig', () => {
   const expected = [
-    'dropouts', 'repair', 'dethump', 'dehum', 'align', 'denoise', 'dereverb',
+    'dropouts', 'repair', 'dehum', 'dethump', 'align', 'denoise', 'dereverb',
     'declick', 'deess', 'tonebalance', 'resonance', 'gate', 'breath',
     'mixdown', 'tighten', 'leveler', 'master',
   ];
@@ -456,7 +460,8 @@ check('core: DEFAULT_STAGE_ORDER and normalizeConfig', () => {
   assert.deepEqual(old.stageOverrides, { gate: { depthDb: 9 } });
   const cd = core.normalizeConfig({});
   assert.equal(cd.sr, 48000);
-  assert.equal(cd.outSr, 44100);
+  assert.equal(cd.outSr, cd.sr, 'default delivery runs at the native processing rate');
+  assert.equal(core.normalizeConfig({ outSr: 44100 }).outSr, 44100);
   assert.equal(cd.strength, 0.8);
   assert.equal(cd.s, 0.8);
   assert.equal(cd.lufs, -16);
@@ -681,6 +686,50 @@ check('core: resampleAudio accuracy and anti-aliasing', () => {
   approx(back.length, 48000, 2, '44.1k->48k length');
 });
 
+check('core: preserve a reversed stereo mic, a blank channel, and independent voices', () => {
+  const left = sine(SR, 187, 0.3);
+  const other = sine(SR, 232, 0.3);
+  for (const right of [left.map(v => -v), new Float32Array(SR), other]) {
+    const result = core.downmix(2, SR, (i, c) => (c ? right : left)[i]);
+    if (right === other) {
+      assert.deepEqual(result.samples, left.map((v, i) => (v + right[i]) / 2));
+      assert.equal(result.note, '');
+    } else assert.deepEqual(result.samples, left);
+  }
+});
+
+await checkAsync('core: WAV import uses bounded reads and a single polarity decision across blocks', async () => {
+  const n = 412113;
+  const source = sine(n, 240, 0.4);
+  const stereo = Float32Array.from({ length: 2 * n }, (_, i) =>
+    (i % 2 && i > 42000 ? -1 : 1) * source[i >> 1]);
+  const bytes = makeWavBytes16(stereo, SR);
+  const view = new DataView(bytes);
+  view.setUint16(22, 2, true);
+  view.setUint32(28, SR * 4, true);
+  view.setUint16(32, 4, true);
+  const reference = core.decodeWavFallback(bytes);
+  const file = new Blob([bytes]);
+  const progress = [];
+  const streamed = await core.readWavFile({
+    size: file.size,
+    slice(a, b) {
+      assert.ok(b - a <= 524288);
+      return file.slice(a, b);
+    },
+  }, (part, inverted) => progress.push([part, inverted]));
+  assert.equal(streamed.note, 'Polarity corrected');
+  assert.deepEqual(streamed, reference);
+  assert.deepEqual(progress.at(-1), [1, true]);
+  assert.equal(await core.readWavFile(new Blob(['not a WAV'])), null);
+  for (const bits of [16, 24, 32]) {
+    const pcm = masterCodec.encodeWav(source, 44100, bits);
+    const decoded = await core.readWavFile(new Blob([pcm]));
+    assert.deepEqual(decoded, core.decodeWavFallback(pcm));
+    assert.equal(decoded.samples.length, n);
+  }
+});
+
 check('core: RBJ filters, decodeWavFallback', () => {
   const s1k = sine(8192, 1000, 0.5);
   const notch = [core.rbjNotch(1000, 30, SR)];
@@ -709,6 +758,14 @@ check('core: RBJ filters, decodeWavFallback', () => {
 // 2. stages-restore.js (8 stages)
 // ---------------------------------------------------------------------------
 
+check('core: overlapping chunks are bit-transparent, including the last partial chunk', () => {
+  const audio = voicedHarmonic(SR * 4 + 881, 165, 0.2);
+  for (const overlapS of [0, 1 / SR, 0.25, 1.01]) {
+    const result = core.processChunked(audio, SR, piece => piece, { chunkS: 1, overlapS });
+    assert.deepEqual(result, audio);
+  }
+});
+
 check('restore: dropouts fills 20 ms zero hole without altering clean audio', () => {
   const cfg = core.normalizeConfig({ strength: 0.8 });
   const clean = voicedHarmonic(SR * 2, 150, 0.25);
@@ -732,6 +789,37 @@ check('restore: dropouts fills 20 ms zero hole without altering clean audio', ()
   assert.ok(errRms < refRms * 0.25, `dropout fill error ${errRms.toFixed(4)} vs ref ${refRms.toFixed(4)}`);
   // Outside hole untouched
   assert.ok(Math.abs(filled.audio[1000] - clean[1000]) < 1e-6, 'dropouts altered audio far from hole');
+});
+
+check('restore: off-grid voiced holes keep phase while soft stop closures remain untouched', () => {
+  for (const pitch of [93.7, 152.3, 244.1]) {
+    const clean = voicedHarmonic(SR * 2, pitch, 0.1);
+    const start = SR + 17, end = start + Math.round(0.035 * SR);
+    const broken = clean.slice();
+    broken.fill(0, start, end);
+    const { audio, metrics } = restore.restoreDropoutsTrack({ name: 'vowel', audio: broken }, {});
+    assert.equal(metrics.gapsFilled, 1);
+    assert.deepEqual(audio.subarray(0, start), clean.subarray(0, start));
+    assert.deepEqual(audio.subarray(end), clean.subarray(end));
+    const residual = audio.map((v, i) => v - clean[i]);
+    const recovered = dbAmp(rms(clean, start, end), rms(residual, start, end));
+    assert.ok(recovered > 40, `pitch ${pitch} recovered ${recovered.toFixed(1)} dB`);
+    const rng = makeRng(1);
+    for (let i = start; i < end; i++) broken[i] = gauss(rng) * 0.0002;
+    assert.equal(restore.restoreDropoutsTrack({ name: 'closure', audio: broken }, {}).audio, broken);
+  }
+});
+
+check('restore: high-pass preserves phase, calibrated cutoff and smooth boundaries', () => {
+  for (const sr of [32000, 44100, 48000]) {
+    const source = sine(sr, 80, 0.25, sr);
+    const { audio } = restore.repairTrack({ name: 'bass', audio: source }, { sr, hpfHz: 80, declip: false });
+    const err = audio.map((v, i) => v - source[i] * Math.SQRT1_2);
+    assert.ok(rms(err, sr / 10, 9 * sr / 10) < 1e-5, 'cutoff magnitude or phase off');
+    const dc = new Float32Array(sr).fill(0.25);
+    const dcOut = restore.repairTrack({ name: 'offset', audio: dc }, { sr, hpfHz: 80, declip: false });
+    assert.ok(maxAbs(dcOut.audio) < 1e-6, 'DC must not cause a click at either edge');
+  }
 });
 
 check('restore: repair fixes clicks/clipping, bit-transparent on clean, HPF kills 30 Hz', () => {
@@ -901,6 +989,38 @@ check('restore: dehum reduces 50 Hz + harmonics >= 15 dB and leaves clean track 
   assert.equal(restore.dehumTrack({ name: 'knock', audio: knock }, cfg).metrics.f0, null, 'dehum took a knock for hum');
 });
 
+check('restore: mains tracking removes missing-fundamental and drifting buzz, preserves a single low voice', () => {
+  const n = SR * 9;
+  const rng = makeRng(1);
+  const x = voicedHarmonic(n, 120, 0.13);
+  assert.equal(restore.dehumTrack({ name: 'baritone', audio: x }, {}).audio, x);
+  const ref = new Float32Array(n);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    phase += (2 * Math.PI * (170 + 30 * Math.sin(2.5 * i / SR))) / SR;
+    ref[i] = 0.001 * gauss(rng) + 0.15 * Math.sin(phase) * (i % SR < SR / 2 ? 1 : 0);
+  }
+  for (const mode of ['missing', 'drift', 'switch']) {
+    const mix = ref.slice();
+    phase = 0;
+    for (let i = 0; i < n; i++) {
+      if (mode === 'switch' && (i < 2 * SR || i >= 6 * SR)) continue;
+      const hz = mode === 'drift' ? 50 + 0.065 * Math.sin(i / SR) : 59.72;
+      phase += 2 * Math.PI * hz / SR;
+      for (let k = mode === 'missing' ? 2 : 1; k <= 6; k++) mix[i] += 0.017 * Math.sin(phase * k) / Math.sqrt(k);
+    }
+    const result = restore.dehumTrack({ name: mode, audio: mix }, {});
+    assert.equal(result.metrics.missingFundamental, mode === 'missing');
+    const error = y => meanSq(y.map((v, i) => v - ref[i]));
+    const reduction = dbRatio(error(mix), error(result.audio));
+    assert.ok(reduction > 10, `${mode} hum reduction ${reduction.toFixed(1)} dB`);
+    if (mode === 'switch') {
+      assert.deepEqual(result.audio.subarray(0, SR), ref.subarray(0, SR));
+      assert.deepEqual(result.audio.subarray(-SR), ref.subarray(-SR));
+    }
+  }
+});
+
 check('restore: alignSession detects +1500 sample lag and inverted polarity', () => {
   const cfg = core.normalizeConfig({ strength: 0.8 });
   const rng = makeRng(99);
@@ -950,6 +1070,103 @@ check('restore: alignSession detects +1500 sample lag and inverted polarity', ()
   }
   const corr = bestDot / Math.sqrt(normRef * normAl + 1e-20);
   assert.ok(corr > 0.9, `align polarity/corr ${corr.toFixed(3)} (expected > 0.9)`);
+});
+
+check('restore: alignment keeps early words and handles a short guest take inside a long recording', () => {
+  const rng = makeRng(1729);
+  const ref = Float32Array.from({ length: 10 * SR }, () => 0.075 * gauss(rng));
+  const guest = new Float32Array(11 * SR);
+  guest.set(voicedHarmonic(SR, 146, 0.05));
+  guest.set(ref, SR);
+  const align = (a, b, cfg = {}) => restore.alignSession({ sr: SR, tracks: [{ name: 'host', audio: a }, { name: 'guest', audio: b }] }, cfg);
+  const early = align(ref, guest);
+  assert.equal(early.metrics.leadS, 1, early.log);
+  assert.deepEqual(early.tracks[0].audio.subarray(SR), ref);
+  assert.deepEqual(early.tracks[1].audio, guest);
+  const late = align(ref, ref.slice(7 * SR, 9 * SR));
+  assert.equal(late.metrics.offsets[0].lagSamples, -7 * SR, late.log);
+  assert.deepEqual(late.tracks[1].audio.subarray(7 * SR, 9 * SR), ref.subarray(7 * SR, 9 * SR));
+  assert.equal(align(ref, guest, { nocut: true }).tracks[0].audio, ref);
+});
+
+check('player: match perceived loudness, respecting headroom on both sides of the comparison', () => {
+  const player = new StudioPlayer({ onChange() {}, onTime() {} });
+  const original = sine(SR, 220, 0.035);
+  const after = sine(SR, 3200, 0.2);
+  original[Math.round(SR / 2)] = 0.8;
+  for (const [key, audio] of [['original', original], ['final', after]]) {
+    player.add(key, { audio, sr: SR, matchTo: 'final' });
+  }
+  const loudness = (key) => {
+    player.active = key;
+    const gain = player._gain();
+    return masterCodec.measureLoudness(player.sources.get(key).audio.map(v => v * gain), SR);
+  };
+  const a = loudness('original');
+  const b = loudness('final');
+  approx(a.lufsDualMono, b.lufsDualMono, 1e-4);
+  assert.ok(a.truePeakDb < 0 && b.truePeakDb < 0);
+  player.setMatchLoudness(false);
+  assert.equal(player._gain(), 1);
+});
+
+check('player: long playback schedules adjoining samples, stops pending buffers and loops at the real end', () => {
+  const player = new StudioPlayer({ onChange() {}, onTime() {} });
+  const scheduled = [];
+  player.ctx = {
+    currentTime: 5, state: 'running',
+    createBuffer(channels, length) {
+      const pcm = new Float32Array(length);
+      return { length, getChannelData() { return pcm; } };
+    },
+    createBufferSource() {
+      return { connect() {}, stop() { this.stopped = true; }, start(t) { this.at = t; scheduled.push(this); } };
+    },
+    createGain() {
+      return { connect() {}, gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} } };
+    },
+  };
+  const sr = 8000;
+  const audio = Float32Array.from({ length: 92 * sr + 117 }, (_, i) => (i % 1024) / 1024);
+  player.add('test', { audio, sr });
+  player.active = 'test';
+  player.playing = true;
+  player.position = 1.25;
+  player._start();
+  assert.equal(scheduled.length, 2);
+  let offset = sr * 1.25;
+  for (const node of scheduled) {
+    approx(node.at, 5 + offset / sr - 1.25, 1e-8);
+    assert.deepEqual(node.buffer.getChannelData(), audio.subarray(offset, offset + node.buffer.length));
+    offset += node.buffer.length;
+    node.onended();
+  }
+  assert.equal(offset, audio.length);
+  assert.ok(!player.playing);
+  player.loop = player.playing = true;
+  player.position = 92;
+  player._start();
+  assert.equal(scheduled.at(-2).buffer.length, 117);
+  approx(scheduled.at(-1).at, 5 + 117 / sr, 1e-8);
+  player.pause();
+  assert.ok(scheduled.slice(-2).every(n => n.stopped));
+});
+
+check('player: switching between versions accounts for early audio, a pause edit and an intro', () => {
+  const player = new StudioPlayer({ onChange() {}, onTime() {} });
+  player.setTimeMap({ leadS: 1, cuts: [{ start: 5, end: 8, shift: 3 }], introS: 6 });
+  for (const timeline of ['raw', 'aligned', 'cut', 'final']) {
+    player.add(timeline, { timeline, audio: new Float32Array(250), sr: 10, group: 'episode' });
+  }
+  player.active = 'raw';
+  player.position = 10;
+  assert.equal(player.timeOn('aligned'), 11);
+  assert.equal(player.timeOn('cut'), 8);
+  assert.equal(player.timeOn('final'), 14);
+  player.active = 'final';
+  player.position = 14;
+  assert.equal(player.timeOn('raw'), 10);
+  assert.equal(player.timeOn('aligned'), 11);
 });
 
 check('restore: alignSession corrects clock drift, and only when it can be measured', () => {
@@ -1347,6 +1564,17 @@ check('polish: gate expands quiet gap down and opens ahead of a word', () => {
   approx(onsetGain, dbAmp(spAfter, spBefore), 0.5, 'gate cut the start of a word');
 });
 
+check('polish: gate keeps a quiet reply and still reduces the noise on either side', () => {
+  const rng = makeRng(71);
+  const audio = Float32Array.from({ length: 5 * SR }, () => 0.00006 * gauss(rng));
+  audio.set(voicedHarmonic(SR, 110, 0.16), SR / 4);
+  audio.set(voicedHarmonic(SR / 2, 195, 0.00055), SR * 3);
+  const { audio: out } = polish.gateTrack({ name: 'soft guest', audio }, { sr: SR, strength: 0.9 });
+  const change = (a, b) => dbAmp(rms(out, Math.round(a * SR), Math.round(b * SR)), rms(audio, Math.round(a * SR), Math.round(b * SR)));
+  assert.ok(change(3.05, 3.45) > -0.5, 'the quiet response should stay open');
+  assert.ok(change(2, 2.6) < -5 && change(4.4, 4.9) < -5, 'the gate still works between voices');
+});
+
 check('polish: breath ducks isolated inhale without ducking voiced speech or sibilance', () => {
   const cfg = core.normalizeConfig({ strength: 1.0 });
   const rng = makeRng(33);
@@ -1386,6 +1614,20 @@ check('polish: breath ducks isolated inhale without ducking voiced speech or sib
   assert.ok(bDrop < -4.0, `breath ducking ${bDrop.toFixed(1)} dB (expected < -4 dB)`);
   assert.ok(Math.abs(spDrop) < 0.3, `breath touched voiced speech ${spDrop.toFixed(2)} dB`);
   assert.ok(Math.abs(sibDrop) < 0.5, `breath touched HF sibilance ${sibDrop.toFixed(2)} dB`);
+});
+
+check('polish: a quiet voiced reply without a fundamental is never an inhale', () => {
+  const x = new Float32Array(SR * 4);
+  x.set(voicedHarmonic(SR, 134, 0.19), SR / 4);
+  x.set(voicedHarmonic(SR, 178, 0.19), SR * 2.5);
+  const start = SR * 1.6;
+  for (let i = 0; i < 0.28 * SR; i++) {
+    const phase = 2 * Math.PI * 180 * i / SR;
+    x[start + i] = 0.023 * (Math.cos(6 * phase) + Math.cos(9 * phase) + Math.cos(13 * phase));
+  }
+  const result = polish.breathTrack({ name: 'soft reply', audio: x }, core.normalizeConfig({}));
+  assert.equal(result.metrics.duckedCount, 0);
+  assert.equal(result.audio, x);
 });
 
 check('polish: mixdown sums multi-track and enforces -1 dBFS when master=false', () => {
@@ -1467,6 +1709,17 @@ check('polish: mixdown turns a microphone down only while it overhears the other
   assert.equal(polish.crosstalkGains([tracks[0], { name: 'copy', audio: tracks[0].audio.map((v) => 0.5 * v) }], SR, 12), null);
 });
 
+check('polish: require a real leak path and leave raw single-mic levels intact', () => {
+  const a = sine(SR * 5, 151, 0.19);
+  const b = sine(SR * 5, 207, 0.016);
+  assert.equal(polish.crosstalkGains([{ name: 'host', audio: a }, { name: 'guest', audio: b }], SR, 12), null,
+    'quiet, independent speech was mistaken for microphone bleed');
+  const single = polish.mixdownSession({ sr: SR, tracks: [{ name: 'guest', audio: b }] }, { master: false });
+  assert.deepEqual(single.tracks[0].audio, b);
+  const raw = polish.sumTracksMono([{ audio: a }, { audio: b.subarray(0, 67011) }]);
+  assert.ok(raw.every((v, i) => v === Math.fround(a[i] + (i < 67011 ? b[i] : 0))));
+});
+
 check('polish: tighten shortens 3.0s pause and trims lead/tail', () => {
   const cfg = core.normalizeConfig({ strength: 0.8, leadTrailS: 0.5 });
   // 2.0s lead silence + 1.0s speech + 3.0s pause + 1.0s speech + 2.0s tail silence = 9.0s
@@ -1479,7 +1732,22 @@ check('polish: tighten shortens 3.0s pause and trims lead/tail', () => {
   assert.ok(allFinite(out.audio));
   // Expected: 0.5 lead + 1.0 sp + 0.56 target pause + 1.0 sp + 0.5 tail = ~3.56s
   const durS = out.audio.length / SR;
-  approx(durS, 3.56, 0.35, 'tightened duration');
+  approx(durS, 3.56, 0.011, 'tightened duration including both sides of the crossfade');
+  for (const cut of out.metrics.cuts) approx(cut.end - cut.start, cut.shift, 1 / SR, 'continuous time mapping');
+});
+
+check('polish: keep a brief soft answer between two long silences and a partial last block', () => {
+  const x = new Float32Array(SR * 9 + 95);
+  x.set(voicedHarmonic(SR, 136, 0.24), SR);
+  x.set(voicedHarmonic(SR, 206, 0.24), 7 * SR);
+  const reply = voicedHarmonic(Math.round(SR * 0.12), 255, 0.004);
+  const start = 4 * SR;
+  x.set(reply, start);
+  const { audio, metrics } = polish.tightenTrack({ name: 'answer', audio: x }, {});
+  const at = start - Math.round(SR * metrics.cuts.reduce((s, c) => s + (c.end <= 4 ? c.shift : 0), 0));
+  assert.deepEqual(audio.subarray(at, at + reply.length), reply);
+  assert.equal(metrics.cuts.length, 4);
+  assert.equal(audio.length + Math.round(SR * metrics.cutS), x.length);
 });
 
 check('polish: tighten reports its cuts exactly, keeps soft sounds whole and joins a humming background', () => {
@@ -1553,6 +1821,22 @@ check('polish: tighten does not take a lip smack or a knock in a pause for a wor
   approx(out.audio.length / SR, 4 + core.effTargetPause(cfg), 0.1, 'the pause is shortened as one');
 });
 
+check('polish: separate a desk bump from speech across a change of room tone', () => {
+  const rng = makeRng(87);
+  const x = new Float32Array(SR * 8);
+  x.set(voicedHarmonic(SR * 2, 144, 0.18));
+  x.set(voicedHarmonic(SR * 2, 182, 0.16), SR * 6);
+  for (let i = SR * 2; i < SR * 6; i++) {
+    x[i] = (i >= SR * 3.5 ? 0.0016 : 0.00015) * gauss(rng);
+    const t = i / SR - 4;
+    if (t >= 0) x[i] += 0.09 * Math.sin(2 * Math.PI * 95 * t) * Math.exp(-t * 26);
+  }
+  const cut = () => polish.tightenTrack({ name: 'desk', audio: x }, {}).metrics.cuts;
+  assert.ok(cut().some(c => c.start < 3 && c.end > 5.2), 'a resonating bump should not split the pause');
+  x.set(voicedHarmonic(Math.round(SR * 0.13), 197, 0.0026), Math.round(SR * 4.3));
+  assert.ok(cut().every(c => c.end < 4.3 || c.start > 4.43), 'a soft answer in that pause must survive');
+});
+
 check('polish: leveler narrows 10 dB loudness drift between two segments', () => {
   const cfg = core.normalizeConfig({ strength: 1.0 });
   const n = SR * 12;
@@ -1590,6 +1874,34 @@ check('polish: leveler steps with the speaker instead of sliding after the chang
   assert.ok(apart < 1.5, `speakers left ${apart.toFixed(1)} dB apart (were 8)`);
 });
 
+check('meter: continuous K weighting across batches and native delivery sample rates', () => {
+  const [shelf, hp] = core.kWeighting(48000);
+  approx(shelf[0], 1.53512485958697, 1e-10, 'BS.1770 shelf b0');
+  approx(hp[4], -1.99004745483398, 1e-10, 'BS.1770 RLB a1');
+  for (const sr of [24000, 44100, 48000, 96000]) {
+    const audio = sine(3 * sr + 19, 1000, 0.1, sr);
+    const m = masterCodec.measureLoudness(audio, sr, false);
+    assert.ok(m.finite);
+    approx(m.lufsDualMono, -20, 0.1, `calibrated dual mono at ${sr}`);
+    const expected = core.sosfilt(core.kWeighting(sr), audio);
+    const energy = core.filteredEnergy(core.kWeighting(sr), audio, 113, true);
+    approx(energy.reduce((a, v) => a + v, 0) / audio.length, meanSq(expected), 1e-12, 'continuous detector, partial last block');
+    const clean = core.sosfiltfilt([hp], audio, 256);
+    assert.equal(clean.byteLength, clean.buffer.byteLength, 'a zero-phase filter returns a transferable frame');
+  }
+});
+
+check('polish: match perceived levels across different voices without gaps', () => {
+  const x = new Float32Array(SR * 8);
+  x.set(sine(4 * SR, 130, 0.16));
+  x.set(sine(4 * SR, 3300, 0.16), SR * 4);
+  const difference = audio => Math.abs(masterCodec.measureLoudness(audio.subarray(SR, 3 * SR), SR, false).lufs
+    - masterCodec.measureLoudness(audio.subarray(5 * SR, 7 * SR), SR, false).lufs);
+  const result = polish.levelerTrack({ name: 'speakers', audio: x }, core.normalizeConfig({ strength: 1 }));
+  assert.ok(difference(x) > 3);
+  assert.ok(difference(result.audio) < 1, 'speech with equal RMS but different loudness was left unbalanced');
+});
+
 check('master: EBU R128 loudness meter and masterTrack target accuracy', () => {
   // Full-scale 1 kHz sine at 48 kHz: mono RMS = 1/sqrt(2) = -3.01 dBFS; K-weighting at 1 kHz ≈ +0.69 dB
   // So BS.1770 integrated mono is ≈ -3.01 LUFS (offset -0.691 + 0.69 ≈ 0)
@@ -1612,6 +1924,19 @@ check('master: EBU R128 loudness meter and masterTrack target accuracy', () => {
   assert.ok(qc, 'verifyDelivery must return QC');
   approx(qc.lufsDualMono, -16.0, 0.5, 'mastered dual-mono LUFS');
   assert.ok(qc.truePeakDb <= -1.5 + 0.05, `true peak ${qc.truePeakDb.toFixed(2)} dBTP exceeds -1.5`);
+});
+
+check('master: the true-peak ceiling holds between samples at high frequencies', () => {
+  for (const [sr, hz, phase] of [[48000, 18000, 1 / 8], [48000, 20000, 1 / 12], [44100, 16537.5, 1 / 8]]) {
+    const x = Float32Array.from({ length: sr / 4 }, (_, i) =>
+      Math.min(1, i / 256, (sr / 4 - 1 - i) / 256) * Math.cos(2 * Math.PI * hz * i / sr + phase * Math.PI));
+    const m = masterCodec.measureLoudness(x, sr);
+    approx(m.truePeakDb, 0, 0.035, 'known intersample maximum');
+    const y = masterCodec.applyTruePeakLimiter(x, sr, -3);
+    const oversampled = core.resampleAudio(y, sr, 8 * sr);
+    const pk = core.linToDb(maxAbs(oversampled));
+    assert.ok(pk <= -3 && pk > -3.2, `independent peak check at ${hz} Hz returned ${pk}`);
+  }
 });
 
 check('master: loudness stays on target behind the limiter, at any input level', () => {
@@ -1637,6 +1962,30 @@ check('master: loudness stays on target behind the limiter, at any input level',
   const diff = new Float32Array(n);
   for (let i = 0; i < n; i++) diff[i] = quiet[i] - loud[i];
   assert.ok(dbAmp(rms(diff), rms(loud)) < -40, `quiet input differs by ${dbAmp(rms(diff), rms(loud)).toFixed(1)} dB`);
+});
+
+check('master: protect speech at a bookend join and account for the actual overlap', () => {
+  const intro = sine(SR / 2, 440, 0.1);
+  const voice = sine(SR, 220, 0.17);
+  const run = (audio, music) => masterCodec.masterTrack({ name: 'voice', audio }, { master: false }, { intro: music });
+  const joined = run(voice, intro);
+  approx(joined.metrics.introS, 0.496, 1 / SR);
+  assert.equal(joined.audio.length, voice.length + Math.round(SR * joined.metrics.introS));
+  const leading = new Float32Array(SR * 1.25);
+  leading.set(voice, SR / 4);
+  approx(run(leading, intro).metrics.introS, 0.4, 1 / SR);
+  const tiny = run(voice, new Float32Array(1));
+  assert.equal(tiny.audio.length, voice.length + 1);
+  assert.equal(tiny.metrics.introS, 1 / SR);
+});
+
+check('master: a rate conversion overshoot is limited on the final sample grid', () => {
+  const x = sine(24000, 9000, 0.9, 24000);
+  const cfg = core.normalizeConfig({ truePeakDb: -3, tpLimiterMarginDb: 0.5 });
+  const result = masterCodec.finalizeDelivery(x, 24000, cfg);
+  assert.equal(result.audio.length, x.length);
+  assert.ok(result.qc.truePeakDb <= -3.5);
+  approx(result.qc.truePeakDb, masterCodec.measureLoudness(result.audio, 24000).truePeakDb, 1e-5);
 });
 
 check('master: the exciter adds air to a dull voice and leaves a bright one alone', () => {
@@ -1740,6 +2089,98 @@ await checkAsync('restore: denoiseTrackNeural (DeepFilterNet3 WASM) reduces nois
   assert.ok(diff < 1e-4 * ref, `quiet recording denoised differently: ${dbRatio(diff, ref).toFixed(1)} dB`);
 });
 
+check('studio: exact 960-point analysis, reused storage and inverse', () => {
+  const fft = fourier960();
+  const spec = new Float32Array(962);
+  const result = new Float32Array(960);
+  for (const bin of [0, 29, 73, 480]) {
+    const x = Float32Array.from(result, (_, i) => Math.cos(2 * Math.PI * bin * i / 960));
+    fft.forward(x, spec);
+    assert.ok(Math.abs(spec[bin * 2] - (bin === 0 || bin === 480 ? 960 : 480)) < 1e-4);
+    fft.inverse(spec, result);
+    assert.ok(result.every((v, i) => Math.abs(v - x[i]) < 1e-6));
+  }
+});
+
+await checkAsync('studio: skip the second pass on dry speech, preserve ambience and respect the override', async () => {
+  const dry = voicedHarmonic(SR + 317, 148, 0.18);
+  const almost = dry.map((v) => v * 0.99);
+  const report = await mixEstimates(dry, almost, 1, 38, true, {});
+  assert.ok(!report.secondPass && !report.studioFallback);
+  assert.deepEqual(almost, dry);
+  const muted = new Float32Array(dry.length);
+  await mixEstimates(dry, muted, 1, 38, true, {});
+  assert.ok(rms(muted) > 0.7 * rms(dry), 'a sustained vowel was mistaken for a stationary noise');
+  const rng = makeRng(830);
+  const ambience = dry.map(() => 0.025 * gauss(rng));
+  for (const limit of [0, 6, 20, 38]) {
+    const reduced = new Float32Array(ambience.length);
+    await mixEstimates(ambience, reduced, 1, limit, true, {});
+    assert.ok(Math.abs(dbAmp(rms(ambience), rms(reduced)) - Math.min(16, limit)) < 0.001);
+  }
+});
+
+await checkAsync('studio: both actual WASM models run locally, preserve length and report ordered progress', async () => {
+  const rng = makeRng(960);
+  const clean = voicedHarmonic(SR + 197, 149, 0.18);
+  const audio = clean.map((v) => v + 0.036 * gauss(rng));
+  const before = audio.slice();
+  const progress = [];
+  const stage = pipeline.STAGE_CATALOG.find((s) => s.id === 'denoise');
+  const res = await stage.fn({ name: 'studio', audio }, core.normalizeConfig({ denoiseEngine: 'studio' }),
+    { onProgress: (p) => progress.push(p) });
+  assert.equal(res.metrics.engine, 'studio', JSON.stringify(res.metrics));
+  assert.ok(res.metrics.secondPass, res.log);
+  assert.ok(res.metrics.studioWeight >= 0 && res.metrics.studioWeight <= 0.75);
+  assert.equal(res.audio.length, clean.length);
+  assert.deepEqual(audio, before);
+  assert.ok(allFinite(res.audio));
+  assert.ok(progress.every((v, i) => i === 0 || v >= progress[i - 1]) && progress.at(-1) === 1);
+  const corr = clean.reduce((sum, v, i) => sum + v * res.audio[i], 0) /
+    (clean.length * rms(clean) * rms(res.audio));
+  assert.ok(corr > 0.65, `Studio alignment or speech level lost (corr ${corr})`);
+});
+
+check('meter: chunking preserves peak interpolation and K weighting, including short tails', () => {
+  for (const sr of [24000, 44100, 48000]) {
+    for (const length of [121, Math.floor(0.35 * sr), 2 * sr + 1, 4 * sr + 681]) {
+      const x = voicedHarmonic(length, 205, 0.1);
+      if (length > 2 * sr) x.set([0, 0.8, 0.8, 0], 2 * sr - 3);
+      const expected = masterCodec.verifyDelivery(x, sr, {});
+      function* parts() {
+        for (let i = 0; i < x.length; i += 279) yield x.subarray(i, i + 279);
+      }
+      const m = masterCodec.verifyChunks(parts(), sr, {}, x.length);
+      for (const key of ['lufs', 'lufsDualMono', 'lra', 'truePeakDb', 'durationS']) approx(m[key], expected[key], 1e-7);
+    }
+  }
+});
+
+await checkAsync('delivery: gapless MP3 priming, exact length, decoded QC, peak feedback and immutable input', async () => {
+  const { MPEGDecoder } = await loadMp3Decoder();
+  for (const [sr, rate] of [[16000, 160], [24000, 160], [44100, 320], [48000, 160]]) {
+    const x = voicedHarmonic(sr * 2 + 117, 207, 0.2);
+    x[Math.floor(sr / 2)] = 0.96;
+    const before = x.slice();
+    const cfg = { truePeakDb: -4, master: true };
+    const { bytes, qc, effectiveSr } = await encodeFormat(x, sr, 'mp3_' + rate, cfg);
+    assert.deepEqual(x, before);
+    assert.ok(qc.verified && qc.adjustmentDb < 0 && qc.truePeakDb <= -4);
+    assert.equal(qc.durationS, x.length / sr);
+    const decoder = new MPEGDecoder();
+    await decoder.ready;
+    const decoded = decoder.decode(bytes);
+    decoder.free();
+    const wave = decoded.channelData[0];
+    assert.equal(wave.length, x.length);
+    assert.equal(effectiveSr, sr);
+    assert.equal(wave.indexOf(Math.max(...wave.subarray(sr / 2 - 30, sr / 2 + 30))), Math.floor(sr / 2));
+    const measured = masterCodec.verifyDelivery(wave, sr, cfg);
+    approx(qc.lufsDualMono, measured.lufsDualMono, 1e-7);
+    approx(qc.truePeakDb, measured.truePeakDb, 1e-7);
+  }
+});
+
 await checkAsync('codec: encodeMp3 320 kbps & 160 kbps CBR (44.1k, 48k, 24k promotion)', async () => {
   const x44 = sine(44100 * 2, 440, 0.4, 44100);
   const mp3_320 = await masterCodec.encodeMp3(x44, 44100, 320);
@@ -1776,11 +2217,15 @@ await checkAsync('pipeline: strength=0 identity contract, nocut, custom order, o
   const x = voicedHarmonic(n, 160, 0.25);
   // Insert a 20 ms zero hole that dropouts would fill if strength > 0
   x.fill(0, SR, SR + 960);
+  const nativeDelivery = [];
   const res0 = await pipeline.runPipeline({
     tracks: [{ name: 't1', audio: x, sr: SR }],
     config: { strength: 0, master: false, align: false },
+    onDelivery: (part) => nativeDelivery.push(part),
   });
-  assert.equal(res0.outputSr, 44100);
+  assert.equal(res0.outputSr, SR);
+  assert.deepEqual(nativeDelivery, [1]);
+  assert.deepEqual(res0.rawMixAudio, x, 'no rate conversion on a native recording');
   assert.equal(res0.rawMixAudio.length, res0.outputAudio.length);
   assert.ok(allFinite(res0.outputAudio));
   // Every enhancement stage skipped -> outputAudio matches rawMixAudio closely (after -1 dBFS cap if any)
@@ -1805,6 +2250,17 @@ await checkAsync('pipeline: strength=0 identity contract, nocut, custom order, o
     config: { strength: 0.8, nocut: true, outSr: SR, master: false, denoiseEngine: 'spectral' },
   });
   assert.equal(resNocut.outputAudio.length, paused.length, 'nocut=true must preserve sample length');
+
+  const convertedDelivery = [];
+  const cd = await pipeline.runPipeline({
+    tracks: [{ name: 't1', audio: x, sr: SR }],
+    config: { outSr: 44100, strength: 0, master: false, align: false },
+    onDelivery: (part) => convertedDelivery.push(part),
+  });
+  assert.deepEqual(convertedDelivery, [0, 0.5, 1]);
+  assert.equal(cd.outputSr, 44100);
+  assert.equal(cd.outputAudio.length, 4 * cd.outputSr);
+  assert.deepEqual(cd.rawMixAudio, core.resampleAudio(x, SR, 44100));
 
   // Custom stageOrder & stageOverrides
   const customOrder = [
@@ -1902,6 +2358,7 @@ await checkAsync('pipeline: end-to-end 10s 2-track runs cleanly (neural & spectr
   });
   const neuralMs = performance.now() - t1;
   assert.ok(allFinite(resNeural.outputAudio), 'E2E neural output finite');
+  assert.ok(Math.abs(resNeural.qc.lufsDualMono + 16) < 0.4, 'sustained voiced turns lost in neural cleanup');
   const dnLog = resNeural.stageLogs.find(l => l.stageId === 'denoise');
   assert.ok(dnLog && /DeepFilterNet3/.test(dnLog.log) && !/fallback/i.test(dnLog.log), `expected neural DFN3 log, got: ${dnLog?.log}`);
   console.log(`      E2E spectral: ${specMs.toFixed(0)} ms, QC ${resSpec.qc.lufsDualMono.toFixed(1)} LUFS / ${resSpec.qc.truePeakDb.toFixed(1)} dBTP`);

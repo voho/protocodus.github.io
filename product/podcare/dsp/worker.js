@@ -6,7 +6,8 @@
 
 import { normalizeConfig, resampleAudio } from './core.js';
 import { runPipeline, STAGE_CATALOG } from './pipeline.js';
-import { encodeWav, encodeFlac16, encodeMp3, effectiveMp3SampleRate, verifyDelivery } from './master-codec.js';
+import { encodeFormat, loadMp3Decoder } from './delivery.js';
+import { measureLoudness } from './master-codec.js';
 import { loadMp3WasmModule } from '../vendor/mp3-encoder.js';
 
 function collectTransferables(arrays) {
@@ -23,63 +24,7 @@ function collectTransferables(arrays) {
   return transfers;
 }
 
-async function encodeFormat(audio, sr, outFormat) {
-  const fmt = String(outFormat || 'wav16').trim().toLowerCase();
-  if (fmt === 'wav16' || fmt === 'wav' || fmt === 'wav_16') {
-    return {
-      bytes: encodeWav(audio, sr, 16),
-      mimeType: 'audio/wav',
-      ext: 'wav',
-      effectiveSr: sr,
-    };
-  }
-  if (fmt === 'wav24' || fmt === 'wav_24') {
-    return {
-      bytes: encodeWav(audio, sr, 24),
-      mimeType: 'audio/wav',
-      ext: 'wav',
-      effectiveSr: sr,
-    };
-  }
-  if (fmt === 'wav32' || fmt === 'wav_32' || fmt === 'wav32f') {
-    return {
-      bytes: encodeWav(audio, sr, 32),
-      mimeType: 'audio/wav',
-      ext: 'wav',
-      effectiveSr: sr,
-    };
-  }
-  if (fmt === 'flac16' || fmt === 'flac' || fmt === 'flac_16') {
-    return {
-      bytes: encodeFlac16(audio, sr),
-      mimeType: 'audio/flac',
-      ext: 'flac',
-      effectiveSr: sr,
-    };
-  }
-  if (fmt === 'mp3_320' || fmt === 'mp3-320' || fmt === 'mp3320' || fmt === 'mp3') {
-    const effectiveSr = effectiveMp3SampleRate(sr, 320);
-    return {
-      bytes: await encodeMp3(audio, sr, 320),
-      mimeType: 'audio/mpeg',
-      ext: 'mp3',
-      effectiveSr,
-    };
-  }
-  if (fmt === 'mp3_160' || fmt === 'mp3-160' || fmt === 'mp3160') {
-    const effectiveSr = effectiveMp3SampleRate(sr, 160);
-    return {
-      bytes: await encodeMp3(audio, sr, 160),
-      mimeType: 'audio/mpeg',
-      ext: 'mp3',
-      effectiveSr,
-    };
-  }
-  if (fmt === 'opus' || fmt === 'webm') {
-    throw new Error('Opus encoding requires WebCodecs on the main thread; export MP3, WAV or FLAC from the worker.');
-  }
-  throw new Error(`Unsupported export format: ${outFormat}`);
-}
+
 
 // Helpers clean the microphones side by side. Each is this same file in a worker of its own.
 const helpers = { all: null, free: [], waiting: [] };
@@ -94,7 +39,14 @@ function hireHelpers(tracks) {
   helpers.all ||= [];
   while (helpers.all.length < wanted) {
     helpers.all.push(new Promise((resolve) => {
-      const helper = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+      let helper;
+      try {
+        helper = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+      } catch {
+        // Some browsers expose Worker but disallow a second level of workers.
+        resolve(false);
+        return;
+      }
       helper.onmessage = () => {
         helpers.free.push(helper);
         resolve(true);
@@ -102,6 +54,7 @@ function hireHelpers(tracks) {
       // Offline, or in a browser without workers in workers: the stages run here instead.
       helper.onerror = (event) => {
         event.preventDefault();
+        helper.terminate();
         resolve(false);
       };
       helper.postMessage({ type: 'hello' });
@@ -212,7 +165,15 @@ self.addEventListener('message', async (event) => {
 
   if (type === 'process') {
     live.jobId = null;
+    let shown = 0;
+    const finishing = (overallProgress, statusText) => self.postMessage({
+      type: 'progress', jobId, stageId: 'master', overallProgress, statusText,
+    });
     try {
+      // Do not process a stale preview concurrently with the full episode or keep
+      // its per-stage audio alive while rendering a long recording.
+      await live.queue;
+      live.cache = [];
       const result = await runPipeline({
         tracks: msg.tracks,
         intro: msg.intro || null,
@@ -220,6 +181,9 @@ self.addEventListener('message', async (event) => {
         config: msg.config || {},
         runStage: await pickRunner(msg.tracks),
         onProgress: (evt) => {
+          // Delivery-rate conversion and the reference meter can take seconds.
+          // Leave space for them and keep the bar moving forward across fallbacks.
+          shown = Math.max(shown, evt.overallProgress * 0.94);
           self.postMessage({
             type: 'progress',
             jobId,
@@ -230,13 +194,14 @@ self.addEventListener('message', async (event) => {
             describe: evt.describe,
             statusText: evt.statusText || '',
             stageProgress: evt.stageProgress,
-            overallProgress: evt.overallProgress,
+            overallProgress: shown,
             elapsedMs: evt.elapsedMs,
           });
         },
         onPreview: ({ stageId, audio, sr }) => {
           self.postMessage({ type: 'preview', jobId, stageId, audio, sr }, [audio.buffer]);
         },
+        onDelivery: (part, text) => finishing(0.95 + 0.03 * part, text),
         onStageDone: (entry) => {
           self.postMessage({
             type: 'stageDone',
@@ -250,6 +215,7 @@ self.addEventListener('message', async (event) => {
         },
       });
 
+      finishing(0.99, 'Matching playback levels for comparison');
       const toTransfer = [
         result.outputAudio,
         result.rawMixAudio,
@@ -260,6 +226,8 @@ self.addEventListener('message', async (event) => {
           jobId,
           outputAudio: result.outputAudio,
           rawMixAudio: result.rawMixAudio,
+          // Don't scan an hour of speech on the UI thread when the listener switches versions.
+          originalMeter: measureLoudness(result.rawMixAudio, result.outputSr),
           outputSr: result.outputSr,
           qc: result.qc,
           stageLogs: result.stageLogs,
@@ -270,8 +238,9 @@ self.addEventListener('message', async (event) => {
         },
         collectTransferables(toTransfer)
       );
-      // Everything an export needs is now loaded, so the page keeps working offline.
+      // Warm both small modules for a later download, even if the user goes offline.
       loadMp3WasmModule().catch(() => {});
+      loadMp3Decoder().catch(() => {});
     } catch (err) {
       self.postMessage({
         type: 'error',
@@ -290,8 +259,7 @@ self.addEventListener('message', async (event) => {
       const targetSr = Number.isFinite(msg.outSr) && msg.outSr > 0 ? msg.outSr : srcSr;
       const workAudio = targetSr === srcSr ? srcAudio : resampleAudio(srcAudio, srcSr, targetSr);
 
-      const { bytes, mimeType, ext, effectiveSr } = await encodeFormat(workAudio, targetSr, msg.outFormat || cfg.outFormat);
-      const qc = verifyDelivery(workAudio, targetSr, cfg);
+      const { bytes, mimeType, ext, effectiveSr, qc } = await encodeFormat(workAudio, targetSr, msg.outFormat || cfg.outFormat, cfg);
 
       const transfers = collectTransferables([bytes]);
       self.postMessage(

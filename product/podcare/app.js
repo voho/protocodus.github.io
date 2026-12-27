@@ -1,6 +1,6 @@
 // Podcare: free podcast cleanup in the browser. This file is the interface; the audio work is
 // in dsp/, run by a web worker.
-import { DEFAULT_CONFIG, DEFAULT_STAGE_ORDER, normalizeConfig, decodeWavFallback } from './dsp/core.js';
+import { DEFAULT_CONFIG, DEFAULT_STAGE_ORDER, normalizeConfig, decodeWavFallback, readWavFile, downmix } from './dsp/core.js';
 import { STAGE_CATALOG, SIMPLE_GROUPS, PREVIEW_S } from './dsp/pipeline.js';
 import {
   FACTORY_PRESETS,
@@ -34,11 +34,11 @@ const FORMATS = [
 ];
 
 const GROUPS = [
-  { key: 'restore', title: 'Repair damage', desc: 'Distortion, clicks, dropouts, thumps, popped Ps and mains hum.' },
-  { key: 'denoise', title: 'Remove noise and echo', desc: 'Hiss, fans, traffic and the sound of the room.' },
-  { key: 'polish', title: 'Polish the voice', desc: 'Mouth clicks, harsh S, tone, breaths and what is left in the gaps.' },
-  { key: 'pace', title: 'Tidy the timing', desc: 'Lines up the microphones and shortens long pauses.' },
-  { key: 'master', title: 'Finish the loudness', desc: 'Evens out the voices and sets the loudness you pick below.' },
+  { key: 'restore', title: 'Repair damage', desc: 'Fix clicks, dropouts, clipping, thumps and hum.' },
+  { key: 'denoise', title: 'Reduce noise and echo', desc: 'Soften hiss, fans, traffic and room reflections.' },
+  { key: 'polish', title: 'Polish voices', desc: 'Tame mouth clicks, sharp S sounds and loud breaths.' },
+  { key: 'pace', title: 'Tidy up timing', desc: 'Align microphones and shorten long pauses.' },
+  { key: 'master', title: 'Balance loudness', desc: 'Even out voices and set the final volume.' },
 ];
 
 const LIVE_S = 5; // length of the live preview
@@ -106,6 +106,7 @@ const state = {
   config: clonePlainConfig(saved?.config || FACTORY_PRESETS[0].config),
   tracks: [], // { id, name, audio, sr, channels }
   tracksVersion: 0, // goes up whenever the recordings or bookends change
+  reading: false,
   intro: null,
   outro: null,
   stage: 'denoise', // whose settings are open under “Every step”
@@ -132,7 +133,10 @@ const player = new StudioPlayer({
   },
 });
 const strips = new Strips(player);
-const transcript = new Transcript(player, () => count('podcare_transcript'));
+const transcript = new Transcript(player, (result) => {
+  if (state.result) count('podcare_transcript', { action: state.result.action, result });
+});
+const heardDemo = new Set();
 player.matchLoudness = saved?.loudnessMatch ?? true;
 player.loop = saved?.loop ?? false;
 
@@ -168,6 +172,7 @@ function configChanged() {
 
 function recordingsChanged() {
   state.tracksVersion++;
+  if (!state.tracks.length && state.result) clearEpisode();
   if (state.tracks.length && player.active?.startsWith('demo-')) {
     // The opening disappears once there is something to work on.
     player.pause();
@@ -178,6 +183,8 @@ function recordingsChanged() {
   renderTracks();
   renderBookends();
   renderWizard();
+  renderTransport();
+  strips.sync();
 }
 
 let toastTimer;
@@ -193,23 +200,27 @@ function showToast(message, isError = false) {
 function showError(message) {
   $('error-text').textContent = message;
   $('error-banner').hidden = !message;
+  if (message) $('error-banner').scrollIntoView({ block: 'nearest' });
 }
 
 /**
  * Counts how the tool is used. `action` tells the sample from people's own recordings; nothing
  * about the sound, its length or its file name is sent.
  */
-function count(event, params = {}) {
-  const action = state.tracks.some((t) => t.sample) ? 'sample' : 'own_recording';
-  window.protocodusAnalytics?.track(event, { action, ...params });
+function recordingType() {
+  return state.tracks.some((t) => t.sample) ? 'sample' : 'own_recording';
+}
+
+function count(event, params) {
+  try { window.protocodusAnalytics?.track(event, params); }
+  catch { /* A blocked tag must never interrupt editing or saving. */ }
 }
 
 function triggerDownload(data, filename, type) {
   const url = URL.createObjectURL(new Blob([data], { type }));
-  const link = el('a', { href: url, download: filename });
-  document.body.append(link);
+  const link = el('a', { href: url, download: filename, 'data-analytics-ignore': true });
+  // Keep the private download name out of document-level click handlers.
   link.click();
-  link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
@@ -226,28 +237,45 @@ function baseName() {
 // ---------------------------------------------------------------------------
 async function decode(buffer, name) {
   let decoded;
-  try {
+  // Keep the original PCM sample grid, including on 24-bit / float WAVs.
+  // The worker does one high-quality rate conversion if needed.
+  if (buffer.byteLength >= 12 && new DataView(buffer).getUint32(8) === 0x57415645) {
+    try {
+      const { samples, sampleRate, channels, note } = decodeWavFallback(buffer);
+      decoded = { audio: samples, sr: sampleRate, channels, note };
+    } catch { /* Let the platform decode compressed WAV variants. */ }
+  }
+  if (!decoded) try {
     // An offline context decodes at the 48 kHz the cleanup works in. A live one would use the
     // sound card's rate, which drops to 16 kHz while a Bluetooth headset has its mic on.
     const ctx = new OfflineAudioContext(1, 1, 48000);
-    const audio = await ctx.decodeAudioData(buffer.slice(0));
-    const mono = new Float32Array(audio.length);
-    for (let c = 0; c < audio.numberOfChannels; c++) {
-      const data = audio.getChannelData(c);
-      for (let i = 0; i < mono.length; i++) mono[i] += data[i] / audio.numberOfChannels;
-    }
-    decoded = { audio: mono, sr: audio.sampleRate, channels: audio.numberOfChannels };
+    const audio = await ctx.decodeAudioData(buffer);
+    const channels = audio.numberOfChannels;
+    const source = Array.from({ length: channels }, (_, c) => audio.getChannelData(c));
+    const { samples, note } = downmix(channels, audio.length, (i, c) => source[c][i]);
+    decoded = { audio: samples, sr: audio.sampleRate, channels, note };
   } catch {
-    // Some WAV variants (24-bit extensible, 64-bit float) are not read by every browser.
-    try {
-      const wav = decodeWavFallback(buffer);
-      decoded = { audio: wav.samples, sr: wav.sampleRate, channels: wav.channels };
-    } catch {
-      throw new Error(`“${name}” could not be read. Try exporting it as WAV or MP3.`);
-    }
+    throw new Error(`“${name}” could not be read. Try exporting it as WAV or MP3.`);
   }
   if (!decoded.audio.length) throw new Error(`“${name}” has no sound in it.`);
   return { name, ...decoded };
+}
+
+async function decodeFile(file) {
+  if (file.size > 524288) {
+    const label = $('decode-status').textContent;
+    let last = 0;
+    const wav = await readWavFile(file, (progress, correcting) => {
+      if (performance.now() - last < 300) return;
+      last = performance.now();
+      $('decode-status').textContent = `${correcting ? 'Correcting stereo polarity' : label} · ${Math.round(progress * 100)}%`;
+    });
+    if (wav) {
+      if (!wav.samples.length) throw new Error(`“${file.name}” has no sound in it.`);
+      return { name: file.name, audio: wav.samples, sr: wav.sampleRate, channels: wav.channels, note: wav.note };
+    }
+  }
+  return decode(await file.arrayBuffer(), file.name);
 }
 
 function addTrack(track) {
@@ -255,28 +283,60 @@ function addTrack(track) {
 }
 
 function setReading(text) {
+  state.reading = Boolean(text);
   $('decode-status').textContent = text;
   $('decode-status').hidden = !text;
+  $('dropzone').setAttribute('aria-busy', String(state.reading));
+  for (const control of $('wizard-step-1').querySelectorAll('button:not(.strip-play), input, select')) {
+    if (state.reading) {
+      if (!control.disabled) control.dataset.reading = '';
+      control.disabled = true;
+    } else if (control.hasAttribute('data-reading')) {
+      control.disabled = false;
+      delete control.dataset.reading;
+    }
+  }
+  renderWizard();
 }
 
 async function addFiles(files) {
+  if (state.reading || !files.length) return;
   showError('');
   const problems = [];
-  const before = state.tracks.length;
+  const loaded = [];
   for (const [i, file] of files.entries()) {
     setReading(files.length > 1 ? `Reading ${i + 1} of ${files.length}: ${file.name}` : `Reading ${file.name}`);
     try {
-      addTrack(await decode(await file.arrayBuffer(), file.name));
+      loaded.push(await decodeFile(file));
     } catch (err) {
       problems.push(err.message);
     }
   }
   setReading('');
-  if (problems.length) showError(problems.join(' '));
-  if (state.tracks.length > before) {
+  if (loaded.length) {
+    // A real episode always replaces the sample. Wait for a successful decode first so that
+    // trying an unsupported format can't discard an existing session.
+    if (state.tracks.some(t => t.sample)) {
+      clearEpisode();
+      state.tracks = [];
+    }
+    const first = !state.tracks.length;
+    loaded.forEach(addTrack);
     recordingsChanged();
-    if (!before) count('podcare_start');
+    if (first) {
+      count('podcare_start', { action: 'own_recording' });
+      focusRecordings();
+    }
   }
+  if (problems.length) {
+    count('podcare_import_error', { action: 'own_recording' });
+    showError(problems.join(' '));
+  }
+}
+
+function focusRecordings() {
+  $('step1-heading').focus({ preventScroll: true });
+  window.scrollTo(0, 0);
 }
 
 async function fetchAudio(path, name) {
@@ -286,32 +346,36 @@ async function fetchAudio(path, name) {
 }
 
 async function loadSample() {
+  if (state.reading || state.tracks.length) return;
   showError('');
-  $('load-sample').disabled = true;
-  setReading('Loading the sample');
+  setReading('Opening the sample recording…');
   try {
     const sample = await Promise.all([
       fetchAudio('./sample/host-mic.flac', 'Host microphone'),
       fetchAudio('./sample/guest-mic.flac', 'Guest microphone'),
     ]);
-    state.tracks = [];
     sample.forEach((track) => addTrack({ ...track, sample: true }));
+    setReading('');
     recordingsChanged();
-    count('podcare_start');
+    count('podcare_start', { action: 'sample' });
+    focusRecordings();
   } catch (err) {
+    setReading('');
+    count('podcare_import_error', { action: 'sample' });
     showError(err.message);
   }
-  setReading('');
-  $('load-sample').disabled = false;
 }
 
 async function setBookend(kind, file) {
-  if (!file) return;
+  if (!file || state.reading) return;
   showError('');
+  setReading(`Opening ${file.name}…`);
   try {
-    state[kind] = await decode(await file.arrayBuffer(), file.name);
+    state[kind] = await decodeFile(file);
+    setReading('');
     recordingsChanged();
   } catch (err) {
+    setReading('');
     showError(err.message);
   }
 }
@@ -320,13 +384,16 @@ async function setBookend(kind, file) {
 // Step 1: recordings
 // ---------------------------------------------------------------------------
 function channelNote(track) {
-  return `${formatTime(track.audio.length / track.sr)}, ${track.channels === 1 ? 'mono' : 'mixed to mono'}`;
+  return `${formatTime(track.audio.length / track.sr)}, ${track.note || (track.channels === 1 ? 'mono' : 'mixed to mono')}`;
 }
 
 function moveTrack(index, delta) {
   const [track] = state.tracks.splice(index, 1);
   state.tracks.splice(index + delta, 0, track);
   recordingsChanged();
+  const actions = $('track-list').children[index + delta].querySelectorAll('.strip-actions button');
+  const moved = actions[delta > 0 ? 1 : 0];
+  (moved.disabled ? actions[delta > 0 ? 0 : 1] : moved).focus();
 }
 
 function renderTracks() {
@@ -336,8 +403,13 @@ function renderTracks() {
   for (const key of [...strips.strips.keys()]) if (key.startsWith('track-')) strips.unmount(key);
 
   if (!player.active && tracks.length) player.active = tracks[0].id;
+  const sample = tracks.some(t => t.sample);
   $('track-section').hidden = !tracks.length;
-  $('track-hint').hidden = tracks.length < 2;
+  $('load-sample').hidden = Boolean(tracks.length);
+  $('step1-heading').textContent = sample ? 'Sample recording' : tracks.length ? 'Your recordings' : 'Add your recordings';
+  $('track-count').textContent = `${tracks.length} ${tracks.length === 1 ? 'file' : 'files'} · ${formatTime(Math.max(...tracks.map(t => t.audio.length / t.sr), 0))}`;
+  $('browse-tracks').textContent = sample ? 'Use my own audio' : tracks.length ? 'Add more files' : 'Choose files';
+  $('drop-hint').textContent = sample ? 'Adding your own files will replace these sample tracks.' : tracks.length ? 'Add another microphone from this conversation.' : 'One mixed episode or a file for each microphone.';
   $('track-list').replaceChildren(...tracks.map(() => el('li')));
   const longest = () => Math.max(...state.tracks.map((t) => t.audio.length / t.sr));
 
@@ -357,6 +429,7 @@ function renderTracks() {
         button('Remove', () => {
           state.tracks.splice(i, 1);
           recordingsChanged();
+          ($('track-list').children[Math.min(i, state.tracks.length - 1)]?.querySelector('.strip-actions button:last-child') || $('browse-tracks')).focus();
         }, { 'aria-label': `Remove ${track.name}` }),
       ],
     });
@@ -394,14 +467,16 @@ function activePreset() {
   return getAllPresets().find((p) => p.id === state.presetId);
 }
 
-function isPresetEdited(preset) {
-  return settingsKey(preset.config) !== settingsKey(state.config);
+function presetConfig(preset) {
+  // A built-in sound leaves the chosen delivery rate and video timing alone.
+  const { outFormat, nocut, outSr } = state.config;
+  return { ...preset.config, outFormat, ...(preset.factory ? { nocut, outSr } : {}) };
 }
 
 function renderPresets() {
   const own = loadUserPresets();
   const active = activePreset();
-  const edited = active && isPresetEdited(active);
+  const edited = active && settingsKey(presetConfig(active)) !== settingsKey(state.config);
   const option = (p) => el('option', { value: p.id }, p.id === active?.id ? `${p.name}${edited ? ' (changed)' : ''}` : p.name);
 
   const select = $('preset-select');
@@ -417,14 +492,18 @@ function renderPresets() {
   $('preset-rename').hidden = !isOwn;
   $('preset-delete').hidden = !isOwn;
   $('preset-export').hidden = !own.length;
+  const quick = $('quick-preset');
+  quick.replaceChildren(...Array.from(select.children, o => o.cloneNode(true)));
+  quick.value = select.value;
+  $('quick-nocut').checked = state.config.nocut;
 }
 
 function usePreset(preset) {
-  const { outFormat } = state.config;
   state.presetId = preset.id;
-  state.config = clonePlainConfig({ ...preset.config, outFormat: preset.config.outFormat || outFormat });
+  state.config = clonePlainConfig(presetConfig(preset));
   configChanged();
   renderSettings();
+  renderBookends();
 }
 
 /** Runs a preset action and reports a failure, such as blocked storage, in place. */
@@ -444,6 +523,7 @@ function renderSettings() {
   $('strength').value = pct;
   $('strength').style.setProperty('--fill', `${pct}%`);
   $('strength-value').textContent = `${pct}%`;
+  $('strength').setAttribute('aria-valuetext', `${pct}%`);
   $('nocut').checked = config.nocut;
   $('export-format').value = config.outFormat;
 
@@ -461,12 +541,14 @@ function renderSimple() {
   const { config } = state;
   $('simple-groups').replaceChildren(...GROUPS.map((group) => {
     const keys = SIMPLE_GROUPS[group.key].map((id) => STAGE_KEY[id]);
-    const on = keys.filter((key) => config[key]).length;
+    const locked = group.key === 'pace' && config.nocut;
+    const on = locked ? 0 : keys.filter((key) => config[key]).length;
     const input = el('input', {
       type: 'checkbox',
       className: 'switch',
       id: `group-${group.key}`,
       checked: on > 0,
+      disabled: locked,
       onChange: (e) => {
         for (const key of keys) config[key] = e.target.checked;
         if (group.key === 'restore') config.hpfHz = e.target.checked ? config.hpfHz || DEFAULT_CONFIG.hpfHz : 0;
@@ -479,7 +561,7 @@ function renderSimple() {
       'span',
       {},
       el('strong', {}, group.title),
-      ` ${group.desc}`,
+      locked ? ' Off to keep your audio in sync with video.' : ` ${group.desc}`,
       on > 0 && on < keys.length ? el('small', {}, ` ${on} of ${keys.length} steps on.`) : null,
     ));
   }));
@@ -503,7 +585,7 @@ function splitOrder() {
   return { pre: order.slice(0, mix), post: order.slice(mix + 1) };
 }
 
-function moveStage(zone, id, toIndex) {
+function moveStage(zone, id, toIndex, focus) {
   const order = splitOrder();
   const list = order[zone];
   const from = list.indexOf(id);
@@ -512,14 +594,10 @@ function moveStage(zone, id, toIndex) {
   list.splice(toIndex, 0, id);
   state.config.stageOrder = [...order.pre, 'mixdown', ...order.post, 'master'];
   configChanged();
-  renderRack();
+  renderRack(focus);
 }
 
-function renderRack() {
-  const { config } = state;
-  // Rows are rebuilt on every change, so hand the keyboard focus to the new copy.
-  const focused = document.activeElement?.dataset?.focus;
-
+function renderRack(focused = document.activeElement?.dataset?.focus) {
   const { pre, post } = splitOrder();
   let number = 0;
   const rows = (ids, zone) => ids.map((id, i) => renderStage(id, zone, i, ids.length, ++number));
@@ -532,7 +610,13 @@ function renderRack() {
     ...rows(['master'], null),
   );
   renderStageDetail();
-  if (focused) $('panel-advanced').querySelector(`[data-focus="${focused}"]`)?.focus();
+  // The move buttons are rebuilt each time. At the end of the list a disabled
+  // button cannot take focus, so return to the step just moved.
+  if (focused) {
+    const target = $('panel-advanced').querySelector(`[data-focus="${focused}"]`);
+    if (target?.disabled) $('stage-rack').querySelector('.is-open .stage-open')?.focus();
+    else target?.focus();
+  }
 }
 
 let dragged = null; // { id, zone }
@@ -575,6 +659,9 @@ function renderStage(id, zone, index, count, number) {
         onClick: () => {
           state.stage = id;
           renderRack();
+          if (matchMedia('(max-width: 48rem)').matches) {
+            $('stage-detail').scrollIntoView({ block: 'nearest' });
+          }
         },
       },
       el('span', { className: 'stage-num num' }, String(number)),
@@ -615,12 +702,12 @@ function renderStageDetail() {
     el(
       'div',
       { className: 'section-head' },
-      el('h3', {}, meta.name),
+      el('h2', {}, meta.name),
       zone ? el(
         'div',
         { className: 'stage-move' },
-        button('Move up', () => moveStage(zone, id, index - 1), { disabled: index === 0, dataset: { focus: 'move-up' } }),
-        button('Move down', () => moveStage(zone, id, index + 1), { disabled: index === order[zone].length - 1, dataset: { focus: 'move-down' } }),
+        button('Move up', () => moveStage(zone, id, index - 1, 'move-up'), { disabled: index === 0, dataset: { focus: 'move-up' } }),
+        button('Move down', () => moveStage(zone, id, index + 1, 'move-down'), { disabled: index === order[zone].length - 1, dataset: { focus: 'move-down' } }),
       ) : null,
     ),
     renderParams(meta),
@@ -716,6 +803,7 @@ function resetLive() {
   const { live } = state;
   stopLive();
   live.on = false;
+  live.settings = null;
   player.remove((key) => key.startsWith('live-'));
   if (!state.tracks.length) return;
   const last = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) - LIVE_S;
@@ -729,8 +817,10 @@ function resetLive() {
     live.on = true;
     runLive();
   });
+  $('preview-hint').hidden = false;
   strips.mount($('live-before'), { key: 'live-before', label: 'Before', ink: RED, prepare: prepare('live-before') });
   strips.mount($('live-after'), { key: 'live-after', label: 'Your settings', ink: BLUE, prepare: prepare('live-after') });
+  for (const id of ['live-before', 'live-after']) $(id).classList.add('is-empty');
 }
 
 /** Lets go of a run in progress. Whoever waits for its sound stops waiting. */
@@ -751,7 +841,7 @@ function showLiveUpdating(on) {
 
 /** Costs a few seconds of work, so nothing runs until the preview was played once. */
 function scheduleLive() {
-  if (!state.live.on || state.job) return;
+  if (state.step !== 2 || !state.live.on || state.job) return;
   clearTimeout(state.live.timer);
   state.live.timer = setTimeout(runLive, 120);
 }
@@ -767,26 +857,33 @@ function runLive() {
   live.passage = passage;
   live.jobId = `live-${++state.jobSeq}`;
   showLiveUpdating(true);
-  getWorker().postMessage({
-    type: 'live',
-    jobId: live.jobId,
-    passage,
-    config,
-    tracks: state.tracks.map(({ name, audio, sr }) => ({
-      name, sr, audio: audio.slice(Math.round(live.start * sr), Math.round((live.start + LIVE_S) * sr)),
-    })),
-  });
+  try {
+    getWorker().postMessage({
+      type: 'live',
+      jobId: live.jobId,
+      passage,
+      config,
+      tracks: state.tracks.map(({ name, audio, sr }) => ({
+        name, sr, audio: audio.slice(Math.round(live.start * sr), Math.round((live.start + LIVE_S) * sr)),
+      })),
+    });
+  } catch {
+    stopLive();
+    showError('The preview could not start. Try closing other tabs and playing it again.');
+  }
 }
 
 function onLiveMessage(msg) {
   const { live } = state;
   if (msg.jobId !== live.jobId) return;
   if (msg.type === 'liveError') {
-    stopLive();
+    dropWorker('The preview stopped.');
     showError(`The preview failed: ${msg.message}`);
     return;
   }
   const key = msg.type === 'live' ? 'live-after' : 'live-before';
+  $(key).classList.remove('is-empty');
+  $('preview-hint').hidden = true;
   if (key === 'live-after') {
     live.jobId = null;
     showLiveUpdating(false);
@@ -821,36 +918,47 @@ function renderSummary() {
   if (!tracks.length) return;
   const length = formatTime(Math.max(...tracks.map((t) => t.audio.length / t.sr)));
   const soundS = tracks.reduce((sum, t) => sum + t.audio.length / t.sr, 0);
-  const files = tracks.length === 1 ? tracks[0].name : `${tracks.length} recordings`;
+  const files = tracks.length === 1 ? 'One recording' : `${tracks.length} recordings`;
   const steps = DEFAULT_STAGE_ORDER.filter((id) => isStageOn(id, config)).length;
-  const loudness = config.master ? `finished at ${decimal(config.lufs, 0)} LUFS` : 'with the loudness left as it is';
-  $('process-summary').textContent = `${files}, ${length} long. ${steps} steps at ${Math.round(config.strength * 100)}% strength, ${loudness}. You can play each step as soon as it is done.${soundS > 5400 ? ' That is a lot of sound for a browser: close other tabs first, so that it has enough memory.' : ''}`;
+  const loudness = config.master ? `${decimal(config.lufs, 0)} LUFS target` : 'No final loudness adjustment';
+  const timing = config.nocut ? 'Keep exact timing' : config.tighten ? 'Shorten long pauses' : 'Keep pauses';
+  $('track-hint').textContent = tracks.length > 1
+    ? (config.align && !config.nocut ? 'The first mic is the timing reference. Podcare checks the other mics for a matching signal.' : 'The tracks will be mixed together from the start, without shifting them.')
+    : 'Your original stays unchanged. Download the cleaned version as a new mono file.';
+  $('process-summary').textContent = `${files} · ${length} · ${steps} steps at ${Math.round(config.strength * 100)}% strength · ${loudness} · ${timing}`;
+  if (soundS > 5400) $('process-summary').append(' — For a long episode, close other tabs to free up memory.');
 }
 
 function getWorker() {
   if (state.worker) return state.worker;
-  state.worker = new Worker(new URL('./dsp/worker.js', import.meta.url), { type: 'module' });
-  state.worker.addEventListener('message', (e) => onWorkerMessage(e.data));
-  state.worker.addEventListener('error', (e) => {
+  const worker = new Worker(new URL('./dsp/worker.js', import.meta.url), { type: 'module' });
+  state.worker = worker;
+  worker.addEventListener('message', (e) => { if (state.worker === worker) onWorkerMessage(e.data); });
+  const failed = (e) => {
+    if (state.worker !== worker) return;
     dropWorker('The cleanup stopped unexpectedly.');
     showError(`The cleanup stopped unexpectedly${e.message ? `: ${e.message}` : ''}. If the recording is very long, your browser may have run out of memory.`);
-  });
-  return state.worker;
+  };
+  worker.addEventListener('error', failed);
+  worker.addEventListener('messageerror', failed);
+  return worker;
 }
 
 /** Ends the worker and everything waiting for it. The next job starts a fresh one. */
-function dropWorker(reason) {
+function dropWorker(reason, outcome = 'error') {
   state.worker?.terminate();
   state.worker = null;
   for (const { reject } of state.encodeWaiting.values()) reject(new Error(reason));
   state.encodeWaiting.clear();
   stopLive();
-  if (state.job) finishJob();
+  if (state.job) finishJob(outcome);
 }
 
-function finishJob() {
-  clearInterval(state.job.timer);
+function finishJob(result) {
+  const { action, method, startedAt, timer } = state.job;
+  clearInterval(timer);
   state.job = null;
+  count('podcare_cleanup', { action, method, result, duration_seconds: (performance.now() - startedAt) / 1000 });
   renderWizard();
 }
 
@@ -864,16 +972,18 @@ function clearEpisode() {
   $('ledger').hidden = true;
 }
 
-function startJob() {
-  if (!state.tracks.length || state.job) return;
+function startJob(method = 'guided') {
+  if (!state.tracks.length || state.job || state.reading) return;
   showError('');
+  if (player.active?.startsWith('live-')) player.pause();
   clearEpisode();
   stopLive();
-  const worker = getWorker();
   const config = clonePlainConfig(state.config);
   const order = config.stageOrder.filter((id) => isStageOn(id, config));
   const job = {
     id: `job-${++state.jobSeq}`,
+    action: recordingType(),
+    method,
     startedAt: performance.now(),
     settings: settingsKey(config),
     tracksVersion: state.tracksVersion,
@@ -883,32 +993,41 @@ function startJob() {
     cut: false,
   };
   state.job = job;
+  count('podcare_cleanup_start', { action: job.action, method });
   const showElapsed = () => {
-    $('progress-meta').textContent = `${job.percent}%, ${formatTime((performance.now() - job.startedAt) / 1000)}`;
+    $('progress-meta').textContent = `${job.percent}% · ${formatTime((performance.now() - job.startedAt) / 1000)} elapsed`;
   };
   job.timer = setInterval(showElapsed, 500);
   $('progress-stage').textContent = 'Starting';
   $('progress-fill').style.width = '0%';
+  $('progress-bar').setAttribute('aria-valuenow', '0');
   showElapsed();
   renderLedger(job);
   renderWizard();
+  $('cancel-btn').focus({ preventScroll: true });
 
   const clip = (c) => c && { name: c.name, audio: c.audio, sr: c.sr };
-  worker.postMessage({
-    type: 'process',
-    jobId: job.id,
-    tracks: state.tracks.map(clip),
-    intro: clip(state.intro),
-    outro: clip(state.outro),
-    config,
-  });
+  try {
+    getWorker().postMessage({
+      type: 'process',
+      jobId: job.id,
+      tracks: state.tracks.map(clip),
+      intro: clip(state.intro),
+      outro: clip(state.outro),
+      config,
+    });
+  } catch {
+    dropWorker('The cleanup could not start.');
+    showError('The cleanup could not start. Close other tabs or try a shorter recording.');
+  }
 }
 
 function cancelJob() {
   if (!state.job) return;
-  dropWorker('Cancelled');
+  dropWorker('Cancelled', 'cancelled');
   clearEpisode();
   renderWizard();
+  $('process-btn').focus();
   showToast('Cleanup cancelled. Your recordings and settings are still here.');
 }
 
@@ -929,26 +1048,30 @@ function onWorkerMessage(msg) {
 
   if (msg.type === 'progress') {
     job.percent = Math.round(msg.overallProgress * 100);
+    $('progress-meta').textContent = `${job.percent}% · ${formatTime((performance.now() - job.startedAt) / 1000)} elapsed`;
     $('progress-fill').style.width = `${job.percent}%`;
     $('progress-bar').setAttribute('aria-valuenow', String(job.percent));
     $('progress-stage').textContent = msg.statusText || STAGES.get(msg.stageId).name;
     for (const row of $('ledger-list').children) row.classList.toggle('is-running', row.dataset.stage === msg.stageId);
   } else if (msg.type === 'stageDone') {
+    if (msg.stageId === 'align') {
+      job.aligned = true;
+      player.setTimeMap({ cuts: [], introS: 0, leadS: msg.metrics.leadS || 0 });
+    }
     if (msg.stageId === 'tighten') {
       const [metrics] = Object.values(msg.metrics || {});
-      player.setTimeMap({ cuts: metrics?.cuts || [], introS: 0 });
+      player.setTimeMap({ ...player.map, cuts: metrics?.cuts || [] });
       job.cut = true;
     }
   } else if (msg.type === 'preview') {
     addPreview(job, msg);
   } else if (msg.type === 'complete') {
-    finishJob();
+    finishJob('complete');
     showResult(msg, job);
-    count('podcare_cleanup', { result: 'complete', duration_seconds: Math.round(msg.totalTimeMs / 1000) });
   } else if (msg.type === 'error') {
-    finishJob();
+    // A failed helper cannot safely be reused by the next attempt.
+    dropWorker('The cleanup failed.');
     showError(/alloc|memory/i.test(msg.message) ? 'Your browser ran out of memory. Close other tabs, or clean up the recording in shorter parts.' : `The cleanup failed: ${msg.message}`);
-    count('podcare_cleanup', { result: 'error' });
   }
 }
 
@@ -959,7 +1082,7 @@ function renderLedger(job) {
   $('ledger').hidden = false;
   $('ledger-slot-3').append($('ledger'));
   const long = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) > PREVIEW_S;
-  $('ledger-note').textContent = `Play any step. “Removed” plays only what that step took out.${long ? ` For a long recording, these are its first ${PREVIEW_S} seconds.` : ''}`;
+  $('ledger-note').textContent = `“Removed” plays just what changed.${long ? ` Step previews cover the first ${PREVIEW_S} seconds.` : ''}`;
   $('ledger-list').replaceChildren(...['original', ...job.stages].map((id, i) => el(
     'li',
     { className: 'strip is-pending', dataset: { stage: id } },
@@ -1002,7 +1125,7 @@ function addPreview(job, { stageId, audio, sr }) {
     detail: original ? 'All recordings, as they came in' : `${place}: the sound after it`,
     ink,
     group: 'episode',
-    timeline: job.cut ? 'cut' : 'raw',
+    timeline: job.cut ? 'cut' : job.aligned ? 'aligned' : 'raw',
     matchTo: 'final',
   });
 
@@ -1036,7 +1159,10 @@ function addPreview(job, { stageId, audio, sr }) {
 // Step 4: result
 // ---------------------------------------------------------------------------
 function showResult(msg, job) {
-  state.result = { ...msg, settings: job.settings, tracksVersion: job.tracksVersion };
+  state.result = {
+    ...msg, settings: job.settings, tracksVersion: job.tracksVersion, name: baseName(), downloads: {},
+    action: job.action, method: job.method,
+  };
   player.setTimeMap(msg.timeline);
   const { outputAudio, rawMixAudio, outputSr, inputDurationS, outputDurationS } = msg;
 
@@ -1045,14 +1171,19 @@ function showResult(msg, job) {
   ledgerRow('original').remove();
   ledgerRow('master').remove();
   layOutLedger();
-  player.add('final', { audio: outputAudio, sr: outputSr, label: 'After', detail: 'The finished version', ink: BLUE, group: 'episode', timeline: 'final', matchTo: 'final' });
-  player.add('original', { audio: rawMixAudio, sr: outputSr, label: 'Before', detail: 'All recordings, as they came in', ink: RED, group: 'episode', matchTo: 'final' });
+  player.add('final', { audio: outputAudio, sr: outputSr, label: 'After', detail: 'The finished version', ink: BLUE, group: 'episode', timeline: 'final', matchTo: 'final', meter: msg.qc });
+  player.add('original', { audio: rawMixAudio, sr: outputSr, label: 'Before', detail: 'All recordings, as they came in', ink: RED, group: 'episode', matchTo: 'final', meter: msg.originalMeter });
   const span = () => Math.max(player.duration('original'), player.duration('final'));
   strips.mount($('result-original'), { key: 'original', label: 'Before', note: formatTime(inputDurationS), ink: RED, span });
   strips.mount($('result-final'), { key: 'final', label: 'After', note: formatTime(outputDurationS), ink: BLUE, span });
-  if (!player.playing) player.active = 'final';
+  if (!player.playing) {
+    player.position = player.timeOn('final') ?? 0;
+    player.active = 'final';
+  }
 
   renderQc(msg);
+  $('toggle-waveform').setAttribute('aria-pressed', 'false');
+  renderFormat();
   $('export-status').textContent = '';
   $('ledger-slot-4').append($('ledger'));
   goToStep(4);
@@ -1062,18 +1193,45 @@ function showResult(msg, job) {
 }
 
 function renderQc(msg) {
-  const { qc, outputDurationS, timeline: { cuts } } = msg;
+  const { outputDurationS, timeline: { cuts } } = msg;
+  const format = $('export-format').value;
+  const download = msg.downloads?.[format];
+  const qc = download?.qc || msg.qc;
   const savedS = cuts.reduce((sum, cut) => sum + cut.shift, 0);
   const mastered = JSON.parse(state.result.settings).master;
   const rows = [
-    ['Loudness', `${decimal(qc.lufsDualMono)} LUFS`, mastered ? `target ${decimal(qc.targetLufs)}` : 'left as it was'],
+    ['Loudness', `${decimal(qc.lufsDualMono)} LUFS`, mastered ? `target ${decimal(qc.targetLufs)}` : 'no final target'],
     ['Highest peak', `${decimal(qc.truePeakDb)} dBTP`, mastered ? `limit ${decimal(qc.targetTruePeakDb)}` : ''],
     ['Length', formatTime(outputDurationS), cuts.length ? `${savedS.toFixed(1)} s shorter` : ''],
   ];
-  $('qc-heading').textContent = qc.ok ? 'Ready to publish' : 'Have a look first';
+  const type = format.split('_')[0].replace(/\d+$/, '').toUpperCase();
+  $('qc-heading').textContent = qc.ok ? (download ? `${type} checks passed` : 'Checks passed') : 'Check before publishing';
+  $('qc-heading').classList.toggle('is-ok', qc.ok);
   $('qc-list').replaceChildren(...rows.map(([name, value, note]) =>
     el('div', {}, el('dt', {}, name), el('dd', { className: 'num' }, value, note ? el('small', {}, ` ${note}`) : null))));
-  $('qc-warnings').replaceChildren(...qc.warnings.map((w) => el('li', {}, w)));
+  const warnings = new Set([...msg.qc.warnings, ...qc.warnings]);
+  $('qc-warnings').replaceChildren(...Array.from(warnings, (w) => el('li', {}, w)));
+}
+
+function renderFormat() {
+  const { outputDurationS, outputSr } = state.result;
+  const format = $('export-format').value;
+  const mp3 = format.startsWith('mp3_');
+  const wave = format.startsWith('wav');
+  const rate = mp3 ? Number(format.slice(4)) * 1000 : wave ? Number(format.slice(3)) * outputSr : 0;
+  const mb = outputDurationS * rate / 8e6;
+  const help = {
+    mp3_160: 'Small file for sharing',
+    mp3_320: 'High bitrate for publishing',
+    wav16: 'Uncompressed audio for most players',
+    wav24: 'Extra precision for editing',
+    wav32: 'Floating point for further mixing',
+    flac16: 'Lossless compression · Size depends on the audio',
+  };
+  $('format-help').textContent = help[format] + (rate ? ` · ${mb < 0.1 ? 'Under 0.1' : 'About ' + mb.toFixed(1)}\u00a0MB` : '');
+  if (mp3 && JSON.parse(state.result.settings).nocut) {
+    $('format-help').textContent += ' · For exact video sync in every editor, choose WAV or FLAC.';
+  }
 }
 
 /** Encodes the result once per format. */
@@ -1087,34 +1245,47 @@ function encode(format) {
         type: 'encode', jobId, audio: result.outputAudio, sr: result.outputSr, outFormat: format, config: JSON.parse(result.settings),
       });
     });
-    promise.catch(() => state.encodes.delete(format));
+    promise.catch(() => {
+      state.encodeWaiting.delete(jobId);
+      if (state.encodes.get(format) === promise) state.encodes.delete(format);
+    });
+    // Keep at most one export in memory. An hour of 32-bit audio alone is over 600 MB.
+    state.encodes.clear();
     state.encodes.set(format, promise);
   }
   return state.encodes.get(format);
 }
 
 async function downloadResult() {
+  const { result } = state;
   const format = FORMATS.find((f) => f.value === $('export-format').value);
-  $('download-audio').disabled = true;
-  $('export-status').textContent = `Preparing the ${format.ext.toUpperCase()}`;
+  $('download-audio').disabled = $('export-format').disabled = true;
+  $('export-status').textContent = `Preparing and checking ${format.ext.toUpperCase()}…`;
   try {
-    const { bytes, mimeType, effectiveSr } = await encode(format.value);
-    const filename = `${baseName()}${format.tag}.${format.ext}`;
+    const { bytes, mimeType, effectiveSr, qc } = await encode(format.value);
+    if (result !== state.result) return;
+    result.downloads[format.value] = { sampleRate: effectiveSr, sizeBytes: bytes.byteLength, qc };
+    renderQc(result);
+    const filename = `${result.name}${format.tag}.${format.ext}`;
     triggerDownload(bytes, filename, mimeType);
-    count('podcare_download', { file_extension: format.ext });
-    $('export-status').textContent = `Saved ${filename}, ${(bytes.byteLength / 1048576).toFixed(1)} MB at ${effectiveSr / 1000} kHz.`;
+    count('podcare_download', { action: result.action, method: result.method, file_extension: format.ext });
+    $('export-status').textContent = `Download started · ${filename} · ${(bytes.byteLength / 1e6).toFixed(1)} MB · ${effectiveSr / 1000} kHz`;
   } catch (err) {
-    $('export-status').textContent = '';
-    showError(`The file could not be made: ${err.message}`);
+    if (result === state.result) {
+      count('podcare_export_error', { action: result.action, method: result.method, file_extension: format.ext });
+      $('export-status').textContent = '';
+      showError(`The file could not be made. ${err.message}`);
+    }
+  } finally {
+    $('download-audio').disabled = $('export-format').disabled = false;
   }
-  $('download-audio').disabled = false;
 }
 
 function downloadReport() {
-  const { outputSr, inputDurationS, outputDurationS, totalTimeMs, qc, stageLogs } = state.result;
+  const { outputSr, inputDurationS, outputDurationS, totalTimeMs, qc, stageLogs, downloads } = state.result;
   triggerDownload(
-    JSON.stringify({ app: 'Podcare', generatedAt: new Date().toISOString(), outputSr, inputDurationS, outputDurationS, totalTimeMs, qc, stageLogs }, null, 2),
-    `${baseName()}-report.json`,
+    JSON.stringify({ app: 'Podcare', generatedAt: new Date().toISOString(), outputSr, inputDurationS, outputDurationS, totalTimeMs, qc, stageLogs, downloads }, null, 2),
+    `${state.result.name}-report.json`,
     'application/json',
   );
 }
@@ -1155,6 +1326,10 @@ function renderTransport() {
   $('transport').hidden = !source;
   if (!source) return;
   $('transport').classList.toggle('is-playing', player.playing);
+  if (player.playing && source.group === 'demo' && !heardDemo.has(player.active)) {
+    heardDemo.add(player.active);
+    count('podcare_demo', { action: 'sample', method: player.active === 'demo-before' ? 'before' : 'after' });
+  }
   $('transport-play').setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
   $('now-label').textContent = source.label;
   $('now-detail').textContent = state.live.jobId && player.active === 'live-after' ? 'Updating to your latest change' : source.detail;
@@ -1171,8 +1346,9 @@ function renderTransport() {
 const STEP_NAMES = ['Recordings', 'Settings', 'Cleanup', 'Download'];
 
 function canOpen(step) {
+  if (state.reading) return step === 1;
   if (state.job) return step === 3;
-  if (step === 3) return state.tracks.length > 0;
+  if (step === 2 || step === 3) return state.tracks.length > 0;
   if (step === 4) return Boolean(state.result);
   return true;
 }
@@ -1185,24 +1361,33 @@ function renderWizard() {
   for (let n = 1; n <= 4; n++) {
     $(`wizard-step-${n}`).hidden = n !== step;
     const tab = $(`step-tab-${n}`);
+    tab.classList.toggle('is-done', n < step);
     tab.disabled = n !== step && !canOpen(n);
     if (n === step) tab.setAttribute('aria-current', 'step');
     else tab.removeAttribute('aria-current');
   }
   $('intro').hidden = step !== 1 || state.tracks.length > 0;
+  $('studio-title').hidden = !$('intro').hidden;
 
+  $('step3-heading').textContent = busy ? 'Cleaning up your audio' : state.result ? 'Review your settings' : 'Ready to clean up';
   $('process-btn').hidden = busy;
   $('process-btn').disabled = !state.tracks.length;
-  $('process-btn').textContent = stale ? 'Clean up again with your changes' : state.result ? 'Clean up again' : 'Clean up the audio';
+  $('process-btn').textContent = stale ? 'Apply changes' : state.result ? 'Clean up again' : 'Clean up audio';
   $('cancel-btn').hidden = !busy;
   $('progress-box').hidden = !busy;
   $('stale-result-banner').hidden = !stale;
   renderSummary();
 
-  // The blue button is always the rightmost one: Next, or the step's own when that is the way on.
+  // Highlight the next action, including cleanup and download on their own steps.
   const last = step === 4 || (step === 3 && (!state.result || stale));
   $('process-btn').className = `btn ${last ? 'btn-go' : 'btn-quiet'}`;
   const head = $(`wizard-step-${step}`).querySelector('.step-head');
+  // Keep the support link beside the download without showing a second yellow button.
+  const support = $(step === 4 ? 'export-actions' : 'privacy-bar');
+  if ($('coffee').parentNode !== support) {
+    support.append($('coffee'));
+    $('coffee').dataset.analyticsCta = step === 4 ? 'download_buy_me_a_coffee' : 'player_buy_me_a_coffee';
+  }
   const before = last ? head.firstElementChild : head.lastElementChild;
   // Moving it for nothing would take the keyboard focus away.
   if (before !== $('step-nav') && before.nextElementSibling !== $('step-nav')) before.after($('step-nav'));
@@ -1210,10 +1395,16 @@ function renderWizard() {
   $('wizard-back').hidden = step === 1;
   $('wizard-next').hidden = last || !state.tracks.length;
   $('wizard-next-name').textContent = STEP_NAMES[step] || '';
+  $('wizard-next').disabled = $('quick-start').disabled = state.reading;
+  $('quick-start').textContent = state.result ? (stale ? 'Apply changes' : 'View result') : 'Clean up now';
 }
 
 function goToStep(step) {
   if (!canOpen(step) || step === state.step) return;
+  if (state.step === 2) {
+    stopLive();
+    if (player.active?.startsWith('live-')) player.pause();
+  }
   state.step = step;
   if (step === 3) $('ledger-slot-3').append($('ledger'));
   if (step === 4) $('ledger-slot-4').append($('ledger'));
@@ -1223,15 +1414,18 @@ function goToStep(step) {
   }
   renderWizard();
   $('wizard-announce').textContent = `Step ${step} of 4: ${STEP_NAMES[step - 1]}`;
-  $(`step${step}-heading`).focus({ preventScroll: true });
+  ($('intro').hidden ? $(`step${step}-heading`) : $('intro-heading')).focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
 
 function startOver() {
+  showError('');
   clearEpisode();
   state.tracks = [];
   state.intro = null;
   state.outro = null;
+  $('bookends').open = false;
+  $('preset-dialog').hidden = true;
   recordingsChanged();
   goToStep(1);
 }
@@ -1251,6 +1445,7 @@ $('load-sample').addEventListener('click', loadSample);
 $('clear-tracks').addEventListener('click', () => {
   state.tracks = [];
   recordingsChanged();
+  $('browse-tracks').focus();
 });
 for (const kind of ['intro', 'outro']) {
   $(`${kind}-pick`).addEventListener('click', () => $(`${kind}-file-input`).click());
@@ -1278,13 +1473,13 @@ window.addEventListener('drop', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
   $('dropzone').classList.remove('is-over');
-  if (state.job) return;
+  if (state.job || state.reading) return;
   goToStep(1);
   addFiles([...e.dataTransfer.files]);
 });
 
 // Step 2
-$('preset-select').addEventListener('change', (e) => {
+for (const id of ['quick-preset', 'preset-select']) $(id).addEventListener('change', (e) => {
   const preset = getAllPresets().find((p) => p.id === e.target.value);
   if (preset) usePreset(preset);
 });
@@ -1358,7 +1553,7 @@ $('strength').addEventListener('input', (e) => {
   configChanged();
   renderSettings();
 });
-$('nocut').addEventListener('change', (e) => {
+for (const id of ['quick-nocut', 'nocut']) $(id).addEventListener('change', (e) => {
   state.config.nocut = e.target.checked;
   configChanged();
   renderSettings();
@@ -1381,7 +1576,12 @@ $('reset-order-btn').addEventListener('click', () => {
   renderRack();
 });
 // Steps 3 and 4
-$('process-btn').addEventListener('click', startJob);
+$('process-btn').addEventListener('click', () => startJob());
+$('quick-start').addEventListener('click', () => {
+  if (state.result && !isStale()) return goToStep(4);
+  goToStep(3);
+  startJob('quick');
+});
 $('cancel-btn').addEventListener('click', cancelJob);
 $('reprocess-from-step4').addEventListener('click', () => {
   goToStep(3);
@@ -1391,10 +1591,34 @@ $('export-format').append(...FORMATS.map((f) => el('option', { value: f.value },
 $('export-format').addEventListener('change', (e) => {
   state.config.outFormat = e.target.value;
   $('export-status').textContent = '';
+  renderFormat();
+  renderQc(state.result);
   persist();
 });
 $('download-audio').addEventListener('click', downloadResult);
+// The editor opts out of generic link tracking. Count only this fixed support link
+// while it is in the editor. The site handles clicks in the player and footer.
+function countSupport(event) {
+  if (state.step !== 4 || (event.type === 'auxclick' && event.button !== 1)) return;
+  count('outbound_click', {
+    cta_id: 'download_buy_me_a_coffee', cta_location: 'wizard-step-4', section_id: 'wizard-step-4',
+    action: 'open_support', link_domain: 'buymeacoffee.com', link_url: 'https://buymeacoffee.com/protocodus',
+  });
+}
+$('coffee').addEventListener('click', countSupport);
+$('coffee').addEventListener('auxclick', countSupport);
 $('download-qc').addEventListener('click', downloadReport);
+$('toggle-waveform').addEventListener('click', (e) => {
+  const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+  e.currentTarget.setAttribute('aria-pressed', String(on));
+  for (const key of ['original', 'final']) strips.showWaveform(key, on);
+});
+for (const format of ['txt', 'srt']) {
+  $(`transcript-${format}`).addEventListener('click', () => {
+    triggerDownload(transcript.exportText(format), `${state.result.name}.${format}`, 'text/plain;charset=utf-8');
+    count('podcare_transcript_export', { action: state.result.action, file_extension: format });
+  });
+}
 
 // Transport
 $('transport-play').addEventListener('click', () => player.toggle());
@@ -1402,9 +1626,10 @@ $('now').addEventListener('click', showActive);
 scrub($('now-paper'), (x) => player.seek(x * player.duration()), (x) => player.seek(x * player.duration()));
 $('now-paper').addEventListener('keydown', (e) => {
   const delta = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
-  if (!delta) return;
+  if (!delta && e.key !== 'Home' && e.key !== 'End') return;
   e.preventDefault();
-  player.skip(delta);
+  if (delta) player.skip(delta);
+  else player.seek(e.key === 'Home' ? 0 : player.duration());
 });
 new ResizeObserver(() => {
   drawnNow = null;
@@ -1450,7 +1675,9 @@ function mountDemo() {
   ]) {
     const key = `demo-${name}`;
     strips.mount($(key), { key, label, note, ink, prepare });
-    loadPrint(`./sample/${name}.png`).then((print) => strips.setPrint(key, print));
+    loadPrint(`./sample/${name}.png`)
+      .then((print) => strips.setPrint(key, print))
+      .catch(() => { /* The demo can play even if the image is unavailable. */ });
   }
 }
 

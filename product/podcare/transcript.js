@@ -5,10 +5,40 @@ import { formatTime } from './player.js';
 const PIECE_S = 14; // The model misses more words in longer pieces.
 const LOAD_MB = 100;
 const LEAD_S = 0.05;
-const NOTE = `Runs on your computer. Loads ${LOAD_MB} MB once. English only.`;
-const NOTE_DONE = 'Click a word to play from there. Some words will be wrong.';
+const NOTE = `English only · ${LOAD_MB} MB model · Runs on your device`;
+const NOTE_DONE = 'Select a word to listen. Check the text before publishing.';
 
 const $ = (id) => document.getElementById(`transcript-${id}`);
+
+// SubRip uses milliseconds and a comma decimal separator. Use the timestamps of the cleaned
+// episode (including any intro) and break at a pause, a sentence or two lines of dialogue.
+export function subtitles(words, duration) {
+  const stamp = ms => new Date(ms).toISOString().slice(11, 23).replace('.', ',');
+  const blocks = [];
+  let lastEnd = 0;
+  for (let i = 0; i < words.length;) {
+    const start = Math.max(lastEnd, Math.round(words[i].start * 1000));
+    const lines = [''];
+    let end;
+    do {
+      const { text, start: at, end: until } = words[i];
+      if (lines[0] && (at - end > 0.65 || until * 1000 - start > 6000)) break;
+      if (lines.at(-1) && lines.at(-1).length + 1 + text.length > 42) {
+        if (lines.length === 2) break;
+        lines.push('');
+      }
+      lines[lines.length - 1] += (lines.at(-1) ? ' ' : '') + text;
+      end = until;
+      i++;
+      if (/[.?!]["’”]?$/.test(text)) break;
+    } while (i < words.length);
+    // Leave a short reading tail without overlapping the next cue or running past the file.
+    const limit = Math.round(Math.min(words[i]?.start ?? duration, duration) * 1000);
+    lastEnd = Math.min(limit, Math.max(start + 800, Math.round(end * 1000) + 150));
+    if (lastEnd > start) blocks.push(`${blocks.length + 1}\n${stamp(start)} --> ${stamp(lastEnd)}\n${lines.join('\n')}`);
+  }
+  return blocks.join('\n\n') + '\n';
+}
 
 // Letters that Unicode does not take apart into a plain letter and an accent.
 const PLAIN = { ł: 'l', đ: 'd', ß: 'ss', ø: 'o', æ: 'ae', œ: 'oe' };
@@ -72,7 +102,10 @@ export class Transcript {
 
   /** Forgets the text and stops writing. */
   drop() {
-    if (this.job) this._rest();
+    if (this.job) {
+      this._rest();
+      this.onDone('cancelled');
+    }
     this.words = []; // { text, start, end, node }
     this.paragraph = null; // { node, words } of the last one
     this.flat = ''; // the searchable text, and where in it every word starts
@@ -132,10 +165,11 @@ export class Transcript {
       this._rest();
       if (document.activeElement === $('cancel')) this.focusable?.focus({ preventScroll: true });
       this._render('done');
-      this.onDone();
+      this.onDone('complete');
     } catch {
       if (this.job !== job) return;
       this._rest();
+      this.onDone('error');
       this._render('idle', loaded
         ? 'The transcript stopped. Your browser may have run out of memory. Close other tabs and try again.'
         : 'The transcript could not start. It needs the internet the first time, to load the language model. Check your connection and try again.');
@@ -179,7 +213,8 @@ export class Transcript {
     this.waiting = null;
     if (!this.worker || !navigator.onLine) return;
     this.worker.terminate();
-    this.worker = this._hire();
+    this.worker = null;
+    try { this.worker = this._hire(); } catch { /* Retry on the next request. */ }
   }
 
   // Text --------------------------------------------------------------------
@@ -216,7 +251,8 @@ export class Transcript {
   _render(phase, error = '') {
     const busy = phase === 'busy';
     this.section.classList.toggle('is-busy', busy);
-    $('write').hidden = phase !== 'idle';
+    $('write').hidden = busy || (phase === 'done' && Boolean(this.words.length));
+    $('exports').hidden = phase !== 'done' || !this.words.length;
     $('progress').hidden = !busy;
     $('search').hidden = phase === 'idle' || !this.words.length;
     $('text').hidden = !busy && !this.words.length;
@@ -224,6 +260,11 @@ export class Transcript {
     $('error').hidden = !error;
     $('note').textContent = phase !== 'done' ? NOTE : this.words.length ? NOTE_DONE : 'No words were found.';
     $('note').hidden = busy;
+  }
+
+  exportText(format) {
+    if (format === 'srt') return subtitles(this.words, this.player.duration('final'));
+    return [...this.box.querySelectorAll('p > span')].map(p => p.textContent.trim()).join('\n\n') + '\n';
   }
 
   _progress(stage, part, meta) {
