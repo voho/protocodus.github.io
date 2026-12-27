@@ -14,14 +14,14 @@
   <meta property="og:url" content="https://protocodus.cz/product/podcare/">
   <meta property="og:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta property="og:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227d">
+  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227e">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta name="twitter:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227d">
+  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227e">
   <meta name="twitter:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <link rel="preload" href="./fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
@@ -32,7 +32,7 @@
       "@type": "WebApplication",
       "name": "Podcare",
       "url": "https://protocodus.cz/product/podcare/",
-      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227d",
+      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227e",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web browser",
       "description": "Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.",
@@ -84,8 +84,7 @@
         <ol>
           <li><button id="step-tab-1" type="button"><span class="step-num">1</span> <span>Recordings</span></button></li>
           <li><button id="step-tab-2" type="button"><span class="step-num">2</span> <span>Settings</span></button></li>
-          <li><button id="step-tab-3" type="button" disabled><span class="step-num">3</span> <span>Cleanup</span></button></li>
-          <li><button id="step-tab-4" type="button" disabled><span class="step-num">4</span> <span>Download</span></button></li>
+          <li><button id="step-tab-3" type="button" disabled><span class="step-num">3</span> <span>Cleanup and download</span></button></li>
         </ol>
       </nav>
       <div class="languages" role="group" aria-label="Language" data-analytics-ignore>
@@ -127,6 +126,7 @@
           <h2 id="step1-heading" tabindex="-1">Add your recordings</h2>
           <!-- app.js moves this to the step that is open. -->
           <div id="step-nav" class="step-nav" hidden>
+            <button id="wizard-start-over" type="button" class="btn btn-quiet">Start over</button>
             <button id="wizard-back" type="button" class="btn btn-quiet"><span aria-hidden="true">←</span> Back</button>
             <button id="wizard-next" type="button" class="btn btn-go">Next: <span id="wizard-next-name"></span> <span aria-hidden="true">→</span></button>
           </div>
@@ -254,118 +254,96 @@
         </label>
       </section>
 
-      <!-- 3: cleanup -->
+      <!-- 3: every step's sound while the cleanup runs, then the result below them -->
       <section id="wizard-step-3" aria-labelledby="step3-heading" hidden>
         <div class="step-head">
-          <h2 id="step3-heading" tabindex="-1">Clean it up</h2>
-          <button id="process-btn" type="button" class="btn">Clean up the audio</button>
+          <h2 id="step3-heading" tabindex="-1">Cleanup and download</h2>
           <button id="cancel-btn" type="button" class="btn btn-quiet" hidden>Cancel</button>
-        </div>
-        <p id="process-summary" class="hint"></p>
-        <div id="progress-box" class="progress" hidden>
-          <div id="progress-bar" class="progress-track" role="progressbar" aria-label="Cleanup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="progress-fill"></i></div>
-          <p><span id="progress-stage" role="status"></span> <span id="progress-meta" class="num"></span></p>
-        </div>
-        <div id="ledger-slot-3"></div>
-      </section>
-
-      <!-- 4: listen and download -->
-      <section id="wizard-step-4" aria-labelledby="step4-heading" hidden>
-        <div class="step-head">
-          <h2 id="step4-heading" tabindex="-1">Listen and download</h2>
-          <div class="export" id="export-actions">
-            <label class="sr-only" for="export-format">File format</label>
-            <select id="export-format" aria-describedby="format-help"></select>
-            <button id="download-audio" type="button" class="btn btn-go"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v7.2l2.6-2.6L13 7l-5 5-5-5 1.4-1.4L7 8.2zM2 13h12v2H2z"/></svg> Download <span id="download-size" class="num"></span></button>
-            <p id="format-help" class="hint"></p>
-            <p id="export-status" class="hint export-status" aria-live="polite"></p>
-          </div>
         </div>
         <div id="stale-result-banner" class="notice" hidden>
           <span>This download still uses your previous recordings and settings.</span>
-          <button id="reprocess-from-step4" type="button" class="btn-text">Clean up again</button>
+          <button id="process-again" type="button" class="btn-text">Clean up again</button>
         </div>
-        <div class="qc">
-          <h3 id="qc-heading">Delivery check</h3>
-          <dl id="qc-list"></dl>
-          <button id="download-qc" type="button" class="btn-text">Report</button>
-          <button id="wizard-start-over" type="button" class="btn-text">Start over</button>
+        <div id="progress-box" class="progress" hidden>
+          <p id="process-summary" class="hint"></p>
+          <div id="progress-bar" class="progress-track" role="progressbar" aria-label="Cleanup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="progress-fill"></i></div>
+          <p><span id="progress-stage" role="status"></span> <span id="progress-meta" class="num"></span></p>
         </div>
-        <p id="qc-protection" class="hint" hidden></p>
-        <ul id="qc-warnings" class="qc-warnings"></ul>
-        <div id="ledger-slot-4"></div>
-        <details id="transcript" class="fold transcript">
-          <summary>Transcript <span class="fold-note">Text and subtitles in the language that is spoken</span></summary>
+        <div id="ledger" class="ledger" hidden>
           <div class="section-head">
-            <label id="transcript-picker">Language
-              <select id="transcript-language" aria-describedby="transcript-note">
-                <option value="auto">Auto · 99 languages</option>
-                <option value="omni">Auto · 1,600+ languages</option>
-                <option value="en">English · Fast</option>
-              </select>
-            </label>
-            <p id="transcript-note" class="hint" aria-live="polite"></p>
-            <button id="transcript-write" type="button" class="btn-text">Write the transcript</button>
-            <div id="transcript-exports" hidden>
-              <button id="transcript-txt" type="button" class="btn-text">Text (.txt)</button>
-              <button id="transcript-srt" type="button" class="btn-text">Subtitles (.srt)</button>
-            </div>
-            <form id="transcript-search" class="transcript-search" role="search" hidden>
-              <input id="transcript-query" dir="auto" type="search" placeholder="Search transcript" aria-label="Search the transcript" autocomplete="off" spellcheck="false">
-              <output id="transcript-count" class="num" for="transcript-query"></output>
-              <button id="transcript-previous" type="button" class="btn btn-quiet"><span aria-hidden="true">↑</span> Previous</button>
-              <button id="transcript-next" type="submit" class="btn btn-quiet"><span aria-hidden="true">↓</span> Next</button>
-            </form>
+            <h3>What each step did</h3>
+            <p id="ledger-note" class="hint"></p>
           </div>
-          <div id="transcript-progress" class="progress" hidden>
-            <div id="transcript-bar" class="progress-track" role="progressbar" aria-label="Transcript progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
-            <p><span id="transcript-stage"></span> <span><span id="transcript-meta" class="num"></span> <button id="transcript-cancel" type="button" class="btn-text">Cancel</button></span></p>
-          </div>
-          <p id="transcript-error" class="notice is-error" role="alert" hidden></p>
-          <div id="transcript-text" class="transcript-text" role="group" aria-label="Transcript. Arrow keys move between words, Enter plays from the word." hidden></div>
-        </details>
-      </section>
-
-      <!-- Moves between steps 3 and 4: every step's sound -->
-      <div id="ledger" class="ledger" hidden>
-        <div class="section-head">
-          <h3>What each step did</h3>
-          <p id="ledger-note" class="hint"></p>
+          <ol id="ledger-list"></ol>
         </div>
-        <ol id="ledger-list"></ol>
-      </div>
+        <div id="result" hidden>
+          <details id="audio-checks" class="fold">
+            <summary>Audio checks <span id="qc-status" class="fold-note"></span></summary>
+            <div class="qc">
+              <dl id="qc-list"></dl>
+              <button id="download-qc" type="button" class="btn-text">Report</button>
+            </div>
+            <p id="qc-protection" class="hint" hidden></p>
+          </details>
+          <ul id="qc-warnings" class="qc-warnings"></ul>
+          <details id="transcript" class="fold transcript">
+            <summary>Transcript <span class="fold-note">Text and subtitles in the language that is spoken</span></summary>
+            <div class="section-head">
+              <label id="transcript-picker">Language
+                <select id="transcript-language" aria-describedby="transcript-note">
+                  <option value="auto">Auto · 99 languages</option>
+                  <option value="omni">Auto · 1,600+ languages</option>
+                  <option value="en">English · Fast</option>
+                </select>
+              </label>
+              <p id="transcript-note" class="hint" aria-live="polite"></p>
+              <button id="transcript-write" type="button" class="btn-text">Write the transcript</button>
+              <div id="transcript-exports" hidden>
+                <button id="transcript-txt" type="button" class="btn-text">Text (.txt)</button>
+                <button id="transcript-srt" type="button" class="btn-text">Subtitles (.srt)</button>
+              </div>
+              <form id="transcript-search" class="transcript-search" role="search" hidden>
+                <input id="transcript-query" dir="auto" type="search" placeholder="Search transcript" aria-label="Search the transcript" autocomplete="off" spellcheck="false">
+                <output id="transcript-count" class="num" for="transcript-query"></output>
+                <button id="transcript-previous" type="button" class="btn btn-quiet"><span aria-hidden="true">↑</span> Previous</button>
+                <button id="transcript-next" type="submit" class="btn btn-quiet"><span aria-hidden="true">↓</span> Next</button>
+              </form>
+            </div>
+            <div id="transcript-progress" class="progress" hidden>
+              <div id="transcript-bar" class="progress-track" role="progressbar" aria-label="Transcript progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+              <p><span id="transcript-stage"></span> <span><span id="transcript-meta" class="num"></span> <button id="transcript-cancel" type="button" class="btn-text">Cancel</button></span></p>
+            </div>
+            <p id="transcript-error" class="notice is-error" role="alert" hidden></p>
+            <div id="transcript-text" class="transcript-text" role="group" aria-label="Transcript. Arrow keys move between words, Enter plays from the word." hidden></div>
+          </details>
+        </div>
+      </section>
     </div>
   </main>
 
   <footer class="site-footer">
     <div class="wrap">
-      <details class="about-sound">
-        <summary>About the sample and audio models</summary>
+      <details id="about" class="fold">
+        <summary>About <span class="fold-note">The sample and the audio models</span></summary>
         <p>We added noise and other recording problems to AI-generated voices for the sample. <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet3</a> reduces noise. Studio can also use <a href="https://huggingface.co/Ceva-IP/DPDFNet">DPDFNet8</a> for noise and <a href="https://github.com/FireRedTeam/FireRedVAD">FireRedVAD</a> to check pauses for speech.</p>
         <p>Transcripts stay in the spoken language. Auto uses <a href="https://github.com/openai/whisper">Whisper</a> for 99 languages. If your language is missing or the words look wrong, try Auto 1,600+ with <a href="https://github.com/facebookresearch/omnilingual-asr">Omnilingual ASR</a>. It detects the language itself and may omit punctuation. English Fast uses <a href="https://huggingface.co/nvidia/parakeet-tdt_ctc-110m">Parakeet</a>. All three run on your device.</p>
       </details>
-      <p>Google Analytics counts visits, button clicks, changed settings, cleanups, transcripts and downloads. Your audio, file names, transcript text and searches stay on this device.</p>
+      <details id="privacy" class="fold">
+        <summary>Privacy <span class="fold-note">Google Analytics counts visits and clicks</span></summary>
+        <p>Google Analytics counts visits, button clicks, changed settings, cleanups, transcripts and downloads. Your audio, file names, transcript text and searches stay on this device.</p>
+      </details>
     </div>
   </footer>
 
   <!-- The one place to listen: Before and After on every step -->
   <div class="deck" role="region" aria-label="Player">
-    <div class="private">
-      <div class="wrap" id="privacy-bar">
-        <p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg> <strong><span>On your computer. </span>Nothing is uploaded.</strong> <span>Free, with no account.</span></p>
-        <a href="https://buymeacoffee.com/protocodus" id="coffee" class="coffee-btn" target="_blank" rel="noopener" title="Buy me a coffee (opens in a new tab)" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><img width="20" height="20" src="/assets/images/buymeacoffee.svg" alt=""> <span class="coffee-prompt">Happy with the result?</span> <span aria-hidden="true" class="coffee-label">Buy me a coffee</span><span aria-hidden="true" class="coffee-short">Coffee</span><span class="sr-only">Buy me a coffee (opens in a new tab)</span></a>
-      </div>
-    </div>
     <div class="wrap deck-bar" data-analytics-ignore>
       <div id="transport" class="transport">
         <button id="transport-play" type="button" class="deck-play" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg></button>
+        <p id="now-time" class="now-time num"><span id="time-current">0:00</span> / <span id="time-total">0:00</span></p>
+        <button id="loudness-match" type="button" class="deck-btn" aria-pressed="true" title="Plays every version equally loud, so you compare the sound and not the volume">Same volume</button>
         <!-- app.js shows the two versions that the open step compares. -->
         <div class="versions">
-          <label id="live-place" class="live-place" for="live-range">
-            <span>Preview from <output id="live-start" class="num">0:00</output></span>
-            <input id="live-range" type="range" min="0" step="0.5">
-            <small>5 seconds on repeat. Pauses are kept.</small>
-          </label>
           <div id="pair-demo" class="pair" role="group" aria-label="Sample recording, before and after">
             <div id="demo-before"></div>
             <div id="demo-after"></div>
@@ -383,12 +361,19 @@
             <div id="now-paper" class="strip-paper" tabindex="0" role="slider" aria-label="Position" aria-valuemin="0"><canvas></canvas><i class="strip-head"></i></div>
           </div>
         </div>
-        <p id="now-time" class="now-time num"><span id="time-current">0:00</span> / <span id="time-total">0:00</span></p>
-        <div class="deck-options">
-          <button id="transport-loop" type="button" class="deck-btn" aria-pressed="false">Loop</button>
-          <button id="loudness-match" type="button" class="deck-btn" aria-pressed="true" title="Plays every version equally loud, so you compare the sound and not the volume">Same volume</button>
-          <button id="toggle-waveform" type="button" class="deck-btn" aria-pressed="false" hidden>Waveform</button>
+        <!-- Beside After, which is what it downloads. -->
+        <div id="export-actions" class="export" hidden>
+          <label class="sr-only" for="export-format">File format</label>
+          <select id="export-format"></select>
+          <button id="download-audio" type="button" class="btn"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v7.2l2.6-2.6L13 7l-5 5-5-5 1.4-1.4L7 8.2zM2 13h12v2H2z"/></svg> Download <span id="download-size" class="num"></span></button>
         </div>
+      </div>
+      <p id="export-status" class="export-status" aria-live="polite"></p>
+    </div>
+    <div class="private">
+      <div class="wrap">
+        <p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg> <strong><span>On your computer. </span>Nothing is uploaded.</strong> <span>Free, with no account.</span></p>
+        <a href="https://buymeacoffee.com/protocodus" id="coffee" class="coffee-btn" target="_blank" rel="noopener" title="Buy me a coffee (opens in a new tab)" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><img width="20" height="20" src="/assets/images/buymeacoffee.svg" alt=""> <span aria-hidden="true" class="coffee-label">Buy me a coffee</span><span aria-hidden="true" class="coffee-short">Coffee</span><span class="sr-only">Buy me a coffee (opens in a new tab)</span></a>
       </div>
     </div>
   </div>

@@ -1183,7 +1183,7 @@ check('player: long playback schedules adjoining samples, stops pending buffers 
   }
   assert.equal(offset, audio.length);
   assert.ok(!player.playing);
-  player.loop = player.playing = true;
+  player.sources.get('test').loops = player.playing = true;
   player.position = 92;
   player._start();
   assert.equal(scheduled.at(-2).buffer.length, 117);
