@@ -229,7 +229,8 @@ async function checkKeyboardDrive() {
   await page.keyboard.press('o');
   await page.waitForFunction(() => /could not load/.test(document.querySelector('#camera-toast').textContent), null, { timeout: 30000 });
   await page.unroute('**/world/day-radiance.webp');
-  const mist = page.waitForResponse('**/world/mist-reflections.webp');
+  // Each texture has its own worker, so the other one can arrive before this one is even asked for.
+  const mist = page.waitForResponse('**/world/mist-radiance.webp');
   await page.keyboard.press('o');
   await page.keyboard.press('o');
   await mist;
