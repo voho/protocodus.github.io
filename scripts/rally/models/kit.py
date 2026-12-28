@@ -1,4 +1,4 @@
-"""Blender kit for the buildings, plants and props of the stages abroad.
+"""Blender kit for the buildings, plants and props of the rally stages.
 
 A Model is a set of bmesh parts, one per finish. Z is up and the front of a
 model faces -Y. Sizes are in metres. Texture coordinates follow the surface:
@@ -22,7 +22,7 @@ from mathutils.geometry import tessellate_polygon
 SPAN = {
     'lime': 3.6, 'stone': 2.6, 'rubble': 2.8, 'tiles': 2.0, 'barrel': 4.8, 'slate': 2.6, 'boards': 1.9,
     'paintedWood': 1.9, 'paving': 2.0, 'rock': 5.0, 'panes': 1.0, 'signage': 1.0, 'metal': 1.0,
-    'bark': 0.8, 'leaf': 1.0,
+    'bark': 0.8, 'leaf': 1.0, 'wildOlive': 1.0, 'cloth': 1.0,
 }
 UP = Vector((0, 0, 1))
 

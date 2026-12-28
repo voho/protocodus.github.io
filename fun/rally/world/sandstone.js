@@ -45,10 +45,12 @@ export function sandstone(c) {
   c.cragTalus = [];
   const clusters = new Map();
 
-  function place(x, z, base, rx, rz, height, { pines = true, pineHeight, obstacle = true, bench = false } = {}) {
+  function place(x, z, base, rx, rz, height, { pines = true, pineHeight, obstacle = true, bench = false, outcrop } = {}) {
     // A fixed set of survey parameters also keeps neighbouring stands stable
     // if a tower is rendered at a different mesh resolution.
-    const plan = Array.from({ length: 26 }, () => c.random());
+    // A hand-placed outcrop has its own survey so it cannot reshuffle
+    // the trees, houses or trackside obstacles generated later.
+    const plan = Array.from({ length: 26 }, (_, i) => outcrop == null ? c.random() : hash(i, outcrop, 447));
     const seed = (plan[0] * 65535) | 0,
       angle = (plan[1] - 0.5) * 0.88;
     const cs = Math.cos(angle),
@@ -104,7 +106,10 @@ export function sandstone(c) {
       const cx = across ? mid : 0,
         cz = across ? 0 : mid;
       const main = hi - lo === largest;
-      const H = height * (main ? 1 : 0.43 + 0.43 * plan[20 + part]);
+      // Narrow fins lose their upper beds faster than the massive blocks.
+      // Keep enough of the rib below a joint to support its cap.
+      const H = bench ? height : Math.min(height * (main ? 1 : 0.43 + 0.43 * plan[20 + part]), 8 + Math.min(w, l) * 9.5);
+      const shoulder = 1 - smooth(1.2, 3.4, Math.min(w, l));
       const direction = TAU * plan[23] + part * 1.36,
         crown = bench ? 0.88 : 0.67 + 0.21 * plan[24];
       const leanX = (plan[14 + part] - 0.5) * w * (bench ? 0.32 : 0.63),
@@ -244,7 +249,7 @@ export function sandstone(c) {
             const chips = noise(arc * 1.7, (base + h) * 1.4, seed + 5) - 0.5;
             loss += Math.min(1, Math.min(w, l) * 0.28) * (0.42 * (1 - ledges * 0.5) * (0.5 + 0.5 * noise(arc * 0.4, level * 0.3, 12)) + 0.62 * block + 0.36 * seamed + 0.22 * chips);
           }
-          const scale = Math.max(0.46, foot - bevel + outline) + (bench ? 0.14 : 0.28) * blockAge;
+          const scale = Math.max(0.46 + .25 * shoulder, foot - bevel + outline) + (bench ? 0.14 : 0.28) * blockAge;
           const xx = cx + u * Math.max(w * 0.27, w * scale - loss) + t * leanX;
           const zz = cz + v * Math.max(l * 0.27, l * scale - loss) + t * leanZ;
           const [wx, wz] = transform(xx, zz);
@@ -315,7 +320,7 @@ export function sandstone(c) {
       }
     }
     // Fallen wedges and spalls accumulate under broken faces in small fans.
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; outcrop == null && k < 8; k++) {
       const phi = TAU * hash(k, 1, seed),
         reach = 1.08 + hash(k, 2, seed) * 0.69;
       const [px, pz] = transform(Math.cos(phi) * rx * reach, Math.sin(phi) * rz * reach);
@@ -346,7 +351,7 @@ export function sandstone(c) {
     }
     c.skylight.cover(x, z, rx, rz, base + height);
     c.shade(x, z, Math.max(rx, rz) * 1.43, 0.68);
-    c.reservations.push({ x, z, sx: rx + 1, sz: rz + 1, bedrock: !bench });
+    if (outcrop == null) c.reservations.push({ x, z, sx: rx + 1, sz: rz + 1, bedrock: !bench });
     if (!bench) {
       dressTalus(c, stones, { x, z }, rx, rz, angle, seed);
       const q = c.route.project(x, z);

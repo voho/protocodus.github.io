@@ -36,6 +36,9 @@ The colours of the distant land come from cloudless Sentinel-2 L2A scenes of
 https://registry.opendata.aws/sentinel-2-l2a-cogs/
 
 WOODS AND FIELDS
+Includes the extended tree cover for Bohemia and the stages abroad.
+scripts/rally/build-woodland.py aggregates the 10 m tree class and encodes
+its approximate coverage in a 24 m grid around each road.
 ESA WorldCover 10 m 2021 v200.
 © ESA WorldCover project / Contains modified Copernicus Sentinel data (2021)
 processed by ESA WorldCover consortium.

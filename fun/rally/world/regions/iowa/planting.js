@@ -1,12 +1,11 @@
 import { dressWoodlandEdgeSteps } from '../../flora/woodland-edge.js';
-import { plantRows } from '../../rows.js';
 import { createPlanting, verges, woods } from '../dressing.js';
-import { models } from '../crops.js';
+import { cropRows, shelterbelts } from './field-edges.js';
 
 // Maize and soy to the horizon, with oak, walnut and willow where the plough can't go.
 export function* planting(c) {
   const plants = createPlanting(c);
-  yield* plantRows(c, models);
+  yield* cropRows(c);
   yield 0.5;
   yield* woods(c, plants, [['oak', 0.55, 14], ['beech', 0.35, 13], ['willow', 0.1, 6]], { shrub: 'hazel' });
   yield 0.75;
@@ -18,4 +17,5 @@ export function* planting(c) {
     bushes: 0.05, stones: 0.05, scrub: 0.25,
   });
   yield* dressWoodlandEdgeSteps(c, plants.groundCard);
+  yield* shelterbelts(c, plants);
 }

@@ -26,8 +26,9 @@ const choose = (random, list) => list[Math.floor(random() * list.length)];
 
 // Trees stand where the survey found them. `mix` lists [species, share, height],
 // or is a function of the place that returns such a list.
-export function* woods(c, { tree }, mix, { cell = 11, tints = [0x9cb376, 0xb3c490, 0x8ea975, 0xc0c589], reach = 214, shrub } = {}) {
+export function* woods(c, { tree, horizon }, mix, { cell = 11, tints = [0x9cb376, 0xb3c490, 0x8ea975, 0xc0c589], reach = 214, shrub } = {}) {
   const { route, random } = c, { land } = route, b = route.bounds;
+  yield* horizon(mix, reach);
   let n = 0;
   for (let xx = b.minX - reach; xx < b.maxX + reach; xx += cell)
     for (let zz = b.minZ - reach; zz < b.maxZ + reach; zz += cell) {

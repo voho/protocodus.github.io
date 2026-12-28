@@ -11,6 +11,9 @@ const facing = (dx, dz) => Math.atan2(dx, dz);
 // lies at y = 0, with some wall below it for a slope.
 export function builder(c, models) {
   const kit = architecture(c), { route } = c, boxes = new Map(), surfaces = new Map();
+  // Keep the actual front of each building. Households, windows and
+  // shopfronts share its footing, including along the inside of a bend.
+  const houses = [];
 
   // The size without the joinery that is only drawn up close.
   function box(name) {
@@ -45,20 +48,23 @@ export function builder(c, models) {
   // Looks towards `angle`: the front of the model points along (sin, cos) of it.
   // `plan` lists the solid parts as [u, v, half width, half depth], `eaves` is how
   // far the roof stands out over them.
-  function place(name, x, z, angle, { paint, scale = 1, y, sink = 0, eaves = 0.45, plan, footing = 0xc9bda6 } = {}) {
+  function place(name, x, z, angle, { paint, scale = 1, y, sink = 0, eaves = 0.45, plan, cutBank = false, footing = 0xc9bda6 } = {}) {
     const b = box(name), level = kit.frame(x, 0, z, angle);
     const u0 = b.min.x * scale + eaves, u1 = b.max.x * scale - eaves, v0 = b.min.z * scale + eaves, v1 = b.max.z * scale - eaves;
     const middle = (u0 + u1) / 2, centre = (v0 + v1) / 2;
     if (y === undefined) y = Math.max(level.ground(middle, v1 + 0.6), level.ground(middle, centre) - 2.2) + 0.06 - sink;
     const f = kit.frame(x, y, z, angle);
     f.model(models[name], paint, scale);
+    houses.push({ name, f, scale, paint, box: b });
     const parts = plan ?? [[middle, centre, (u1 - u0) / 2, (v1 - v0) / 2]];
     let top = y + b.max.y * scale;
     for (const [u, v, hu, hv] of parts) {
       const low = Math.min(...[[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1]].map(([i, j]) => f.ground(u + i * hu, v + j * hv)));
       const base = b.min.y * scale;
       if (low < base + 0.1) f.box('rubble', footing, u, (low - 0.4 + base + 0.3) / 2, v, 2 * hu + 0.16, base + 0.7 - low, 2 * hv + 0.16, 620);
-      const { sx, sz } = f.reserve(u, v, hu + 0.5, hv + 0.5);
+      const footprint = f.reserve(u, v, hu + 0.5, hv + 0.5);
+      if (cutBank) footprint.cutHeight = y - 0.06;
+      const { sx, sz } = footprint;
       const at = f.map([u, 0, v]);
       c.skylight.cover(at.x, at.z, sx * 1.15, sz * 1.15, y + (top - y) * 0.8);
       solid(f, u, v, hu, hv);
@@ -71,7 +77,9 @@ export function builder(c, models) {
   function beside(name, distance, side, setback, { turn = 0, ...options } = {}) {
     const p = route.sample(distance), b = box(name), scale = options.scale ?? 1;
     const at = c.at(distance, side * (p.width / 2 + setback + b.max.z * scale));
-    return place(name, at.x, at.z, facing(-side * Math.cos(p.heading), -side * Math.sin(p.heading)) + turn, options);
+    const f = place(name, at.x, at.z, facing(-side * Math.cos(p.heading), -side * Math.sin(p.heading)) + turn, options);
+    Object.assign(houses.at(-1), { distance, side, setback });
+    return f;
   }
 
   // A row of houses, each next to the one before, however the road bends.
@@ -109,6 +117,7 @@ export function builder(c, models) {
       if (!surfaces.has(key)) {
         const source = leafy ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }) : kit.material(finish);
         const material = source.clone();
+        if (leafy) material.defines = { STAGE_COVER: '' };
         material.onBeforeCompile = source.onBeforeCompile;
         material.customProgramCacheKey = source.customProgramCacheKey;
         Object.assign(material.userData, { range, cellSize: range <= 140 ? 64 : 160 });
@@ -158,7 +167,7 @@ export function builder(c, models) {
     }
   }
 
-  return { ...kit, place, beside, street, repeated, along, box, sign };
+  return { ...kit, place, beside, solid, street, repeated, along, box, sign, houses };
 }
 
 // Outcrops of the living rock: blocks half buried in the slope, close together.
@@ -193,6 +202,7 @@ export function bales(c, kinds, spacing = 46) {
         if (land.depth(parcel, px, pz) < 5) continue;
         const p = route.project(px, pz), rim = p.offset - p.width / 2;
         if (rim < 7 || rim > 230 || !c.free(px, pz, 1.5) || land.trees(px, pz) > 0.4) continue;
+        (c.baled ??= new Set()).add(parcel);
         c.reservations.push({ x: px, z: pz, sx: 1.5, sz: 1.5 });
         const put = () => c.instance(c.geos.hayBale, c.mats.hayProp, px, route.heightAt(px, pz, p.distance) - 0.04, pz, size, size, size, turn);
         if (rim < 34) c.knockable({ x: px, z: pz, radius: 0.7, mass: 240 }, put);

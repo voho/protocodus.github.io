@@ -1,4 +1,8 @@
+import { scree } from './outcrops.js';
+import { exposures } from './exposures.js';
+import { rills } from './rills.js';
 import { dressWoodlandEdgeSteps } from '../../flora/woodland-edge.js';
+import { bankTrees } from './banks.js';
 import { createPlanting, verges, woods } from '../dressing.js';
 
 // Salt wind keeps the trees down to a few willows and hawthorns. Gorse and fuchsia line the walls.
@@ -13,5 +17,8 @@ export function* planting(c) {
     ],
     bush: 'hazel', bushes: 0.02, stones: 0.3, stone: 0xc4c6c4, scrub: 0.45, tints: [0x86a06c, 0x9cb376, 0x7f9a5c],
   });
+  yield* bankTrees(c, plants);
+  yield* rills(c, plants);
+  yield* scree(c, plants, exposures);
   yield* dressWoodlandEdgeSteps(c, plants.groundCard);
 }

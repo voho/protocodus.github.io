@@ -1,20 +1,47 @@
 import * as THREE from 'three';
-import { noise } from '../../geology/surface.js';
+import { farmDrive, footpath } from '../../architecture/driveways.js';
+import { hash, noise } from '../../geology/surface.js';
 import { builder } from '../building.js';
 import { stageFurniture } from '../dressing.js';
+import { desertGardens } from './desert-gardens.js';
+import { visitors } from './visitors.js';
 import { models } from './models.js';
+import { escarpments, fans, headlands, sandstone, shelves } from './sandstone.js';
 
 export function* landmarks(c) {
   yield* stageFurniture(c, { posts: false });
   const set = builder(c, models);
   // The stone cabins and the picnic place at Mouse's Tank, and another at the White Domes.
-  set.beside('cabin', 62, -1, 14, { turn: 0.15, eaves: 0.2 });
-  for (const [distance, side, setback] of [[30, 1, 8], [44, 1, 12], [2690, -1, 9], [5420, 1, 8], [5438, 1, 13]]) set.beside('shelter', distance, side, setback, { eaves: 0.8 });
-  set.sign('White Domes', 188, 1, { width: 2.6 });
+  const cabin = set.beside('cabin', 62, -1, 14, { turn: 0.15, eaves: 0.2, cutBank: true });
+  const access = (f, side, mouth, front) => {
+    const entrance = f.map([0, 0, front]), offset = side * (c.route.sample(mouth).width / 2 + 4);
+    farmDrive(c, mouth + 4, offset, [entrance.x, entrance.z], c.at(mouth + 1.3, offset));
+  };
+  access(cabin, -1, 58, 3.04);
+  for (const [d, side, setback] of [[30, 1, 8], [44, 1, 12], [2690, -1, 9], [5420, 1, 8], [5438, 1, 13]]) {
+    const f = set.beside('shelter', d, side, setback, { eaves: 0.8, cutBank: true });
+    f.box('rubble', 0xd19270, 0, -0.66, 0, 6.2, 1.23, 4.42, 620);
+    f.box('paving', 0xe9c5a5, 0, -0.05, 0, 6.34, 0.12, 4.56, 620);
+    if (d === 2690 || d === 5420) {
+      f.at(side * 2.7, 1.61, 2.16).model(models.trailMarker);
+      access(f, side, d - 4, 2.22);
+    } else {
+      const bend = d === 30 ? 34 : d - 2;
+      const edge = c.route.sample(bend).width / 2;
+      footpath(c, [c.at(bend, edge), c.at(bend, edge + 2.8), f.map([0, 0, 3.24]), f.map([0, 0, 2.18])], 1.7);
+    }
+  }
   set.sign('White Domes', 4400, 1, { width: 2.6 });
   yield;
+  sandstone(c, set.material('rock'));
   yield* rocks(c, set);
+  yield* escarpments(c, set);
+  yield* headlands(c, set);
+  yield* shelves(c, set);
   yield* desert(c, set);
+  yield* fans(c, set);
+  yield* visitors(c, set);
+  yield* desertGardens(c, set);
   yield* set.finishSteps();
 }
 
@@ -43,7 +70,11 @@ function* rocks(c, set) {
     });
     // It stands on the lower part of its slope, but is never sunk out of sight.
     const y = Math.max(Math.min(...ground), ground[0] - high * scale * 0.45) + 0.3;
-    (put[name] ??= set.repeated(name, 1400))(x, y, z, angle, { scale, tint });
+    // A low ledge in front of the stone window, so the opening reads
+    // above it from the approach without moving its foot or the arch.
+    const ledge = p.lateral > 0 && p.distance > 1084 && p.distance < 1120 && p.offset < 20;
+    const shape = name === 'whiteDome' && hash(x, z, 284) > 0.57 ? 'kaolin' : name;
+    (put[shape] ??= set.repeated(shape, 1400))(x, y - (ledge ? 0.73 * high * scale : 0), z, angle, { scale, tint });
     c.reservations.push({ x, z, sx: reach, sz: reach });
     const beads = Math.max(1, Math.round(long / deep) * 2 - 1);
     for (let i = 0; i < beads; i++) {
@@ -96,6 +127,7 @@ function* rocks(c, set) {
 
 function* desert(c, set) {
   const { route, random } = c;
+  const spike = set.repeated('spike', 260, true);
   const plants = [['creosote', 260, 0.46], ['brittlebush', 170, 0.3], ['yucca', 260, 0.14], ['cactus', 170, 0.1]].map(([name, range, share]) => [set.repeated(name, range, true), share]);
   for (let d = 5; d < route.length; d += 1.9) {
     if (d % 40 < 2) yield;
@@ -103,8 +135,9 @@ function* desert(c, set) {
     if (!c.free(x, z, 0.8) || route.project(x, z, d).offset < p.width / 2 + 1.9) continue;
     let pick = random(), i = 0;
     while (i < plants.length - 1 && pick > plants[i][1]) pick -= plants[i++][1];
-    const scale = 0.7 + 0.7 * random();
-    plants[i][0](x, y - 0.05, z, random() * 6.28, { scale });
+    const scale = 0.7 + 0.7 * random(), turn = random() * 6.28;
+    plants[i][0](x, y - 0.05, z, turn, { scale });
+    if (i === 2 && hash(x, z, 285) > 0.69) spike(x, y - 0.05, z, turn, { scale });
     c.reservations.push({ x, z, sx: 0.5 * scale, sz: 0.5 * scale });
   }
 }

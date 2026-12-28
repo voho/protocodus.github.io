@@ -2,9 +2,9 @@
 // only a fast graphics card can draw, resolution on dense displays, then
 // vegetation and shadow detail, then post-processing.
 // `scale` is the size of the picture and `drawn` that of the scene behind it.
-// The frames before fill in what a smaller scene leaves out. `reach` stretches
-// the distance at which trees, crops, grass and ground lose their detail, and
-// comes with finer shadow maps.
+// The frames before fill in what a smaller scene leaves out. `reach` above 1
+// brings finer shadow maps. The step's place on the ladder also sets how far
+// trees, crops, grass and ground keep their detail (world/sight.js).
 export const qualitySteps = (fullScale) =>
   [
     [0, 1.5, 1.5, 1.5],

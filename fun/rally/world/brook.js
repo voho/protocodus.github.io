@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { pavementOffset } from '../road-surface.js';
 import { finishSteps } from './construction.js';
+import { plantBanks } from './shore.js';
 
 // Stations describe the stream in road coordinates (metres along the stage,
 // offset to the right, surface level relative to the crossing, half-width).
@@ -33,31 +34,65 @@ const culvertReach = [
 
 const dry = { distance: Infinity, stations: [], carve: (x, z, p, ground) => ground, recess: () => 0 };
 
+// Existing bridges and mills refer to the first channel by its stations.
+// Combine just the terrain queries. The sheets of water stay separate so
+// their current, colour, banks and visibility bounds are independent.
+export function createWaterways(site, length, sample) {
+  const channels = (site.waterways ?? []).map(w => createBrookProfile(w, length, sample));
+  if (site.brook !== undefined) channels.unshift(createBrookProfile(site.brook, length, sample));
+  const flowing = channels.filter(w => !w.pond);
+  const primary = flowing[0] ?? channels[0] ?? dry;
+  const crossings = flowing.map(w => w.distance).sort((a, b) => a - b);
+  if (channels.length < 2) return { ...primary, channels, crossings };
+  return {
+    ...primary, channels, crossings,
+    carve(x, z, p, ground) {
+      for (const w of channels) ground = w.carve(x, z, p, ground);
+      return ground;
+    },
+    recess(x, z, p) {
+      let cut = 0;
+      for (const w of channels) cut = Math.max(cut, w.recess(x, z, p));
+      return cut;
+    },
+  };
+}
+
 // `brook` is where the stream meets the road, as a fraction of the stage. A
 // stream of its own shape, colour, or one under a bridge, is
 // { at, reach, bridge, water, soil }.
 export function createBrookProfile(brook, length, sample) {
   if (brook === undefined) return dry;
-  const { at, reach = culvertReach, bridge = false, water = [0.078, 0.072, 0.04], soil = [0.96, 0.92, 0.78] } = typeof brook === 'object' ? brook : { at: brook };
-  const distance = at * length, base = sample(distance);
-  const curve = new THREE.CatmullRomCurve3(reach.map(([s, l, h]) => new THREE.Vector3(s, l, h)));
+  const {
+    at, distance = at * length, reach = culvertReach, bridge = false, pond = false, parapet,
+    water = [0.078, 0.072, 0.04], soil = [0.96, 0.92, 0.78],
+  } = typeof brook === 'object' ? brook : { at: brook };
+  const base = sample(distance);
+  const curve = new THREE.CatmullRomCurve3(reach.map(([s, l, h, w]) => new THREE.Vector3(s, l, pond ? w : h)));
   const stations = [];
   let arc = 0;
   for (let i = 0; i <= 128; i++) {
     const t = i / 128,
       v = curve.getPoint(t);
     const i0 = Math.min(reach.length - 2, Math.floor(t * (reach.length - 1)));
-    const width = THREE.MathUtils.lerp(reach[i0][3], reach[i0 + 1][3], t * (reach.length - 1) - i0);
-    const road = sample(distance + v.x),
-      x = road.x + Math.cos(road.heading) * v.y,
-      z = road.z + Math.sin(road.heading) * v.y;
+    const fraction = t * (reach.length - 1) - i0;
+    const width = pond
+      ? v.z + Math.min(v.z * .16, 1) * (.31 * Math.sin(v.x * .91) + .43 * Math.sin(.47 * v.x + distance))
+      : THREE.MathUtils.lerp(reach[i0][3], reach[i0 + 1][3], fraction);
+    // Spline overshoot at the lip of a cascade can run water uphill.
+    const level = THREE.MathUtils.lerp(reach[i0][2], reach[i0 + 1][2], fraction);
+    // Broad ponds use a fixed tangent. Following a tight bend would fold
+    // the inside bank over itself and give the water a pinched seam.
+    const road = pond ? base : sample(distance + v.x), forward = pond ? v.x : 0;
+    const x = road.x + Math.cos(road.heading) * v.y + Math.sin(road.heading) * forward;
+    const z = road.z + Math.sin(road.heading) * v.y - Math.cos(road.heading) * forward;
     if (i) arc += Math.hypot(x - stations[i - 1].x, z - stations[i - 1].z);
     // Hide the head and tail of the water below the surrounding land.
-    const fade = THREE.MathUtils.smoothstep(t, 0, 0.04) * (1 - THREE.MathUtils.smoothstep(t, 0.95, 1));
-    stations.push({ s: v.x, l: v.y, y: base.y + v.z, x, z, width, arc, fade });
+    const fade = pond ? 1 : THREE.MathUtils.smoothstep(t, 0, 0.04) * (1 - THREE.MathUtils.smoothstep(t, 0.95, 1));
+    stations.push({ s: v.x, l: v.y, y: base.y + level, x, z, width, arc, fade });
   }
-  const [minX, minZ] = ['x', 'z'].map((k) => Math.min(...stations.map((q) => q[k])) - 10);
-  const [maxX, maxZ] = ['x', 'z'].map((k) => Math.max(...stations.map((q) => q[k])) + 10);
+  const [minX, minZ] = ['x', 'z'].map((k) => Math.min(...stations.map((q) => q[k] - q.width)) - 3.25);
+  const [maxX, maxZ] = ['x', 'z'].map((k) => Math.max(...stations.map((q) => q[k] + q.width)) + 3.25);
   // The closest reach of the stream, or nothing on the road and far away. Measured
   // on the ground: along the road, a bend stretches everything on its outside.
   function locate(x, z, p) {
@@ -94,7 +129,9 @@ export function createBrookProfile(brook, length, sample) {
     const { gap, water, fade } = near;
     // A bank must rise through the waterline even where the natural hillside
     // falls away. Bring both ends of this cross-section back to the surveyed slope.
-    const bed = water + THREE.MathUtils.clamp(gap * 0.62, -0.55, 0.6);
+    const bed = water + (pond
+      ? THREE.MathUtils.clamp(gap * .42, -.85, .29)
+      : THREE.MathUtils.clamp(gap * .62, -.55, .6));
     return THREE.MathUtils.lerp(
       ground,
       bed,
@@ -107,7 +144,7 @@ export function createBrookProfile(brook, length, sample) {
     const near = locate(x, z, p);
     return near ? 0.32 * near.fade * (1 - THREE.MathUtils.smoothstep(near.gap, 1.1, 2.2)) : 0;
   }
-  return { distance, stations, bridge, water, soil, carve, recess };
+  return { distance, stations, bridge, parapet, pond, water, soil, carve, recess };
 }
 
 // Slopes of a wrinkled surface that repeats every tile, with its height in alpha.
@@ -157,7 +194,14 @@ export function rippleTexture() {
   return t;
 }
 
-function headwall(c, d, l, surface) {
+const parapets = {
+  granite: { face: 0xb9bec1, cap: 0xd1d1cb, rail: 0x5f686a, thickness: .072 },
+  sandstone: { face: 0xca9582, cap: 0xf0c7a8, rail: 0x433f37, thickness: .053 },
+  slate: { face: 0x8c9185, cap: 0xc3bba4, rail: 0x59412c, thickness: .114 },
+};
+
+function headwall(c, d, l, surface, parapet) {
+  const finish = parapets[parapet];
   const p = c.at(d, l),
     road = c.route.sample(d),
     angle = road.heading;
@@ -167,7 +211,7 @@ function headwall(c, d, l, surface) {
     .makeBasis(f, new THREE.Vector3(0, 1, 0), right)
     .setPosition(p.x, surface, p.z);
   const height = road.y + 0.4 - surface,
-    half = 2.35,
+    half = finish ? 2.93 : 2.35,
     radius = 0.87,
     spring = 0.17;
   const stoneNorm = c.caps?.advanced ? c.texture('geology/tower-normal') : null;
@@ -176,7 +220,7 @@ function headwall(c, d, l, surface) {
     map: c.texture('old_stone_wall'),
     normalMap: stoneNorm,
     normalScale: new THREE.Vector2(0.62, 0.62),
-    color: 0xaaa99b,
+    color: finish?.face ?? 0xaaa99b,
     roughness: 0.92,
   });
   const shape = new THREE.Shape();
@@ -230,7 +274,7 @@ function headwall(c, d, l, surface) {
           map: c.texture('architecture/sandstone-blocks'),
           normalMap: stoneNorm,
           normalScale: new THREE.Vector2(0.58, 0.58),
-          color: 0xc2baa2,
+          color: finish?.cap ?? 0xc2baa2,
           roughness: 0.90,
           metalness: 0.02,
         })
@@ -295,7 +339,8 @@ function headwall(c, d, l, surface) {
   shoulder.userData.road = true;
   shoulder.receiveShadow = true;
   c.root.add(shoulder);
-  for (let k = -3; k <= 3; k++) {
+  const count = finish ? 4 : 3;
+  for (let k = -count; k <= count; k++) {
     const ds = k * 0.65,
       xx = p.x + f.x * ds + right.x * 0.18,
       zz = p.z + f.z * ds + right.z * 0.18;
@@ -310,7 +355,7 @@ function headwall(c, d, l, surface) {
         1,
         1,
         p.angle,
-        k % 2 ? 0xf2eee3 : 0xdad5c7,
+        finish?.cap ?? (k % 2 ? 0xf2eee3 : 0xdad5c7),
       );
     } else {
       c.instance(
@@ -327,6 +372,20 @@ function headwall(c, d, l, surface) {
       );
     }
     c.route.obstacles.push({ x: xx, z: zz, radius: 0.32 });
+    if (!finish || k % 2) continue;
+    // Solid piers at the ends. Iron stanchions with a second low bar on
+    // the alpine and vineyard bridges, one heavy timber rail in Ireland.
+    const pier = Math.abs(k) === count, top = road.y + .94;
+    if (pier) {
+      c.instance(c.geos.box, c.mats.masonry, xx, top - .24, zz, .48, .62, .44, p.angle, finish.face);
+      c.instance(c.geos.box, c.mats.plaster, xx, top + .09, zz, .57, .11, .53, p.angle, finish.cap);
+    } else {
+      c.beam(xx, road.y + .45, zz, xx, top, zz, finish.thickness, c.mats.plain, finish.rail);
+    }
+    if (k === count) continue;
+    for (const y of parapet === 'slate' ? [top] : [top - .23, top]) {
+      c.beam(xx, y, zz, xx + f.x * 1.3, y, zz + f.z * 1.3, finish.thickness, c.mats.plain, finish.rail);
+    }
   }
 }
 
@@ -334,9 +393,32 @@ export function placeBrook(c) {
   return finishSteps(placeBrookSteps(c));
 }
 
+// Reserve water before placing walls, field rows, wandering livestock or
+// roadside poles. Keep the existing detailed banks independent of the grid.
+export function reserveWater(c) {
+  for (const { stations, parapet, distance } of c.route.brook.channels) {
+    for (let i = 0; i < stations.length; i += 2) {
+      const { x, z, width } = stations[i];
+      c.reservations.push({ x, z, sx: width + .28, sz: width + .28 });
+    }
+    if (parapet) for (const side of [-1, 1]) {
+      const { x, z } = c.at(distance, side * (c.route.sample(distance).width / 2 + 1.2));
+      c.reservations.push({ x, z, sx: 3.5, sz: 3.5 });
+    }
+  }
+}
+
 export function* placeBrookSteps(c) {
-  const { distance, stations, bridge, water, soil } = c.route.brook;
-  if (!stations.length) return;
+  const { channels } = c.route.brook;
+  if (!channels.length) return;
+  const ripples = c.ownTexture(rippleTexture());
+  for (const channel of channels) {
+    yield* placeWater(c, channel, ripples);
+    plantBanks(c, channel);
+  }
+}
+
+function* placeWater(c, { distance, stations, bridge, parapet, pond, water, soil }, ripples) {
   const pos = [],
     colors = [],
     uv = [],
@@ -361,15 +443,21 @@ export function* placeBrookSteps(c) {
       nx = -dz / len,
       nz = dx / len;
     // Steep reaches break into riffles, level ones lie still.
-    const rush = THREE.MathUtils.smoothstep((prev.y - next.y) / len + 0.012 * Math.sin(q.arc * 0.41), 0.016, 0.07);
+    const rush = pond ? 0 : THREE.MathUtils.smoothstep((prev.y - next.y) / len + 0.012 * Math.sin(q.arc * 0.41), 0.016, 0.07);
+    // Keep the shallows a metre across even on a broad pond. The last
+    // pair of vertices should just disappear under the edge of the bank.
+    const shallows = pond ? Math.min(.95, q.width * .42) : 0;
     for (let j = 0; j < rib.length; j++) {
-      const s = rib[j],
-        x = q.x + s * q.width * nx,
-        z = q.z + s * q.width * nz;
+      const s = rib[j];
+      const across = pond && s !== 0
+        ? Math.sign(s) * (q.width + (Math.abs(j - 3) - 2) * shallows)
+        : s * q.width;
+      const x = q.x + across * nx, z = q.z + across * nz;
       pos.push(x, q.y, z);
-      uv.push(s * q.width, q.arc);
+      if (pond) uv.push(x, z);
+      else uv.push(across, q.arc);
       // Depth follows the bank that `carve` cut, and falls below zero ashore.
-      colors.push(Math.min(0.55, (1 - Math.abs(s)) * q.width * 0.62), rush, 0, q.fade);
+      colors.push(Math.min(0.55, (q.width - Math.abs(across)) * 0.62), rush, pond ? 1 : 0, q.fade);
       if (i && j) {
         const a = i * rib.length + j;
         indices.push(a - rib.length - 1, a - rib.length, a - 1, a - rib.length, a, a - 1);
@@ -378,7 +466,9 @@ export function* placeBrookSteps(c) {
     for (let j = 0; j < sections.length; j++) {
       const [part, gap, lift] = sections[j],
         ragged = 1 + 0.35 * Math.sin(q.arc * 1.7 + j) * Math.sin(q.arc * 0.63 + j * 2),
-        across = part * q.width + Math.sign(part) * gap * ragged,
+        across = pond && Math.abs(part) === .6
+          ? Math.sign(part) * (q.width - shallows)
+          : part * q.width + Math.sign(part) * gap * ragged,
         x = q.x + across * nx,
         z = q.z + across * nz;
       const y = c.route.heightAt(x, z, distance + q.s);
@@ -396,12 +486,9 @@ export function* placeBrookSteps(c) {
         bankIndices.push(k - n - 1, k - n, k - 1, k - n, k, k - 1);
       }
     }
-    if (i % 2 === 0) {
-      c.reservations.push({ x: q.x, z: q.z, sx: q.width + 0.2, sz: q.width + 0.2 });
-      c.shade(q.x, q.z, q.width + 2.3, 0.34);
-    }
+    if (!pond && i % 2 === 0) c.shade(q.x, q.z, q.width + 2.3, 0.34);
     // Small cobbles interrupt the shallows. Keep the drivable surface above the culvert clear.
-    if (Math.abs(q.l) > 5.5 && i % 3 === 0) {
+    if (!pond && Math.abs(q.l) > 5.5 && i % 3 === 0) {
       const size = 0.12 + (1 + Math.sin(i * 14.13)) * 0.16;
       const s = (0.6 + 0.23 * Math.sin(i * 0.4)) * (i % 2 ? 1 : -1);
       c.instance(
@@ -427,21 +514,47 @@ export function* placeBrookSteps(c) {
   yield;
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    normalMap: c.ownTexture(rippleTexture()),
+    normalMap: ripples,
     roughness: 0.3,
     transparent: true,
     depthWrite: false,
   });
+  // A low-resolution height map captures the real far bank, including
+  // crowns, farm buildings and terrain. A reflected ray samples it only
+  // where the pond is drawn. No mirrored scene or second frame buffer.
+  const reflectShore = pond && c.caps?.advanced;
+  const shoreUniforms = {};
+  if (reflectShore) {
+    const q = stations[stations.length >> 1], size = 128;
+    const { data, left, top } = c.skylight.shoreline(q.x, q.y, q.z, size);
+    const map = c.ownTexture(new THREE.DataTexture(data, size, size, THREE.RedFormat));
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.magFilter = THREE.LinearFilter;
+    map.generateMipmaps = true;
+    map.needsUpdate = true;
+    shoreUniforms.uShore = { value: map };
+    shoreUniforms.uShoreBounds = { value: new THREE.Vector3(left, top, .5 / size) };
+    material.defines = { ...material.defines, REFLECT_SHORE: '' };
+  }
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, shoreUniforms);
     shader.uniforms.uWaterTime = c.windTime;
     shader.uniforms.uWaterColor = { value: water };
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n#define STAGE_WATER\nuniform float uWaterTime;\nuniform vec3 uWaterColor;')
+      .replace('#include <common>', `#include <common>
+        #define STAGE_WATER
+        uniform float uWaterTime;
+        uniform vec3 uWaterColor;
+        #ifdef REFLECT_SHORE
+          uniform sampler2D uShore;
+          uniform vec3 uShoreBounds;
+        #endif`)
       .replace(
         '#include <color_fragment>',
-        `float depth = vColor.r, rush = vColor.g;
-        vec2 slow = vNormalMapUv * vec2(.52, .23) - vec2(0., uWaterTime * .13);
-        vec2 quick = vNormalMapUv * vec2(1.37, .47) + vec2(uWaterTime * .02, -uWaterTime * .52);
+        `float depth = vColor.r, rush = vColor.g, still = vColor.b;
+        float current = uWaterTime * mix(1., .18, still);
+        vec2 slow = vNormalMapUv * vec2(.52, .23) - vec2(0., current * .13);
+        vec2 quick = vNormalMapUv * vec2(1.37, .47) + vec2(current * .02, -current * .52);
         vec4 swell = texture2D(normalMap, slow), chop = texture2D(normalMap, quick);
         // The waterline wanders between the stones.
         depth += (swell.a - .62) * .09;
@@ -452,7 +565,14 @@ export function* placeBrookSteps(c) {
       .replace(
         '#include <normal_fragment_maps>',
         `vec2 wrinkle = (swell.xy * 2. - 1.) * .16 + (chop.xy * 2. - 1.) * (.12 + .42 * rush);
-        normal = normalize(tbn * vec3(wrinkle, 1.));`,
+        #ifdef REFLECT_SHORE
+          // The fine ripples filter out at grazing angles. Keep a second,
+          // broader set of wind waves moving across the open water.
+          vec2 bend = mat2(.8, -.6, .6, .8) * vNormalMapUv;
+          vec2 waves = texture2D(normalMap, bend * vec2(.091, .037) + vec2(current * .013, 0.)).xy * 2. - 1.;
+          wrinkle += mat2(.8, .6, -.6, .8) * waves * .114;
+        #endif
+        normal = normalize(tbn * vec3(wrinkle * mix(1., .42, still), 1.));`,
       )
       .replace(
         '#include <lights_fragment_end>',
@@ -460,11 +580,30 @@ export function* placeBrookSteps(c) {
         // A brook lies in a cut. At the flat angle seen from the road it shows the
         // far bank and the trees, and the sky only where a wave leans back.
         float facing = saturate(dot(normal, geometryViewDir));
-        float fresnel = .02 + .6 * pow(1. - facing, 4.);
-        float above = inverseTransformDirection(reflect(-geometryViewDir, normal), viewMatrix).y;
-        float skyline = mix(.85, .3, vStageSky.x);
-        float openSky = smoothstep(skyline - .2, skyline + .3, above) * vStageSky.x;
+        float fresnel = .02 + mix(.6, .84, still) * pow(1. - facing, 4.);
+        vec3 ray = inverseTransformDirection(reflect(-geometryViewDir, normal), viewMatrix);
+        float above = ray.y;
+        float skyline = mix(mix(.85, .3, vStageSky.x), .04, still);
+        float openSky = smoothstep(skyline - .2, skyline + .3 - still * .14, above) * vStageSky.x;
         vec3 bank = (irradiance + iblIrradiance) * RECIPROCAL_PI * vec3(.13, .135, .07);
+        #ifdef REFLECT_SHORE
+          vec2 origin = (vNormalMapUv - uShoreBounds.xy) * uShoreBounds.z;
+          float block = 0.;
+          for(int i = 0; i < 12; ++i) {
+            float t = float(i) + 1.;
+            float d = t * (1.3 + .32 * t);
+            vec2 tap = origin + ray.xz * (d * uShoreBounds.z);
+            // The footprint widens with distance. This keeps individual grid
+            // corners from cutting serrations into reflected silhouettes.
+            float h = textureLod(uShore, tap, smoothstep(5., 43., d) * 1.45).r * 31.875 - 2.;
+            block = max(block, (h - .14) / d);
+          }
+          float width = .065 + .30 * min(block, .5);
+          openSky = smoothstep(block - width, block + width + .01, above);
+          // Upward-facing wavelets pick up lighter leaves near the crown.
+          float crown = smoothstep(-.03, max(.1, block), above);
+          bank *= mix(1.16, .45, smoothstep(.08, .52, block)) * (.78 + .65 * crown);
+        #endif
         reflectedLight.indirectSpecular = fresnel * mix(bank, radiance, openSky);`,
       )
       .replace(
@@ -472,14 +611,15 @@ export function* placeBrookSteps(c) {
         `// Shallow water is clear, so the bed shows through it.
         float body = max(1. - exp(-max(depth, 0.) * 3.4 / max(facing, .4)), foam);
         float cover = 1. - (1. - body) * (1. - fresnel);
-        outgoingLight = (totalDiffuse * body + totalSpecular) / cover;
+        outgoingLight = (totalDiffuse * body * (1. - still * fresnel * .61) + totalSpecular) / cover;
         diffuseColor.a = cover * smoothstep(0., .03, depth) * vColor.a;
         #include <opaque_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => 'bohemian-brook-water-v3';
+  material.customProgramCacheKey = () => reflectShore ? 'stage-pond-v6' : 'stage-water-v5';
   c.carOcclusion.apply(material);
   const stream = new THREE.Mesh(geometry, material);
+  stream.name = pond ? 'Pond' : 'Stream';
   stream.receiveShadow = true;
   stream.renderOrder = 1.5;
   c.root.add(stream);
@@ -504,10 +644,16 @@ export function* placeBrookSteps(c) {
       : new THREE.MeshLambertMaterial({ map: c.texture('geology/sand-grit'), vertexColors: true }),
   );
   bank.receiveShadow = true;
+  bank.name = pond ? 'Shore' : 'Stream bank';
   bank.userData.road = true;
   c.root.add(bank);
-  if (bridge) return;
+  if (bridge || pond) return;
   const road = c.route.sample(distance);
+  if (parapet) {
+    headwall(c, distance, road.width / 2 + 1, road.y - 1.31, parapet);
+    headwall(c, distance, -road.width / 2 - 1.36, road.y - 1.31, parapet);
+    return;
+  }
   headwall(c, distance - 3.0, road.width / 2 + 1.0, road.y - 1.15);
   headwall(c, distance + 1.85, -road.width / 2 - 1.27, road.y - 1.23);
 }

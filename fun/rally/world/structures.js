@@ -3,8 +3,7 @@ import { finishSteps } from './construction.js';
 import { sandstone } from './sandstone.js';
 import { architecture } from './architecture/masonry.js';
 import { chateauSteps, church } from './architecture/buildings.js';
-import { propertySteps, roadName } from './architecture/properties.js';
-import { farmDrive } from './architecture/driveways.js';
+import { farmDrive, footpath } from './architecture/driveways.js';
 import { makePaceNotes } from '../run.js';
 import { runoutLength } from '../road-surface.js';
 import { noise } from './geology/surface.js';
@@ -400,6 +399,7 @@ function* crags(c) {
   }
   yield;
   if (R.site.rockTown) yield* rockTown(c, rock);
+  if (R.land.sandstoneTrail) yield* R.land.sandstoneTrail(c, rock);
   yield;
   yield* rock.finishSteps();
 }
@@ -556,7 +556,7 @@ export function cornerBoards(c) {
       if (note.label === 'Hairpin' && c.geos.rallyTape) {
         for (let tIdx = 0; tIdx < 2; tIdx++) {
           const td = Math.min(L - 4, note.distance + 6 + tIdx * 5);
-          if (Math.abs(td - route.brook.distance) < 135) continue;
+          if (route.brook.crossings.some(d => Math.abs(td - d) < 135)) continue;
           const road = route.sample(td);
           const off = side * (road.width * 0.5 + 3.0);
           const tp = c.at(td, off);
@@ -612,7 +612,7 @@ export function delineators(c, wanted = () => true) {
     for (const side of [-1, 1]) {
       const p = route.sample(distance),
         a = c.at(distance, side * (p.width / 2 + 1.1));
-      if (!wanted(a.x, a.z, distance)) continue;
+      if (!wanted(a.x, a.z, distance) || route.brook.crossings.some(d => Math.abs(d - distance) < 6)) continue;
       if (c.geos.delineatorPost) {
         c.knockable({ x: a.x, z: a.z, radius: 0.07, mass: 4 }, () => c.instance(
           c.geos.delineatorPost,
@@ -648,10 +648,11 @@ export function* placeLandmarksSteps(c) {
   yield* crags(c);
   yield;
   church(c, d(site.church[0]), site.church[1]);
+  const { propertySteps, roadName } = route.land.village;
   const farms = [...site.village, ...site.farms.map(([t, ...lot]) => [d(t), ...lot])];
   for (const [index, lot] of farms.entries()) {
     yield 0.69 + (0.24 * index) / farms.length;
-    yield* propertySteps(c, ...lot, farmDrive);
+    yield* propertySteps(c, ...lot, farmDrive, index);
   }
   const timber = railTimber(c);
   for (const [s, e, side] of site.rails) {
@@ -668,10 +669,9 @@ export function* placeLandmarksSteps(c) {
   yield;
   overheadLines(c, site.powerLine.map(d), 1);
   yield;
-  trailMarker(c, 18, 6.15);
-  for (const [t, offset] of site.signposts) {
+  for (const [distance, offset] of site.signposts) {
     yield;
-    trailMarker(c, d(t), offset);
+    trailMarker(c, distance, offset);
   }
   for (const [t, offset, label] of site.roadNames) {
     yield;
@@ -680,11 +680,14 @@ export function* placeLandmarksSteps(c) {
   yield;
   yield* architecture(c).finishSteps();
   if (c.geos.waysideShrine) {
-    for (const [t, side, off] of site.shrines) {
-      const p = route.sample(d(t));
-      const a = c.at(d(t), side * (p.width / 2 + off));
-      if (!c.free(a.x, a.z, 1.2)) continue;
+    for (const [distance, lateral, mouth] of site.shrines) {
+      const side = Math.sign(lateral), a = c.at(distance, lateral);
+      footpath(c, [
+        c.at(mouth, side * route.sample(mouth).width / 2), c.at(mouth, side * 6.3),
+        c.at(mouth * .45 + distance * .55, lateral * .66), c.at(distance, lateral - side * .56),
+      ], 1.32);
       c.reservations.push({ x: a.x, z: a.z, sx: 1.4, sz: 1.4 });
+      c.instance(c.geos.box, c.mats.masonry, a.x, a.y - .35, a.z, 1.18, .77, 1.18, a.angle, 0xb4a58c);
       c.instance(
         c.geos.waysideShrine,
         c.mats.stoneProp,
@@ -694,7 +697,7 @@ export function* placeLandmarksSteps(c) {
         1,
         1,
         1,
-        a.angle + (side > 0 ? -0.4 : 0.4),
+        a.angle - side * Math.PI / 2,
         0xffffff,
       );
       c.route.obstacles.push({ x: a.x, z: a.z, radius: 0.48 });

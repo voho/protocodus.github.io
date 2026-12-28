@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { STAGES } from '../route.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml',
@@ -90,7 +91,8 @@ async function checkHub(page) {
   const renderModules = await page.evaluate(() => performance.getEntriesByType('resource')
     .filter(entry => entry.startTime < 1500)
     .map(entry => new URL(entry.name).pathname)
-    .filter(path => path.endsWith('/three.module.min.js') || path.includes('/world/scenery.js') || path.endsWith('/rally/cars.js')));
+    .filter(path => path.endsWith('/three.module.min.js') || path.includes('/world/scenery.js')
+      || path.endsWith('/rally/view.js') || path.endsWith('/rally/cars.js')));
   assert.deepEqual(renderModules, [], 'the hub starts independently of the 3D scene and model builders');
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('#stage-choice button')]
     .every((b) => b.querySelector('.flag') && b.getBoundingClientRect().bottom <= innerHeight)), 'every stage is in view without scrolling');
@@ -301,10 +303,91 @@ async function checkTouchDrive() {
   await page.context().close();
 }
 
+// Draw identical lines at successively greater depths through the real
+// render targets. A thin dark pole crosses the distant, unpatterned sky.
+async function checkDistanceFocus() {
+  const page = await openPage({ viewport: { width: 480, height: 320 } });
+  const results = await page.evaluate(async () => {
+    const [THREE, { createPostProcess }] = await Promise.all([import('three'), import('/fun/rally/postprocess.js')]);
+    const width = 144, height = 1080;
+    const renderer = new THREE.WebGLRenderer();
+    renderer.setSize(width, height);
+    const post = createPostProcess(renderer);
+    if (!post) { renderer.dispose(); return null; }
+    const gl = renderer.getContext(), camera = new THREE.PerspectiveCamera(58, width / height, .12, 5500);
+    const distances = [20, 75, 120, 200, 300, 450, 700, 1250, 4000];
+    const scene = new THREE.Scene(), material = new THREE.ShaderMaterial({
+      uniforms: { distances: { value: distances } },
+      vertexShader: `varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+      fragmentShader: `varying vec2 vUv;
+        uniform mat4 projectionMatrix;
+        uniform float distances[9];
+        void main() {
+          float z = distances[min(8, int(vUv.x * 9.))];
+          float stripe = vUv.y < .26 ? 1. : 3.;
+          float gray = mod(floor(gl_FragCoord.y / stripe), 2.) < 1. ? .12 : .42;
+          if (vUv.y > .53) gray = mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.) < 1. ? .12 : .42;
+          if (vUv.y > .78) {
+            bool pole = abs(gl_FragCoord.x - 72.) < 2.;
+            gray = pole ? .12 : .42;
+            z = pole ? 28. : 2100.;
+          }
+          gl_FragDepth = (projectionMatrix[3][2] / z - projectionMatrix[2][2] + 1.) * .5;
+          gl_FragColor = vec4(vec3(gray), 1.);
+        }`
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    const data = new Uint8Array(width * height * 4);
+    const pixel = (x, y) => data[4 * (y * width + x)];
+    const contrast = (y, stripe) => distances.map((_, i) => {
+      const x = 8 + 16 * i;
+      let sum = 0;
+      for (let j = 0; j < 240; j += 2 * stripe) sum += pixel(x, y + j + stripe) - pixel(x, y + j);
+      return sum * stripe / 120;
+    });
+    const frames = [false, true, false].map(minimal => {
+      renderer.setRenderTarget(post.ensureSize(width, height, minimal));
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      const projection = camera.projectionMatrix;
+      post.renderComposite({
+        exposure: 1, sunScreen: new THREE.Vector3(), sunOpenness: 0, glare: 0, impact: 0,
+        aspect: camera.aspect, camera, detailed: false, reproject: projection, reprojectCar: projection,
+        toCar: new THREE.Matrix4(), carBox: new THREE.Box3(), still: 0, shutter: 0,
+        carView: new THREE.Vector4(), time: 0, rain: 0, focus: 20, blur: 0,
+      });
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      return { fine: contrast(18, 1), wide: contrast(306, 3), diagonal: contrast(588, 1), pole: pixel(72, 900),
+        beside: pixel(74, 900), sky: pixel(81, 900) };
+    });
+    post.dispose();
+    mesh.geometry.dispose();
+    material.dispose();
+    renderer.dispose();
+    return frames;
+  });
+  await page.context().close();
+  if (!results) return; // No floating-point colour target on this device.
+  for (const { fine, wide, diagonal, pole, beside, sky } of results) {
+    for (const levels of [fine, wide, diagonal]) {
+      assert.ok(levels[0] > 45 && Math.abs(levels[0] - levels[1]) < 4, 'braking points stay sharp');
+      assert.ok(levels.at(-1) < levels[0] * .85, 'the distant pattern softens');
+      assert.ok(levels.every((v, i) => v >= -2 && (!i || v <= levels[i - 1] + 3)), 'lines fade without reappearing');
+    }
+    assert.ok(beside - pole > 50 && Math.abs(beside - sky) < 8, 'foreground detail stays out of the distant layer');
+  }
+}
+
 // A shader that reads more than 16 textures draws nothing on many graphics cards.
 // The software renderer allows 32 and gets simpler shaders, so pose as a card.
 async function checkTextureUnits(stage) {
   const page = await openPage({ viewport: { width: 480, height: 320 } });
+  page.on('console', entry => {
+    if (entry.text().includes('Rally visibility table does not match')) errors.push(stage + ' needs a new visibility table');
+  });
   await page.addInitScript(() => {
     const { getParameter, linkProgram } = WebGL2RenderingContext.prototype;
     const UNMASKED_RENDERER_WEBGL = 0x9246;
@@ -329,6 +412,12 @@ async function checkTextureUnits(stage) {
       .filter(({ type }) => samplers.includes(type)).flatMap(({ name, size }) => Array(size).fill(name));
   }));
   assert.ok(reads.some(names => names.includes('soilReliefMap')), 'the ground shader was built');
+  // Exercise both regional tree atlases. A shader can still link within
+  // the sampler budget if a missing projection falls back to a flat card.
+  if (stage === 'czech' || stage === 'provence') {
+    assert.ok(reads.some(names => names.includes('treeViews') && names.includes('treeShape')),
+      stage + ' must draw its tree colour and depth projections together');
+  }
   for (const names of reads) assert.ok(names.length <= 16, stage + ': a shader reads ' + names.length + ' textures: ' + names.join(', '));
   await page.context().close();
 }
@@ -501,13 +590,14 @@ try {
     args: ['--use-gl=angle', '--use-angle=' + angle,
       angle === 'swiftshader' ? '--enable-unsafe-swiftshader' : '--ignore-gpu-blocklist']
   });
+  await checkDistanceFocus();
   await checkKeyboardDrive();
   console.log('Rally hub, cancelled load, failed-asset retry, keyboard driving and recovery passed.');
   await checkTouchDrive();
   console.log('Rally reverse stage and multi-touch driving passed.');
-  // Between them these stages draw the ice, the lake, the crops and the trees of the south.
-  for (const stage of ['czech', 'furka', 'andalusia', 'provence', 'nevada', 'vietnam']) await checkTextureUnits(stage);
-  console.log('Rally shaders fit the 16 textures of common graphics cards.');
+  // Each region brings its own shader mix and a table keyed to its scenery.
+  for (const { id } of STAGES) await checkTextureUnits(id);
+  console.log('All rally stages fit the 16 textures of common graphics cards.');
   await checkFinishRecords();
   assert.deepEqual(errors, [], 'browser errors or failed local assets');
   console.log('Rally browser checks passed: hub, garage, WebGL, keyboard, touch, pause, recovery, restart and persistent finish records.');

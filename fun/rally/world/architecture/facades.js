@@ -102,3 +102,53 @@ export function wallWeather(material, variation, timber) {
   };
   material.customProgramCacheKey = () => (timber ? 'weathered-log-wall' : 'weathered-plaster-wall');
 }
+
+// Long runs of field wall repeat the same stone courses. Sample across the
+// joins in world metres, including on the distant versions of the same walls.
+export function stoneWeather(material, variation, stageId) {
+  const damp = ['ireland', 'bretagne', 'vietnam', 'czech'].includes(stageId);
+  const mineral = stageId === 'nevada' ? [.96, .55, .38] : damp ? [.61, .70, .48] : [.83, .74, .62];
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.wallVariation = { value: variation };
+    shader.uniforms.wallMineral = { value: mineral };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D wallVariation; uniform vec3 wallMineral;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 wallPoint = cameraPosition - transpose(mat3(viewMatrix)) * vViewPosition;
+        // A ground projection collapses into stripes on vertical gables.
+        // Project each face along its strongest normal component instead.
+        vec3 axis = abs(cross(dFdx(wallPoint), dFdy(wallPoint)));
+        vec2 face = axis.y > max(axis.x, axis.z) ? wallPoint.xz :
+                    axis.x > axis.z ? wallPoint.zy : wallPoint.xy;
+        vec3 washes = texture2D(wallVariation, face / 11.).rgb;
+        vec3 chips = texture2D(wallVariation, face / 1.83).rgb;
+        float stain = smoothstep(.47, .74, washes.r * .66 + chips.b * .34);
+        float chalk = smoothstep(.55, .78, chips.g * .75 + washes.g * .25);
+        diffuseColor.rgb *= mix(vec3(1.), wallMineral, stain)
+                         * (.92 + .16 * washes.b + .21 * chalk);`);
+  };
+}
+
+// A little dust collects at the curb. Feet keep a softer, polished strip
+// clear between shop fronts and the gutter. Only the mottling reaches yards.
+export function pavingWeather(material, variation) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.pavingVariation = { value: variation };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float curb; varying vec4 vPaving;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vPaving = vec4(position.xz,curb/32.,smoothstep(.73,.96,abs(normal.y)));`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vPaving; uniform sampler2D pavingVariation;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 stain = texture2D(pavingVariation,vPaving.xy*.129).rgb-.5;
+        float setback = vPaving.z+.21*stain.g;
+        float gutter = 1.-smoothstep(.22,.62,setback);
+        float swept = 1.-smoothstep(.12,1.08,abs(setback-1.29+.52*stain.r));
+        float wear = vPaving.w*swept*(.88+.24*stain.b);
+        diffuseColor.rgb *= 1.+vPaving.w*(.24*stain.b+.12*stain.r-gutter*vec3(.26,.30,.35));
+        diffuseColor.rgb *= 1.+wear*vec3(.29,.31,.34);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor -= wear*.16;`);
+  };
+}

@@ -357,12 +357,16 @@ vec3 squeeze(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 vec3 release(vec3 c) { return c / max(0.002, 1.0 - max(c.r, max(c.g, c.b))); }
 
 // Catmull-Rom in five taps: a plain bilinear history blurs a little each frame.
-vec3 history(vec2 uv) {
+vec3 history(vec2 uv, out float previousInvZ) {
   vec2 at = uv * uPicture, centre = floor(at - 0.5) + 0.5, f = at - centre;
   vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
   vec2 w3 = f * f * (-0.5 + 0.5 * f), w2 = 1.0 - w0 - w1 - w3, w12 = w1 + w2;
   vec2 a = (centre - 1.0) / uPicture, b = (centre + w2 / w12) / uPicture, c = (centre + 2.0) / uPicture;
-  vec4 sum = vec4(squeeze(texture2D(tHistory, b).rgb), 1.0) * (w12.x * w12.y);
+  // The centre tap carries depth in the spare alpha channel. The negative
+  // outer filter weights would ring across silhouettes, so use only this tap.
+  vec4 central = texture2D(tHistory, b);
+  previousInvZ = central.a;
+  vec4 sum = vec4(squeeze(central.rgb), 1.0) * (w12.x * w12.y);
   sum += vec4(squeeze(texture2D(tHistory, vec2(b.x, a.y)).rgb), 1.0) * (w12.x * w0.y);
   sum += vec4(squeeze(texture2D(tHistory, vec2(a.x, b.y)).rgb), 1.0) * (w0.x * w12.y);
   sum += vec4(squeeze(texture2D(tHistory, vec2(c.x, b.y)).rgb), 1.0) * (w3.x * w12.y);
@@ -374,7 +378,7 @@ void main() {
   vec2 at = vUv * uSize + uJitter;
   ivec2 centre = ivec2(floor(at)), last = ivec2(uSize) - 1;
   vec3 sum = vec3(0.0), mean = vec3(0.0), square = vec3(0.0);
-  float total = 0.0, closest = 1.0, nearest = 9.0;
+  float total = 0.0, closest = 1.0, farthest = 0.0, nearest = 9.0;
   vec2 where = vUv;
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
@@ -389,6 +393,7 @@ void main() {
       nearest = min(nearest, distance);
       // The edge of the car moves with the car, not with the road behind it.
       float depth = texelFetch(tDepth, texel, 0).r;
+      farthest = max(farthest, depth);
       if (depth < closest) {
         closest = depth;
         where = (vec2(texel) + 0.5 - uJitter) / uSize;
@@ -396,21 +401,24 @@ void main() {
     }
   }
   vec3 now = sum / total;
+  // Keep the nearest depth across the footprint to protect thin foreground
+  // details both in the next frame and in the background filter.
+  float z = uProjection[3][2] / (closest * 2.0 - 1.0 + uProjection[2][2]);
   if (uStill == 0.0) {
-    gl_FragColor = vec4(release(now), 1.0);
+    gl_FragColor = vec4(release(now), 1. / z);
     return;
   }
-  float z = uProjection[3][2] / (closest * 2.0 - 1.0 + uProjection[2][2]);
   vec4 p = vec4((where * 2.0 - 1.0) * z / vec2(uProjection[0][0], uProjection[1][1]), -z, 1.0);
   vec3 local = (uToCar * p).xyz;
   bool car = all(greaterThan(local, uCarMin)) && all(lessThan(local, uCarMax));
   vec4 before = (car ? uReprojectCar : uReproject) * p;
   vec2 uv = vUv + (before.xy / before.w * 0.5 + 0.5) - where;
   if (before.w <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-    gl_FragColor = vec4(release(now), 1.0);
+    gl_FragColor = vec4(release(now), 1. / z);
     return;
   }
-  vec3 old = history(uv);
+  float previousInvZ;
+  vec3 old = history(uv, previousInvZ);
   float share;
   if (uStill > 0.0) {
     // Nothing moves: a plain average of all the frames is the best picture.
@@ -423,8 +431,23 @@ void main() {
     old = mean + off / max(1.0, max(ratio.r, max(ratio.g, ratio.b)));
     float travel = length((uv - vUv) * uPicture);
     share = mix(0.07, 0.16, smoothstep(2.0, 40.0, travel)) * mix(0.35, 1.0, exp(-2.4 * nearest));
+    // A trunk crossing a hill can uncover a different surface at the same
+    // pixel. Compare its previous depth to the one the camera predicted.
+    // A pure pan reveals nothing new between the two surfaces.
+    vec3 translation = uReproject[3].xyw;
+    float moved = smoothstep(.0001, .0036, dot(translation, translation));
+    float mismatch = smoothstep(.10, .52, abs(before.w * previousInvZ - 1.));
+    float revealed = mismatch * moved * smoothstep(.4, 3.2, travel);
+    // Reproject the same ray at the back of the footprint as well. Scaling
+    // the translation by 1 - near/far cancels rotation and measures how
+    // many pixels the two surfaces moved apart. The car has its own motion.
+    float behind = 2. * z * (closest - farthest) / uProjection[3][2];
+    vec2 other = (before.xy - translation.xy * behind) / max(.001, before.w - translation.z * behind);
+    float gap = length((other - before.xy / before.w) * (.5 * uPicture));
+    float edge = car ? 0. : smoothstep(1.25, 7., gap);
+    share = mix(share, .74, max(revealed, .81 * edge));
   }
-  gl_FragColor = vec4(release(mix(old, now, share)), 1.0);
+  gl_FragColor = vec4(release(mix(old, now, share)), 1. / z);
 }`;
 
 const compositeFragment = `
@@ -451,8 +474,25 @@ uniform vec2 uGlassHalves;
 uniform vec4 uPivots;
 uniform vec2 uReach;
 uniform vec2 uSweep;
-uniform vec2 uFocus;
+uniform vec3 uFocus;
 varying vec2 vUv;
+
+// The road, car and braking points are in focus. Beyond them the footprint
+// grows with distance, approaching a fixed angle even for the sky. The
+// sharp region extends to the subject of a long replay shot.
+float backgroundRadius(float invZ) {
+  float nearEdge = max(86., uFocus.x * 1.1);
+  float softness = max(0., 1. - nearEdge * invZ) / (1. + 165. * invZ);
+  return min(2.55, .00222 / uInvRes.y) * (uFocus.z * softness);
+}
+
+// Ignore nearer detail in a distant sample. In particular a pole or a
+// roof edge must not colour the land behind it. The closest depth carried
+// by the temporal resolve also guards the edge of a one-pixel wire.
+vec4 landTap(vec4 sampleAt, float invZ) {
+  float weight = 1. - smoothstep(.0018, .006, sampleAt.a - invZ);
+  return vec4(max(sampleAt.rgb, vec3(0.)) * weight, weight);
+}
 
 // How far out of focus this pixel is, in screen heights, and its distance.
 // Everything within a car's length of the sharp plane stays sharp.
@@ -537,8 +577,27 @@ vec3 acesFilmic(vec3 x) {
 }
 
 void main() {
+  vec4 centre = texture2D(tScene, vUv);
   if (uMinimal) {
-    gl_FragColor = vec4(acesFilmic(texture2D(tScene, vUv).rgb * uExposure), 1.);
+    // At the smallest render size there is no history. Read the original
+    // depth and use only the four adjacent texels for the distant layer.
+    float invZ = (texture2D(tDepth, vUv).r * 2. - 1. + uProjection[2][2]) / uProjection[3][2];
+    float radius = backgroundRadius(invZ);
+    vec3 color = centre.rgb;
+    if (radius > 0.) {
+      // Keep at least half the weight at the centre, or a distant
+      // one-pixel checkerboard reappears with reversed contrast.
+      vec4 sum = vec4(centre.rgb, 1.) * 4.;
+      vec2 axis = vec2(1., 0.);
+      for (int i = 0; i < 4; i++) {
+        vec2 at = vUv + axis * uInvRes;
+        float z = (texture2D(tDepth, at).r * 2. - 1. + uProjection[2][2]) / uProjection[3][2];
+        sum += landTap(vec4(texture2D(tScene, at).rgb, z), invZ);
+        axis = vec2(-axis.y, axis.x);
+      }
+      color = mix(color, sum.rgb / sum.a, smoothstep(0., 1.35, radius));
+    }
+    gl_FragColor = vec4(acesFilmic(color * uExposure), 1.);
     #include <colorspace_fragment>
     return;
   }
@@ -560,6 +619,7 @@ void main() {
       motion *= min(1.0, 0.012 / max(length(motion), 0.00001));
     }
   }
+  float radius = backgroundRadius(centre.a);
   float caAmt = uImpact * smoothstep(0.18, 0.95, r) * 0.008;
   bool blurred = dot(motion / uInvRes, motion / uInvRes) > 2.25;
 
@@ -567,11 +627,23 @@ void main() {
     if (blurred) {
       // Samples two pixels apart need no noise to hide the gaps between them.
       float taps = clamp(ceil(length(motion / uInvRes) * 0.5), 3.0, 12.0);
-      vec3 acc = vec3(0.0);
-      for (float i = 0.5; i < taps; i++) acc += texture2D(tScene, vUv + motion * (i / taps - 0.5)).rgb;
-      sceneCol = max(acc / taps, vec3(0.0));
+      if (radius > 0.) {
+        // Motion already covers the length of the streak. Spread only
+        // across it, keeping a narrow pole out of the distant colour.
+        vec2 across = normalize(vec2(-motion.y, motion.x) * uInvRes) * uInvRes * (.55 * radius);
+        vec4 acc = vec4(0.);
+        for (float i = .5; i < taps; i++) {
+          vec2 at = vUv + motion * (i / taps - .5);
+          acc += landTap(texture2D(tScene, at + across), centre.a) + landTap(texture2D(tScene, at - across), centre.a);
+        }
+        sceneCol = acc.a > .001 ? acc.rgb / acc.a : centre.rgb;
+      } else {
+        vec3 acc = vec3(0.);
+        for (float i = .5; i < taps; i++) acc += texture2D(tScene, vUv + motion * (i / taps - .5)).rgb;
+        sceneCol = max(acc / taps, vec3(0.));
+      }
     } else {
-      sceneCol = texture2D(tScene, vUv).rgb;
+      sceneCol = centre.rgb;
     }
     if (caAmt > 0.0002) {
       vec2 dir = fromCenter / max(length(fromCenter), 0.0001);
@@ -580,11 +652,19 @@ void main() {
     }
   } else {
     // Light Contrast-Adaptive Sharpening (CAS-style) 5-tap pass in HDR linear space
-    vec3 cE = max(texture2D(tScene, vUv).rgb, vec3(0.0));
-    vec3 cN = max(texture2D(tScene, vUv + vec2(0.0, uInvRes.y)).rgb, vec3(0.0));
-    vec3 cS = max(texture2D(tScene, vUv - vec2(0.0, uInvRes.y)).rgb, vec3(0.0));
-    vec3 cW = max(texture2D(tScene, vUv - vec2(uInvRes.x, 0.0)).rgb, vec3(0.0));
-    vec3 cO = max(texture2D(tScene, vUv + vec2(uInvRes.x, 0.0)).rgb, vec3(0.0));
+    // Applying [q, 1-2q, q] twice gives five weights along each axis.
+    // Collapse neighbouring weights into a bilinear fetch on either side.
+    // At q <= 1/4 even alternating one-pixel lines fade without reversing.
+    float q = .25 * smoothstep(0., 2.22, radius);
+    float side = q * (2. - 3. * q);
+    vec2 span = uInvRes * (1. + q / (2. - 3. * q));
+    vec4 north = texture2D(tScene, vUv + vec2(0., span.y));
+    vec4 south = texture2D(tScene, vUv - vec2(0., span.y));
+    vec4 west = texture2D(tScene, vUv - vec2(span.x, 0.));
+    vec4 east = texture2D(tScene, vUv + vec2(span.x, 0.));
+    vec3 cE = max(centre.rgb, vec3(0.));
+    vec3 cN = max(north.rgb, vec3(0.)), cS = max(south.rgb, vec3(0.));
+    vec3 cW = max(west.rgb, vec3(0.)), cO = max(east.rgb, vec3(0.));
     vec3 mn = min(cE, min(min(cN, cS), min(cW, cO)));
     vec3 mx = max(cE, max(max(cN, cS), max(cW, cO)));
     vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
@@ -593,6 +673,18 @@ void main() {
     float detail = dot(amp, vec3(0.2126, 0.7152, 0.0722));
     float w = mix(0.07, -0.125 * detail, smoothstep(0.04, 0.52, detail));
     sceneCol = max((cE + (cN + cS + cW + cO) * w) / max(1.0 + 4.0 * w, 0.25), vec3(0.0));
+    if (radius > 0.) {
+      // Reuse the five sharpening samples and add four diagonals only
+      // for distant scenery. Renormalise after excluding the foreground.
+      float mid = 1. - 2. * side;
+      vec2 d = vec2(-span.x, span.y);
+      vec4 crossTaps = landTap(north, centre.a) + landTap(south, centre.a)
+        + landTap(west, centre.a) + landTap(east, centre.a);
+      vec4 corners = landTap(texture2D(tScene, vUv + span), centre.a) + landTap(texture2D(tScene, vUv - span), centre.a)
+        + landTap(texture2D(tScene, vUv + d), centre.a) + landTap(texture2D(tScene, vUv - d), centre.a);
+      vec4 sum = vec4(cE, 1.) * (mid * mid) + crossTaps * (mid * side) + corners * (side * side);
+      sceneCol = mix(sceneCol, sum.rgb / sum.a, smoothstep(0., .86, radius));
+    }
   }
 
   if (uFocus.y > 0.0) sceneCol = lensBlur(vUv);
@@ -627,7 +719,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-export function createPostProcess(renderer) {
+export function createPostProcess(renderer, clarity = 1) {
   const gl = renderer.getContext();
   if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) {
     return null;
@@ -731,7 +823,9 @@ export function createPostProcess(renderer) {
     uPivots: { value: new THREE.Vector4() },
     uReach: { value: new THREE.Vector2() },
     uSweep: { value: new THREE.Vector2() },
-    uFocus: { value: new THREE.Vector2() },
+    // The dry air of Furka and Nevada resolves more detail than humid
+    // lowlands. Use the same regional factor that scales atmospheric haze.
+    uFocus: { value: new THREE.Vector3(0, 0, .44 + .53 * clarity) },
   });
 
   const postScene = new THREE.Scene();
@@ -779,20 +873,20 @@ export function createPostProcess(renderer) {
     // all in the middle of a race, just when the device is struggling.
     if (minimal) {
       targets = { scene: makeTarget(w, h, { depthBuffer: true }) };
-      return targets.scene;
+    } else {
+      targets = {
+        scene: makeTarget(w, h, { samples: maxSamples, depthBuffer: true }),
+        obscurance: makeTarget(w / 2, h / 2, { type: THREE.UnsignedByteType, format: THREE.RGFormat }),
+        obscuranceBlur: makeTarget(w / 2, h / 2, { type: THREE.UnsignedByteType, format: THREE.RedFormat }),
+        reflection: makeTarget(w / 2, h / 2),
+        air: makeTarget(w / 2, h / 2),
+        gathered: makeTarget(w, h),
+        pictures: [makeTarget(pw, ph), makeTarget(pw, ph)],
+        bright: makeTarget(pw / 4, ph / 4),
+        blurA: makeTarget(pw / 4, ph / 4),
+        blurB: makeTarget(pw / 4, ph / 4),
+      };
     }
-    targets = {
-      scene: makeTarget(w, h, { samples: maxSamples, depthBuffer: true }),
-      obscurance: makeTarget(w / 2, h / 2, { type: THREE.UnsignedByteType, format: THREE.RGFormat }),
-      obscuranceBlur: makeTarget(w / 2, h / 2, { type: THREE.UnsignedByteType, format: THREE.RedFormat }),
-      reflection: makeTarget(w / 2, h / 2),
-      air: makeTarget(w / 2, h / 2),
-      gathered: makeTarget(w, h),
-      pictures: [makeTarget(pw, ph), makeTarget(pw, ph)],
-      bright: makeTarget(pw / 4, ph / 4),
-      blurA: makeTarget(pw / 4, ph / 4),
-      blurB: makeTarget(pw / 4, ph / 4),
-    };
     const { width, height } = targets.scene;
     targets.scene.depthTexture = new THREE.DepthTexture(width, height);
     return targets.scene;
@@ -847,9 +941,14 @@ export function createPostProcess(renderer) {
     const cu = compositeMat.uniforms;
     cu.uExposure.value = exposure;
     cu.uMinimal.value = !targets.pictures;
+    const { scene } = targets;
+    tDepth.value = scene.depthTexture;
+    uProjection.value.copy(camera.projectionMatrix);
+    cu.uFocus.value.setX(focus).setY(blur);
     if (!targets.pictures) {
-      tPicture.value = targets.scene.texture;
-      cu.tGlow.value = tDepth.value = null;
+      tPicture.value = scene.texture;
+      cu.uInvRes.value.set(1 / scene.width, 1 / scene.height);
+      cu.tGlow.value = null;
       quad.material = compositeMat;
       renderer.render(postScene, postCamera);
       return;
@@ -859,10 +958,7 @@ export function createPostProcess(renderer) {
     const savedScissorTest = renderer.getScissorTest();
     renderer.setScissorTest(false);
 
-    const { scene } = targets;
     tScene.value = scene.texture;
-    tDepth.value = scene.depthTexture;
-    uProjection.value.copy(camera.projectionMatrix);
     uReproject.value.copy(reproject);
     uViewToWorld.value.setFromMatrix4(camera.matrixWorld);
     uCameraPosition.value.setFromMatrixPosition(camera.matrixWorld);
@@ -947,7 +1043,6 @@ export function createPostProcess(renderer) {
     // Keep the clock small: the drops need fractions of a second in 32 bits.
     cu.uTime.value = screen ? time % (screen.period * 1000) : time % 1000;
     cu.uRain.value = rain;
-    cu.uFocus.value.set(focus, blur);
     cu.uGlassLength.value = screen ? screen.length : 0;
     if (rain && screen) {
       cu.uGlassOrigin.value.copy(screen.origin).applyMatrix4(body).applyMatrix4(camera.matrixWorldInverse);

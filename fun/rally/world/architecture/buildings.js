@@ -1,6 +1,9 @@
 // Traditional Bohemian timber courses, limewashed farmhouses and the late Neo-Gothic château.
 import { finishSteps } from '../construction.js';
 import { architecture } from './masonry.js';
+import { bicycle } from './bicycle.js';
+import { footpath } from './driveways.js';
+import { resident } from './neighbours.js';
 import { boardedGable, gallery, rakingTrim } from './carpentry.js';
 
 const oak = 0x7f6650,
@@ -422,7 +425,12 @@ function stepsFoundation(f, w, d) {
   f.box('stone', 0xc2b8a4, 0, (low + 0.08) / 2, 0, w + 0.13, 0.08 - low, d + 0.13);
   f.box('stone', 0xafa598, 0, 0.063, 0, w + 0.18, 0.17, d + 0.18);
 }
-export function cottage(c, f, w, d, h, variant) {
+// An odd number of bays keeps the front door on the garden path.
+export function frontBays(w) {
+  return w >= 12 ? 5 : 3;
+}
+
+export function cottage(c, f, w, d, h, variant, footprint) {
   const log = variant % 3 !== 1,
     two = h > 5.35;
   const style = {
@@ -440,7 +448,7 @@ export function cottage(c, f, w, d, h, variant) {
       f.at(0, 0, (side * d) / 2, side > 0 ? 0 : Math.PI),
       w,
       h,
-      Math.max(3, Math.round(w / 3.28)),
+      side === 1 ? frontBays(w) : Math.max(3, Math.round(w / 3.28)),
       two ? 2 : 1,
       side === 1,
       style,
@@ -506,8 +514,6 @@ export function cottage(c, f, w, d, h, variant) {
     );
     f.box('boards', oak, 0, 2.33, z + 1.4, wing + 0.13, 0.16, 0.13);
   }
-  const footprint = f.reserve(0, 0, w / 2 + 0.32, d / 2 + 0.32, true);
-  footprint.cottage = true;
   c.skylight.cover(footprint.x, footprint.z, footprint.sx, footprint.sz, f.map([0, h + 1.5, 0]).y);
   c.shade(f.origin.x, f.origin.z, Math.max(w, d) * 0.75, 0.76);
 }
@@ -1028,6 +1034,7 @@ export function church(c, d, offset) {
     }
   }
   const front = f.at(0, 0, length / 2 + 0.06);
+  churchPorch(c, front.at(0, .145, .29, 0, 240), d);
   front.box('stone', 0xd3c7ae, 0, 3.04, 0, w - 0.18, 6.04, 0.22);
   front.box('boards', 0x715f4f, 0, 1.82, 0.121, 2.37, 3.36, 0.13);
   portal(front.at(0, 0, 0.26), 2.84, 4.3, 0.19);
@@ -1066,4 +1073,34 @@ export function church(c, d, offset) {
   f.reserve(0, 0, w / 2 + 0.7, length / 2 + 0.7, true);
   c.skylight.cover(p.x, p.z, w / 2, length / 2, p.y + 9);
   c.shade(p.x, p.z, 11, 0.81);
+}
+
+function churchPorch(c, entry, distance) {
+  // The door is on the gable, nine metres before the nave centre. Join
+  // the steps to a gate on the near side of the final village bend.
+  const mouth = distance - 17.5, lip = c.route.sample(mouth).width / 2;
+  const path = c.at(mouth, -7.36);
+  footpath(c, [c.at(mouth, -lip), path, c.at(mouth + 2.92, -15.68),
+    entry.map([0, 0, 3.92]), entry.map([0, 0, 2.04])], 2.48);
+  const gate = architecture(c).frame(path.x, path.y, path.z, path.angle + Math.PI / 2, 230);
+  for (const side of [-1, 1]) {
+    const u = side * 1.76, y = gate.ground(u, 0);
+    gate.box('stone', 0xafa38d, u, y + .44, 0, .66, 1.96, .65);
+    gate.box('stone', 0xe7d8bd, u, y + 1.49, 0, .79, .16, .8);
+    gate.reserve(u, 0, .35, .35, true);
+    entry.rod('metal', iron, [side * 1.45, .91, .54], [side * 1.45, .12, 2.27], .032, .032, 6);
+    for (const v of [.55, 1.43, 2.26]) {
+      const top = .9 - .456 * (v - .55);
+      entry.rod('metal', iron, [side * 1.45, top - .95, v], [side * 1.45, top, v], .028, .028, 6);
+    }
+  }
+  entry.box('paving', 0xd2c3ad, 0, -.62, .28, 6.82, 1.24, .93);
+  for (let i = 1; i <= 5; i++) {
+    const h = -.162 * i;
+    entry.box('stone', 0xdacdba, 0, h - .66, .56 + i * .325, 3.46, 1.32, .33);
+  }
+  entry.reserve(0, 1.16, 3.47, 1.27);
+  bicycle(entry.at(2.42, 0, .37), { paint: 0x39716c, basket: true });
+  resident(c, entry.at(-2.21, 0, .41, .41), 'stand', { shirt: 0x94494e });
+  resident(c, entry.at(-1.09, 0, .48, -.82), 'stand', { shirt: 0x647d8e });
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
-import { speciesNames, treePrototype, treeMaterials, stillDither, treeLodShader } from './flora/trees.js';
+import { speciesNames, treePrototype, treeMaterials, stillDither, treeLodShader, treeYaw } from './flora/trees.js';
 import { WHEAT, groundWear, hash, noise } from './geology/surface.js';
 import { dressFenceMarginsSteps, dressUnderstorySteps } from './flora/understory.js';
 import { crownDimensions } from './flora/impostors.js';
@@ -11,6 +11,7 @@ import { plantCragWoodland } from './flora/crag-woodland.js';
 import { groundCards } from './flora/ground-cards.js';
 import { dressWoodlandEdgeSteps } from './flora/woodland-edge.js';
 import { pavementDistance } from '../road-surface.js';
+import { bankProfile } from './grass-surface.js';
 
 const aspect = {
   broadleaf0: 0.639,
@@ -47,8 +48,10 @@ export function plantStage(c) {
 function branchMaterials(c, sprays) {
   const nearMaterials = treeMaterials(c.texture, sprays);
   nearMaterials.foliage.defines = { STAGE_CROWN: '' };
+  // The Mediterranean spray atlas also has broad evergreen leaves.
+  nearMaterials.foliage.customProgramCacheKey = () => 'branch-sprays-' + (sprays ?? 'northern');
   for (const mat of [nearMaterials.bark, nearMaterials.foliage]) {
-    mat.userData.range = 62;
+    mat.userData.layer = 'branches';
     mat.userData.branchMesh = true;
     mat.userData.cellSize = 54;
     const leaves = mat === nearMaterials.foliage;
@@ -56,7 +59,8 @@ function branchMaterials(c, sprays) {
       treeLodShader(shader, c.eye, false);
       bendBranchMesh(shader, c.windTime);
       if (leaves) {
-        thinLeafLighting(shader, 0.7, '(0.57+0.43*step(.5,vMapUv.y))');
+        thinLeafLighting(shader, .7, '(0.57+0.43*step(.5,vMapUv.y))', 0,
+          sprays ? '-1.' : 'vMapUv.y > .5 ? vTreeSeed : -1.');
         cutLeaves(shader);
         // The normals already point out of the crown on both sides of a leaf.
         shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;');
@@ -83,6 +87,7 @@ export function createPlanting(c) {
   const { route } = c,
     L = route.length;
   const { flora } = route.land;
+  const cutBank = bankProfile(c);
   const crowns = new Map();
   const localWood = branchMaterials(c), southernWood = flora && branchMaterials(c, flora.sprays);
   const sunDirection =
@@ -90,11 +95,13 @@ export function createPlanting(c) {
   const groundCard = groundCards(c);
   const canopy = canopyCards(c, sunDirection);
   function card(kind, x, y, z, h, w, color, distant = false) {
+    if (c.glades?.some(g => g.contains(x, z, .28))) return;
     if (groundCard(kind, x, y, z, h, w, color)) return;
     canopy(kind, x, y, z, h, w, color, distant);
   }
   // Within reach of a car a bush gives way, a young tree snaps and a grown one stands.
   function tree(x, z, kind, h, widthScale, tint, p, summitY) {
+    if (c.glades?.some(g => g.contains(x, z, 1.1))) return;
     const grown = (snaps) => grow(x, z, kind, h, widthScale, tint, p, summitY, snaps);
     if (p.offset >= 15 || summitY !== undefined || pavementDistance(x, z, p, L) - p.width / 2 < 0.8) return grown();
     if (h > 2.6 && h < 4.8)
@@ -103,9 +110,11 @@ export function createPlanting(c) {
     route.obstacles.push(h <= 2.6 ? { x, z, radius: h * 0.3, drag: 1.1 } : { x, z, radius: Math.max(0.2, h * 0.021) });
   }
   function grow(x, z, kind, h, widthScale, tint, p, summitY, snaps) {
-    const y = summitY ?? route.heightAt(x, z, p.distance);
+    // Soil fitted to a garden still carries a solid tree or yielding
+    // hedge. Only an elevated planting on a crag bypasses road contact.
     const verge = pavementDistance(x, z, p, L) - p.width / 2;
     if (summitY === undefined && verge < 0.8) return;
+    const y = summitY ?? p.soil ?? cutBank(x, z, verge, route.heightAt(x, z, p.distance));
     let w = h * (aspect[kind] ?? 0.78) * widthScale;
     // Broad crowns frequent the clearings; spruce, Scots pine and beech
     // interleave in the forest. Patch membership is stable in world space.
@@ -139,11 +148,21 @@ export function createPlanting(c) {
         (p.offset < 34 || summitY !== undefined) &&
         ((species !== 'hazel' && species !== 'willow') || noise > 0.44 || snaps);
       const groundY = y - 0.006 * h;
+      const tinting = near
+        ? new THREE.Color(tint).lerp(new THREE.Color(0xf0eee2), 0.39)
+        : new THREE.Color(tint).lerp(new THREE.Color(0xe8ecde), 0.41);
       if (near) {
-        if (!crowns.has(name)) crowns.set(name, (southern ? flora.prototype : treePrototype)(species, v));
+        if (!crowns.has(name)) {
+          const model = (southern ? flora.prototype : treePrototype)(species, v);
+          // The same mesh can stand at many different scales. Both halves
+          // of the tree need the height of the whole unscaled prototype.
+          // One float serves every instance in a cell or a road batch.
+          const size = new THREE.InstancedBufferAttribute(new Float32Array([protoHeight]), 1, false, 0xffff);
+          for (const part of [model.wood, model.leaves]) part.setAttribute('treeHeight', size);
+          crowns.set(name, model);
+        }
         const g = crowns.get(name), nearMaterials = southern ? southernWood : localWood;
-        const tinting = new THREE.Color(tint).lerp(new THREE.Color(0xf0eee2), 0.39);
-        const yaw = (x * 0.37 + z * 0.51) % (Math.PI * 2);
+        const yaw = treeYaw(x, z);
         c.instance(
           g.wood,
           nearMaterials.bark,
@@ -176,7 +195,7 @@ export function createPlanting(c) {
         z,
         h,
         w,
-        new THREE.Color(tint).lerp(new THREE.Color(0xe8ecde), 0.41),
+        tinting,
         near,
       );
     } else {
@@ -189,13 +208,48 @@ export function createPlanting(c) {
       c.shade(x + h * 0.17, z - h * 0.12, w * 0.66, 0.6);
     }
   }
-  return { tree, card, groundCard };
+  // Defer the wooded skyline until we know the actual triangles of the
+  // relief. Shorter thickets also grow up through the near forest.
+  function* horizon(mix, start = 214, { cell, end, thickets = false } = {}) {
+    const { land, bounds } = route;
+    if (!thickets) {
+      if (land.woodland) c.skyline = { mix, start, canopy };
+      return;
+    }
+    const tint = new THREE.Color();
+    for (let i = Math.floor((bounds.minX - end) / cell); i * cell < bounds.maxX + end; i++) {
+      yield;
+      for (let j = Math.floor((bounds.minZ - end) / cell); j * cell < bounds.maxZ + end; j++) {
+        const x = (i + hash(i, j, 431)) * cell, z = (j + hash(i, j, 432)) * cell;
+        if (land.surveyed && (!land.surveyed(x, z) || land.trees(x, z) < .24)) continue;
+        const p = route.project(x, z);
+        if (p.offset < start || p.offset > end) continue;
+        const { cover } = land.habitat(route.character(p.distance), p.lateral, x, z);
+        const stand = noise(x / 43, z / 48, 226);
+        const density = cover * THREE.MathUtils.smoothstep(stand, .18, .56);
+        if (hash(i, j, 433) > density * (1 - THREE.MathUtils.smoothstep(p.offset, end - 155, end))) continue;
+        const y = p.offset < 95 ? route.heightAtProjection(x, z, p) : land.height(x, z);
+        if (y < land.lake + 2 || !c.free(x, z, 2)) continue;
+        const kinds = typeof mix === 'function' ? mix(p, x, z) : mix;
+        let pick = hash(i, j, 434), k = 0;
+        while (k < kinds.length - 1 && pick > kinds[k][1]) pick -= kinds[k++][1];
+        const [species, , height] = kinds[k];
+        const name = species + '-' + Math.floor(hash(i, j, 435) * (speciesNames.includes(species) ? 3 : 2));
+        const [w, h] = crownDimensions[name];
+        const size = height * (.86 + .52 * hash(i, j, 436)) * (.65 + .73 * stand);
+        tint.setHex(0x94b479).multiplyScalar(.77 + .28 * hash(i, j, 437));
+        canopy('flora/' + name, x, y - .12 * size, z, size, size * w / h, tint, false, true);
+      }
+    }
+  }
+  return { tree, card, groundCard, horizon };
 }
 
 export function* plantStageSteps(c) {
   const { route, random } = c,
     L = route.length;
-  const { tree, card, groundCard } = createPlanting(c);
+  const { tree, card, groundCard, horizon } = createPlanting(c);
+  yield* horizon([['spruce', .5, 17], ['pine', .24, 16], ['beech', .26, 13]], 220);
   function clearing(p) {
     const t = route.character(p.distance),
       l = p.lateral,
@@ -410,7 +464,7 @@ export function* plantStageSteps(c) {
   }
   for (const item of c.gardenPlants ?? []) {
     const near = route.project(item.x, item.z);
-    tree(item.x, item.z, item.kind, item.h, 1, 0xc9ca9b, near);
+    tree(item.x, item.z, item.kind, item.h, 1, 0xc9ca9b, { ...near, soil: item.soil });
   }
   for (const patch of c.cragThicket ?? []) {
     if (!c.free(patch.x, patch.z, 0.4)) continue;
@@ -428,6 +482,7 @@ export function* plantStageSteps(c) {
     if (species) tree(root.x, root.z, species, root.h, 1.10, 0xb5c49d, p, root.grounded ? undefined : root.y-.085);
     else card(root.herb ?? 'scrub1',root.x,root.y-.055,root.z,root.h,root.h*1.18,0xaebc91);
   }
+  for (const glade of c.glades ?? []) glade.reserve();
   yield* plantCragWoodland(c, tree, card);
   yield 0.35;
   yield* dressWoodlandEdgeSteps(c, groundCard);

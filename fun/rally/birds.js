@@ -50,7 +50,7 @@ export function makeBirds(scene, route) {
   scene.add(mesh);
   applyStageLighting(mesh);
 
-  const spots = route.site.flights.flatMap(([from, to]) => {
+  const spots = route.site.birdSpots.flatMap(([from, to]) => {
     const places = [];
     for (let d = from * route.length + 70; d < to * route.length; d += 310) places.push(d);
     return places;

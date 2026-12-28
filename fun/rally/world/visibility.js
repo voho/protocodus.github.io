@@ -61,7 +61,7 @@ export async function bakeVisibility(renderer, scene, world, route, { step, size
   const foliage = new Set();
   for (const { node } of cells)
     for (const material of [node.material].flat())
-      if (material.depthWrite && (material.alphaTest > 0 || node.userData.grass)) foliage.add(material);
+      if (material.depthWrite && (material.alphaTest > 0 || material.userData.understory || node.userData.grass)) foliage.add(material);
   for (const material of foliage) material.depthWrite = false;
   cells.forEach(({ node }, i) => {
     node.onBeforeRender = () => {
@@ -79,7 +79,7 @@ export async function bakeVisibility(renderer, scene, world, route, { step, size
         camera.position.set(p.x, p.y + 2.2, p.z);
         camera.rotation.set(0, p.heading + (turn * Math.PI) / 2, 0);
         camera.updateMatrixWorld();
-        world.update(camera, 0);
+        world.update(camera, 0, 1, true);
         renderer.render(scene, camera);
       }
       const answers = asked;
