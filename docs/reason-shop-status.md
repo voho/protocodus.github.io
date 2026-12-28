@@ -5,6 +5,10 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Fluxor candidate · 28 December 2026
+
+After the catalogue check below, the [Fluxor preview](../product/fluxor/) moved to [Rack 1.6.1f1](https://github.com/protocodus/reason-rack-extensions/commit/bb3a896dce7ffe6ec2dd83dddeab040c2813c9c7). Its history now includes 1.5.4f1 as source only and both 1.6.0f1 and 1.6.1f1 as built candidates. The new panels and cover describe the development build. Shop availability is unchanged.
+
 ## Public check — 28 December 2026
 
 Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery, cover or playlist change since 27 December. The site now follows Rack main at `527b1f30`; none of the builds newer than the Shop's is public yet.

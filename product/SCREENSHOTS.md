@@ -1,5 +1,9 @@
 # Product media and claim sources
 
+## Fluxor 1.6.1f1 · 28 December 2026
+
+The [Fluxor page](fluxor/) uses the front and back of the [Rack candidate](https://github.com/protocodus/reason-rack-extensions/commit/bb3a896dce7ffe6ec2dd83dddeab040c2813c9c7). The [asset record](fluxor/ASSET_PROVENANCE.json) includes the original and WebP hashes. The catalogue card and social previews use the matching Magnetic Poles cover. The video demonstrates an earlier build.
+
 ## Rack main builds · 24 December 2026
 
 Development panels of Acukoto 1.0.6f1, Aculele 1.0.5f1, Aculyre 1.0.6f1, Acustra 1.9.98f1, Basstra 3.12.15f1, Electry 3.12.22f1, Fluxor 1.5.3f1, Press78 1.0.9f1, Reform 1.0.0f9, Trancera 1.1.0f7 and Unrest 1.0.0f9 come from `dist/` on Rack main (`12772a52`), converted to WebP at quality 92 (method 6) with Pillow 13.0.0. Unrest's build is 1.0.0f11; the panel picture in `dist/` still prints 1.0.0f9. The Basstra, Electry, Fluxor and Unrest covers are copied unchanged from the same revision. Copy and version history follow the Rack `CHANGELOG.md` files and Shop texts at that revision.
