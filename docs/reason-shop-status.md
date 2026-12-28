@@ -5,6 +5,15 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 28 December 2026
+
+Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery, cover or playlist change since 27 December. The site now follows Rack main at `527b1f30`; none of the builds newer than the Shop's is public yet.
+
+- Version histories: new entries for twenty-two products. Built: Basstra 3.12.31f1, Ceres 1.2.0f5, Electry 3.12.41f1, Keyra 4.3.1f2, Lamer 2.0.5f1, Oregana 1.0.1f2, Press78 1.2.4f1, Reika 1.0.0f6, Respira 0.11.1f1, Retra 1.0.4f1 and YouKnow 1.5.6f2. Source only: Aculele 1.0.20f1, Aculyre 1.0.25f1, Acustra 1.9.116f1, Bloomer 1.0.2f1, Churech 1.1.2f1, Fluxor 1.5.4f1, Maremba 1.10.2f1, Oregana 1.0.2f1, Recut 1.1.3f1, Reelism 1.3.2f1, Reform 1.1.2f1, Respira 0.11.4f1 and Trancera 1.1.1f1. Fluxor 1.5.4f1 stands in the introduction to its history, because the first entry must be the build its panels show (`tests/catalog-check.mjs`); give it an entry when it is built.
+- Panels: development panels replaced from `dist/` for the eleven built products, and added for Retra, whose logo and rear differ from the Shop's. Reika has a new cover.
+- Preset demos: Reika (engine 1.0.0, re-rendered on 27 December) and Respira (0.11.3) re-encoded from `dsp-product-lib`. The recordings of the others are unchanged.
+- Video: `z0QCIzDNS80`, the first Reika video, is on its page.
+
 ## Public check — 27 December 2026
 
 Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery, cover, video or playlist change since 24 December. The site now follows Rack main at `d7785af4`; none of the builds newer than the Shop's is public yet.

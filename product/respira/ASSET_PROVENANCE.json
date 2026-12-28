@@ -134,13 +134,13 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Respira/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-12-27",
-  "build_version": "0.11.0f3",
-  "version_on_panel": "0.11.0f2",
+  "reviewed": "2026-12-28",
+  "build_version": "0.11.1f1",
+  "version_on_panel": "0.11.1f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
-  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d",
+  "note": "The panels in dist/ on Rack origin/main (527b1f300), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "respira-rack-front.webp",
@@ -154,9 +154,9 @@
    },
    {
     "file": "respira-rack-rear.webp",
-    "sha256": "39217f506e7d62f2dca980bec5e08bbb3fbd58b2f8906f36e11cbe2e3d3b9029",
+    "sha256": "710f1f8ad14a0252fa74fa934686f76544695c83bd995710029a2c18817f4eb7",
     "source": "dist/Respira_Back.png",
-    "source_sha256": "161f1b726ccc35e0fe88d9b71d092d0de242fc6e6f8dc1fa98c64f02b0df0ad7",
+    "source_sha256": "fd4714926c5dc799f450b83157286fe7bc8e95063dc3de0bf18b6ce969410acc",
     "pixels": [
      1508,
      828
@@ -164,9 +164,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.10.0f1",
-   "version_on_panel": "0.10.0f1",
-   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f"
+   "build_version": "0.11.0f3",
+   "version_on_panel": "0.11.0f2",
+   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
   }
  },
  "public_release": {
@@ -231,85 +231,86 @@
  },
  "preset_demos": {
   "added_on": "2026-12-22",
-  "engine_version": "0.10.4",
+  "engine_version": "0.11.3",
   "shop_version": "0.10.0",
-  "source_repository": "protocodus/virtual-instrument-respira",
-  "source_commit": "5c99c28ea50f3a499359af41c5a66e1f12c3d264",
-  "note": "The README demos the canonical repository commits from Docs/audio/midi through its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
+  "source_repository": "protocodus/dsp-product-lib",
+  "source_commit": "080e7fad54288afe4df6de17510005949d9a4e6e",
+  "note": "The README demos the product library commits, rendered from Docs/audio/midi by its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
   "assets": [
    {
     "number": 1,
     "preset": "Clarinet Solo",
     "file": "product/respira/audio/01-clarinet-solo.mp3",
     "length_s": 11.2,
-    "sha256": "22e5f8ca67cf09005be36e5380abc328e71feda738886f1e69104b9b36199128",
-    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/01-clarinet-solo.wav",
-    "source_sha256": "9a629dde500f09fa0038848e6d6aff8841425133e846b607bdf917c852e6cee6"
+    "sha256": "928540848ce2837453a162f91ba3063aff5eee898905f2466a90c71a399ba5a5",
+    "source": "protocodus/dsp-product-lib@080e7fad5428:Products/Respira/Docs/audio/01-clarinet-solo.wav",
+    "source_sha256": "2a8f626b06394e7626153bde956279c71c6464a5f6b64c6f36ce29043436b2b7"
    },
    {
     "number": 2,
     "preset": "Bassoon Low",
     "file": "product/respira/audio/02-bassoon-low.mp3",
     "length_s": 9.6,
-    "sha256": "d50f85499611978900b105e9becd2143249835faa4968055ba26cfd73f4e3e07",
-    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/02-bassoon-low.wav",
-    "source_sha256": "57e19f31ef6951d66aa74c92d83b4e6a3b10afffb0037665c2774fb67c372011"
+    "sha256": "9b77997bdf57630c54b09d62804c97c9b3838df53623d84c2d80fc186f50b6e2",
+    "source": "protocodus/dsp-product-lib@080e7fad5428:Products/Respira/Docs/audio/02-bassoon-low.wav",
+    "source_sha256": "13b275993746b78b27610fe7d82230fa1a9d96c5be66a3186fa02882308997a7"
    },
    {
     "number": 3,
     "preset": "Violin Folk",
     "file": "product/respira/audio/03-violin-folk.mp3",
     "length_s": 10.4,
-    "sha256": "32b07e1422e15d6f43d6dc9d055a48d41202e19e3084541e8f08bdd782ac02a6",
-    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/03-violin-folk.wav",
-    "source_sha256": "04b9d7c0aeae71c70cf4af4922278ae9d69a4febb0fc7f0d26ac4f5c08dfc005"
+    "sha256": "d858df59e304cec4392913be0b6fcab82bd6e2afd063e714df710c48443e0230",
+    "source": "protocodus/dsp-product-lib@080e7fad5428:Products/Respira/Docs/audio/03-violin-folk.wav",
+    "source_sha256": "7c041b86ede04355dd50312b513f084a5f5c6dca54dd314487d4eddd9dd4edb6"
    },
    {
     "number": 4,
     "preset": "Paris Musette",
     "file": "product/respira/audio/04-paris-musette.mp3",
     "length_s": 10.7,
-    "sha256": "9f5d87784ed528bdbf2fe0b03f864d44f3697cab4bcdb15fb6bd8d36e71505fc",
-    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/04-paris-musette.wav",
-    "source_sha256": "ae197a89228fb94374099f1f79e4e406849d5914b6f68eef694a42e893e6fdeb"
+    "sha256": "8d37ba511d420caf0c802ff981ac2754ed02774e174bb2208710a7ac7a9e1561",
+    "source": "protocodus/dsp-product-lib@080e7fad5428:Products/Respira/Docs/audio/04-paris-musette.wav",
+    "source_sha256": "50d7d6643225c2dd369051bf0b97912ba4dabbf3281bccaac5bf02e0e0347bda"
    },
    {
     "number": 5,
     "preset": "Tango Bandoneon",
     "file": "product/respira/audio/05-tango-bandoneon.mp3",
     "length_s": 11.2,
-    "sha256": "c6ac259beb15114b94b8aa23b42251c11120b254417a6bc19c01d3a4de664544",
-    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/05-tango-bandoneon.wav",
-    "source_sha256": "1fbdbf4dbf39536a25cda4e040c899162f1b1e10f30474b1e658487f49a47c71"
+    "sha256": "6eb548bfa5e022026b344857f3a1a7709b0559fe629a5b8762ea81ae90271b29",
+    "source": "protocodus/dsp-product-lib@080e7fad5428:Products/Respira/Docs/audio/05-tango-bandoneon.wav",
+    "source_sha256": "4d3c1c79a964a3a8a14b9b42c259be96534a286c8c02a13f38bbd62569adc4d6"
    },
    {
     "number": 6,
     "preset": "Organ Bellows",
     "file": "product/respira/audio/06-organ-bellows.mp3",
     "length_s": 10.6,
-    "sha256": "1250f321bbe5e970e401331722f25da2e04a9e4f43f872f8623f57350edc6c5d",
-    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/06-organ-bellows.wav",
-    "source_sha256": "b5aff7a860ae4b728449798bcb9d1d5f790c40a7ef4d029e0f44ae349d5226f5"
+    "sha256": "9f01d0bf627d6fb452bafd459a9dacc92d194866f6dfd3a3583de26d150a50a2",
+    "source": "protocodus/dsp-product-lib@080e7fad5428:Products/Respira/Docs/audio/06-organ-bellows.wav",
+    "source_sha256": "ab7062242d88f857b20b35a7cfdf0b372c6c84a503bed0ba2a3866aa756ed221"
    },
    {
     "number": 7,
     "preset": "Bright Oboe",
     "file": "product/respira/audio/07-bright-oboe.mp3",
     "length_s": 9.8,
-    "sha256": "8eccc1ba6c57b4f3689188642874b9d12b991079234e4dfaac6bc16b2b2d23bd",
-    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/07-bright-oboe.wav",
-    "source_sha256": "9a4064164140a2d850c9e8eef618482b160b5caa3fa261b84ee7dec4bde8c1d6"
+    "sha256": "1ec30a14d96e016f8bb9acdf920daac5f4779a1506aa9c340055c328987dd2d5",
+    "source": "protocodus/dsp-product-lib@080e7fad5428:Products/Respira/Docs/audio/07-bright-oboe.wav",
+    "source_sha256": "6de30a6dbd80e96d20019518f02140c7a9e747f6d0035d5d08b352c8def27e9c"
    },
    {
     "number": 8,
     "preset": "Master Tutti",
     "file": "product/respira/audio/08-master-tutti.mp3",
     "length_s": 8.7,
-    "sha256": "f389402ecfc61845a476e5819520ee394ae97f66d1ebf35fee41172170dc7e73",
-    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/08-master-tutti.wav",
-    "source_sha256": "b176f8a62817f1ecfc27e46fa893f9304dc2e20b2bb91bf40d57b727dfb299e0"
+    "sha256": "6c5e9251075e21881c1cea0a1844062736212eac0ecdc47a8b54462b42c44e27",
+    "source": "protocodus/dsp-product-lib@080e7fad5428:Products/Respira/Docs/audio/08-master-tutti.wav",
+    "source_sha256": "74ffe2afb62206f3b25deb930e44e2db1d0c9efbafbc6573b1105cacdc5af4b6"
    }
-  ]
+  ],
+  "refreshed_on": "2026-12-28"
  },
  "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Respira) on 2026-12-22; the move changed commit hashes."
 }

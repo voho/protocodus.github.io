@@ -62,19 +62,19 @@
   ]
  },
  "development_panels": {
-  "reviewed": "2026-12-02",
-  "build_version": "1.0.0f1",
-  "version_on_panel": "1.0.0f1",
+  "reviewed": "2026-12-28",
+  "build_version": "1.0.4f1",
+  "version_on_panel": "1.0.4f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "cf5f4fe49b0c99e64904158a26977a06181f6607",
-  "note": "The 1.0.0f1 rear panel in dist/ on Rack origin/main (cf5f4fe49), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6); the front panel is unchanged from Shop 0.8.0 (0.8.0f5).",
+  "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d",
+  "note": "The panels in dist/ on Rack origin/main (527b1f300), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "retra-rack-front.webp",
-    "sha256": "b3826fb677892eeba0d01258de3f19e5eef1c4fd5bfe3d7b08b37d3d89488a64",
+    "sha256": "1d35f0471b8bfea426eb91e9eb900dad34ff2df4226833b1120a64d41ec31846",
     "source": "dist/Retra_Front.png",
-    "source_sha256": "ab83dcd9861420f10ae553be210810dcd51beb6bfeb9660fc4d282a38caff2ce",
+    "source_sha256": "2dffb1393c265a8676e10c7b3018ee68fa127e3290a781d856086b9dbced1d00",
     "pixels": [
      1508,
      690
@@ -82,9 +82,9 @@
    },
    {
     "file": "retra-rack-rear.webp",
-    "sha256": "c30e290a58a259b8645ffabc0183d886204ae313d5eb62995759187c7ea03c2c",
+    "sha256": "885a28f173390d0d71db332f5e9e82594b8aab3a5aaffb8169b7d29ef0b1c6e3",
     "source": "dist/Retra_Back.png",
-    "source_sha256": "353b8237aa4ac36994ce10847963ce7c80a4b989a3b3f61e8c90882a88205035",
+    "source_sha256": "b93d6b906f5cb7a720959bf6cb41bc65da5157cbe073a2f0feb01c682ee0175f",
     "pixels": [
      1508,
      690
@@ -92,9 +92,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.8.0f5",
-   "version_on_panel": "0.8.0f5",
-   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f"
+   "build_version": "1.0.0f1",
+   "version_on_panel": "1.0.0f1",
+   "source_commit": "cf5f4fe49b0c99e64904158a26977a06181f6607"
   }
  },
  "cover": {

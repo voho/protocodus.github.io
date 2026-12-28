@@ -2,13 +2,13 @@
  "product": "Basstra",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-27",
-  "build_version": "3.12.30f1",
-  "version_on_panel": "3.12.30f1",
+  "reviewed": "2026-12-28",
+  "build_version": "3.12.31f1",
+  "version_on_panel": "3.12.31f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
-  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d",
+  "note": "The panels in dist/ on Rack origin/main (527b1f300), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "basstra-rack-front.webp",
@@ -22,9 +22,9 @@
    },
    {
     "file": "basstra-rack-rear.webp",
-    "sha256": "1ce41136fcd8c780983cce7b94df0070bb2448ff46987e767f597639c5070c88",
+    "sha256": "1ef1b1376078e0541caf73427c04201c88ba5ee924989cde13811ba357a885f5",
     "source": "dist/Basstra_Back.png",
-    "source_sha256": "4f3e551cfa64ffcf13450e8a3200a0695e38741d02bb816fc25be513de6aba72",
+    "source_sha256": "4a2b68a9df4ab22beeae12602391a5a969763fcbcab2cf8cf54ada91d8b5ffcc",
     "pixels": [
      1192,
      1200
@@ -32,9 +32,9 @@
    }
   ],
   "earlier": {
-   "build_version": "3.12.15f1",
-   "version_on_panel": "3.12.15f1",
-   "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617"
+   "build_version": "3.12.30f1",
+   "version_on_panel": "3.12.30f1",
+   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
   }
  },
  "cover": {

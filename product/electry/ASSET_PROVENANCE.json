@@ -2,13 +2,13 @@
  "product": "Electry",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-27",
-  "build_version": "3.12.40f1",
-  "version_on_panel": "3.12.40f1",
+  "reviewed": "2026-12-28",
+  "build_version": "3.12.41f1",
+  "version_on_panel": "3.12.41f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
-  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d",
+  "note": "The panels in dist/ on Rack origin/main (527b1f300), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "electry-rack-front.webp",
@@ -22,9 +22,9 @@
    },
    {
     "file": "electry-rack-rear.webp",
-    "sha256": "88a81eb5e3e6dacd7194738b81bfcab770bbb18a16bddde5facfb519fdeeb54e",
+    "sha256": "fe1c877491841dfea0e93cc356569c3d55bfc88a5c6ffe6a2e19465deb0ce60a",
     "source": "dist/Electry_Back.png",
-    "source_sha256": "44b0cc4555f16a40ecd70d9b405f0bdeca346bf8e8eb55b44023a7ac23cbc656",
+    "source_sha256": "4b7d0e9eb39055d1dd95160fca29cdd5a9decd4f509b4b4e52acd4e697d552a7",
     "pixels": [
      1192,
      1200
@@ -32,9 +32,9 @@
    }
   ],
   "earlier": {
-   "build_version": "3.12.22f1",
-   "version_on_panel": "3.12.22f1",
-   "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617"
+   "build_version": "3.12.40f1",
+   "version_on_panel": "3.12.40f1",
+   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
   }
  },
  "cover": {

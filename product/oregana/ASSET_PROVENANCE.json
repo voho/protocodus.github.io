@@ -2,13 +2,13 @@
  "product": "Oregana",
  "availability": "published",
  "development_panels": {
-  "reviewed": "2026-12-27",
-  "build_version": "1.0.0f2",
-  "version_on_panel": "1.0.0f2",
+  "reviewed": "2026-12-28",
+  "build_version": "1.0.1f2",
+  "version_on_panel": "1.0.1f2",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
-  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d",
+  "note": "The panels in dist/ on Rack origin/main (527b1f300), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "oregana-rack-front.webp",
@@ -22,9 +22,9 @@
    },
    {
     "file": "oregana-rack-rear.webp",
-    "sha256": "2c257d60b47a49713bd7db2e79faf1001261a1f192ea010b1d5b1af7622517eb",
+    "sha256": "b0c7f481ab06d8c053de9932a7ad7000b30b6504f7b74dbe7a11a4275701b7a5",
     "source": "dist/Oregana_Back.png",
-    "source_sha256": "f6c502a098f4e545080589da8b78337062af0222392a093db8124b781ce225af",
+    "source_sha256": "471e6f457787c2ca86fd5c7f403885677e6f9c2086dc74716413c50774b9ac74",
     "pixels": [
      1508,
      1104
@@ -32,9 +32,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.15.11d1",
-   "version_on_panel": "0.15.11d1",
-   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
+   "build_version": "1.0.0f2",
+   "version_on_panel": "1.0.0f2",
+   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
   }
  },
  "cover": {

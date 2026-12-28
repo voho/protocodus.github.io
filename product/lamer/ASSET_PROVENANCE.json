@@ -326,13 +326,13 @@
   "verified_on": "2026-11-06"
  },
  "development_panels": {
-  "reviewed": "2026-12-27",
-  "build_version": "2.0.3f1",
-  "version_on_panel": "2.0.2f5",
+  "reviewed": "2026-12-28",
+  "build_version": "2.0.5f1",
+  "version_on_panel": "2.0.5f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
-  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d",
+  "note": "The panels in dist/ on Rack origin/main (527b1f300), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "lamer-rack-front.webp",
@@ -346,9 +346,9 @@
    },
    {
     "file": "lamer-rack-rear.webp",
-    "sha256": "6b2d6557cccdecc8a4c2481d558975521cd7c75f316c576698d8910fab1ad7f0",
+    "sha256": "f1758e2b425902891b4a951bc9682d15061f037e0ee5364caa20ba9efeb15392",
     "source": "dist/Lamer_Back.png",
-    "source_sha256": "c42177f13d02f3bbcd606c9000ebe97917aaa2159d1f5be9e05a5f5a69f90480",
+    "source_sha256": "a96e86bcec8b3a96067663313076896b9d1371a5251fcd66eab40f4d7fda892b",
     "pixels": [
      1508,
      828
@@ -356,9 +356,9 @@
    }
   ],
   "earlier": {
-   "build_version": "1.0.1f3",
-   "version_on_panel": "1.0.1f3",
-   "source_commit": "487a12e5b05c7020747ef3998059aaf7069e24dc"
+   "build_version": "2.0.3f1",
+   "version_on_panel": "2.0.2f5",
+   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
   }
  }
 }

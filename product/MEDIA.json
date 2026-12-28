@@ -1,8 +1,15 @@
 {
-  "verified_at": "2026-12-27",
+  "verified_at": "2026-12-28",
   "youtube_channel": "https://www.youtube.com/@protocodus",
   "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
+    {
+      "id": "z0QCIzDNS80",
+      "title": "Protocodus Reika - upcoming \"vocaloid\"-like Rack Extension",
+      "product": "reika",
+      "url": "https://www.youtube.com/watch?v=z0QCIzDNS80",
+      "kind": "video"
+    },
     {
       "id": "aglMxTcjKU0",
       "title": "Protocodus Fluxor for Reason | Hear a Beat Bounce, Bend and Spin",

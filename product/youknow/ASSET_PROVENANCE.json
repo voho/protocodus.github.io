@@ -719,19 +719,19 @@
   "verified_on": "2026-11-28"
  },
  "development_panels": {
-  "reviewed": "2026-12-27",
-  "build_version": "1.5.4f1",
-  "version_on_panel": "1.5.4",
+  "reviewed": "2026-12-28",
+  "build_version": "1.5.6f2",
+  "version_on_panel": "1.5.6f2",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
-  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d",
+  "note": "The panels in dist/ on Rack origin/main (527b1f300), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "youknow-rack-front.webp",
-    "sha256": "9907ed1683c4815507a54b117b315960788ee852ca9bbe51ba2a2ab1b5fbe9b3",
+    "sha256": "431f2108de84782f2a420e4be074853fc18667da0a6480b7b12e9debebcef964",
     "source": "dist/YouKnow_Front.png",
-    "source_sha256": "263a1f404def8c0d9868d9ac6b28b29107ff453278bc3fa96a72a5c4df3dbd13",
+    "source_sha256": "16c34e74d5c3901e30ecaab74e0929c5c88b1ef8302a6bf76929dfd3e875919a",
     "pixels": [
      1457,
      1200
@@ -739,9 +739,9 @@
    },
    {
     "file": "youknow-rack-rear.webp",
-    "sha256": "9be26c77606da9d5f2219d37a66dab0718550115cdb6e25b6f81bd28f3b6d686",
+    "sha256": "79b760e17320aedd0b0f71dc8c056562df4bfea6cdf318a039b8e6bb75678519",
     "source": "dist/YouKnow_Back.png",
-    "source_sha256": "8a1c9ac40ada31d5f3d18674517ff76cd1ec15b9cf47993de4476e49b771f007",
+    "source_sha256": "62ee4e03803879a09071e8539a704d7269afdff4a0706a89869707747f0f69c0",
     "pixels": [
      1457,
      1200
@@ -749,9 +749,9 @@
    }
   ],
   "earlier": {
-   "build_version": "1.5.0f5",
-   "version_on_panel": "1.5.0f5",
-   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
+   "build_version": "1.5.4f1",
+   "version_on_panel": "1.5.4",
+   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
   }
  },
  "earlier_public_releases": [

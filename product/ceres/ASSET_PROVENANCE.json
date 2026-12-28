@@ -265,39 +265,39 @@
   "note": "Published gallery originals converted to WebP at their complete original dimensions. Social cover PNG copied byte for byte. Earlier candidate assets are retained for provenance."
  },
  "development_panels": {
-  "reviewed": "2026-12-27",
-  "build_version": "1.2.0f3",
-  "version_on_panel": "1.2.0f2",
+  "reviewed": "2026-12-28",
+  "build_version": "1.2.0f5",
+  "version_on_panel": "1.2.0f5",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
-  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d",
+  "note": "The panels in dist/ on Rack origin/main (527b1f300), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "ceres-rack-front.webp",
-    "sha256": "02eae607f36f016015ffd9fc2de87d0e4ccc6ee0384b09bf44b92a5a640fcf5b",
+    "sha256": "69afec94f960fafd20b4ea4f35030cfbd6ff44bf73bef860ed8e5532c8ec2bef",
     "source": "dist/Ceres_Front.png",
-    "source_sha256": "bd653344e503cd64f8de898e2f1af6315f23c92d2ed318514d862adf1030da63",
+    "source_sha256": "0657905af6f9388f954c3a3dd692cf46cb8c07871392f5d24b2530fe8a4b571a",
     "pixels": [
-     754,
-     621
+     1457,
+     1200
     ]
    },
    {
     "file": "ceres-rack-rear.webp",
-    "sha256": "42b8a35f17f8b3f119ee223cff9b5ec0113ffc371f70fded86f68671398f3ebe",
+    "sha256": "10dfbba31cd3c1d155bbfca8d44e2f331a25d050e5f74a2caac3f383ec31ad29",
     "source": "dist/Ceres_Back.png",
-    "source_sha256": "f0b9f0307b1c1dae47fbacabfa65459568e5e34aab33500301f136e7969b7b38",
+    "source_sha256": "0ea8a3f57730d6a05e4706faae68f1a53d56c0bf0675db178de21788ce8341b6",
     "pixels": [
-     754,
-     621
+     1457,
+     1200
     ]
    }
   ],
   "earlier": {
-   "build_version": "1.1.14f3",
-   "version_on_panel": "1.1.14f3",
-   "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e"
+   "build_version": "1.2.0f3",
+   "version_on_panel": "1.2.0f2",
+   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
   }
  }
 }
