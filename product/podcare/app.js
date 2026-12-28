@@ -64,6 +64,8 @@ const STAGE_KEY = Object.fromEntries(
 );
 const STAGES = new Map(STAGE_CATALOG.map((stage) => [stage.id, stage]));
 
+const DIFF = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-diff" d="M8 1.5v8M4 5.5h8M4 13.5h8"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
+
 const $ = (id) => document.getElementById(id);
 
 function el(tag, props = {}, ...children) {
@@ -1219,7 +1221,8 @@ function addPreview(job, { stageId, audio, sr }) {
     if (original) return loudnessMatch();
     if (!REMOVES.has(stageId)) return [];
     const removedKey = `removed:${stageId}`;
-    return [button('Hear diff', () => {
+    const label = t('Hear diff of “{name}”', { name: t(name) });
+    const diff = el('button', { type: 'button', className: 'diff', dataset: { plays: removedKey, analyticsCta: `diff-${stageId}` }, 'aria-label': label, title: label, onClick: () => {
       if (!player.has(removedKey)) {
         const removed = Int16Array.from(audio, (v, i) => Math.max(-32767, Math.min(32767, before[i] - v)));
         player.add(removedKey, {
@@ -1227,7 +1230,9 @@ function addPreview(job, { stageId, audio, sr }) {
         });
       }
       player.toggle(removedKey);
-    }, { className: 'btn-text diff', dataset: { plays: removedKey, analyticsCta: `diff-${stageId}` }, 'aria-label': t('Hear diff of “{name}”', { name: t(name) }) })];
+    } });
+    diff.innerHTML = DIFF;
+    return [diff];
   };
 
   const row = ledgerRow(stageId);
