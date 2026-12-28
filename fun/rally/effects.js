@@ -251,17 +251,16 @@ export function createStageEffects(scene, car) {
   leafMesh.frustumCulled = false;
   scene.add(leafMesh);
 
-  // 4. Rain and snow. The drops hang in a box that wraps around the camera, and each
+  // 4. Rain and snow. The drops and flakes hang in a box that wraps around the camera, and each
   // streak points the way the drop moves relative to it.
-  const dropCount = 4200;
+  const dropCount = 4200, flakeCount = 26000;
   const rainGeo = new THREE.InstancedBufferGeometry();
   rainGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
   rainGeo.setIndex([0, 1, 2, 0, 2, 3]);
   rainGeo.setAttribute(
     'drop',
-    new THREE.InstancedBufferAttribute(Float32Array.from({ length: dropCount * 4 }, rng), 4),
+    new THREE.InstancedBufferAttribute(Float32Array.from({ length: flakeCount * 4 }, rng), 4),
   );
-  rainGeo.instanceCount = dropCount;
   const rainMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -281,23 +280,23 @@ export function createStageEffects(scene, car) {
       varying float vAlpha;
       varying vec2 vShape;
       void main() {
-        vec3 box = vec3(26.0, 15.0, 26.0);
-        vec3 fall = mix(vec3(1.1, -8.6 - 2.4 * drop.w, 0.5), vec3(0.9, -1.1 - 0.7 * drop.w, 0.4), uSnow);
+        vec3 box = mix(vec3(26.0, 15.0, 26.0), vec3(44.0, 22.0, 44.0), uSnow);
+        vec3 fall = mix(vec3(1.1, -8.6 - 2.4 * drop.w, 0.5), vec3(0.9, -1.2 - 0.8 * drop.w, 0.4), uSnow);
         vec3 sway = uSnow * 0.35 * vec3(sin(uTime * 1.3 + drop.w * 40.0), 0.0, cos(uTime * 1.1 + drop.w * 70.0));
         vec3 p = mod(drop.xyz * box + fall * uTime + sway - cameraPosition, box) - box * 0.5 + cameraPosition;
         vec4 head = viewMatrix * vec4(p, 1.0);
         vec4 tail = viewMatrix * vec4(p - (fall - uTravel) * mix(0.021, 0.007, uSnow), 1.0);
         vec2 across = normalize(vec2(head.y * tail.z - tail.y * head.z, tail.x * head.z - head.x * tail.z) + 1e-5);
         vec4 mv = mix(head, tail, position.y);
-        float size = mix(0.0035, 0.008 + 0.012 * drop.w, uSnow);
-        float width = max(size, -mv.z * uPixel * 0.7);
+        float size = mix(0.0035, 0.014 + 0.022 * drop.w * drop.w, uSnow);
+        float width = max(size, -mv.z * uPixel * mix(0.7, 1.2, uSnow));
         mv.xy += across * position.x * width;
         // A flake is as tall as it is wide, however slowly it passes.
         mv.xy += vec2(across.y, -across.x) * (position.y * 2.0 - 1.0) * size * uSnow;
         gl_Position = projectionMatrix * mv;
         float reach = -head.z;
         // None of it falls inside the car.
-        vAlpha = smoothstep(0.5 + uInside, 1.8 + uInside, reach) * (1.0 - smoothstep(8.0, 13.0, reach)) * min(1.0, size / width + 0.3);
+        vAlpha = smoothstep(0.5 + uInside, 1.8 + uInside, reach) * (1.0 - smoothstep(mix(8.0, 15.0, uSnow), mix(13.0, 22.0, uSnow), reach)) * min(1.0, size / width + 0.3);
         vShape = position.xy;
       }`,
     fragmentShader: `
@@ -307,7 +306,7 @@ export function createStageEffects(scene, car) {
       varying vec2 vShape;
       void main() {
         vec2 flake = vec2(vShape.x, vShape.y * 2.0 - 1.0);
-        float a = uSnow > 0.0 ? vAlpha * 0.85 * (1.0 - smoothstep(0.3, 1.0, dot(flake, flake))) : vAlpha * 0.42 * (1.0 - vShape.x * vShape.x) * smoothstep(0.0, 0.25, vShape.y) * (1.0 - vShape.y * 0.7);
+        float a = uSnow > 0.0 ? vAlpha * 0.9 * (1.0 - smoothstep(0.1, 1.0, dot(flake, flake))) : vAlpha * 0.42 * (1.0 - vShape.x * vShape.x) * smoothstep(0.0, 0.25, vShape.y) * (1.0 - vShape.y * 0.7);
         gl_FragColor = vec4(uAir * vec3(1.02, 1.08, 1.16), a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -352,7 +351,7 @@ export function createStageEffects(scene, car) {
     dAlpha[idx] = 1;
   }
 
-  function update(state, dt, _camera, height, fov, detail = 0, country = 0, seated = false) {
+  function update(state, dt, _camera, height, fov, detail = 0, country = 0, seated = false, filmed = false) {
     time += dt;
     const speed = Math.abs(state.speed || 0);
     const sn = Math.sin(state.heading);
@@ -545,14 +544,15 @@ export function createStageEffects(scene, car) {
     leafMesh.visible = woods > 0 && detail < 2 && !weather.snow.value;
     if (leafMesh.visible) moteMat.uniforms.focalPixels.value = focalPixels;
 
-    const falling = weather.rain.value + 0.5 * weather.snow.value;
+    const falling = weather.snow.value ? flakeCount : dropCount * weather.rain.value;
     rainMesh.visible = falling > 0;
     if (rainMesh.visible) {
-      const forward = state.speed || 0, side = state.sideSpeed || 0;
+      // Seen from a camera that stands still, nothing streaks past.
+      const forward = filmed ? 0 : state.speed || 0, side = filmed ? 0 : state.sideSpeed || 0;
       rainMat.uniforms.uTravel.value.set(sn * forward + cs * side, 0, -cs * forward + sn * side);
       rainMat.uniforms.uInside.value = seated ? 1.2 : 0;
       rainMat.uniforms.uPixel.value = 1 / focalPixels;
-      rainGeo.instanceCount = Math.round(dropCount * falling * (detail === 2 ? 0.35 : detail === 1 ? 0.65 : 1));
+      rainGeo.instanceCount = Math.round(falling * (detail === 2 ? 0.35 : detail === 1 ? 0.65 : 1));
     }
   }
 

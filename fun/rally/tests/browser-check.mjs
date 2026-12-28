@@ -229,7 +229,8 @@ async function checkKeyboardDrive() {
   await page.keyboard.press('o');
   await page.waitForFunction(() => /could not load/.test(document.querySelector('#camera-toast').textContent), null, { timeout: 30000 });
   await page.unroute('**/world/day-radiance.webp');
-  const mist = page.waitForResponse('**/world/mist-reflections.webp');
+  // Each texture has its own worker, so the other one can arrive before this one is even asked for.
+  const mist = page.waitForResponse('**/world/mist-radiance.webp');
   await page.keyboard.press('o');
   await page.keyboard.press('o');
   await mist;
@@ -498,18 +499,21 @@ async function checkFinishRecords() {
     }
     await page.locator('#replay').click();
     assert.ok(await page.locator('#race-menu').isHidden() && await page.locator('#timer').isHidden());
-    await page.waitForFunction(() => /km/.test(document.querySelector('#replay-speed').textContent));
+    // The rapid run is over in moments, and then the replay closes itself. Freeze or close it in the page, as soon as it plays.
+    await page.waitForFunction(button => {
+      const playing = /km/.test(document.querySelector('#replay-speed').textContent);
+      if (playing) document.querySelector(button).click();
+      return playing;
+    }, direction === 'forward' ? '#replay-photo' : '#replay-end');
     if (direction === 'forward') {
-      await page.locator('#replay-photo').click();
       const frozen = await page.locator('#replay-time').textContent();
       const download = page.waitForEvent('download');
       await page.locator('#photo-save').click();
       assert.match((await download).suggestedFilename(), /^rally-atlas-czech-.*\.jpg$/);
       assert.equal(await page.locator('#replay-time').textContent(), frozen, 'the replay waits for the photographer');
       await page.locator('#replay-photo').click();
-      // The rapid run is over in moments, and then the replay closes itself.
       await page.locator('#race-menu').waitFor({ timeout: 120000 });
-    } else await page.locator('#replay-end').click();
+    }
     assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
     if (direction === 'reverse') {
       const saved = () => page.evaluate(() => localStorage.getItem('rally-atlas.records'));

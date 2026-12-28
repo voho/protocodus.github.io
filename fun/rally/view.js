@@ -609,7 +609,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     if (broadSun)
       renderer.shadowMap.needsUpdate = sun.shadow.needsUpdate || broadSun.shadow.needsUpdate || carSun.shadow.needsUpdate;
     spray.update(s, dt, sceneHeight, camera.fov);
-    effects?.update(s, dt, camera, sceneHeight, camera.fov, activeDetail, route.character(s.distance), seated);
+    effects?.update(s, dt, camera, sceneHeight, camera.fov, activeDetail, route.character(s.distance), seated, shot?.still);
     marks.update(s, route);
     const onward = route === base ? 1 : -1, along = onward > 0 ? s.distance : base.length - s.distance;
     if (condition.id !== 'night') birds?.update(s, dt, along, onward);
