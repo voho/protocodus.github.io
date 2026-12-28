@@ -213,6 +213,7 @@ const deform = `
   uniform vec4 uCar;
   varying vec3 vDress, vSpot;
   varying vec4 vWho, vBuild;
+  varying float vShout;
   vec3 turnX(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); }
   vec3 turnY(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x + s * p.z, p.y, c * p.z - s * p.x); }
   vec3 turnZ(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z); }
@@ -230,14 +231,30 @@ const deform = `
     if (habit > .72 && habit < .82) return Reach(vec3(side * .062, 1.12, .24), vec3(side * .7, -1., -.3), .35, .9);
     return loose;
   }
+  // How much the moving car stirs this person. Some start early and stop late.
+  float thrillOf(vec3 foot) {
+    float eager = fract(look.z * 19.7);
+    return smoothstep(60. + 35. * eager, 30. + 15. * eager, distance(uCar.xz, foot.xz)) * smoothstep(.04, .2, uCar.w);
+  }
+  Reach pumping(float side, float beat) { return Reach(vec3(side * .25, 1.7 + .19 * sin(beat * 1.4), .2 - .1 * sin(beat * 1.4)), vec3(side, -.5, .2), .3, 1.25); }
+  // The ways to cheer: 0 claps, 1 claps overhead, 2 shakes both arms in the air,
+  // 3 pumps a fist, 4 waves both arms.
+  Reach cheer(float way, float side, float beat, Reach idle) {
+    if (way < .5) return Reach(vec3(side * (.028 + .085 * abs(sin(beat * .9))), 1.23, .285), vec3(side, -.9, -.2), -.12, .08);
+    if (way < 1.5) return Reach(vec3(side * (.03 + .13 * abs(sin(beat * .9))), 1.85, .13), vec3(side, -.2, .3), 0., .08);
+    if (way < 2.5) return Reach(vec3(side * (.27 + .05 * sin(beat * 1.6 + side)), 1.84 + .05 * sin(beat * 1.6), .08), vec3(side, -.3, .4), .5, fract(look.z * 3.1) > .5 ? 1.25 : .1);
+    if (way < 3.5) { if (side * (fract(look.z * 3.1) - .3) > 0.) return pumping(side, beat); return idle; }
+    return Reach(vec3(side * (.33 + .17 * sin(beat * .9)), 1.8 - .06 * sin(beat * .9), .1), vec3(side, -.4, .2), .7, .1);
+  }
   void pose(inout vec3 p, inout vec3 n) {
     vec3 foot = instanceMatrix[3].xyz;
     vec3 toCar = uCar.xyz - foot;
     float away = length(toCar.xz), beat = uTime * (7. + look.z) + look.z * 6.28;
     vec3 ahead = transpose(mat3(instanceMatrix)) * toCar;
-    float thrill = smoothstep(62., 16., away) * smoothstep(.04, .2, uCar.w);
+    float thrill = thrillOf(foot);
     bool sheltering = look.w > 1.5 && uRain > .01, flying = look.w > .5 && look.w < 1.5;
     int part = int(role.x + .5);
+    bool filming = look.y > 2.5 && look.y < 3.5;
     float kind = look.y, gaze = clamp(atan(ahead.x, ahead.z), -1.3, 1.3) * smoothstep(120., 60., away);
     // At a table, some carry on talking while others turn as the car
     // arrives. The hip remains anchored to the chair in both cases.
@@ -265,14 +282,19 @@ const deform = `
         go = r;
         if (side == stance && habit < .28) go = Reach(vec3(.235 * side, 1.58, .295), vec3(side, -1., .07), .3, .15);
       }
-      else if (kind > 4.5) { if (side > 0.) go = Reach(vec3(.27 + .11 * sin(beat * 1.3), 1.83, .14), vec3(1., -.6, .2), .9, .1); }
-      else if (kind > 3.5) { if (side > 0.) go = Reach(joint + normalize(vec3(ahead.x, .03 * away, max(ahead.z, .35 * away))) * .5, vec3(.6, -1., 0.), .6, .55); }
-      else if (kind > 2.5) {
+      else if (kind > 3.5 && kind < 4.5) { if (side > 0.) go = Reach(joint + normalize(vec3(ahead.x, .03 * away, max(ahead.z, .35 * away))) * .5, vec3(.6, -1., 0.), .6, .55); }
+      else if (filming) {
         go = Reach(vec3(side * .1, 1.545, .285), vec3(side * .75, -1., -.1), .3, .85);
         if (fract(look.z * 7.31) > .7) go = Reach(vec3(side * .1, 1.55, .15 + side * .05), vec3(side * .7, -1., 0.), .5, 1.);
       }
-      else if (kind > 1.5) go = Reach(vec3(side * (.27 + .05 * sin(beat + side)), 1.86 + .03 * sin(beat), .08), vec3(side, -.3, .4), .5, fract(look.z * 3.1) > .5 ? 1.25 : .1);
-      else if (kind > .5) go = Reach(vec3(side * (.028 + .075 * abs(sin(beat * .9))), 1.2, .285), vec3(side, -.9, -.2), -.12, .08);
+      else if (kind > .5) {
+        // Everybody has two or three ways to cheer and changes between them.
+        float turn = uTime * (.3 + .15 * look.z) + look.z * 40.;
+        vec3 ways = kind > 4.5 ? vec3(4., 3., 1.) : kind > 1.5 ? vec3(2., 3., 1.) : vec3(0., 1., 0.);
+        // With a flag or an umbrella in the right hand, the left one does the cheering.
+        if (flying || sheltering) go = pumping(side, beat);
+        else go = between(cheer(ways[int(mod(turn, 3.))], side, beat, r), cheer(ways[int(mod(turn + 1., 3.))], side, beat, r), smoothstep(.86, 1., fract(turn)));
+      }
       r = between(r, go, thrill);
       if (flying && side > 0.) r = Reach(vec3(.3 + .03 * sin(beat * .5), 1.66, .115), vec3(1., -.8, 0.), 1.2, 1.35);
       if (sheltering && side > 0.) r = Reach(vec3(.185, 1.07, .165), vec3(.9, -.9, -.4), .1, 1.35);
@@ -368,18 +390,19 @@ const deform = `
       }
     } else if (part == 4) {
       bool camera = fract(look.z * 7.31) > .7, reading = habit > .72 && habit < .82;
-      if (seated || atWindow || kind < 2.5 && !reading || camera != role.z > 1.5) { p = vec3(0., 1., 0.); return; }
+      if (seated || atWindow || !filming && !reading || camera != role.z > 1.5) { p = vec3(0., 1., 0.); return; }
       // Held up to film, or low to read.
       vec3 low = vec3(0., 1.165, .325) + turnX(p.yxz - vec3(1.661, 0., .36), -.9);
       if (camera) { low = p - vec3(0., .42, -.02); }
-      if (camera || reading || kind > 2.5) p = mix(low, p, kind > 2.5 ? thrill : 0.);
-      if (!camera && !reading && thrill < .15) p = vec3(0., 1., 0.);
+      p = mix(low, p, filming ? thrill : 0.);
+      // The telephone goes back into the pocket, or away when there is a car to cheer.
+      if (!camera && (reading && !filming ? thrill > .2 : !reading && thrill < .15)) p = vec3(0., 1., 0.);
     } else if (part == 5) {
       if (!flying) { p = vec3(0., 1., 0.); return; }
       float wave = sin(role.z * 7. - uTime * 8. + look.z * 9.) * role.z * .11;
       p.z += wave;
       p.y += wave * .3 - role.z * role.z * .07;
-      p.x += .03 * sin(beat * .5) + .1 * (p.y - 1.7) * sin(beat * .5);
+      p.x += (.03 + mix(.1, .3, thrill) * (p.y - 1.7)) * sin(beat * .5);
     } else if (part == 6 && !sheltering) { p = vec3(0., 1., 0.); return; }
 
     // The trunk carries all above the hips: it leans to the standing leg, bends
@@ -403,11 +426,15 @@ const deform = `
     p = hip + turnY(turnZ(turnX(p - hip, bow * carried), side * carried), gaze * .3 * carried);
     n = turnY(turnZ(turnX(n, bow * carried), side * carried), gaze * .3 * carried);
     p.x += stance * .03 * smoothstep(.1, .9, p.y);
-    // Shift the weight, bounce when the car comes, and step back from a wide one.
+    // Shift the weight, and jump for joy with a dip of the knees before each jump.
     p.x += .016 * sin(uTime * .9 + look.z * 20.) * p.y;
-    p.y += thrill * step(1.5, kind) * step(kind, 2.5) * .07 * abs(sin(beat));
-    float room = max(0., 4.6 - away);
-    vec3 retreat = vec3(-toCar.xz / max(away, .3), 0.).xzy * min(room, 2.6);
+    float spring = thrill * step(1.5, kind) * (1. - step(2.5, kind)) * step(.3, fract(look.z * 11.3)) * sin(beat);
+    p.y += .13 * max(0., spring) - .06 * max(0., -spring) * smoothstep(0., .8, p.y);
+    p.z += .09 * max(0., -spring) * smoothstep(0., .45, p.y) * smoothstep(.95, .45, p.y);
+    // Everyone stays put when the car goes by. Only one that comes through the
+    // tape makes them step aside, so that it does not drive through them.
+    float room = max(0., 2.2 - away);
+    vec3 retreat = vec3(-toCar.xz / max(away, .3), 0.).xzy * room;
     p += transpose(mat3(instanceMatrix)) * retreat;
   }`;
 
@@ -548,11 +575,14 @@ const dress = `
       float lips = ahead * (1. - smoothstep(-soft * .5, soft * .5, y > smile ? y - smile - .0048 * full_ : smile - y - .0062 * full_)) * step(x, .0245);
       diffuseColor.rgb = mix(diffuseColor.rgb, base * (woman ? vec3(.95, .42, .4) : vec3(.84, .58, .54)), lips * .8);
       diffuseColor.rgb *= 1. - .62 * ahead * BAND(y, smile, .0009) * step(x, .025);
+      // A mouth wide open, with the upper teeth showing.
+      float gape = ahead * smoothstep(.1, .3, vShout) * (1. - smoothstep(1. - soft * 40., 1. + soft * 40., length(vec2(x / .0175, (y - 1.5985) / (.004 + .0095 * vShout)))));
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.045, .008, .008), vec3(.5, .47, .42), ABOVE(y, 1.6045) * step(x, .0135)) * lit, gape);
       // Stubble or a beard.
       if (!woman) {
         float jaw = smoothstep(1.638 - .5 * max(0., .05 - x) * step(.024, x), 1.618, y) * smoothstep(-.005, .02, at.z);
         jaw = max(jaw, ahead * BAND(y, 1.6135, .005) * step(x, .03)) * (1. - lips);
-        float growth = who > .62 ? .82 : .22 * step(.25, other);
+        float growth = (1. - gape) * (who > .62 ? .82 : .22 * step(.25, other));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.045, .03, .02) * lit * (.6 + .8 * lump(at * 420.)), jaw * growth);
         cloth += .002 * jaw * step(.62, who) * lump(at * 300.);
       }
@@ -617,6 +647,8 @@ function crowdMaterial(caps, uniforms) {
         // What is worn, or otherwise whether there is a hat.
         vWho = vec4(role.xy, look.z, part > 3 ? role.z : step(.1, fract(look.w)));
         vBuild = vec4(look.x, build.y, daylight, build.w);
+        // Those who cheer shout as well, in bursts.
+        vShout = look.y > .5 && (look.y < 2.5 || look.y > 4.5 && look.y < 5.5) ? thrillOf(instanceMatrix[3].xyz) * smoothstep(-.5, .3, sin(uTime * 2.6 + look.z * 50.)) : 0.;
         // Feet and shaded banks see less of the sky.
         vBuild.z *= mix(.62, 1., smoothstep(0., 1.1, position.y));
         vDress *= vBuild.z;`)
@@ -626,6 +658,7 @@ function crowdMaterial(caps, uniforms) {
         #define STAGE_PEOPLE
         varying vec3 vDress, vSpot;
         varying vec4 vWho, vBuild;
+        varying float vShout;
         float grain(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
         float lump(vec3 p) {
           vec3 i = floor(p), f = fract(p);
@@ -656,7 +689,7 @@ function crowdDepth(uniforms) {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + deform)
-      .replace('#include <begin_vertex>', 'vec3 transformed = position, unused = vec3(0.);\npose(transformed, unused);\nvDress = vSpot = vec3(0.);\nvWho = vBuild = vec4(0.);');
+      .replace('#include <begin_vertex>', 'vec3 transformed = position, unused = vec3(0.);\npose(transformed, unused);\nvDress = vSpot = vec3(0.);\nvWho = vBuild = vec4(0.);\nvShout = 0.;');
   };
   material.customProgramCacheKey = () => 'rally-crowd-depth-v5';
   return material;
@@ -805,7 +838,7 @@ export function* gatherCrowd(c) {
       color.set(pick(lowers)).toArray(data.trousers, i * 3);
       const hat = random() < 0.42;
       color.set(pick(hat ? hats : hairs)).toArray(data.hair, i * 3);
-      const pose = steward ? 0 : [0.2, 0.38, 0.56, 0.78, 0.89, 1].findIndex((limit) => mood < limit), phase = random();
+      const pose = steward ? 0 : [0.08, 0.3, 0.55, 0.68, 0.76, 1].findIndex((limit) => mood < limit), phase = random();
       data.look.set([random() ** 3, pose, phase, (steward ? 0 : carried < 0.09 ? 1 : carried > 0.55 ? 2 : 0) + (hat ? 0.25 : 0)], i * 4);
       dressPerson(data.build, i, phase, { steward, child: child < 1, warm });
       data.daylight[i] = 0.5 + 0.5 * c.skylight.sample(a.x, a.z);
