@@ -2,13 +2,13 @@
   "product": "Fluxor",
   "availability": "in_development",
   "development_panels": {
-    "reviewed": "2026-12-28",
-    "build_version": "1.6.1f1",
-    "version_on_panel": "1.6.1f1",
+    "reviewed": "2026-12-29",
+    "build_version": "1.6.2f1",
+    "version_on_panel": "1.6.2f1",
     "source_repository": "protocodus/reason-rack-extensions",
     "source_branch": "main",
-    "source_commit": "bb3a896dce7ffe6ec2dd83dddeab040c2813c9c7",
-    "note": "Full-size Rack panels from the verified 1.6.1f1 candidate. The front shows Init Rattle Orbit. Converted with cwebp 1.6.0 at quality 92, method 6.",
+    "source_commit": "8a1ef43bd17111077feec810d17342fed5b045c8",
+    "note": "Full-size Rack panels from the verified 1.6.2f1 candidate. The front shows Init Rattle Orbit. Converted with cwebp 1.6.0 at quality 92, method 6.",
     "assets": [
       {
         "file": "fluxor-rack-front.webp",
@@ -22,9 +22,9 @@
       },
       {
         "file": "fluxor-rack-rear.webp",
-        "sha256": "3296fcf86ea6db908ce434f59af87bd78627c44ac2e3bb392d438f41cbe326a1",
+        "sha256": "daf51d12e17c29ecc0af7597cd0117d47d4e6f7002bf46b44f234c97918f0336",
         "source": "dist/Fluxor_Back.png",
-        "source_sha256": "1fbef534eb1995ae1a63b7768d9274281e3fd0bf888bd5d6e60496fdc9a5fcf7",
+        "source_sha256": "0aeed583c17acc5ce26e95b3a75f3fd4e168d826026a7bdc2fc3d6804f961370",
         "pixels": [
           1508,
           690
@@ -32,13 +32,18 @@
       }
     ],
     "earlier": {
-      "build_version": "1.5.3f2",
-      "version_on_panel": "1.5.3f2",
-      "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+      "build_version": "1.6.1f1",
+      "version_on_panel": "1.6.1f1",
+      "source_commit": "bb3a896dce7ffe6ec2dd83dddeab040c2813c9c7",
       "earlier": {
-        "build_version": "1.5.3f1",
-        "version_on_panel": "1.5.3f1",
-        "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617"
+        "build_version": "1.5.3f2",
+        "version_on_panel": "1.5.3f2",
+        "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+        "earlier": {
+          "build_version": "1.5.3f1",
+          "version_on_panel": "1.5.3f1",
+          "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617"
+        }
       }
     }
   },
@@ -51,8 +56,8 @@
       800,
       800
     ],
-    "source_commit": "bb3a896dce7ffe6ec2dd83dddeab040c2813c9c7",
-    "note": "The approved Magnetic Poles cover, copied unchanged from the 1.6.1f1 Rack build."
+    "source_commit": "8a1ef43bd17111077feec810d17342fed5b045c8",
+    "note": "The approved Magnetic Poles cover, copied unchanged from the 1.6.2f1 Rack build."
   },
   "feature_sources": [
     "Examples/Fluxor/README.md",

@@ -5,6 +5,10 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Fluxor candidate · 29 December 2026
+
+The [Fluxor preview](../product/fluxor/) shows [Rack 1.6.2f1](https://github.com/protocodus/reason-rack-extensions/commit/8a1ef43bd17111077feec810d17342fed5b045c8). It includes five stereo positions in Steps, a longer hold in Latch and 20 factory patches. Fluxor remains in development. Its Shop status has not changed.
+
 ## Fluxor candidate · 28 December 2026
 
 After the catalogue check below, the [Fluxor preview](../product/fluxor/) moved to [Rack 1.6.1f1](https://github.com/protocodus/reason-rack-extensions/commit/bb3a896dce7ffe6ec2dd83dddeab040c2813c9c7). Its history now includes 1.5.4f1 as source only and both 1.6.0f1 and 1.6.1f1 as built candidates. The new panels and cover describe the development build. Shop availability is unchanged.
