@@ -186,7 +186,17 @@ try {
       await page.evaluate(() => document.addEventListener('click', event => {
         if (event.target.closest('a')) event.preventDefault();
       }));
-      const related = page.locator('footer .tool-bar').getByRole('navigation', { name: 'See also' });
+      const bar = page.locator('footer .tool-bar');
+      const related = bar.getByRole('navigation', { name: 'Try also' });
+      const coffee = bar.locator('[data-analytics-action="open_support"]');
+      const [button, nav] = await Promise.all([coffee.boundingBox(), related.boundingBox()]);
+      assert.ok(button.y + button.height <= nav.y, `${tool} shows related tools below the coffee link`);
+      await coffee.click();
+      const support = (await events()).filter(row => row.analytics.action === 'open_support');
+      assert.equal(support.length, 1, tool);
+      assert.equal(support[0].event, 'protocodus.outbound_click');
+      assert.equal(support[0].analytics.cta_location, 'footer');
+      assert.equal(support[0].analytics.product_id, tool);
       const links = related.locator('a');
       assert.equal(await links.count(), 3);
       for (const target of tools.filter(id => id !== tool)) {
@@ -207,13 +217,6 @@ try {
           assert.equal(matches[0].event, 'protocodus.file_download');
           assert.equal(matches[0].analytics.file_extension, extension);
         }
-      } else {
-        await page.locator('footer #coffee').click();
-        const support = (await events()).filter(row => row.analytics.action === 'open_support');
-        assert.equal(support.length, 1, tool);
-        assert.equal(support[0].event, 'protocodus.outbound_click');
-        assert.equal(support[0].analytics.cta_location, 'footer');
-        assert.equal(support[0].analytics.product_id, tool);
       }
     }
     const demos = await page.locator('video, audio, iframe.soundcloud-player, iframe.youtube-player').count();
