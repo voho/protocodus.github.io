@@ -204,7 +204,7 @@ svg.tool-icon, .btn svg.tool-icon {
   gap: 0.4em;
   white-space: nowrap;
 }
-.tool-studio :is(.tool-examples button, .row-switches button, .toggle-loop) {
+.tool-studio :is(.tool-examples button, .row-switches button, .toggle-loop, .similar) {
   min-height: 2.5rem;
   padding: 0.35rem 0.65rem;
   background: var(--sheet);

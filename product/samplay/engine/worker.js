@@ -4,6 +4,7 @@
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
 import {
+  addNoise,
   LATENT_CHANNELS,
   LATENT_STEPS,
   SR,
@@ -18,6 +19,10 @@ import {
 import { createTokenizer } from './tokenizer.js';
 
 const STEPS = 8;
+// Similar samples start from 25% sample and 75% noise, and take the last three steps. The schedule spends most
+// steps near full noise, so 40% noise returns almost the same sample (0.97-0.99 spectrogram correlation with the
+// source on four prompts, 0.89-0.95 here), and one step earlier can lose it (0.58 on a drum fill).
+const SIMILAR_STEP = 5;
 const LATENT_SIZE = LATENT_CHANNELS * LATENT_STEPS;
 
 async function loadOrt(useJspi) {
@@ -178,10 +183,17 @@ async function getConditioning({ ort, cond, tokenize }, promptText, seconds) {
   }
 }
 
-async function generateSamples({ id, promptText, seconds, targetFrames, channelsMode, seeds }) {
+/** With `from`, a sample's latent, generates variations of it instead of starting from noise alone. */
+async function generateSamples({ id, promptText, seconds, targetFrames, channelsMode, seeds, from }) {
   const ctx = await loading();
   const { ort, dit, dec, batched } = ctx;
   const tt = pingpongSchedule(STEPS);
+  const firstStep = from ? SIMILAR_STEP : 0;
+  const totalSteps = STEPS - firstStep;
+  const initial = (rng) => {
+    const noise = randn(LATENT_SIZE, rng);
+    return from ? addNoise(from, noise, tt[firstStep]) : noise;
+  };
   const totalSamples = seeds.length;
   const latlen = latentLengthForSeconds(seconds);
 
@@ -190,7 +202,7 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
 
   const latents = new Array(totalSamples);
   if (batched && totalSamples > 1) {
-    // Run all 4 samples together through the DiT (34% faster on WebGPU than 4 sequential runs).
+    // Run all samples together through the DiT (4 are 34% faster on WebGPU than 4 sequential runs).
     const crossBatch = new Float32Array(totalSamples * cross.length);
     const globalBatch = new Float32Array(totalSamples * global.length);
     const rngs = seeds.map((seed) => createRng(seed));
@@ -198,15 +210,15 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
     for (let i = 0; i < totalSamples; i++) {
       crossBatch.set(cross, i * cross.length);
       globalBatch.set(global, i * global.length);
-      xBatch.set(randn(LATENT_SIZE, rngs[i]), i * LATENT_SIZE);
+      xBatch.set(initial(rngs[i]), i * LATENT_SIZE);
     }
 
     const crossTensor = new ort.Tensor('float32', crossBatch, [totalSamples, 65, 768]);
     const globalTensor = new ort.Tensor('float32', globalBatch, [totalSamples, 768]);
     try {
-      for (let step = 0; step < STEPS; step++) {
+      for (let step = firstStep; step < STEPS; step++) {
         if (activeJob !== id) return;
-        postMessage({ type: 'progress', id, sample: 0, totalSamples, step: step + 1, totalSteps: STEPS, stage: 'diffuse' });
+        postMessage({ type: 'progress', id, sample: 0, totalSamples, step: step - firstStep + 1, totalSteps, stage: 'diffuse' });
 
         const tCurr = tt[step];
         const tNext = tt[step + 1];
@@ -246,10 +258,10 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
       for (let i = 0; i < totalSamples; i++) {
         if (activeJob !== id) return;
         const rng = createRng(seeds[i]);
-        let x = randn(LATENT_SIZE, rng);
-        for (let step = 0; step < STEPS; step++) {
+        let x = initial(rng);
+        for (let step = firstStep; step < STEPS; step++) {
           if (activeJob !== id) return;
-          postMessage({ type: 'progress', id, sample: i + 1, totalSamples, step: step + 1, totalSteps: STEPS, stage: 'diffuse' });
+          postMessage({ type: 'progress', id, sample: i + 1, totalSamples, step: step - firstStep + 1, totalSteps, stage: 'diffuse' });
           const tCurr = tt[step];
           const tNext = tt[step + 1];
           const xTensor = new ort.Tensor('float32', x, [1, LATENT_CHANNELS, LATENT_STEPS]);
@@ -277,7 +289,7 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
   // Decode each sample progressively so variation 1 plays immediately while 2–4 finish decoding.
   for (let sampleIdx = 0; sampleIdx < totalSamples; sampleIdx++) {
     if (activeJob !== id) return;
-    postMessage({ type: 'progress', id, sample: sampleIdx + 1, totalSamples, step: STEPS, totalSteps: STEPS, stage: 'decode' });
+    postMessage({ type: 'progress', id, sample: sampleIdx + 1, totalSamples, step: totalSteps, totalSteps, stage: 'decode' });
 
     const zSliced = sliceLatent(latents[sampleIdx], latlen);
     const zTensor = new ort.Tensor('float32', zSliced, [1, LATENT_CHANNELS, latlen]);
@@ -292,9 +304,10 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
     }
 
     if (activeJob !== id) return;
+    const latent = latents[sampleIdx].slice();
     postMessage(
-      { type: 'sample', id, index: sampleIdx, seed: seeds[sampleIdx], channels, sr: SR },
-      channels.map((ch) => ch.buffer),
+      { type: 'sample', id, index: sampleIdx, seed: seeds[sampleIdx], channels, sr: SR, latent },
+      [latent.buffer, ...channels.map((ch) => ch.buffer)],
     );
     await new Promise((resolve) => { setTimeout(resolve, 0); });
   }

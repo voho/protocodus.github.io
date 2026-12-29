@@ -64,6 +64,11 @@ export function pingpongSchedule(steps = 8) {
   return tt;
 }
 
+/** Mixes a finished latent with noise as the model expects at level `t`: 0 keeps the latent, 1 is only noise. */
+export function addNoise(latent, noise, t) {
+  return noise.map((n, i) => (1 - t) * latent[i] + t * n);
+}
+
 /**
  * Single pingpong step:
  *   den = x - tCurr * v

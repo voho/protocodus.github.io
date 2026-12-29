@@ -31,8 +31,8 @@ const state = {
   percent: 0,
   durationMode: 'seconds', // seconds | bars
   channelsMode: 'stereo', // stereo | mono
-  job: null, // { id, startedAt, completed, sample, step, stage, slug, channelsMode, seconds, targetFrames, lastStepAt }
-  samples: Array(SAMPLE_COUNT).fill(null), // { buffer, seed, slug, channelsMode, sr }
+  job: null, // { id, startedAt, completed, slots, sample, step, steps, stage, slug, channelsMode, seconds, targetFrames, lastStepAt }
+  samples: Array(SAMPLE_COUNT).fill(null), // { buffer, latent, seed, slug, channelsMode, sr }
   saving: false,
   modelStartedAt: 0,
 };
@@ -96,7 +96,7 @@ function initControls() {
       if (!$('generate').disabled) generate();
     }
   });
-  $('generate').addEventListener('click', generate);
+  $('generate').addEventListener('click', () => generate());
   $('cancel').addEventListener('click', cancel);
   $('model-load').addEventListener('click', loadModel);
 
@@ -180,7 +180,9 @@ function updateForm() {
   $('prompt-summary').textContent = spec.error ? '' : spec.summary;
   showDuration(spec.seconds);
   $('control-error').textContent = spec.error || '';
-  $('generate').disabled = !ready || busy || state.saving || !prompt || Boolean(spec.error);
+  const blocked = !ready || busy || state.saving || !prompt || Boolean(spec.error);
+  $('generate').disabled = blocked;
+  rows.forEach((row, i) => { row.similar.disabled = blocked || !state.samples[i]; });
 
   for (const id of ['prompt', 'seconds', 'bars', 'bpm', 'key', 'note', 'mode-seconds', 'mode-bars', 'ch-stereo', 'ch-mono']) {
     $(id).disabled = busy;
@@ -253,17 +255,20 @@ const receive = {
     if (data.id !== state.job?.id) return;
     state.job.sample = data.sample;
     state.job.step = data.step;
+    state.job.steps = data.totalSteps;
     state.job.stage = data.stage;
     state.job.lastUpdateAt = performance.now();
     showWork();
   },
   sample(data) {
     if (data.id !== state.job?.id) return;
-    const { index, seed, channels, sr } = data;
+    const { seed, channels, sr, latent } = data;
+    const index = state.job.slots[data.index];
     const buffer = new AudioBuffer({ numberOfChannels: channels.length, length: channels[0].length, sampleRate: sr });
     channels.forEach((ch, c) => buffer.copyToChannel(ch, c));
     state.samples[index] = {
       buffer,
+      latent,
       seed,
       sizes: {},
       slug: state.job.slug,
@@ -351,10 +356,15 @@ function ensureRows() {
     const time = el('span', { className: 'sample-time num', textContent: '—' });
 
     const downloads = downloadGroup(SAMPLE_FORMATS, `sample ${i + 1}`, 'download', format => saveSamples(format, i));
-    const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, downloads);
+    const similar = el('button', { type: 'button', className: 'similar', textContent: 'Generate similar' });
+    similar.dataset.cta = 'similar';
+    similar.setAttribute('aria-label', `Generate similar to sample ${i + 1}`);
+    addIcon(similar, 'wand');
+    similar.addEventListener('click', () => generate(i));
+    const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, downloads, similar);
     node.style.setProperty('--ink-row', color);
 
-    return { index: i, node, playBtn, sub, paper, head, time, downloads, wave: new Wave(canvas, color) };
+    return { index: i, node, playBtn, sub, paper, head, time, downloads, similar, wave: new Wave(canvas, color) };
   });
   $('rows').replaceChildren(...rows.map((r) => r.node));
 }
@@ -379,22 +389,27 @@ function renderRow(index) {
   updatePlayheads();
 }
 
-function generate() {
+/** Fills every row, or, given a sample to start from, keeps its row and fills the others with variations of it. */
+function generate(sourceIndex) {
   const spec = readSpec();
   if (spec.error || !spec.text || state.saving || state.model !== 'ready' || state.job) return;
   showError('');
   player.stop();
-  state.samples = Array(SAMPLE_COUNT).fill(null);
+  const source = state.samples[sourceIndex];
+  state.samples = state.samples.map((sample) => (sample === source ? sample : null));
   ensureRows();
   $('results').hidden = false;
 
-  const seeds = randomSeeds(SAMPLE_COUNT);
+  const slots = rows.map((row) => row.index).filter((i) => !state.samples[i]);
+  const seeds = randomSeeds(slots.length);
   state.job = {
     id: ++jobs,
     startedAt: performance.now(),
     completed: 0,
+    slots,
     sample: 1,
     step: 0,
+    steps: STEPS,
     stage: 'condition',
     slug: spec.slug,
     channelsMode: spec.channelsMode,
@@ -417,6 +432,7 @@ function generate() {
     targetFrames: spec.targetFrames,
     channelsMode: spec.channelsMode,
     seeds,
+    from: source?.latent,
   });
 }
 
@@ -426,9 +442,10 @@ function showWork() {
   const elapsed = (performance.now() - job.startedAt) / 1000;
   // Batched diffusion = STEPS units (weighted heavier), plus 1 unit per decoded sample.
   const diffuseWeight = 2;
-  const totalUnits = STEPS * diffuseWeight + SAMPLE_COUNT;
+  const count = job.slots.length;
+  const totalUnits = job.steps * diffuseWeight + count;
   const doneUnits = job.stage === 'decode'
-    ? STEPS * diffuseWeight + job.completed
+    ? job.steps * diffuseWeight + job.completed
     : job.stage === 'diffuse' && job.sample === 0
       ? job.step * diffuseWeight
       : job.completed * 2 + (job.stage === 'diffuse' ? job.step * 0.5 : 0);
@@ -439,10 +456,10 @@ function showWork() {
   const stageText = job.stage === 'condition'
     ? 'Reading prompt'
     : job.stage === 'decode'
-      ? `Decoding sample ${job.sample} of ${SAMPLE_COUNT}`
+      ? `Decoding sample ${job.sample} of ${count}`
       : job.sample === 0
-        ? `Generating ${SAMPLE_COUNT} samples · step ${job.step} of ${STEPS}`
-        : `Sample ${job.sample} of ${SAMPLE_COUNT} · step ${job.step} of ${STEPS}`;
+        ? `Generating ${count} samples · step ${job.step} of ${job.steps}`
+        : `Sample ${job.sample} of ${count} · step ${job.step} of ${job.steps}`;
   $('work-stage').textContent = stageText;
 
   const eta = doneUnits >= 2 ? ((totalUnits - doneUnits) * elapsed) / doneUnits : 0;

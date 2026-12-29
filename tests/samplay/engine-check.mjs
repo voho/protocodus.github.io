@@ -6,6 +6,7 @@ import { RANDOM_PROMPTS, composePrompt, durationForBars, pickRandomPrompt } from
 import {
   LATENT_CHANNELS,
   LATENT_STEPS,
+  addNoise,
   createRng,
   latentLengthForSeconds,
   pingpongSchedule,
@@ -97,6 +98,12 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const fin = pingpongStep(x, v, 0.8, 0.0, null);
   assert.ok(Math.abs(fin[0] - 0.6) < 1e-6);
   assert.ok(Math.abs(fin[1] + 0.3) < 1e-6);
+
+  // The start of a variation is the model's own mix: a perfect prediction of its velocity recovers the source.
+  const source = new Float32Array([1.5, -2]);
+  const mixed = addNoise(source, noise, 0.75);
+  const back = pingpongStep(mixed, noise.map((n, i) => n - source[i]), 0.75, 0, null);
+  back.forEach((value, i) => assert.ok(Math.abs(value - source[i]) < 1e-6));
 }
 
 // 3. Deterministic RNG & Gaussian noise.

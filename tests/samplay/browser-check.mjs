@@ -239,17 +239,37 @@ try {
   const flacChannelsMinus1 = (flacMonoBytes[20] >> 1) & 0x7;
   assert.equal(flacChannelsMinus1, 0, 'mono FLAC STREAMINFO reports 1 channel');
 
+  // Generate similar: the chosen sample stays, also after a cancel, and only the other rows are filled again.
+  const similar = page.locator('.sample-row .similar');
+  const subs = () => page.locator('.sample-row .sample-sub').allTextContents();
+  const before = await subs();
+  const topsSimilar = await rowTops();
+  await similar.nth(1).click();
+  await page.waitForFunction(() => /Generating 3 samples · step \d of [1-7]$/.test(document.getElementById('work-stage').textContent));
+  assert.equal(await page.locator('.sample-row .similar:enabled').count(), 0, 'one batch at a time');
+  assert.equal(await page.locator('.sample-row.is-pending').count(), 3);
+  await page.click('#cancel');
+  assert.deepEqual(await subs(), ['', before[1], '', '']);
+  assert.equal(await page.locator('.sample-row .similar:enabled').count(), 1, 'only a finished sample has similar ones');
+  await similar.nth(1).click();
+  await page.waitForSelector('#save-all .file-download:enabled');
+  const after = await subs();
+  assert.equal(after[1], before[1]);
+  assert.equal(new Set([...before, ...after]).size, 7, 'three new samples beside the chosen one');
+  assert.deepEqual(await rowTops(), topsSimilar, 'the samples do not move');
+
   const counted = await toolEvents(page, 'samplay');
   const clicks = counted.filter(([name]) => name === 'ui_action').map(([, p]) => p.cta_id);
-  for (const id of ['preset', 'random_prompt', 'bpm', 'generate', 'cancel', 'play', 'loop', 'seek', 'download_wav_24', 'download_flac_16']) {
+  for (const id of ['preset', 'random_prompt', 'bpm', 'generate', 'cancel', 'play', 'loop', 'seek', 'similar', 'download_wav_24', 'download_flac_16']) {
     assert.ok(clicks.includes('samplay_' + id), id + ' is counted');
   }
   const lifecycle = counted.filter(([name]) => name !== 'ui_action');
   assert.deepEqual(lifecycle.map(([name]) => name), [
     'samplay_model', 'samplay_generate_start', 'samplay_generate', 'samplay_generate_start', 'samplay_generate',
     'samplay_download', 'samplay_download', 'samplay_generate_start', 'samplay_generate', 'samplay_download', 'samplay_download',
+    'samplay_generate_start', 'samplay_generate', 'samplay_generate_start', 'samplay_generate',
   ]);
-  assert.deepEqual(lifecycle.filter(([name]) => name === 'samplay_generate').map(([, p]) => p.result), ['cancelled', 'complete', 'complete']);
+  assert.deepEqual(lifecycle.filter(([name]) => name === 'samplay_generate').map(([, p]) => p.result), ['cancelled', 'complete', 'complete', 'cancelled', 'complete']);
   assert.doesNotMatch(JSON.stringify(counted), /guitar|overdrive|reverb|\.wav|\.flac/i);
 
   await checkBatch(page, 'samplay', 16);
