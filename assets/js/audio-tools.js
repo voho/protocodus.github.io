@@ -3,6 +3,20 @@ export function addIcon(button, name) {
   button.insertAdjacentHTML('afterbegin', `<svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#${name}"/></svg>`);
 }
 
+// The scale illustrates the duration in the summary, including fractional bars.
+export function durationScale(max, unit) {
+  const scale = document.getElementById('duration-scale');
+  for (let i = 0; i <= max; i++) {
+    const tick = document.createElement('span');
+    tick.dataset.label = i === max ? `${i} ${unit}` : i;
+    scale.append(tick);
+  }
+  return value => {
+    scale.hidden = value == null;
+    if (!scale.hidden) scale.style.setProperty('--extent', `${100 * value / max}%`);
+  };
+}
+
 export function showModel(name, title, note, percent) {
   const panel = document.getElementById('model');
   const status = document.getElementById('model-title');

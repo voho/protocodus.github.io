@@ -121,6 +121,7 @@ try {
   // Quick prompt chip populates textarea while model loads.
   await page.click('.chip >> text=Guitar solo');
   assert.match(await page.inputValue('#prompt'), /guitar solo/i);
+  assert.equal(await page.textContent('#presets [aria-pressed="true"]'), 'Guitar solo');
   await page.waitForFunction(() => /Waiting for the model/.test(document.getElementById('gen-note').textContent));
   assert.ok(await page.locator('#generate').isDisabled(), 'Generate waits for the model');
   assert.equal(await page.innerText('#generate'), 'Generate (waiting for model)');
@@ -134,8 +135,15 @@ try {
   await page.selectOption('#key', 'G minor');
   await page.selectOption('#note', 'G2');
   await page.click('#mode-bars');
+  await page.selectOption('#bars', '4');
+  await page.fill('#bpm', '40');
+  assert.ok(await page.locator('#duration-scale').isHidden(), 'invalid duration has no scale');
+  await page.fill('#bpm', '120');
   await page.selectOption('#bars', '1');
   assert.match(await page.textContent('#prompt-summary'), /1 bar at 120 BPM \(2\.00 s\) · G min · note G2 · stereo/);
+  assert.ok(await page.locator('#duration-scale').isVisible());
+  const percent = await page.locator('#duration-scale').evaluate(el => parseFloat(el.style.getPropertyValue('--extent')));
+  assert.ok(Math.abs(percent - 100 * 2 / 11) < 0.01, 'scale converts bars and tempo to seconds');
 
   await page.waitForFunction(() => !document.getElementById('generate').disabled);
   assert.equal(await page.textContent('#model-title'), 'Model ready');

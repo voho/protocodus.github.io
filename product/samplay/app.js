@@ -1,13 +1,14 @@
 // Samplay page. Loads Stable Audio Open Small while the visitor writes a prompt, then generates
 // four playable, downloadable 44.1 kHz WAV / FLAC variations locally in the browser.
-import { BARS, DEFAULT_BPM, KEYS, NOTES, PRESETS, SR, composePrompt, pickRandomPrompt } from './engine/prompt.js';
+import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, NOTES, PRESETS, SR, composePrompt, pickRandomPrompt } from './engine/prompt.js';
 import { randomSeeds } from './engine/sampler.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
 import { SAMPLE_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
-import { addIcon, showModel, countToolControls, track } from '/assets/js/audio-tools.js';
+import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
 
 const SAMPLE_COUNT = 4;
+const showDuration = durationScale(MAX_SECONDS, 's');
 const STEPS = 8;
 const ACCENTS = ['#1c3eb2', '#17694a', '#8a5200', '#ba1252'];
 
@@ -65,13 +66,10 @@ function initControls() {
     });
     $('presets').append(btn);
   }
-  const randomBtn = el('button', { id: 'random-prompt', type: 'button', className: 'chip', textContent: 'Random' });
-  addIcon(randomBtn, 'shuffle');
-  randomBtn.addEventListener('click', () => {
+  $('random-prompt').addEventListener('click', () => {
     applyPromptPreset(pickRandomPrompt($('prompt').value));
     $('prompt').focus();
   });
-  $('presets').append(randomBtn);
 
   for (const item of BARS) {
     $('bars').append(el('option', { value: String(item.value), textContent: item.label, selected: item.value === 1 }));
@@ -177,21 +175,25 @@ function updateForm() {
   const spec = readSpec();
   const ready = state.model === 'ready';
   const busy = Boolean(state.job);
-  const hasPrompt = Boolean($('prompt').value.trim());
+  const prompt = $('prompt').value.trim();
 
   $('prompt-summary').textContent = spec.error ? '' : spec.summary;
+  showDuration(spec.seconds);
   $('control-error').textContent = spec.error || '';
-  $('generate').disabled = !ready || busy || state.saving || !hasPrompt || Boolean(spec.error);
+  $('generate').disabled = !ready || busy || state.saving || !prompt || Boolean(spec.error);
 
   for (const id of ['prompt', 'seconds', 'bars', 'bpm', 'key', 'note', 'mode-seconds', 'mode-bars', 'ch-stereo', 'ch-mono']) {
     $(id).disabled = busy;
   }
-  for (const chip of $('presets').querySelectorAll('button')) {
+  $('random-prompt').disabled = busy;
+  $('presets').querySelectorAll('button').forEach((chip, i) => {
     chip.disabled = busy;
-  }
+    chip.setAttribute('aria-pressed', String(prompt === PRESETS[i].prompt));
+  });
 
+  $('gen-note').classList.toggle('sr-only', Boolean(prompt));
   $('gen-note').textContent = busy || state.model === 'failed' ? ''
-    : !hasPrompt ? 'Describe a sound or choose a sample prompt.'
+    : !prompt ? 'Describe a sound or choose a sample prompt.'
     : !ready ? 'Waiting for the model to generate samples.' : '';
 }
 

@@ -107,6 +107,9 @@ try {
   assert.ok(await split.isDisabled(), 'Split waits for the model');
   await page.waitForFunction(() => !document.getElementById('split').disabled);
   assert.equal(await page.textContent('#model-title'), 'Model ready');
+  assert.equal(await page.textContent('#split-note'), '0:10 · 4 stems');
+  const percent = await page.locator('#duration-scale').evaluate(el => parseFloat(el.style.getPropertyValue('--extent')));
+  assert.ok(Math.abs(percent - 100 * 10 / 900) < 0.01, 'scale shows the song length against the 15 minute limit');
 
   await split.click();
   await page.waitForFunction(() => /part 2 of/.test(document.getElementById('work-stage').textContent));

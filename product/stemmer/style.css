@@ -1,20 +1,6 @@
-/* The song and mixer. Shared controls and waveforms are in audio-tools.css. */
-.song-input {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  background: white;
-  padding: clamp(1rem, 2vw, 1.5rem);
-  border: 1.5px dashed var(--rule-strong);
-  border-radius: 10px;
-}
-.song-input.is-over { border-color: var(--blue); background: #edf1ff; box-shadow: 0 0 0 2px var(--blue); }
-.song-file { display: flex; align-items: center; gap: 1rem; flex: 1 1 24rem; min-width: 0; }
-.song-file svg { width: 2.8rem; height: 2.8rem; background: #e6ecff; padding: 0.65rem; border-radius: 50%; color: var(--blue); }
-.song-file p { overflow-wrap: anywhere; }
-.song-file .dropzone-hint { font-size: 0.9375rem; }
+/* Stemmer uses the same file input as the Podcare opening screen. */
+.song-settings { padding: var(--pad); }
+.song-settings .tool-examples { margin-top: 1.125rem; }
 .row { grid-template-columns: 4.5rem auto minmax(0, 1fr); }
 .row-name { font-weight: 640; color: var(--ink-row); }
 .row-switches { display: flex; gap: 0.35rem; }
@@ -31,11 +17,9 @@
   .song-input .btn { width: 100%; }
 }
 @media (max-width: 31rem) {
-  .song-file { gap: 0.7rem; }
-  .song-file svg { width: 2.25rem; height: 2.25rem; padding: 0.5rem; }
   .tool-studio .row-switches button { padding-inline: 0.45rem; }
 }
 @media (max-width: 23rem) {
   .tool-studio .rows > li { column-gap: 0.4rem; }
-  .song-file svg { display: none; }
+  #samples .sample-chip { padding-inline: 0.5rem; font-size: 0.8125rem; }
 }

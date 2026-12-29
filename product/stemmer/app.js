@@ -3,10 +3,11 @@ import { DOWNLOAD } from './engine/files.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
 import { STEM_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
-import { addIcon, showModel, countToolControls, track } from '/assets/js/audio-tools.js';
+import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
 
 const SR = 44100;
 const MAX_MINUTES = 15; // four stereo stems of this length take 1.3 GB of memory
+const showDuration = durationScale(MAX_MINUTES, 'min');
 // In the order the network returns them. Vocals go on top, because most people come for them.
 const STEMS = [
   { name: 'Drums', color: '#1c3eb2' }, { name: 'Bass', color: '#17694a' },
@@ -176,10 +177,12 @@ function showSplit() {
     chip.disabled = busy;
     chip.setAttribute('aria-pressed', String(chip.dataset.sample === state.sample));
   }
+  const duration = song?.buffer?.duration || 0;
+  showDuration(duration / 60);
   $('split-note').textContent = reading ? 'Reading the song…'
     : job || stems ? ''
     : song && !ready && model !== 'failed' ? 'Waiting for the model to split your song.'
-    : ready && !song ? 'Choose a song or try a sample.' : '';
+    : song ? `${clock(duration)} · 4 stems` : 'Choose a song or try a sample.';
 }
 
 // ---------------------------------------------------------------------------
@@ -471,7 +474,7 @@ if (!navigator.gpu) {
   showError(explain('no-gpu'));
 } else if (navigator.connection?.saveData || matchMedia('(pointer: coarse) and (hover: none)').matches) {
   // Phones and metered connections ask before a download of this size.
-  setModel('waiting', `The model is a ${mb(DOWNLOAD)} MB download`, 'It is kept for your next visit.');
+  setModel('waiting', `${mb(DOWNLOAD)} MB download`, 'Saved for next time');
 } else {
   loadModel();
 }

@@ -14,14 +14,14 @@
   <meta property="og:url" content="https://protocodus.cz/product/podcare/">
   <meta property="og:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta property="og:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=6793f7e6d392">
+  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=6ee95bbc50b8">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta name="twitter:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=6793f7e6d392">
+  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=6ee95bbc50b8">
   <meta name="twitter:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <link rel="preload" href="./fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
@@ -33,7 +33,7 @@
       "@type": "WebApplication",
       "name": "Podcare",
       "url": "https://protocodus.cz/product/podcare/",
-      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=6793f7e6d392",
+      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=6ee95bbc50b8",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web browser",
       "description": "Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.",
@@ -123,22 +123,27 @@
 
       <!-- 1: files -->
       <section id="wizard-step-1" aria-labelledby="step1-heading">
-        <div class="step-head">
-          <h2 id="step1-heading" tabindex="-1">Add your recordings</h2>
-          <!-- app.js moves this to the step that is open. -->
-          <div id="step-nav" class="step-nav" hidden>
-            <button id="wizard-start-over" type="button" class="btn btn-quiet"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5v11M14.5 8H5.5M9.3 4 5.3 8l4 4"/></svg> Start over</button>
-            <button id="wizard-back" type="button" class="btn btn-quiet"><span aria-hidden="true">←</span> Back</button>
-            <button id="wizard-next" type="button" class="btn btn-go">Next: <span id="wizard-next-name"></span> <span aria-hidden="true">→</span></button>
+        <div class="file-panel">
+          <div class="step-head">
+            <h2 id="step1-heading" tabindex="-1">Add your recordings</h2>
+            <!-- app.js moves this to the step that is open. -->
+            <div id="step-nav" class="step-nav" hidden>
+              <button id="wizard-start-over" type="button" class="btn btn-quiet"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5v11M14.5 8H5.5M9.3 4 5.3 8l4 4"/></svg> Start over</button>
+              <button id="wizard-back" type="button" class="btn btn-quiet"><span aria-hidden="true">←</span> Back</button>
+              <button id="wizard-next" type="button" class="btn btn-go">Next: <span id="wizard-next-name"></span> <span aria-hidden="true">→</span></button>
+            </div>
           </div>
-        </div>
-        <div id="dropzone" class="dropzone">
-          <p><strong class="dropzone-title">Drop audio files here</strong> <span id="drop-hint" class="dropzone-hint">One mixed episode or a file for each microphone.</span></p>
-          <div class="dropzone-actions">
-            <button id="browse-tracks" type="button" class="btn"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#folder"/></svg><span id="browse-label">Choose files</span></button>
-            <button id="load-sample" type="button" class="btn btn-quiet"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#music"/></svg>Use <span>the </span>sample<span> recording</span></button>
+          <div id="dropzone" class="dropzone">
+            <div class="song-file">
+              <svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#mic"/></svg>
+              <p><strong class="dropzone-title">Drop audio files here</strong> <span id="drop-hint" class="dropzone-hint">One mixed episode or a file for each microphone.</span></p>
+            </div>
+            <div class="dropzone-actions">
+              <button id="browse-tracks" type="button" class="btn"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#folder"/></svg><span id="browse-label">Choose files</span></button>
+              <button id="load-sample" type="button" class="btn btn-quiet"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#music"/></svg>Use <span>the </span>sample<span> recording</span></button>
+            </div>
+            <input id="track-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" multiple hidden>
           </div>
-          <input id="track-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" multiple hidden>
         </div>
         <p id="decode-status" class="status-line" role="status" aria-live="polite" hidden></p>
 

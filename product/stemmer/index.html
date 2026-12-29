@@ -14,14 +14,14 @@
   <meta property="og:url" content="https://protocodus.cz/product/stemmer/">
   <meta property="og:title" content="Stemmer: free stem splitter in your browser | Protocodus">
   <meta property="og:description" content="Split a song into vocals, drums, bass and the rest, free and in your browser. Listen with mute and solo, then save stems as WAV, FLAC or MP3. No upload or account.">
-  <meta property="og:image" content="https://protocodus.cz/product/stemmer/stemmer-card.webp?v=6f50f643b312">
+  <meta property="og:image" content="https://protocodus.cz/product/stemmer/stemmer-card.webp?v=0021c31eb15a">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Stemmer with a song split into vocals, drums, bass and other, each with its waveform.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Stemmer: free stem splitter in your browser | Protocodus">
   <meta name="twitter:description" content="Split a song into vocals, drums, bass and the rest, free and in your browser. Listen with mute and solo, then save stems as WAV, FLAC or MP3. No upload or account.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/stemmer/stemmer-card.webp?v=6f50f643b312">
+  <meta name="twitter:image" content="https://protocodus.cz/product/stemmer/stemmer-card.webp?v=0021c31eb15a">
   <meta name="twitter:image:alt" content="Stemmer with a song split into vocals, drums, bass and other, each with its waveform.">
   <link rel="preload" href="../podcare/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../podcare/style.css">
@@ -34,7 +34,7 @@
       "@type": "WebApplication",
       "name": "Stemmer",
       "url": "https://protocodus.cz/product/stemmer/",
-      "image": "https://protocodus.cz/product/stemmer/stemmer-card.webp?v=6f50f643b312",
+      "image": "https://protocodus.cz/product/stemmer/stemmer-card.webp?v=0021c31eb15a",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web browser",
       "description": "Split a song into vocals, drums, bass and the rest, free and in your browser. Listen with mute and solo, then save stems as WAV, FLAC or MP3. No upload or account.",
@@ -72,42 +72,48 @@
     <section class="intro wrap" aria-labelledby="intro-heading">
       <div class="intro-copy">
         <h1 id="intro-heading">Split a song into stems.</h1>
-        <p class="intro-sub">Separate vocals, drums, bass and the rest in your browser. Mute or solo each stem, then download it as WAV, FLAC or MP3.</p>
+        <p class="intro-sub">Isolate vocals, drums, bass and other instruments. Mute, solo or save each stem as WAV, FLAC or MP3.</p>
       </div>
     </section>
 
     <noscript><p class="wrap noscript-note">Stemmer needs JavaScript, because all the work happens on this page.</p></noscript>
 
     <div class="wrap studio tool-studio">
-      <div class="model" id="model" data-state="waiting">
-        <div class="model-status">
-          <strong id="model-title" role="status">Model</strong>
-          <span id="model-note" class="num"></span>
-          <span id="model-percent" class="num" aria-hidden="true"></span>
-          <button id="model-load" type="button" class="btn-text" hidden><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#download"/></svg><span id="model-action">Load model</span></button>
-        </div>
-        <div id="model-bar" class="progress-track" role="progressbar" aria-label="Model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
-      </div>
-      <div id="error" class="notice is-error" role="alert" hidden></div>
-
       <section class="tool-panel" aria-label="Song">
-        <div id="dropzone" class="song-input">
-          <div class="song-file">
-            <svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#music"/></svg>
-            <p><strong id="song-name" class="dropzone-title">Drop a song here</strong>
-              <span id="song-note" class="dropzone-hint">WAV, MP3, FLAC, M4A or OGG · Up to 15 minutes</span></p>
+        <div class="model" id="model" data-state="waiting">
+          <div class="model-status">
+            <strong id="model-title" role="status">Model</strong>
+            <span id="model-note" class="num"></span>
+            <span id="model-percent" class="num" aria-hidden="true"></span>
+            <button id="model-load" type="button" class="btn-text" hidden><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#download"/></svg><span id="model-action">Load model</span></button>
           </div>
-          <button id="browse" type="button" class="btn"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#folder"/></svg><span id="browse-label">Choose a song</span></button>
-          <input id="file" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aac" hidden>
+          <div id="model-bar" class="progress-track" role="progressbar" aria-label="Model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
         </div>
-        <div id="samples" class="tool-examples" role="group" aria-label="Sample songs">
-          <span>Sample songs</span>
-          <button type="button" class="sample-chip" data-sample="acoustic" data-cta="sample_acoustic" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#music"/></svg>Acoustic</button>
-          <button type="button" class="sample-chip" data-sample="edm" data-cta="sample_edm" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#synth"/></svg>EDM</button>
-          <button type="button" class="sample-chip" data-sample="pop" data-cta="sample_pop" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#mic"/></svg>Pop</button>
+        <div id="error" class="notice is-error" role="alert" hidden></div>
+
+        <div class="song-settings">
+          <div id="dropzone" class="song-input">
+            <div class="song-file">
+              <svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#music"/></svg>
+              <p><strong id="song-name" class="dropzone-title">Drop a song here</strong>
+                <span id="song-note" class="dropzone-hint">WAV, MP3, FLAC, M4A or OGG · Up to 15 minutes</span></p>
+            </div>
+            <button id="browse" type="button" class="btn"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#folder"/></svg><span id="browse-label">Choose a song</span></button>
+            <input id="file" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aac" hidden>
+          </div>
+          <div id="samples" class="tool-examples" role="group" aria-label="Sample songs">
+            <span>Sample songs</span>
+            <button type="button" class="sample-chip" data-sample="acoustic" data-cta="sample_acoustic" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#music"/></svg>Acoustic</button>
+            <button type="button" class="sample-chip" data-sample="edm" data-cta="sample_edm" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#synth"/></svg>EDM</button>
+            <button type="button" class="sample-chip" data-sample="pop" data-cta="sample_pop" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#mic"/></svg>Pop</button>
+          </div>
         </div>
+
         <div class="tool-actions">
-          <p id="split-note" class="hint" role="status"></p>
+          <div class="summary-wrap hint">
+            <p id="split-note" role="status"></p>
+            <div class="duration-scale" id="duration-scale" aria-hidden="true"></div>
+          </div>
           <button id="split" type="button" class="btn btn-go" aria-describedby="split-note" disabled><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#split"/></svg>Split into stems</button>
         </div>
       </section>

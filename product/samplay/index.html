@@ -14,14 +14,14 @@
   <meta property="og:url" content="https://protocodus.cz/product/samplay/">
   <meta property="og:title" content="Samplay: free audio sample generator in your browser | Protocodus">
   <meta property="og:description" content="Generate four short audio samples from a text prompt, free and in your browser. Set tempo, key, note, bars and mono or stereo, then save as WAV or FLAC.">
-  <meta property="og:image" content="https://protocodus.cz/product/samplay/samplay-card.webp?v=b66bcf807393">
+  <meta property="og:image" content="https://protocodus.cz/product/samplay/samplay-card.webp?v=aa9bd4bdc5b9">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Samplay with four generated audio sample waveforms ready to play and download as WAV or FLAC.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Samplay: free audio sample generator in your browser | Protocodus">
   <meta name="twitter:description" content="Generate four short audio samples from a text prompt, free and in your browser. Set tempo, key, note, bars and mono or stereo, then save as WAV or FLAC.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/samplay/samplay-card.webp?v=b66bcf807393">
+  <meta name="twitter:image" content="https://protocodus.cz/product/samplay/samplay-card.webp?v=aa9bd4bdc5b9">
   <meta name="twitter:image:alt" content="Samplay with four generated audio sample waveforms ready to play and download as WAV or FLAC.">
   <link rel="preload" href="../podcare/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../podcare/style.css">
@@ -34,7 +34,7 @@
       "@type": "WebApplication",
       "name": "Samplay",
       "url": "https://protocodus.cz/product/samplay/",
-      "image": "https://protocodus.cz/product/samplay/samplay-card.webp?v=b66bcf807393",
+      "image": "https://protocodus.cz/product/samplay/samplay-card.webp?v=aa9bd4bdc5b9",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web browser",
       "description": "Generate four short audio samples from a text prompt, free and in your browser. Set tempo, key, note, bars and mono or stereo, then save as WAV or FLAC.",
@@ -72,67 +72,73 @@
     <section class="intro wrap" aria-labelledby="intro-heading">
       <div class="intro-copy">
         <h1 id="intro-heading">Generate samples from text.</h1>
-        <p class="intro-sub">Describe a sound and get four variations up to 11 seconds each. Play them in your browser and download your favorites as WAV or FLAC.</p>
+        <p class="intro-sub">Get four variations up to 11 seconds each. Save your favorites as WAV or FLAC.</p>
       </div>
     </section>
 
     <noscript><p class="wrap noscript-note">Samplay needs JavaScript, because all the work happens on this page.</p></noscript>
 
     <div class="wrap studio tool-studio">
-      <div class="model" id="model" data-state="waiting">
-        <div class="model-status">
-          <strong id="model-title" role="status">Model</strong>
-          <span id="model-note" class="num"></span>
-          <span id="model-percent" class="num" aria-hidden="true"></span>
-          <button id="model-load" type="button" class="btn-text" hidden><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#download"/></svg><span id="model-action">Load model</span></button>
-        </div>
-        <div id="model-bar" class="progress-track" role="progressbar" aria-label="Model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
-      </div>
-      <div id="error" class="notice is-error" role="alert" hidden></div>
-
       <section class="tool-panel" aria-label="Prompt and musical settings">
-        <div class="prompt-box">
-          <label for="prompt" class="prompt-label">Describe the sound</label>
-          <textarea id="prompt" rows="2" maxlength="320" placeholder="e.g. expressive electric guitar solo, tight drum fill, frog croaking by a pond, metallic whoosh"></textarea>
+        <div class="model" id="model" data-state="waiting">
+          <div class="model-status">
+            <strong id="model-title" role="status">Model</strong>
+            <span id="model-note" class="num"></span>
+            <span id="model-percent" class="num" aria-hidden="true"></span>
+            <button id="model-load" type="button" class="btn-text" hidden><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#download"/></svg><span id="model-action">Load model</span></button>
+          </div>
+          <div id="model-bar" class="progress-track" role="progressbar" aria-label="Model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
         </div>
+        <div id="error" class="notice is-error" role="alert" hidden></div>
 
-        <div id="presets" class="tool-examples" role="group" aria-label="Sample prompts">
-          <span>Sample prompts</span>
-        </div>
-
-        <div class="controls">
-          <div class="field field-duration">
-            <span class="field-title" id="duration-label">Duration</span>
-            <div class="duration-row">
-              <div class="seg" role="group" aria-labelledby="duration-label">
-                <button id="mode-seconds" type="button" aria-pressed="true"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#clock"/></svg>Seconds</button>
-                <button id="mode-bars" type="button" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#bars"/></svg>Bars</button>
+        <div class="instrument">
+          <div class="prompt-settings">
+            <div class="prompt-box">
+              <div class="prompt-head tool-examples">
+                <label for="prompt" class="prompt-label">Describe the sound</label>
+                <button id="random-prompt" type="button" class="chip"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#shuffle"/></svg>Random</button>
               </div>
-              <input id="seconds" type="number" min="0.5" max="11" step="0.5" value="4" aria-label="Duration in seconds">
-              <select id="bars" aria-label="Duration in bars (4/4)" hidden></select>
+              <textarea id="prompt" rows="2" maxlength="320" placeholder="e.g. expressive electric guitar solo, tight drum fill, frog croaking by a pond, metallic whoosh"></textarea>
+            </div>
+
+            <div id="presets" class="tool-examples" role="group" aria-label="Sample prompts">
+              <span>Sample prompts</span>
             </div>
           </div>
+          <div class="controls">
+            <div class="field field-duration">
+              <span class="field-title" id="duration-label">Duration</span>
+              <div class="duration-row">
+                <div class="seg" role="group" aria-labelledby="duration-label">
+                  <button id="mode-seconds" type="button" aria-pressed="true"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#clock"/></svg>Seconds</button>
+                  <button id="mode-bars" type="button" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#bars"/></svg>Bars</button>
+                </div>
+                <input id="seconds" type="number" min="0.5" max="11" step="0.5" value="4" aria-label="Duration in seconds">
+                <select id="bars" aria-label="Duration in bars (4/4)" hidden></select>
+              </div>
+            </div>
 
-          <div class="field">
-            <label for="bpm">Tempo (BPM)</label>
-            <input id="bpm" type="number" min="40" max="240" step="1" placeholder="Auto" inputmode="numeric">
-          </div>
+            <div class="field">
+              <label for="bpm">Tempo (BPM)</label>
+              <input id="bpm" type="number" min="40" max="240" step="1" placeholder="Auto" inputmode="numeric">
+            </div>
 
-          <div class="field">
-            <label for="key">Key</label>
-            <select id="key"></select>
-          </div>
+            <div class="field">
+              <label for="key">Key</label>
+              <select id="key"></select>
+            </div>
 
-          <div class="field">
-            <label for="note">Note</label>
-            <select id="note"></select>
-          </div>
+            <div class="field">
+              <label for="note">Note</label>
+              <select id="note"></select>
+            </div>
 
-          <div class="field">
-            <span class="field-title" id="channels-label">Channels</span>
-            <div class="seg" role="group" aria-labelledby="channels-label">
-              <button id="ch-stereo" type="button" aria-pressed="true"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#stereo"/></svg>Stereo</button>
-              <button id="ch-mono" type="button" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#mono"/></svg>Mono</button>
+            <div class="field">
+              <span class="field-title" id="channels-label">Channels</span>
+              <div class="seg" role="group" aria-labelledby="channels-label">
+                <button id="ch-stereo" type="button" aria-pressed="true"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#stereo"/></svg>Stereo</button>
+                <button id="ch-mono" type="button" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#mono"/></svg>Mono</button>
+              </div>
             </div>
           </div>
         </div>
@@ -142,8 +148,9 @@
             <p id="prompt-summary" class="num"></p>
             <p id="control-error" role="alert"></p>
             <p id="gen-note" role="status"></p>
+            <div class="duration-scale" id="duration-scale" aria-hidden="true"></div>
           </div>
-          <button id="generate" type="button" class="btn btn-go" aria-describedby="gen-note" disabled><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#wand"/></svg><span id="generate-label">Generate (waiting for model)</span></button>
+          <button id="generate" type="button" class="btn btn-go" aria-describedby="prompt-summary control-error gen-note" disabled><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#wand"/></svg><span id="generate-label">Generate (waiting for model)</span></button>
         </div>
       </section>
 
