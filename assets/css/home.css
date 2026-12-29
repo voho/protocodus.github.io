@@ -50,7 +50,7 @@
 .rack-list :is(.store-link, .product-try) { display: inline-flex; align-items: center; gap: .3rem; min-height: 32px; color: var(--signal); font-size: .8rem; font-weight: 500; white-space: nowrap; }
 .rack-list :is(.store-link, .product-try):hover { text-decoration: underline; text-underline-offset: 4px; }
 .wip-badge { display: inline-block; margin-left: .35rem; padding: .05rem .4rem; border: 1px solid var(--line-lift); border-radius: 4px; color: var(--fg-faint); font-size: .625rem; font-weight: 600; letter-spacing: .06em; vertical-align: .15em; }
-.rack-tools :is(.p-podcare, .p-stemmer) .product-shot img { object-fit: contain; background: #15181b; }
+.rack-tools :is(.p-podcare, .p-stemmer, .p-samplay) .product-shot img { object-fit: contain; background: #15181b; }
 
 .fun-strip { padding-block: 2.5rem; }
 .fun-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }

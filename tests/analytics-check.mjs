@@ -185,6 +185,34 @@ for (const transport of ['gtag', 'gtm']) {
   assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
 }
 
+for (const transport of ['gtag', 'gtm']) {
+  const site = browser('https://protocodus.cz/product/samplay/', { transport });
+  const api = site.window.protocodusAnalytics;
+  assert.equal(site.commands()[0][0], 'consent');
+  assert.equal(site.customEvents('page_view').length, 1);
+  const extra = { file_name: 'private.wav', page_title: 'private', product_id: 'private' };
+  const journey = [
+    ['samplay_model', { result: 'complete', duration_seconds: 40 }],
+    ['samplay_generate_start', { method: 'stereo', duration_seconds: 4 }],
+    ['samplay_generate', { result: 'complete', duration_seconds: 12, method: 'stereo' }],
+    ['samplay_download', { file_extension: 'wav', method: 'mono' }],
+    ['samplay_export_error', { file_extension: 'flac', method: 'stereo' }],
+  ];
+  for (const [name, params] of journey) {
+    api.track(name, { ...extra, ...params });
+    const events = site.customEvents(name);
+    assert.equal(events.length, 1);
+    assert.deepEqual({ ...events[0].analytics }, { page_type: 'product', page_path: '/product/samplay/', product_id: 'samplay', ...params });
+    assert.equal(site.gaEvents(name).length, transport === 'gtag' ? 1 : 0);
+  }
+  api.track('samplay_model', { result: 'error', error_code: 'private prompt' });
+  api.track('samplay_generate', { result: 'private' });
+  api.track('samplay_download', { file_extension: 'mp3' });
+  assert.equal(site.customEvents('samplay_generate').length, 1);
+  assert.equal(site.customEvents('samplay_download').length, 1);
+  assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
+}
+
 const local = browser('http://localhost:8000/');
 assert.equal(local.scripts.length, 0, 'Local QA must not pollute production GA');
 assert.equal(local.gaEvents().length, 0);

@@ -1,0 +1,216 @@
+// End-to-end browser check for /product/samplay/. Test machines have no GPU capable of running
+// the neural networks, so only the ONNX sessions inside worker.js are stubbed; the real page,
+// prompt composer, musical controls, tokenizer, sampler math, playback, and WAV/FLAC encoders run.
+import assert from 'node:assert/strict';
+import { createReadStream } from 'node:fs';
+import { mkdir, readFile, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const outputDir = resolve(root, 'test-results/samplay');
+await mkdir(outputDir, { recursive: true });
+
+const mime = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript',
+  '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp',
+  '.json': 'application/json', '.md': 'text/markdown; charset=utf-8',
+};
+const server = createServer(async (req, res) => {
+  try {
+    let target = resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
+    if (!target.startsWith(root + sep)) throw new Error('path');
+    if ((await stat(target)).isDirectory()) target = resolve(target, 'index.html');
+    res.setHeader('Content-Type', mime[extname(target)] || 'application/octet-stream');
+    createReadStream(target).on('error', () => res.destroy()).pipe(res);
+  } catch {
+    res.writeHead(404).end('Not Found');
+  }
+});
+await new Promise((done) => server.listen(0, '127.0.0.1', done));
+const origin = `http://127.0.0.1:${server.address().port}`;
+
+const replace = (source, pattern, value) => {
+  assert.match(source, pattern, `expected worker pattern ${pattern}`);
+  return source.replace(pattern, value);
+};
+
+// Stub only the ONNX Runtime sessions and asset downloads inside worker.js.
+let worker = await readFile(resolve(root, 'product/samplay/engine/worker.js'), 'utf8');
+worker = replace(worker, /import \* as ort.*\n/, `const ort = {
+  Tensor: class Tensor {
+    constructor(type, data, dims) { this.type = type; this.data = data; this.dims = dims; }
+    dispose() {}
+  },
+};\n`);
+worker = replace(worker, /import \{ DOWNLOAD, FILES, PART \} from '\.\/files\.js';\n/, 'const DOWNLOAD = 360000000;\n');
+worker = replace(worker, /async function start\(\) \{[\s\S]*?\n\}\n/, `async function start() {
+  if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter())) throw new Error('no-gpu');
+  for (let step = 0; step <= 8; step++) {
+    postMessage({ type: 'download', loaded: (step * DOWNLOAD) / 8, total: DOWNLOAD });
+    await new Promise((resolve) => { setTimeout(resolve, 180); });
+  }
+  postMessage({ type: 'preparing' });
+  await new Promise((resolve) => { setTimeout(resolve, 250); });
+  const tokenize = () => ({ inputIds: new BigInt64Array(64), attentionMask: new BigInt64Array(64) });
+  const cond = {
+    async run() {
+      return {
+        cross: new ort.Tensor('float32', new Float32Array(65 * 768), [1, 65, 768]),
+        global: new ort.Tensor('float32', new Float32Array(768), [1, 768]),
+      };
+    },
+  };
+  const dit = {
+    async run({ x }) {
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      return { v: new ort.Tensor('float32', new Float32Array(x.data.length), x.dims) };
+    },
+  };
+  const dec = {
+    async run({ z }) {
+      const latlen = z.dims[2];
+      const frames = latlen * 2048;
+      const out = new Float32Array(2 * frames);
+      const seedOffset = Math.abs(z.data[0]);
+      const freq = 220 + (seedOffset % 1) * 330;
+      for (let i = 0; i < frames; i++) {
+        const env = Math.exp(-i / (frames * 0.45)) * (0.65 + 0.35 * Math.sin(i * 0.0005));
+        out[i] = 0.65 * env * Math.sin((2 * Math.PI * freq * i) / 44100);
+        out[frames + i] = 0.65 * env * Math.sin((2 * Math.PI * (freq * 1.005) * i) / 44100 + 0.3);
+      }
+      return { audio: new ort.Tensor('float32', out, [1, 2, frames]) };
+    },
+  };
+  return { cond, dit, dec, tokenize };
+}\n`);
+
+const browser = await chromium.launch({
+  args: ['--autoplay-policy=no-user-gesture-required'],
+  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+});
+
+async function open(hasGpu) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+  const body = hasGpu
+    ? worker.replace('if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter()))', 'if (false)')
+    : worker.replace('if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter()))', 'if (true)');
+  await context.route((url) => url.origin !== origin, (route) => route.abort());
+  await context.route('**/product/samplay/engine/worker.js', (route) => route.fulfill({ body, contentType: 'text/javascript' }));
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', (error) => problems.push(error.message));
+  await page.goto(`${origin}/product/samplay/`);
+  return { page, problems };
+}
+
+try {
+  const { page, problems } = await open(true);
+
+  // Quick prompt chip populates textarea while model loads.
+  await page.click('.chip >> text=Guitar solo');
+  assert.match(await page.inputValue('#prompt'), /guitar solo/i);
+  await page.waitForFunction(() => /Waiting for the model/.test(document.getElementById('gen-note').textContent));
+  assert.ok(await page.locator('#generate').isDisabled(), 'Generate waits for the model');
+
+  // Musical controls: 1 bar at 120 BPM in G minor, note G2.
+  await page.fill('#bpm', '120');
+  await page.selectOption('#key', 'G minor');
+  await page.selectOption('#note', 'G2');
+  await page.click('#mode-bars');
+  await page.selectOption('#bars', '1');
+  assert.match(await page.textContent('#prompt-summary'), /1 bar at 120 BPM \(2\.00 s\) · G min · note G2 · stereo/);
+
+  await page.waitForFunction(() => !document.getElementById('generate').disabled);
+  assert.equal(await page.textContent('#model-title'), 'Model ready');
+
+  // Start generation, verify progress, cancel, then re-run.
+  await page.click('#generate');
+  await page.waitForFunction(() => /Sample 1 of 4/.test(document.getElementById('work-stage').textContent));
+  await page.click('#cancel');
+  assert.ok(await page.locator('#generate').isEnabled(), 'cancelled generation can run again');
+
+  // Generate 4 stereo samples.
+  await page.click('#generate');
+  await page.waitForSelector('#download-all-wav:not([disabled])');
+  await page.waitForFunction(() => document.querySelectorAll('.sample-row .dl-btn:not([disabled])').length === 8);
+  assert.equal(await page.locator('.sample-row').count(), 4);
+
+  // Playback, loop toggle, waveform scrub.
+  await page.click('#loop');
+  assert.equal(await page.getAttribute('#loop', 'aria-pressed'), 'true');
+  await page.locator('.sample-paper').first().click({ position: { x: 180, y: 20 } });
+  await page.waitForFunction(() => document.querySelector('.sample-row').classList.contains('is-playing'));
+  await page.screenshot({ path: resolve(outputDir, 'desktop.png'), fullPage: true });
+  await page.locator('.sample-row .strip-play').first().click();
+
+  // Download stereo WAV (24-bit) — verify RIFF header, 2 channels, exact 88,200 frames (1 bar @ 120 BPM).
+  await page.selectOption('#wav-depth', 'wav_24');
+  const [wavStereo] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.sample-row .dl-btn >> text=WAV').first().click(),
+  ]);
+  assert.match(wavStereo.suggestedFilename(), /120bpm-gmin-g2-1bar-stereo-1\.wav$/);
+  const wavStereoBytes = await readFile(await wavStereo.path());
+  assert.equal(wavStereoBytes.toString('latin1', 0, 4), 'RIFF');
+  assert.equal(wavStereoBytes.readUInt16LE(22), 2, 'stereo WAV has 2 channels');
+  assert.equal(wavStereoBytes.readUInt32LE(24), 44100, 'WAV is 44.1 kHz');
+  assert.equal(wavStereoBytes.readUInt32LE(40), 88200 * 2 * 3, 'exact 1 bar @ 120 BPM (88,200 frames) 24-bit stereo');
+
+  await page.waitForFunction(() => !document.getElementById('download-all-wav').disabled);
+
+  // Download stereo FLAC — verify fLaC magic header.
+  const [flacStereo] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.sample-row .dl-btn >> text=FLAC').first().click(),
+  ]);
+  assert.match(flacStereo.suggestedFilename(), /stereo-1\.flac$/);
+  const flacStereoBytes = await readFile(await flacStereo.path());
+  assert.equal(flacStereoBytes.toString('latin1', 0, 4), 'fLaC');
+
+  await page.waitForFunction(() => !document.getElementById('download-all-flac').disabled);
+
+  // Switch to Mono and verify exact 1-channel WAV and FLAC exports.
+  await page.click('#ch-mono');
+  assert.match(await page.textContent('#prompt-summary'), /mono$/);
+  await page.click('#generate');
+  await page.waitForFunction(() => document.querySelectorAll('.sample-row .dl-btn:not([disabled])').length === 8);
+
+  const [wavMono] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.sample-row .dl-btn >> text=WAV').first().click(),
+  ]);
+  assert.match(wavMono.suggestedFilename(), /mono-1\.wav$/);
+  const wavMonoBytes = await readFile(await wavMono.path());
+  assert.equal(wavMonoBytes.readUInt16LE(22), 1, 'mono WAV has 1 channel');
+  assert.equal(wavMonoBytes.readUInt32LE(40), 88200 * 1 * 3, 'exact 1 bar @ 120 BPM 24-bit mono');
+
+  await page.waitForFunction(() => !document.getElementById('download-all-wav').disabled);
+
+  const [flacMono] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.sample-row .dl-btn >> text=FLAC').first().click(),
+  ]);
+  const flacMonoBytes = await readFile(await flacMono.path());
+  assert.equal(flacMonoBytes.toString('latin1', 0, 4), 'fLaC');
+  // FLAC STREAMINFO byte 12+13 stores sample rate (20 bits) + (channels - 1) (3 bits) + bps-1 (5 bits).
+  const flacChannelsMinus1 = (flacMonoBytes[20] >> 1) & 0x7;
+  assert.equal(flacChannelsMinus1, 0, 'mono FLAC STREAMINFO reports 1 channel');
+
+  // Responsive phone check.
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'no sideways scrolling on a phone');
+  await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
+  assert.deepEqual(problems, []);
+
+  // Missing WebGPU notice.
+  const without = await open(false);
+  await without.page.waitForSelector('#error:not([hidden])');
+  assert.match(await without.page.textContent('#error'), /WebGPU/, 'a browser without WebGPU is told so');
+  console.log('Samplay browser checks passed.');
+} finally {
+  await browser.close();
+  server.close();
+}

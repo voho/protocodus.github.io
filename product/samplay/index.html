@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Samplay: free audio sample generator in your browser | Protocodus</title>
+  <meta name="description" content="Generate four short audio samples from a text prompt, free and in your browser. Set tempo, key, note, bars and mono or stereo, then save as WAV or FLAC.">
+  <meta name="theme-color" content="#16191d">
+  <link rel="canonical" href="https://protocodus.cz/product/samplay/">
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20260911">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Protocodus">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://protocodus.cz/product/samplay/">
+  <meta property="og:title" content="Samplay: free audio sample generator in your browser | Protocodus">
+  <meta property="og:description" content="Generate four short audio samples from a text prompt, free and in your browser. Set tempo, key, note, bars and mono or stereo, then save as WAV or FLAC.">
+  <meta property="og:image" content="https://protocodus.cz/product/samplay/samplay-card.webp?v=20261229">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Samplay with four generated audio sample waveforms ready to play and download as WAV or FLAC.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Samplay: free audio sample generator in your browser | Protocodus">
+  <meta name="twitter:description" content="Generate four short audio samples from a text prompt, free and in your browser. Set tempo, key, note, bars and mono or stereo, then save as WAV or FLAC.">
+  <meta name="twitter:image" content="https://protocodus.cz/product/samplay/samplay-card.webp?v=20261229">
+  <meta name="twitter:image:alt" content="Samplay with four generated audio sample waveforms ready to play and download as WAV or FLAC.">
+  <link rel="preload" href="../podcare/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../podcare/style.css">
+  <link rel="stylesheet" href="./style.css">
+  <script type="application/ld+json">
+  [
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "Samplay",
+      "url": "https://protocodus.cz/product/samplay/",
+      "image": "https://protocodus.cz/product/samplay/samplay-card.webp?v=20261229",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Web browser",
+      "description": "Generate four short audio samples from a text prompt, free and in your browser. Set tempo, key, note, bars and mono or stereo, then save as WAV or FLAC.",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "author": { "@type": "Organization", "name": "Protocodus", "url": "https://protocodus.cz/" }
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Protocodus", "item": "https://protocodus.cz/" },
+        { "@type": "ListItem", "position": 2, "name": "Samplay", "item": "https://protocodus.cz/product/samplay/" }
+      ]
+    }
+  ]
+  </script>
+  <script defer src="/assets/js/analytics.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body class="samplay-page">
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
+  <a class="skip-link" href="#main" data-analytics-cta="skip_to_content" data-analytics-action="skip_navigation">Skip to the tool</a>
+
+  <header class="site-header">
+    <div class="wrap header-bar">
+      <a class="brand" href="/" aria-label="Protocodus Samplay – home" data-analytics-cta="header_brand" data-analytics-action="navigate_home">
+        <img src="/assets/images/logo.svg?v=20260911" alt="" width="32" height="32">
+        <span>Protocodus</span> <span class="brand-tool">Samplay</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main" data-analytics-ignore>
+    <section class="intro wrap" aria-labelledby="intro-heading">
+      <h1 id="intro-heading"><span>Generate samples from a prompt.</span> <span>Free to use anywhere.</span></h1>
+      <p class="intro-sub">Create four playable variations up to 10 seconds long, right in your browser. Save as WAV or FLAC for your tracks, podcasts and games. No upload or account.</p>
+    </section>
+
+    <noscript><p class="wrap noscript-note">Samplay needs JavaScript, because all the work happens on this page.</p></noscript>
+
+    <div class="wrap studio">
+      <section id="model" class="model" aria-labelledby="model-title" data-state="waiting">
+        <p><strong id="model-title" role="status">Model</strong> <span id="model-note" class="num"></span></p>
+        <div id="model-bar" class="progress-track" role="progressbar" aria-label="Model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+        <button id="model-load" type="button" class="btn-text" hidden></button>
+      </section>
+
+      <div id="error" class="notice is-error" role="alert" hidden></div>
+
+      <section class="composer" aria-label="Prompt and musical settings">
+        <div class="prompt-box">
+          <label for="prompt" class="prompt-label">Describe the sound</label>
+          <textarea id="prompt" rows="2" maxlength="320" placeholder="e.g. expressive electric guitar solo, tight drum fill, frog croaking by a pond, metallic whoosh"></textarea>
+        </div>
+
+        <div id="presets" class="presets" aria-label="Quick prompts">
+          <span class="presets-label">Try:</span>
+        </div>
+
+        <div class="controls">
+          <div class="field field-duration">
+            <span class="field-title" id="duration-label">Duration</span>
+            <div class="duration-row">
+              <div class="seg" role="group" aria-labelledby="duration-label">
+                <button id="mode-seconds" type="button" aria-pressed="true">Seconds</button>
+                <button id="mode-bars" type="button" aria-pressed="false">Bars</button>
+              </div>
+              <input id="seconds" type="number" min="0.5" max="11" step="0.5" value="4" aria-label="Duration in seconds">
+              <select id="bars" aria-label="Duration in bars (4/4)" hidden></select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="bpm">Tempo (BPM)</label>
+            <input id="bpm" type="number" min="40" max="240" step="1" placeholder="Auto" inputmode="numeric">
+          </div>
+
+          <div class="field">
+            <label for="key">Key</label>
+            <select id="key"></select>
+          </div>
+
+          <div class="field">
+            <label for="note">Note</label>
+            <select id="note"></select>
+          </div>
+
+          <div class="field">
+            <span class="field-title" id="channels-label">Channels</span>
+            <div class="seg" role="group" aria-labelledby="channels-label">
+              <button id="ch-stereo" type="button" aria-pressed="true">Stereo</button>
+              <button id="ch-mono" type="button" aria-pressed="false">Mono</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-foot">
+          <div class="summary-wrap">
+            <p id="prompt-summary" class="num"></p>
+            <p id="control-error" role="alert"></p>
+            <p id="gen-note" role="status"></p>
+          </div>
+          <button id="generate" type="button" class="btn btn-go" aria-describedby="gen-note" disabled>Generate 4 samples</button>
+        </div>
+      </section>
+
+      <section id="work" class="progress work" aria-label="Generation progress" hidden>
+        <div id="work-bar" class="progress-track" role="progressbar" aria-label="Generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+        <p><span id="work-stage" role="status"></span> <span><span id="work-meta" class="num"></span> <button id="cancel" type="button" class="btn-text">Cancel</button></span></p>
+      </section>
+
+      <section id="results" class="results" aria-labelledby="results-heading" hidden>
+        <div class="results-bar">
+          <h2 id="results-heading">Samples</h2>
+          <div class="results-actions">
+            <button id="loop" type="button" class="toggle-loop" aria-pressed="false">Loop</button>
+            <label for="wav-depth" class="sr-only">WAV bit depth</label>
+            <select id="wav-depth" aria-label="WAV bit depth">
+              <option value="wav_16">WAV 16-bit</option>
+              <option value="wav_24" selected>WAV 24-bit</option>
+              <option value="wav_32">WAV 32-bit float</option>
+            </select>
+            <button id="download-all-wav" type="button" class="btn">Download all WAV</button>
+            <button id="download-all-flac" type="button" class="btn btn-quiet">Download all FLAC</button>
+          </div>
+        </div>
+        <ul id="rows" class="rows"></ul>
+        <p id="results-note" class="hint" role="status"></p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p><strong>Powered by Stability AI.</strong> Audio generation uses <a href="https://huggingface.co/stabilityai/stable-audio-open-small" data-analytics-cta="credits_stable_audio">Stable Audio Open Small</a> (Stability AI Community License), the <a href="https://huggingface.co/google-t5/t5-base" data-analytics-cta="credits_t5">T5-base tokenizer</a> (Apache-2.0), and <a href="https://onnxruntime.ai/" data-analytics-cta="credits_onnx">ONNX Runtime</a> (MIT), compressed for the browser. <a href="./vendor/THIRD_PARTY_NOTICES.md" data-analytics-cta="credits_notices">All notices</a></p>
+      <p>You own the sounds you generate and can use them commercially in music, podcasts, games and videos. Google Analytics counts visits. Your prompts and samples stay on this device.</p>
+    </div>
+  </footer>
+
+  <div class="private">
+    <div class="wrap">
+      <p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg> <strong><span>On your computer. </span>Nothing is uploaded.</strong> <span>Free, with no account.</span></p>
+      <a href="https://buymeacoffee.com/protocodus" id="coffee" class="coffee-btn" target="_blank" rel="noopener" title="Buy me a coffee (opens in a new tab)" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><img width="20" height="20" src="/assets/images/buymeacoffee.svg" alt=""> <span aria-hidden="true" class="coffee-label">Buy me a coffee</span><span aria-hidden="true" class="coffee-short">Coffee</span><span class="sr-only">Buy me a coffee (opens in a new tab)</span></a>
+    </div>
+  </div>
+</body>
+</html>

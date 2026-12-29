@@ -11,8 +11,8 @@ const pages = ['index.html', ...readdirSync(new URL('product/', root), { withFil
 const decode = text => text.replaceAll('&amp;', '&');
 const cards = [...home.matchAll(/<article\b[^>]*class="product-card p-([a-z0-9]+)\b/g)].map(m => m[1]);
 assert.equal(cards[0], 'samplibro', 'samplibro leads Products');
-assert.equal(cards.at(-1), 'podcare', 'Podcare follows all instruments and effects');
-assert.ok(home.indexOf('id="fun"') > home.indexOf('p-podcare'), 'Games follow Podcare');
+assert.equal(cards.at(-1), 'samplay', 'Samplay follows all instruments, effects and earlier tools');
+assert.ok(home.indexOf('id="fun"') > home.indexOf('p-samplay'), 'Games follow Samplay');
 assert.equal((home.match(/id="software"/g) || []).length, 1, 'Software navigation retains a single destination');
 // Owner rule (2026-11-18): a tagline never repeats the product's name ("Resonance Suppressor", not "Unrest Suppressor").
 for (const [, name, tagline] of home.matchAll(/class="product-card p-([a-z0-9]+)"[\s\S]*?<span class="product-type">([^<]*)<\/span>/g)) {
