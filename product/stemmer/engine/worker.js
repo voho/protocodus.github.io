@@ -61,6 +61,14 @@ async function start() {
   ort.env.wasm.wasmBinary = wasmBinary;
   ort.env.webgpu.powerPreference = 'high-performance';
 
+  // Overlap separator fetch with encoder shader compilation while still releasing encoder's
+  // ~237 MB JS weight buffer before creating the separator session.
+  const separatorLoad = Promise.all([
+    load(FILES[wide ? 'separatorWide' : 'separator'], onBytes),
+    load(FILES.separatorWeights, onBytes),
+  ]);
+  separatorLoad.catch(() => {});
+
   const encoder = await ort.InferenceSession.create(
     encoderGraph,
     sessionOptions({
@@ -71,10 +79,7 @@ async function start() {
   encoderGraph = null;
   encoderWeights = null;
 
-  let [separatorGraph, separatorWeights] = await Promise.all([
-    load(FILES[wide ? 'separatorWide' : 'separator'], onBytes),
-    load(FILES.separatorWeights, onBytes),
-  ]);
+  let [separatorGraph, separatorWeights] = await separatorLoad;
   postMessage({ type: 'preparing' });
 
   const separator = await ort.InferenceSession.create(
