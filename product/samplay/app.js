@@ -10,6 +10,12 @@ import { addIcon, showModel, durationScale, countToolControls, track } from '/as
 const SAMPLE_COUNT = 4;
 const showDuration = durationScale(MAX_SECONDS, 's');
 const STEPS = 8;
+// How much of a sample its variations keep; the rest starts as noise (owner, 2026-12-29). On four prompts, 40% stayed
+// at 0.93-0.97 spectrogram correlation with the source and 20% at 0.63-0.96.
+const VARIATIONS = [
+  { id: 'similar', label: 'Similar', keep: 0.4, aria: (n) => `Generate samples similar to sample ${n}` },
+  { id: 'vary', label: 'Vary', keep: 0.2, aria: (n) => `Generate looser variations of sample ${n}` },
+];
 const ACCENTS = ['#1c3eb2', '#17694a', '#8a5200', '#ba1252'];
 
 const $ = (id) => document.getElementById(id);
@@ -182,7 +188,7 @@ function updateForm() {
   $('control-error').textContent = spec.error || '';
   const blocked = !ready || busy || state.saving || !prompt || Boolean(spec.error);
   $('generate').disabled = blocked;
-  rows.forEach((row, i) => { row.similar.disabled = blocked || !state.samples[i]; });
+  rows.forEach((row, i) => { row.variations.forEach((button) => { button.disabled = blocked || !state.samples[i]; }); });
 
   for (const id of ['prompt', 'seconds', 'bars', 'bpm', 'key', 'note', 'mode-seconds', 'mode-bars', 'ch-stereo', 'ch-mono']) {
     $(id).disabled = busy;
@@ -356,15 +362,18 @@ function ensureRows() {
     const time = el('span', { className: 'sample-time num', textContent: '—' });
 
     const downloads = downloadGroup(SAMPLE_FORMATS, `sample ${i + 1}`, 'download', format => saveSamples(format, i));
-    const similar = el('button', { type: 'button', className: 'similar', textContent: 'Generate similar' });
-    similar.dataset.cta = 'similar';
-    similar.setAttribute('aria-label', `Generate similar to sample ${i + 1}`);
-    addIcon(similar, 'wand');
-    similar.addEventListener('click', () => generate(i));
-    const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, downloads, similar);
+    const variations = VARIATIONS.map(({ id, label, keep, aria }) => {
+      const button = el('button', { type: 'button', textContent: label, title: `Keeps ${keep * 100}% of this sample` });
+      button.dataset.cta = id;
+      button.setAttribute('aria-label', aria(i + 1));
+      addIcon(button, 'wand');
+      button.addEventListener('click', () => generate(i, 1 - keep));
+      return button;
+    });
+    const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, downloads, el('div', { className: 'variations' }, ...variations));
     node.style.setProperty('--ink-row', color);
 
-    return { index: i, node, playBtn, sub, paper, head, time, downloads, similar, wave: new Wave(canvas, color) };
+    return { index: i, node, playBtn, sub, paper, head, time, downloads, variations, wave: new Wave(canvas, color) };
   });
   $('rows').replaceChildren(...rows.map((r) => r.node));
 }
@@ -389,8 +398,8 @@ function renderRow(index) {
   updatePlayheads();
 }
 
-/** Fills every row, or, given a sample to start from, keeps its row and fills the others with variations of it. */
-function generate(sourceIndex) {
+/** Fills every row, or, given a sample to start from, keeps its row and fills the others with variations that start from it mixed with `noise`. */
+function generate(sourceIndex, noise) {
   const spec = readSpec();
   if (spec.error || !spec.text || state.saving || state.model !== 'ready' || state.job) return;
   showError('');
@@ -433,6 +442,7 @@ function generate(sourceIndex) {
     channelsMode: spec.channelsMode,
     seeds,
     from: source?.latent,
+    noise,
   });
 }
 

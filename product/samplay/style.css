@@ -59,7 +59,7 @@
 #control-error { font-weight: 600; color: var(--red); }
 #gen-note:not(:empty) { margin-top: 0.2rem; }
 .results-bar h2 { font-size: 1.25rem; margin-right: auto; }
-.sample-row { grid-template-columns: auto 8.75rem minmax(0, 1fr) 7rem; }
+.sample-row { grid-template-columns: auto 8.75rem minmax(0, 1fr) 8.5rem; }
 .sample-meta { display: grid; gap: 0.15rem; }
 .sample-name { font-weight: 640; color: var(--ink-row); line-height: 1.2; }
 .sample-sub { font-size: 0.8125rem; color: var(--ink-2); line-height: 1.35; }
@@ -80,7 +80,8 @@
 .sample-time { font-size: 0.875rem; color: var(--ink-2); text-align: right; white-space: nowrap; }
 
 /* Under the time, so it cannot be hit by a click meant for play. */
-.tool-studio .sample-row .similar { grid-area: 2 / 4; align-self: end; min-height: 3.75rem; white-space: normal; text-align: left; }
+.variations { grid-area: 2 / 4; align-self: end; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.tool-studio .variations button { flex-direction: column; gap: 0.15rem; min-height: 3.75rem; padding-inline: 0; }
 
 @media (max-width: 60rem) {
   .instrument { grid-template-columns: minmax(0, 1fr); }
@@ -93,7 +94,8 @@
   .sample-row { grid-template-columns: auto minmax(0, 1fr) auto; }
   .sample-paper { grid-column: 1 / -1; }
   .sample-time { grid-area: 1 / 3; }
-  .tool-studio .sample-row .similar { grid-area: 4 / 1 / auto / -1; min-height: 2.75rem; }
+  .variations { grid-area: 4 / 1 / auto / -1; }
+  .tool-studio .variations button { flex-direction: row; gap: 0.4em; min-height: 2.75rem; }
 }
 @media (max-width: 46rem) {
   .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
