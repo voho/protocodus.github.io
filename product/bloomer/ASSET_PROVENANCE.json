@@ -120,6 +120,37 @@
    }
   ]
  },
+ "development_panels": {
+  "reviewed": "2026-12-29",
+  "build_version": "1.0.2f1",
+  "version_on_panel": "1.0.2f1",
+  "source_repository": "protocodus/reason-rack-extensions",
+  "source_branch": "main",
+  "source_commit": "752d7dc81fb1df1ccb4c8f13fd7b91a9064400f0",
+  "note": "The panels in dist/ on Rack origin/main (752d7dc81), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "assets": [
+   {
+    "file": "bloomer-rack-front.webp",
+    "sha256": "ea19347aebf1998c7e58df5dee1523a03b5a5c1f1757df2c2146a546c50c9b1d",
+    "source": "dist/Bloomer_Front.png",
+    "source_sha256": "1f0b3876bbd932ce261c5e68fa741c01f0a7bf1c422c38751f35a957423c358d",
+    "pixels": [
+     1508,
+     828
+    ]
+   },
+   {
+    "file": "bloomer-rack-rear.webp",
+    "sha256": "6a91673ff98d9c853f03e5c4ec12a594d887606209b6f3d4221c135712c28546",
+    "source": "dist/Bloomer_Back.png",
+    "source_sha256": "f8afad6f5e58a7e7f841705b50eb664aa6c3092f27712ff503e74215eaf147e7",
+    "pixels": [
+     1508,
+     828
+    ]
+   }
+  ]
+ },
  "earlier_development_panels": {
   "reviewed": "2026-12-19",
   "build_version": "1.0.0f6",

@@ -1,13 +1,20 @@
 {
-  "verified_at": "2026-12-28",
+  "verified_at": "2026-12-29",
   "youtube_channel": "https://www.youtube.com/@protocodus",
   "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
     {
-      "id": "z0QCIzDNS80",
-      "title": "Protocodus Reika - upcoming \"vocaloid\"-like Rack Extension",
+      "id": "RT2qBYVwhAs",
+      "title": "1 Drum Loop, 9 Tape Machines | Reelism Tape Echo for Reason",
+      "product": "reelism",
+      "url": "https://www.youtube.com/watch?v=RT2qBYVwhAs",
+      "kind": "video"
+    },
+    {
+      "id": "llLsU2rT9nI",
+      "title": "Protocodus Reika | Japanese Vocal Synth for Reason",
       "product": "reika",
-      "url": "https://www.youtube.com/watch?v=z0QCIzDNS80",
+      "url": "https://www.youtube.com/watch?v=llLsU2rT9nI",
       "kind": "video"
     },
     {
