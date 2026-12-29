@@ -34,7 +34,6 @@ const replace = (source, pattern, value) => {
   return source.replace(pattern, value);
 };
 let worker = await readFile(resolve(root, 'product/stemmer/engine/worker.js'), 'utf8');
-worker = replace(worker, /import \* as ort.*\n/, '');
 worker = replace(worker, /async function start\(\) \{[\s\S]*?\n\}\n/, `async function start() {
   for (let step = 0; step <= 10; step++) {
     postMessage({ type: 'download', loaded: step * DOWNLOAD / 10, total: DOWNLOAD });
@@ -45,8 +44,7 @@ worker = replace(worker, /async function start\(\) \{[\s\S]*?\n\}\n/, `async fun
   return {};
 }\n`);
 worker = replace(worker, /async function runModel\([\s\S]*?\n\}\n/, `async function runModel(_, _mel, specData) {
-  const data = new Float32Array(4 * specData.length).fill(0.25, 0, 2 * specData.length);
-  return { data, dispose() {} };
+  return new Float32Array(4 * specData.length).fill(0.25, 0, 2 * specData.length);
 }\n`);
 
 /** Ten seconds of stereo as a 16-bit WAV. */
