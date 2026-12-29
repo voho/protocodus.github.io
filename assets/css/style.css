@@ -136,7 +136,7 @@ p { text-wrap: pretty; }
 
 /* Complete instrument previews: never crop controls to fit a card. */
 .p-acustra, .p-youknow, .p-maremba, .p-lamer { --signal: var(--brand-cabbage); }
-.p-podcare, .p-stemmer { --signal: var(--brand-primrose); }
+.p-podcare, .p-stemmer, .p-samplay { --signal: var(--brand-primrose); }
 .p-ceres, .p-press78 { --signal: var(--brand-cabbage); }
 .p-aculele, .p-respira, .p-aculyre, .p-keyra, .p-acukoto, .p-binaurel, .p-remix, .p-electry, .p-basstra, .p-oregana, .p-retra, .p-remit, .p-fluxor, .p-unrest, .p-reboot, .p-churech, .p-trancera, .p-reform, .p-recut, .p-reelism, .p-bloomer, .p-reika { --signal: var(--brand-cabbage); }
 .product-grid { display: grid; gap: 1.5rem; }

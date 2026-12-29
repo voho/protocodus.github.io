@@ -10,7 +10,8 @@ const home = read('index.html');
 const pages = ['index.html', ...readdirSync(new URL('product/', root), { withFileTypes: true }).filter(e => e.isDirectory() && existsSync(new URL(`product/${e.name}/index.html`, root))).map(e => `product/${e.name}/index.html`)];
 const decode = text => text.replaceAll('&amp;', '&');
 const cards = [...home.matchAll(/<article\b[^>]*class="product-card p-([a-z0-9]+)\b/g)].map(m => m[1]);
-assert.equal(cards[0], 'samplibro', 'samplibro leads Products');
+// Owner's order (2026-12-29).
+assert.deepEqual(cards.slice(0, 4), ['podcare', 'stemmer', 'samplay', 'samplibro'], 'the audio tools lead the home page');
 assert.equal(cards.at(-1), 'samplay', 'Samplay follows all instruments, effects and earlier tools');
 assert.ok(home.indexOf('id="fun"') > home.indexOf('p-samplay'), 'Games follow Samplay');
 assert.equal((home.match(/id="software"/g) || []).length, 1, 'Software navigation retains a single destination');
@@ -232,7 +233,7 @@ for (const id of ['product_samplibro_download', 'tools_samplibro_download'])
   assert.match(home, new RegExp(`href="https://github\\.com/protocodus/samplibro-public/releases/latest"[^>]*data-analytics-cta="${id}"`), `the homepage offers the free download (${id})`);
 assert.doesNotMatch(samplibro, /\b(?:Plus|Founder)\b|come with Premium/);
 assert.match(samplibro, /kick AND 808 AND NOT\(wet OR live\)/);
-console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, samplibro first, samplibro downloadable.`);
+console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, audio tools first, samplibro downloadable.`);
 
 // Only verified, limited Premium options can drive the storefront counters.
 const { readOffers } = await import('../worker/samplibro.mjs');
