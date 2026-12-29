@@ -155,6 +155,36 @@ for (const transport of ['gtag', 'gtm']) {
   assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
 }
 
+for (const transport of ['gtag', 'gtm']) {
+  const site = browser('https://protocodus.cz/product/stemmer/', { transport });
+  const api = site.window.protocodusAnalytics;
+  assert.equal(site.commands()[0][0], 'consent');
+  assert.equal(site.customEvents('page_view').length, 1);
+  const extra = { file_name: 'private.wav', page_title: 'private', product_id: 'private' };
+  const journey = [
+    ['stemmer_model', { result: 'complete', duration_seconds: 52 }],
+    ['stemmer_start', {}],
+    ['stemmer_import_error', {}],
+    ['stemmer_split_start', {}],
+    ['stemmer_split', { result: 'error', error_code: 'graphics', duration_seconds: 4 }],
+    ['stemmer_download', { file_extension: 'flac' }],
+    ['stemmer_export_error', { file_extension: 'mp3' }],
+  ];
+  for (const [name, params] of journey) {
+    api.track(name, { ...extra, ...params });
+    const events = site.customEvents(name);
+    assert.equal(events.length, 1);
+    assert.deepEqual({ ...events[0].analytics }, { page_type: 'product', page_path: '/product/stemmer/', product_id: 'stemmer', ...params });
+    assert.equal(site.gaEvents(name).length, transport === 'gtag' ? 1 : 0);
+  }
+  api.track('stemmer_model', { result: 'error', error_code: 'private song.wav' });
+  api.track('stemmer_split', { result: 'private' });
+  api.track('stemmer_download', { file_extension: 'private.wav' });
+  assert.equal(site.customEvents('stemmer_split').length, 1);
+  assert.equal(site.customEvents('stemmer_download').length, 1);
+  assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
+}
+
 const local = browser('http://localhost:8000/');
 assert.equal(local.scripts.length, 0, 'Local QA must not pollute production GA');
 assert.equal(local.gaEvents().length, 0);

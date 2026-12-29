@@ -19,7 +19,7 @@
   const production = /^(?:www\.)?protocodus\.cz$/.test(location.hostname) && /^https?:$/.test(location.protocol);
   const eligible = production || config.debug === true;
   let enabled = eligible && window.protocodusAnalyticsEnabled !== false;
-  const events = new Set(('page_view view_item view_item_list select_item shop_click file_download contact_click social_click navigation_click outbound_click screenshot_open section_view scroll_depth engagement_time disclosure_toggle ui_action video_start video_progress video_pause video_complete video_seek video_error audio_start audio_progress audio_pause audio_complete audio_seek audio_error game_start game_end game_action level_start level_end podcare_demo podcare_start podcare_import_error podcare_cleanup_start podcare_cleanup podcare_transcript podcare_transcript_export podcare_download podcare_export_error web_vital exception').split(' '));
+  const events = new Set(('page_view view_item view_item_list select_item shop_click file_download contact_click social_click navigation_click outbound_click screenshot_open section_view scroll_depth engagement_time disclosure_toggle ui_action video_start video_progress video_pause video_complete video_seek video_error audio_start audio_progress audio_pause audio_complete audio_seek audio_error game_start game_end game_action level_start level_end podcare_demo podcare_start podcare_import_error podcare_cleanup_start podcare_cleanup podcare_transcript podcare_transcript_export podcare_download podcare_export_error stemmer_model stemmer_start stemmer_import_error stemmer_split_start stemmer_split stemmer_download stemmer_export_error web_vital exception').split(' '));
   const fields = new Set(('page_location page_referrer page_title page_type page_path product_id game_name game_mode difficulty level checkpoint result score duration_seconds hints_used action theme cta_id cta_location link_url link_domain link_id section_id method file_name file_extension percent engagement_time_msec media_provider media_id media_duration current_time chapter_seconds watched_seconds error_code metric_name metric_value metric_rating error_type error_source fatal item_list_id items').split(' '));
   const products = new Set(['youknow', 'maremba', 'acustra', 'ceres', 'press78', 'aculele', 'respira', 'aculyre', 'lamer', 'acukoto', 'binaurel', 'remix', 'keyra', 'retra', 'electry', 'basstra', 'oregana', 'remit', 'fluxor', 'unrest', 'reboot', 'churech', 'trancera', 'reform', 'recut', 'reelism', 'reika', 'samplibro', 'podcare', 'stemmer', 'bloomer']);
   const games = new Set(['tyran', 'ashline', 'alpen', 'meteora', 'puzzles', 'bridger', 'fortress', 'rally']);
@@ -94,6 +94,22 @@
     }
     return data;
   }
+  // Stemmer's events never carry song names or error texts either.
+  function stemmerParams(name, params) {
+    if (product !== 'stemmer') return null;
+    const data = {};
+    if (name === 'stemmer_model' || name === 'stemmer_split') {
+      if (!['complete', 'cancelled', 'error'].includes(params?.result)) return null;
+      data.result = params.result;
+      if (Number.isFinite(params.duration_seconds) && params.duration_seconds >= 0) data.duration_seconds = Math.round(params.duration_seconds);
+      if (['no_webgpu', 'graphics', 'network', 'other'].includes(params.error_code)) data.error_code = params.error_code;
+    }
+    if (name === 'stemmer_download' || name === 'stemmer_export_error') {
+      if (!['mp3', 'wav', 'flac'].includes(params?.file_extension)) return null;
+      data.file_extension = params.file_extension;
+    }
+    return data;
+  }
   window.dataLayer = window.dataLayer || [];
   window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
   let loaded = false;
@@ -152,7 +168,8 @@
   function track(name, params = {}) {
     try {
       if (!isEnabled() || !events.has(name)) return;
-      const eventParams = name.startsWith('podcare_') ? podcareParams(name, params) : cleanParams(params);
+      const eventParams = name.startsWith('podcare_') ? podcareParams(name, params)
+        : name.startsWith('stemmer_') ? stemmerParams(name, params) : cleanParams(params);
       if (!eventParams) return;
       initialize();
       const payload = Object.assign({}, context, eventParams);

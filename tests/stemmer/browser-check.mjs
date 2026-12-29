@@ -72,6 +72,9 @@ async function open(gpu) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
   await context.route((url) => url.origin !== origin, (route) => route.abort());
   await context.route('**/product/stemmer/engine/worker.js', (route) => route.fulfill({ body: worker, contentType: 'text/javascript' }));
+  // The real script stays off on a local address, so this records what the page would count.
+  await context.route('**/assets/js/analytics.js', (route) => route.fulfill({ contentType: 'text/javascript',
+    body: 'window.counted = []; window.protocodusAnalytics = { track: (name, params) => window.counted.push([name, params]) };' }));
   await context.addInitScript((value) => Object.defineProperty(navigator, 'gpu', { value }), gpu);
   const page = await context.newPage();
   const problems = [];
@@ -129,6 +132,14 @@ try {
     await page.waitForFunction(() => !document.getElementById('download-all').disabled);
   }
 
+  const counted = await page.evaluate(() => window.counted);
+  const names = counted.map(([name]) => name).filter((name) => name !== 'ui_action');
+  assert.deepEqual(names, ['stemmer_start', 'stemmer_model', 'stemmer_split_start', 'stemmer_split', 'stemmer_split_start',
+    'stemmer_split', 'stemmer_download', 'stemmer_download', 'stemmer_download'], 'the visit is counted step by step');
+  const clicks = counted.filter(([name]) => name === 'ui_action').map(([, { cta_id: id }]) => id);
+  for (const id of ['stemmer_split', 'stemmer_cancel', 'stemmer_seek', 'stemmer_solo_vocals', 'stemmer_mute_drums', 'stemmer_download_vocals']) assert.ok(clicks.includes(id), `${id} is counted`);
+  assert.doesNotMatch(JSON.stringify(counted), /My song/, 'the song name is not counted');
+
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'no sideways scrolling on a phone');
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
@@ -137,6 +148,7 @@ try {
   const without = await open(undefined);
   await without.page.waitForSelector('#error:not([hidden])');
   assert.match(await without.page.textContent('#error'), /WebGPU/, 'a browser without WebGPU is told so');
+  assert.deepEqual(await without.page.evaluate(() => window.counted), [['stemmer_model', { result: 'error', error_code: 'no_webgpu' }]]);
   console.log('Stemmer browser checks passed.');
 } finally {
   await browser.close();

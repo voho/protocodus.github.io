@@ -18,6 +18,11 @@ const el = (tag, props = {}, ...children) => {
   return node;
 };
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+const since = (start) => (performance.now() - start) / 1000;
+function track(event, params) {
+  try { window.protocodusAnalytics?.track(event, params); }
+  catch { /* A blocked tag must never interrupt splitting or saving. */ }
+}
 const mb = (bytes) => Math.round(bytes / 1e6);
 
 const state = {
@@ -49,14 +54,16 @@ function setModel(name, title, note = '', percent = state.percent) {
 }
 
 const FAILURES = [
-  [/no-gpu/, 'Stemmer needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer.'],
-  [/memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics card ran out of memory or stopped. Close other tabs and apps, then try again.'],
-  [/fetch|network|HTTP|Incomplete/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
+  ['no_webgpu', /no-gpu/, 'Stemmer needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer.'],
+  ['graphics', /memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics card ran out of memory or stopped. Close other tabs and apps, then try again.'],
+  ['network', /fetch|network|HTTP|Incomplete/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
 ];
-const explain = (message) => FAILURES.find(([pattern]) => pattern.test(message))?.[1] || `Something went wrong: ${message}`;
+const failure = (message) => FAILURES.find(([, pattern]) => pattern.test(message)) || ['other', null, `Something went wrong: ${message}`];
+const explain = (message) => failure(message)[2];
 
 function loadModel() {
   worker?.terminate();
+  state.loadingSince = performance.now();
   setModel('downloading', 'Loading the model', '', 0);
   worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data }) => receive[data.type](data);
@@ -76,6 +83,7 @@ const receive = {
   },
   ready() {
     setModel('ready', 'Model ready', '', 100);
+    track('stemmer_model', { result: 'complete', duration_seconds: since(state.loadingSince) });
   },
   chunk(data) {
     if (data.id === state.job?.id) addChunk(data);
@@ -83,6 +91,9 @@ const receive = {
   error({ message }) {
     console.error(message);
     const working = state.job;
+    track(working ? 'stemmer_split' : 'stemmer_model', {
+      result: 'error', error_code: failure(message)[0], duration_seconds: since(working?.startedAt ?? state.loadingSince),
+    });
     if (working) {
       endJob();
       showSong();
@@ -119,8 +130,10 @@ async function openSong(file) {
     $('song-note').textContent = `${clock(decoded.duration)}, ${decoded.numberOfChannels === 1 ? 'mono' : 'stereo'}`;
     $('browse').textContent = 'Choose another';
     showSong();
+    track('stemmer_start');
   } catch (error) {
     showError(error.message);
+    track('stemmer_import_error');
   }
   state.reading = false;
   showSplit();
@@ -152,6 +165,7 @@ function split() {
   const channels = [0, 1].map((c) => buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)).slice());
   mixer.pause();
   showError('');
+  track('stemmer_split_start');
   state.job = {
     id: ++jobs, startedAt: performance.now(), done: 0, count: 0,
     buffers: STEMS.map(() => new AudioBuffer({ numberOfChannels: 2, length: buffer.length, sampleRate: SR })),
@@ -192,7 +206,8 @@ function addChunk({ done, count, from, stems }) {
   }
   showWork();
   if (done < count) return;
-  const seconds = Math.round((performance.now() - job.startedAt) / 1000);
+  const seconds = Math.round(since(job.startedAt));
+  track('stemmer_split', { result: 'complete', duration_seconds: seconds });
   endJob();
   state.stems = rows.map((row) => row.buffer);
   mixer.load(state.stems);
@@ -215,6 +230,7 @@ function showSong() {
 
 function cancel() {
   worker.postMessage({ type: 'cancel' });
+  track('stemmer_split', { result: 'cancelled', duration_seconds: since(state.job.startedAt) });
   endJob();
   showSong();
   showSplit();
@@ -257,6 +273,7 @@ function showRows(list) {
       const toggle = (what, label) => {
         const button = el('button', { type: 'button', textContent: label });
         button.setAttribute('aria-label', `${label} ${name}`);
+        button.dataset.cta = `${label}-${name}`.toLowerCase();
         button.addEventListener('click', () => mixer.toggle(mixer.tracks[at], what));
         return button;
       };
@@ -264,6 +281,7 @@ function showRows(list) {
       row.solo = toggle('solo', 'Solo');
       row.save = el('button', { type: 'button', className: 'btn-text', textContent: 'Download' });
       row.save.setAttribute('aria-label', `Download ${name}`);
+      row.save.dataset.cta = `download-${name}`.toLowerCase();
       row.save.addEventListener('click', () => save([row]));
       node.append(el('div', { className: 'row-switches' }, row.mute, row.solo));
     }
@@ -352,12 +370,14 @@ async function save(list) {
       const url = URL.createObjectURL(new Blob([bytes], { type: { wav: 'audio/wav', flac: 'audio/flac', mp3: 'audio/mpeg' }[type] }));
       el('a', { href: url, download: `${name} - ${row.name}.${type}` }).click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
+      track('stemmer_download', { file_extension: type });
     }
     $('mixer-note').textContent = gain < 1
       ? `Saved. All stems are ${(-20 * Math.log10(gain)).toFixed(1)} dB quieter, so that the loudest one does not clip.` : 'Saved.';
   } catch (error) {
     $('mixer-note').textContent = '';
     showError(`The file could not be made: ${error.message}`);
+    track('stemmer_export_error', { file_extension: type });
   }
   state.saving = false;
   $('download-all').disabled = $('format').disabled = false;
@@ -388,17 +408,25 @@ $('model-load').addEventListener('click', () => {
   showError('');
   loadModel();
 });
+// The tool has data-analytics-ignore because its links carry song names, so it counts its buttons itself.
+$('main').addEventListener('click', (event) => {
+  const button = event.target.closest('button, .row-paper');
+  if (!button) return;
+  const name = button.id || button.dataset.cta || 'seek';
+  track('ui_action', { cta_id: `stemmer_${name.replace(/-/g, '_')}`, cta_location: 'tool', action: 'click' });
+}, true);
 window.addEventListener('beforeunload', (event) => {
   if (state.job) event.preventDefault();
 });
 
 if (!navigator.gpu) {
   setModel('failed', 'This browser cannot run the model');
+  track('stemmer_model', { result: 'error', error_code: 'no_webgpu' });
   $('model-load').hidden = true;
   showError(explain('no-gpu'));
 } else if (navigator.connection?.saveData || matchMedia('(pointer: coarse) and (hover: none)').matches) {
   // Phones and metered connections ask before a download of this size.
-  setModel('waiting', 'The model is a 284 MB download', 'It is kept for your next visit.');
+  setModel('waiting', 'The model is a 285 MB download', 'It is kept for your next visit.');
 } else {
   loadModel();
 }

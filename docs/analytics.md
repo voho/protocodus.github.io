@@ -78,7 +78,7 @@ in the property. Account settings are separate from this repository.
 | `navigation_click`, `outbound_click`, `social_click` | Internal/section navigation and external/social destinations; includes middle clicks |
 | `section_view`, `scroll_depth` | Once-per-page section/card visibility and 25/50/75/90/100% scroll milestones |
 | `engagement_time` | 10/30/60/180/600 seconds of visible-page time; background tabs excluded |
-| `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions. On Podcare, every button, player position, transcript word and changed setting |
+| `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions. On Podcare, every button, player position, transcript word and changed setting. On Stemmer, every button and waveform click |
 | `video_*`, `audio_*` | Native video/audio, YouTube and SoundCloud start, pause, progress, completion, seek and errors |
 | `game_start`, `game_end` | Actual starts and decided outcomes in all seven games; mode, difficulty, score and active duration where available |
 | `podcare_demo` | First play of each demo per page, with `method` set to `before` or `after` |
@@ -86,6 +86,10 @@ in the property. Account settings are separate from this repository.
 | `podcare_cleanup_start`, `podcare_cleanup` | An attempt and its outcome. `method` is `quick` or `guided`. The outcome includes `result` and whole seconds spent processing in `duration_seconds` |
 | `podcare_transcript`, `podcare_transcript_export` | Transcript outcome (`result`) and separate text or subtitle downloads (`file_extension` is `txt` or `srt`) |
 | `podcare_download`, `podcare_export_error` | Started a finished audio download or failed to prepare one. Includes cleanup `method` and `file_extension` (`mp3`, `wav`, `flac`) |
+| `stemmer_model` | The model became ready or failed. Includes `result`, seconds in `duration_seconds`, and on failure `error_code`: `no_webgpu`, `graphics`, `network` or `other` |
+| `stemmer_start`, `stemmer_import_error` | A song was opened, or could not be read or was too long |
+| `stemmer_split_start`, `stemmer_split` | An attempt and its outcome: `result` is `complete`, `cancelled` or `error`, with `duration_seconds` and `error_code` |
+| `stemmer_download`, `stemmer_export_error` | One event for each stem saved, or one failure, with `file_extension` (`mp3`, `wav`, `flac`) |
 | `web_vital` | CLS, LCP, INP, FCP, TTFB from locally vendored official `web-vitals`; value and rating |
 | `exception` | Up to five same-origin runtime/resource errors and unhandled promise-rejection categories per page; no raw messages/stacks |
 
