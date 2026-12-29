@@ -6,16 +6,11 @@ import {
 } from './signal.js';
 
 const RESIDUALS = ['r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8'];
-const SEG = 32;
+const SEG = 64;
 const SEG_PAD = SEG + 2;
-const N_SEGS = Math.ceil(FRAMES / SEG); // 26
+const N_SEGS = Math.ceil(FRAMES / SEG); // 13
 const BANDS = 128;
 const SPEC_DIM = 128;
-const DIM = 384;
-const TIME_SLICE = 32; // 4 slices along BANDS=128
-const TIME_SLICES = BANDS / TIME_SLICE;
-const BAND_SLICE = 101; // 8 slices along padded 808 frames
-const BAND_SLICES = 8;
 const PLANE = FRAMES * BINS;
 
 // ORT 1.31.1 maps 'float16' tensors to Float16Array when available, else Uint16Array.
@@ -102,15 +97,23 @@ function makeSepScratch(wide) {
   return {
     wide,
     type: wide ? 'float32' : 'float16',
-    Arr,
     specSeg: new Float32Array(4 * SEG_PAD * BINS),
     bandsAll: new Arr(SPEC_DIM * FRAMES * BANDS),
-    tSlice: new Arr(TIME_SLICE * FRAMES * DIM),
-    bSlice: new Arr(BAND_SLICE * BANDS * DIM),
     hSeg: new Arr(SPEC_DIM * SEG_PAD * BANDS),
     masks: [new Arr(16 * PLANE), new Arr(16 * PLANE)],
   };
 }
+
+const GPU_OUTPUTS = {
+  core_pre: { x0: 'gpu-buffer' },
+  core_l0: { skip0: 'gpu-buffer' },
+  core_l1: { x1: 'gpu-buffer' },
+  core_l2: { skip1: 'gpu-buffer', x2: 'gpu-buffer' },
+  core_l34: { y4: 'gpu-buffer' },
+  core_l5: { y5: 'gpu-buffer' },
+  core_l6: { y7: 'gpu-buffer' },
+  core_l7: { x7: 'gpu-buffer' },
+};
 
 async function start() {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
@@ -158,12 +161,6 @@ async function start() {
   let [sepGraphs, separatorWeights] = await sepLoad;
   postMessage({ type: 'preparing' });
 
-  const GPU_OUTPUTS = {
-    core_l1: { skip0: 'gpu-buffer', x1: 'gpu-buffer' },
-    core_l2: { skip1: 'gpu-buffer', x2: 'gpu-buffer' },
-    core_l34: { y4: 'gpu-buffer' },
-    core_l5: { y5: 'gpu-buffer' },
-  };
   const sep = {};
   for (let i = 0; i < SEP_STAGES.length; i++) {
     const name = SEP_STAGES[i];
@@ -182,81 +179,11 @@ async function start() {
   return { ort, encoder, sep, scratch: makeSepScratch(wide) };
 }
 
-/** Bit-exact row copy using Uint32Array views (safe for float16 NaN/Inf/subnormals, zero subarray churn). */
-function copyBandRowsGather(xArr, tArr, b0) {
-  const rowU32 = (DIM * xArr.BYTES_PER_ELEMENT) >> 2;
-  const xU32 = new Uint32Array(xArr.buffer, xArr.byteOffset, xArr.byteLength >> 2);
-  const tU32 = new Uint32Array(tArr.buffer, tArr.byteOffset, tArr.byteLength >> 2);
-  const frameStride = BANDS * rowU32;
-  const timeStride = FRAMES * rowU32;
-  for (let f = 0; f < FRAMES; f++) {
-    const xFrame = f * frameStride + b0 * rowU32;
-    const tFrame = f * rowU32;
-    for (let b = 0; b < TIME_SLICE; b++) {
-      const src = xFrame + b * rowU32;
-      const dst = b * timeStride + tFrame;
-      for (let d = 0; d < rowU32; d++) tU32[dst + d] = xU32[src + d];
-    }
-  }
-}
-
-function copyBandRowsScatter(yArr, xArr, b0) {
-  const rowU32 = (DIM * xArr.BYTES_PER_ELEMENT) >> 2;
-  const yU32 = new Uint32Array(yArr.buffer, yArr.byteOffset, yArr.byteLength >> 2);
-  const xU32 = new Uint32Array(xArr.buffer, xArr.byteOffset, xArr.byteLength >> 2);
-  const frameStride = BANDS * rowU32;
-  const timeStride = FRAMES * rowU32;
-  for (let f = 0; f < FRAMES; f++) {
-    const xFrame = f * frameStride + b0 * rowU32;
-    const yFrame = f * rowU32;
-    for (let b = 0; b < TIME_SLICE; b++) {
-      const src = b * timeStride + yFrame;
-      const dst = xFrame + b * rowU32;
-      for (let d = 0; d < rowU32; d++) xU32[dst + d] = yU32[src + d];
-    }
-  }
-}
-
-async function runAxialLayer(ort, timeSess, bandSess, xData, scratch) {
-  const { type, tSlice, bSlice } = scratch;
-  // 1. Time attention in 4 slices along bands, transposed in/out in-place on xData.
-  for (let s = 0; s < TIME_SLICES; s++) {
-    const b0 = s * TIME_SLICE;
-    copyBandRowsGather(xData, tSlice, b0);
-    const xT = new ort.Tensor(type, tSlice, [TIME_SLICE, FRAMES, DIM]);
-    let yT;
-    try {
-      ({ y: yT } = await timeSess.run({ x: xT }));
-      copyBandRowsScatter(yT.data, xData, b0);
-    } finally {
-      xT.dispose();
-      yT?.dispose();
-    }
-  }
-  // 2. Band attention in 8 contiguous frame slices (801 padded to 808).
-  const frameElems = BANDS * DIM;
-  for (let s = 0; s < BAND_SLICES; s++) {
-    const f0 = s * BAND_SLICE;
-    const valid = Math.min(BAND_SLICE, FRAMES - f0);
-    const copyLen = valid * frameElems;
-    bSlice.set(xData.subarray(f0 * frameElems, f0 * frameElems + copyLen), 0);
-    if (valid < BAND_SLICE) bSlice.fill(0, copyLen);
-    const xT = new ort.Tensor(type, bSlice, [BAND_SLICE, BANDS, DIM]);
-    let yT;
-    try {
-      ({ y: yT } = await bandSess.run({ x: xT }));
-      xData.set(yT.data.subarray(0, copyLen), f0 * frameElems);
-    } finally {
-      xT.dispose();
-      yT?.dispose();
-    }
-  }
-}
-
 async function runModel({ ort, encoder, sep, scratch }, melData, specData, outSlot) {
   const { type, specSeg, bandsAll, hSeg } = scratch;
   const masksOut = scratch.masks[outSlot];
   const mel = new ort.Tensor('float32', melData, [1, 1, MEL_FRAMES, MELS]);
+  const flushGpu = () => ort.env.webgpu.device?.queue?.onSubmittedWorkDone?.();
   let heard;
   const toDispose = [];
   const track = (t) => { if (t) toDispose.push(t); return t; };
@@ -265,7 +192,7 @@ async function runModel({ ort, encoder, sep, scratch }, melData, specData, outSl
     heard = await encoder.run({ mel });
     mel.dispose();
 
-    // 1. spec_enc: 26 segments of 32 frames with ±1 zero halo -> bandsAll [1, 128, 801, 128]
+    // 1. spec_enc: 13 segments of 64 frames with ±1 zero halo -> bandsAll [1, 128, 801, 128]
     const segFrameStride = SEG * BANDS;
     const allFrameStride = FRAMES * BANDS;
     for (let s = 0; s < N_SEGS; s++) {
@@ -296,30 +223,35 @@ async function runModel({ ort, encoder, sep, scratch }, melData, specData, outSl
       }
     }
 
-    // 2. core_pre -> x0 [801, 128, 384]
+    // 2. Full core chain kept 100% in VRAM (gpu-buffer intermediates, flushed between stages so
+    // Metal releases transient CommandBuffer scratch immediately instead of queuing all layers).
     const bandsT = new ort.Tensor(type, bandsAll, [1, SPEC_DIM, FRAMES, BANDS]);
-    let x0T;
+    let x0;
     try {
-      ({ x0: x0T } = await sep.core_pre.run({ bands: bandsT, r0: heard.r0 }));
+      ({ x0 } = await sep.core_pre.run({ bands: bandsT, r0: heard.r0 }));
+      track(x0);
+      await flushGpu();
     } finally {
       bandsT.dispose();
-      heard.r0?.dispose();
-      heard.r0 = null;
+      heard.r0?.dispose(); heard.r0 = null;
     }
 
-    // 3. l0_time (4x) + l0_band (8x) in-place on x0T.data
-    await runAxialLayer(ort, sep.l0_time, sep.l0_band, x0T.data, scratch);
-
-    // 4. core_l1 -> core_l2 -> core_l34 -> core_l5 -> core_l6 (noflush gpu-buffer intermediates)
-    const x0Gpu = track(new ort.Tensor(type, x0T.data, [FRAMES, BANDS, DIM]));
-    let skip0; let x1;
+    let skip0;
     try {
-      ({ skip0, x1 } = await sep.core_l1.run({ x0: x0Gpu, r1: heard.r1, r2: heard.r2 }));
-      track(skip0); track(x1);
+      ({ skip0 } = await sep.core_l0.run({ x0, r1: heard.r1 }));
+      track(skip0);
+      await flushGpu();
     } finally {
-      x0Gpu.dispose();
-      x0T.dispose();
+      x0.dispose();
       heard.r1?.dispose(); heard.r1 = null;
+    }
+
+    let x1;
+    try {
+      ({ x1 } = await sep.core_l1.run({ skip0, r2: heard.r2 }));
+      track(x1);
+      await flushGpu();
+    } finally {
       heard.r2?.dispose(); heard.r2 = null;
     }
 
@@ -327,6 +259,7 @@ async function runModel({ ort, encoder, sep, scratch }, melData, specData, outSl
     try {
       ({ skip1, x2 } = await sep.core_l2.run({ x1, r3: heard.r3 }));
       track(skip1); track(x2);
+      await flushGpu();
     } finally {
       x1.dispose();
       heard.r3?.dispose(); heard.r3 = null;
@@ -336,6 +269,7 @@ async function runModel({ ort, encoder, sep, scratch }, melData, specData, outSl
     try {
       ({ y4 } = await sep.core_l34.run({ x2, r4: heard.r4, r5: heard.r5 }));
       track(y4);
+      await flushGpu();
     } finally {
       x2.dispose();
       heard.r4?.dispose(); heard.r4 = null;
@@ -346,36 +280,42 @@ async function runModel({ ort, encoder, sep, scratch }, melData, specData, outSl
     try {
       ({ y5 } = await sep.core_l5.run({ y4, skip1, r6: heard.r6 }));
       track(y5);
+      await flushGpu();
     } finally {
       y4.dispose();
       skip1.dispose();
       heard.r6?.dispose(); heard.r6 = null;
     }
 
-    let y7T;
+    let y7;
     try {
-      ({ y7: y7T } = await sep.core_l6.run({ y5, skip0, r7: heard.r7 }));
+      ({ y7 } = await sep.core_l6.run({ y5, skip0, r7: heard.r7 }));
+      track(y7);
+      await flushGpu();
     } finally {
       y5.dispose();
       skip0.dispose();
       heard.r7?.dispose(); heard.r7 = null;
     }
 
-    // 5. l7_time (4x) + l7_band (8x) in-place on y7T.data
-    await runAxialLayer(ort, sep.l7_time, sep.l7_band, y7T.data, scratch);
-
-    // 6. core_post -> hidden [1, 128, 801, 128]
-    const x7T = new ort.Tensor(type, y7T.data, [FRAMES, BANDS, DIM]);
-    let hiddenT;
+    let x7;
     try {
-      ({ hidden: hiddenT } = await sep.core_post.run({ x7: x7T, r8: heard.r8 }));
+      ({ x7 } = await sep.core_l7.run({ y7, r8: heard.r8 }));
+      track(x7);
+      await flushGpu();
     } finally {
-      x7T.dispose();
-      y7T.dispose();
+      y7.dispose();
       heard.r8?.dispose(); heard.r8 = null;
     }
 
-    // 7. spec_dec: 26 segments of 32 frames with ±1 zero halo -> masksOut [1, 16, 801, 1025]
+    let hiddenT;
+    try {
+      ({ hidden: hiddenT } = await sep.core_post.run({ x7 }));
+    } finally {
+      x7.dispose();
+    }
+
+    // 3. spec_dec: 13 segments of 64 frames with ±1 zero halo -> masksOut [1, 16, 801, 1025]
     try {
       const hData = hiddenT.data;
       const segMaskStride = SEG * BINS;
@@ -412,7 +352,6 @@ async function runModel({ ort, encoder, sep, scratch }, melData, specData, outSl
 
     return masksOut;
   } finally {
-    // Safety net for any early throw. (Already-disposed tensors are skipped via nulling above or idempotent dispose.)
     if (heard) {
       for (const name of RESIDUALS) {
         if (heard[name]) { try { heard[name].dispose(); } catch {} }
