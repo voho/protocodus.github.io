@@ -11,7 +11,7 @@ Checked the public listings (`node scripts/catalog-live-check.mjs`). The same tw
 
 - Version histories: new entries for eight products. Built: Electry 3.12.42f1 and Bloomer 1.0.2f1. Source only: Keyra 4.3.2f1, Maremba 1.10.3f1, Oregana 1.0.3f1, Reelism 1.3.3f1 and Reform 1.1.3f1. Electry 3.13.0f1 and Basstra 3.13.0f1 are source only and stand in the introductions to their histories, because the first entry must be the build the panels show. Fluxor 1.6.2f1 was already on the site.
 - Panels: Electry's rear replaced from `dist/`, and Bloomer's 1.0.2f1 panels added. The rear panels of Keyra, Oregana and Reform in `dist/` already print versions with no U45, so the site keeps those of the last build. Aculele's are the same pictures at a smaller size.
-- Videos: `llLsU2rT9nI` replaces Reika's `z0QCIzDNS80`, which is no longer on YouTube. `RT2qBYVwhAs`, a new upload of Reelism's nine-deck comparison, is added beside `_Lp1B12YdmY`, which is still public.
+- Videos: `llLsU2rT9nI` replaces Reika's `z0QCIzDNS80`, which is no longer on YouTube. `RT2qBYVwhAs`, a new upload of Reelism's nine-deck comparison, replaces `_Lp1B12YdmY` at the owner's request. The old one is listed under `removed_videos` in `product/MEDIA.json`, so the live check does not ask for it again.
 - Preset demos: no recording a page plays has changed.
 
 ## Fluxor candidate · 29 December 2026

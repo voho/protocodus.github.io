@@ -197,7 +197,8 @@ async function youtubeDiscovery(media) {
       ids.push(...recentUploads(ok(await request(`${media.youtube_channel}/${tab}`), `YouTube ${tab}`)));
     }
   }
-  const added = difference(media.videos.map(video => video.id), ids).added;
+  // The owner took removed_videos off the site; they can stay public on YouTube.
+  const added = difference([...media.videos, ...media.removed_videos].map(video => video.id), ids).added;
   if (added.length) drift.push(`YouTube: new uploads need product mapping and website inclusion: ${added.join(', ')}`);
 }
 

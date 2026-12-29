@@ -67,13 +67,6 @@
       "kind": "video"
     },
     {
-      "id": "_Lp1B12YdmY",
-      "title": "1 Drum Loop, 9 Tape Machines | Protocodus Reelism for Reason",
-      "product": "reelism",
-      "url": "https://www.youtube.com/watch?v=_Lp1B12YdmY",
-      "kind": "video"
-    },
-    {
       "id": "edFmBFvEYIE",
       "title": "Protocodus Keyra 3 - enhanced piano model for Reason rack (zero samples)",
       "product": "keyra",
@@ -387,6 +380,13 @@
       "product": "recut",
       "url": "https://www.youtube.com/watch?v=f_8pQ5OUjaU",
       "kind": "video"
+    }
+  ],
+  "removed_videos": [
+    {
+      "id": "_Lp1B12YdmY",
+      "product": "reelism",
+      "reason": "Replaced by RT2qBYVwhAs, which has the tape echo (owner, 29 December 2026)."
     }
   ],
   "playlists": [
