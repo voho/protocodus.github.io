@@ -281,7 +281,13 @@ const receive = {
     const elapsed = (performance.now() - state.job.startedAt) / 1000;
     const method = state.job.channelsMode;
     endJob();
-    $('results-note').textContent = `Done in ${elapsed.toFixed(1)} s. Select a point on a waveform to play from there.`;
+    // The panel stays with the result: hiding it would pull the samples up from under the pointer.
+    $('work').hidden = false;
+    $('work').classList.add('is-done');
+    $('work-bar').firstElementChild.style.width = '100%';
+    $('work-bar').setAttribute('aria-valuenow', '100');
+    $('work-stage').textContent = `Done in ${elapsed.toFixed(1)} s`;
+    $('work-meta').textContent = '';
     track('samplay_generate', { result: 'complete', duration_seconds: elapsed, method });
     updateActions();
   },
@@ -330,8 +336,7 @@ function ensureRows() {
     paper.addEventListener('click', (event) => {
       const sample = state.samples[i];
       if (!sample || event.button) return;
-      const box = paper.getBoundingClientRect();
-      player.play(i, ((event.clientX - box.left) / box.width) * sample.buffer.duration);
+      player.play(i);
     });
     paper.addEventListener('keydown', (event) => {
       const sample = state.samples[i];
@@ -382,7 +387,6 @@ function generate() {
   state.samples = Array(SAMPLE_COUNT).fill(null);
   ensureRows();
   $('results').hidden = false;
-  $('results-note').textContent = '';
 
   const seeds = randomSeeds(SAMPLE_COUNT);
   state.job = {
@@ -399,6 +403,7 @@ function generate() {
   };
   for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
   $('work').hidden = false;
+  $('work').classList.remove('is-done');
   state.job.timer = setInterval(showWork, 400);
   showWork();
   updateActions();

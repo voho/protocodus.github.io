@@ -593,7 +593,7 @@ try {
     check(Math.abs(info.duration - report.outputDurationS) < 0.2, `${format} lasts ${info.duration} s`);
     const button = page.locator(`[data-format="${format}"]`);
     const meta = await button.locator('.format-size').innerText();
-    check(meta.includes('Lossless') === !format.startsWith('mp3') && !meta.includes('≈'), `${format} shows its measured size and lossless status`);
+    check(!meta.includes('≈'), `${format} shows its measured size`);
     sizes[format] = bytes.length;
   }
   const saved = JSON.parse((await waitForDownloadBytes(page, () => page.locator('#download-qc').click())).bytes);

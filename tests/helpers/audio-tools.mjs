@@ -52,3 +52,39 @@ export async function checkFileButtons(page) {
     })), 'file buttons are tappable with an icon on the left');
   }
 }
+
+const luminance = (rgb) => {
+  const [r, g, b] = rgb.map(v => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+/** Every switched-on button must stay readable, also under the pointer. */
+export async function checkPressedButtons(page) {
+  const buttons = page.locator('.tool-studio button[aria-pressed="true"]:visible');
+  assert.ok(await buttons.count() > 0);
+  for (const button of await buttons.all()) {
+    for (const hover of [false, true]) {
+      if (hover) await button.hover();
+      else await page.mouse.move(0, 0);
+      await page.waitForTimeout(250); // Colours fade.
+      const { text, back, name } = await button.evaluate(el => {
+        const parse = value => value.match(/[\d.]+/g).map(Number);
+        const style = getComputedStyle(el);
+        let node = el;
+        while (parse(getComputedStyle(node).backgroundColor)[3] === 0) node = node.parentElement;
+        return { name: el.textContent.trim(), text: parse(style.color).slice(0, 3), back: parse(getComputedStyle(node).backgroundColor).slice(0, 3) };
+      });
+      const [hi, lo] = [luminance(text), luminance(back)].sort((a, b) => b - a);
+      assert.ok((hi + 0.05) / (lo + 0.05) >= 4.5, `"${name}" is readable when on${hover ? ' and hovered' : ''}`);
+    }
+  }
+}
+
+/** On wide screens the row's downloads sit under its waveform only, clear of the row's own controls. */
+export async function checkDownloadAlignment(page, row, paper, control) {
+  const box = selector => page.locator(`${row} ${selector}`).first().boundingBox();
+  const [formats, wave, left] = await Promise.all([box('.formats'), box(paper), box(control)]);
+  assert.ok(Math.abs(formats.x - wave.x) <= 2 && formats.x + formats.width <= wave.x + wave.width + 2, 'downloads line up with the waveform');
+  assert.ok(formats.y >= wave.y + wave.height, 'downloads are below the waveform');
+  assert.ok(left.x + left.width <= formats.x, `no download below ${control}`);
+}

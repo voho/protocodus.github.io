@@ -218,7 +218,8 @@ svg.tool-icon, .btn svg.tool-icon {
 .tool-studio .btn-text { border-radius: var(--radius); padding-inline: 0.55rem; }
 .tool-studio button:disabled { opacity: 0.5; }
 .tool-studio .btn-go:disabled { opacity: 1; background: #dce2f2; border-color: #b9c3dd; color: #42526f; }
-.tool-studio [aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: white; }
+/* `button` matches the specificity of the resting styles above; without it a pressed Loop is white on white. */
+.tool-studio button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: white; }
 .tool-studio :is(.tool-examples, .row-switches) [aria-pressed='true'] {
   background: var(--ink-row, var(--blue));
   border-color: var(--ink-row, var(--blue));
@@ -421,11 +422,19 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   gap: 0.5rem;
 }
 .results .formats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* In a row, downloads keep to the waveform's column: a click meant for play, mute or solo cannot land on one. */
+@media (min-width: 55.01rem) {
+  .tool-studio .rows .formats { grid-column: 3; }
+  .mixer .rows .formats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .downloads .formats, .save-all .formats { margin-top: 0.5rem; }
 .save-all { margin: 1.5rem 0 1rem; padding-inline: calc(0.75rem + 1px); }
 .save-all h3 { font-weight: 640; font-size: 1.125rem; }
 @media (max-width: 71rem) {
   .formats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 71rem) {
+  .results .rows .formats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 48rem) {
   .results .formats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { checkBatch, checkFileButtons, toolEvents } from '../helpers/audio-tools.mjs';
+import { checkBatch, checkDownloadAlignment, checkFileButtons, checkPressedButtons, toolEvents } from '../helpers/audio-tools.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const outputDir = resolve(root, 'test-results/stemmer');
@@ -129,6 +129,8 @@ try {
   await page.locator('.row >> text=Solo').first().click();
   await page.locator('.row >> text=Mute').nth(1).click();
   assert.deepEqual(await quiet(), [false, true, false, false]);
+  await checkPressedButtons(page);
+  await checkDownloadAlignment(page, '.row', '.row-paper', '.row-switches');
   await page.screenshot({ path: resolve(outputDir, 'desktop.png'), fullPage: true });
 
   assert.equal(await page.locator('#format').count(), 0);
@@ -138,7 +140,6 @@ try {
   for (const [format, [extension, start]] of Object.entries(magic)) {
     const save = page.locator(`.row [data-format="${format}"]`).first();
     assert.equal(await save.locator('strong').innerText(), extension.toUpperCase());
-    assert.equal((await save.innerText()).includes('Lossless'), extension !== 'mp3');
     if (format === 'wav_24') assert.match(await page.innerText('#save-all [data-format="wav_24"]'), /10.6\sMB/);
     const [download] = await Promise.all([page.waitForEvent('download'), save.click()]);
     assert.ok(download.suggestedFilename().startsWith('My song') && download.suggestedFilename().endsWith(`.${extension}`));

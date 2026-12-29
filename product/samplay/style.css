@@ -73,6 +73,10 @@
   animation: audio-flow 1.4s linear infinite;
 }
 .sample-row:is(.is-empty, .is-pending) .sample-head { width: 0; }
+/* Reserve the downloads' height so rows do not move while samples arrive (style.css hides with !important). */
+.sample-row .formats[hidden] { display: grid !important; visibility: hidden; }
+.sample-row .formats button { min-height: 3.75rem; }
+.tool-work.is-done #cancel { visibility: hidden; }
 .sample-time { font-size: 0.875rem; color: var(--ink-2); text-align: right; white-space: nowrap; }
 
 @media (max-width: 60rem) {

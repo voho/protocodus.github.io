@@ -328,7 +328,6 @@ export default {
   '# kbps': '# kb/s',
   '#-bit': '# bitov',
   '#-bit float': '# bitov float',
-  'Lossless': 'Bezstratové',
   'Under #': 'Pod #',
   'For exact video sync in every editor, choose WAV or FLAC.': 'Pre presnú synchronizáciu s videom v každom editore zvoľte WAV alebo FLAC.',
   'Preparing and checking {type}…': 'Pripravujem a kontrolujem {type}…',

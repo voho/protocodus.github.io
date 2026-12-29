@@ -42,7 +42,7 @@ function fileSize({ bytes, estimated }) {
 
 // All file buttons share the same two-line layout. A descriptive accessible
 // name distinguishes individual tracks from an entire set of downloads.
-export function fileButton(button, type, size, { detail = '', lossless = '', action = 'Download' } = {}) {
+export function fileButton(button, type, size, { detail = '', action = 'Download' } = {}) {
   button.classList.add('file-download');
   const label = document.createElement('span');
   label.className = 'format-name';
@@ -51,7 +51,7 @@ export function fileButton(button, type, size, { detail = '', lossless = '', act
   label.append(name, detail ? ' ' + detail : '');
   const meta = document.createElement('span');
   meta.className = 'format-size num';
-  meta.textContent = [fileSize(size), lossless].filter(Boolean).join(' · ');
+  meta.textContent = fileSize(size);
   button.replaceChildren(label, meta);
   // Exports also work offline, when a newly inserted external SVG cannot load.
   button.insertAdjacentHTML('afterbegin', '<svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>');
@@ -62,7 +62,6 @@ export function audioButton(button, format, size, action, translate = text => te
   const [, type, depth] = format.match(/^(wav|mp3|flac)_?(\d+)$/);
   fileButton(button, type.toUpperCase(), size, {
     detail: translate(type === 'mp3' ? `${depth} kbps` : depth === '32' ? '32-bit float' : `${depth}-bit`),
-    lossless: type === 'mp3' ? '' : translate('Lossless'),
     action,
   });
 }

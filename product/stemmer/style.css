@@ -9,7 +9,7 @@
 .mixer.is-working .row-head { width: 0; }
 .row.is-song { grid-template-columns: 4.5rem minmax(0, 1fr); }
 
-@media (max-width: 52rem) {
+@media (max-width: 55rem) {
   .row { grid-template-columns: minmax(0, 1fr) auto; }
   .row:not(.is-song) .row-paper { grid-area: 2 / 1 / auto / -1; }
 }

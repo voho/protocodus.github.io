@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { checkBatch, checkFileButtons, toolEvents } from '../helpers/audio-tools.mjs';
+import { checkBatch, checkDownloadAlignment, checkFileButtons, checkPressedButtons, toolEvents } from '../helpers/audio-tools.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const outputDir = resolve(root, 'test-results/samplay');
@@ -131,6 +131,8 @@ try {
 
   // Musical controls: 1 bar at 120 BPM in G minor, note G2.
   await page.click('#ch-stereo');
+  await page.fill('#bpm', ''); // The random prompt may have set 120, and an unchanged value is not counted.
+  await page.locator('#bpm').blur();
   await page.fill('#bpm', '120');
   await page.selectOption('#key', 'G minor');
   await page.selectOption('#note', 'G2');
@@ -155,9 +157,12 @@ try {
   await page.click('#cancel');
   assert.ok(await page.locator('#generate').isEnabled(), 'cancelled generation can run again');
 
-  // Generate 4 stereo samples.
+  // Generate 4 stereo samples. The rows stay where they are as samples arrive and the batch finishes.
   await page.click('#generate');
+  const rowTops = () => page.locator('.sample-row').evaluateAll(rows => rows.map(row => Math.round(row.getBoundingClientRect().top + scrollY)));
+  const topsBefore = await rowTops();
   await page.waitForSelector('#save-all .file-download:enabled');
+  assert.deepEqual(await rowTops(), topsBefore, 'finishing does not move the samples');
   assert.equal(await page.locator('.sample-row').count(), 4);
 
   assert.equal(await page.locator('#wav-depth, [data-format^="mp3"]').count(), 0);
@@ -165,17 +170,20 @@ try {
   assert.equal(await page.locator('.sample-row .file-download').count(), 16);
   const first = format => page.locator(`.sample-row [data-format="${format}"]`).first();
   const wav = first('wav_24');
-  assert.match(await wav.innerText(), /529\sKB · Lossless/);
-  assert.match(await page.innerText('#save-all [data-format="wav_24"]'), /2.1\sMB · Lossless/);
-  assert.match(await first('wav_32').innerText(), /706\sKB · Lossless/);
-  assert.match(await first('wav_16').innerText(), /353\sKB · Lossless/);
-  assert.match(await page.innerText('#save-all [data-format="flac_16"]'), /≈.*[KM]B · Lossless/);
+  assert.match(await wav.innerText(), /529\sKB$/);
+  assert.match(await page.innerText('#save-all [data-format="wav_24"]'), /2.1\sMB$/);
+  assert.match(await first('wav_32').innerText(), /706\sKB$/);
+  assert.match(await first('wav_16').innerText(), /353\sKB$/);
+  assert.match(await page.innerText('#save-all [data-format="flac_16"]'), /≈.*[KM]B$/);
 
-  // Playback, loop toggle, waveform scrub.
+  // Playback, loop toggle, and a waveform click that plays the whole sample from its start.
   await page.click('#loop');
   assert.equal(await page.getAttribute('#loop', 'aria-pressed'), 'true');
-  await page.locator('.sample-paper').first().click({ position: { x: 180, y: 20 } });
+  await checkPressedButtons(page);
+  await checkDownloadAlignment(page, '.sample-row', '.sample-paper', '.strip-play');
+  await page.locator('.sample-paper').first().click({ position: { x: 300, y: 20 } });
   await page.waitForFunction(() => document.querySelector('.sample-row').classList.contains('is-playing'));
+  assert.ok(Number(await page.getAttribute('.sample-paper', 'aria-valuenow')) < 0.6, 'a waveform click starts at the beginning, not where it landed');
   await page.screenshot({ path: resolve(outputDir, 'desktop.png'), fullPage: true });
   await page.locator('.sample-row .strip-play').first().click();
 
