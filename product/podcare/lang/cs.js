@@ -12,7 +12,7 @@ export default {
   'Settings': 'Nastavení',
   'Download': 'Stáhnout',
   'Clean up a podcast.': 'Vyčistěte si podcast.',
-  'Try also': 'Zkuste také',
+  'See also': 'Viz také',
   'Split a song into stems': 'Rozdělte skladbu na stopy',
   'Generate samples from text': 'Vytvořte zvuky podle popisu',
   'Find samples on your desktop': 'Najděte samply v počítači',

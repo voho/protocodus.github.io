@@ -186,15 +186,17 @@ try {
       await page.evaluate(() => document.addEventListener('click', event => {
         if (event.target.closest('a')) event.preventDefault();
       }));
-      const links = page.locator('.tool-links a');
+      const related = page.locator('footer .tool-bar').getByRole('navigation', { name: 'See also' });
+      const links = related.locator('a');
       assert.equal(await links.count(), 3);
       for (const target of tools.filter(id => id !== tool)) {
         const cta = 'try_' + target;
-        await page.locator('[data-analytics-cta="' + cta + '"]').click();
+        await related.locator('[data-analytics-cta="' + cta + '"]').click();
         const matches = (await events()).filter(row => row.analytics.cta_id === cta);
         assert.equal(matches.length, 1, cta);
         assert.equal(matches[0].event, 'protocodus.select_item');
         assert.equal(matches[0].analytics.product_id, target);
+        assert.equal(matches[0].analytics.cta_location, 'footer');
       }
       if (tool === 'samplibro') {
         for (const extension of ['appimage', 'deb', 'rpm']) {

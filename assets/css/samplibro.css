@@ -91,6 +91,7 @@
 .samplibro-support .lede { max-width: 55ch; margin-inline: auto; }
 .samplibro-support .text-link { display: inline-block; margin-top: 1.5rem; }
 @media (max-width: 900px) {
+  .samplibro-subnav nav { gap: 1rem; }
   .samplibro-editorial, .samplibro-editorial-reverse { grid-template-columns: 1fr; }
   .samplibro-editorial-copy { max-width: 600px; }
   .samplibro-editorial-reverse .samplibro-editorial-copy { order: 0; }
@@ -98,7 +99,6 @@
   .samplibro-download-grid { gap: .6rem; }
 }
 @media (max-width: 650px) {
-  .samplibro-subnav nav { gap: 1rem; }
   .samplibro-subnav nav a:not(:last-child) { display: none; }
   .samplibro-subnav .back-link { font-size: .75rem; }
   .samplibro-identity { margin-bottom: 1.5rem; }
