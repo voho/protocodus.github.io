@@ -5,7 +5,7 @@
   if (window.protocodusAnalytics) return;
 
   // Pages need only this stable script URL; sibling versions are managed here.
-  const version = '20261227.1';
+  const version = '20261229.1';
   const scriptUrl = document.currentScript?.src || new URL('/assets/js/analytics.js', location.href).href;
   const scriptStates = {};
   const eventCounts = {};
@@ -166,7 +166,7 @@
   function initialize() {
     if (loaded || !isEnabled()) return;
     loaded = true;
-    if (product === 'podcare' || product === 'stemmer' || product === 'samplay') {
+    if (['podcare', 'stemmer', 'samplay', 'samplibro'].includes(product)) {
       // These pages use analytics only. Never grant storage on behalf of the visitor.
       window.gtag('consent', 'default', {
         ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
@@ -288,7 +288,7 @@
     if ((/(^|\.)reasonstudios\.com$/.test(url.hostname) && url.pathname.startsWith('/shop/'))
       || (/(^|\.)gumroad\.com$/.test(url.hostname) && url.pathname.startsWith('/l/'))) name = 'shop_click';
     else if (link.classList.contains('screenshot-link')) name = 'screenshot_open';
-    else if (link.hasAttribute('download') || /^(pdf|zip|dmg|pkg|exe|msi|mp3|ogg|wav|mp4|webm|clap|vst3)$/.test(file || '')) {
+    else if (link.hasAttribute('download') || /^(pdf|zip|dmg|pkg|exe|msi|appimage|deb|rpm|mp3|ogg|wav|mp4|webm|clap|vst3)$/.test(file || '')) {
       name = 'file_download';
       params.file_name = url.pathname.split('/').at(-1);
       params.file_extension = file || '';

@@ -6,10 +6,10 @@ export const DEFAULT_BPM = 120;
 export const DEFAULT_SECONDS = 4;
 
 export const PRESETS = [
-  { label: 'Drum fill', prompt: 'tight acoustic drum fill with snappy snare and crisp hi-hat' },
-  { label: 'Guitar solo', prompt: 'expressive electric guitar solo with warm overdrive and subtle reverb' },
-  { label: 'Frog sound', prompt: 'realistic tree frog croaking by a quiet pond at night' },
-  { label: 'Sound effect', prompt: 'cinematic metallic whoosh impact sound effect with deep sub tail' },
+  { label: 'Drum fill', icon: 'drum', prompt: 'tight acoustic drum fill with snappy snare and crisp hi-hat' },
+  { label: 'Guitar solo', icon: 'music', prompt: 'expressive electric guitar solo with warm overdrive and subtle reverb' },
+  { label: 'Frog sound', icon: 'frog', prompt: 'realistic tree frog croaking by a quiet pond at night' },
+  { label: 'Sound effect', icon: 'wave', prompt: 'cinematic metallic whoosh impact sound effect with deep sub tail' },
 ];
 
 export const RANDOM_PROMPTS = [

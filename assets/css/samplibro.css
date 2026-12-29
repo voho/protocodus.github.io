@@ -16,6 +16,7 @@
 .samplibro-intro { max-width: 50ch; margin: 1.6rem auto 0; font-size: clamp(1.1rem, 1.7vw, 1.25rem); color: var(--fg-muted); line-height: 1.7; }
 .samplibro-hero .hero-actions { justify-content: center; margin-top: 2rem; }
 .p-samplibro .btn-primary { border-radius: 6px; box-shadow: 0 4px 16px #0002; }
+.p-samplibro [data-os-download]:is(:hover, :focus-visible) { background: white; box-shadow: 0 0 0 4px var(--accent-subtle); }
 .samplibro-tour-link { font-size: .9rem; padding: .8rem; }
 .samplibro-platform-line { display: flex; justify-content: center; gap: 1.2rem; flex-wrap: wrap; margin-top: 1.3rem; font-size: .72rem; color: var(--fg-muted); }
 .samplibro-platform-line span { color: #8c93a8; }

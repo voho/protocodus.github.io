@@ -2,6 +2,8 @@
 import { DOWNLOAD } from './engine/files.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
+import { STEM_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
+import { addIcon, showModel, countToolControls, track } from '/assets/js/audio-tools.js';
 
 const SR = 44100;
 const MAX_MINUTES = 15; // four stereo stems of this length take 1.3 GB of memory
@@ -25,10 +27,6 @@ const el = (tag, props = {}, ...children) => {
 };
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const since = (start) => (performance.now() - start) / 1000;
-function track(event, params) {
-  try { window.protocodusAnalytics?.track(event, params); }
-  catch { /* A blocked tag must never interrupt splitting or saving. */ }
-}
 const mb = (bytes) => Math.round(bytes / 1e6);
 
 const state = {
@@ -50,13 +48,7 @@ let rows = [];
 // ---------------------------------------------------------------------------
 function setModel(name, title, note = '', percent = state.percent) {
   Object.assign(state, { model: name, percent });
-  $('model').dataset.state = name;
-  if ($('model-title').textContent !== title) $('model-title').textContent = title;
-  $('model-note').textContent = note;
-  $('model-bar').firstElementChild.style.width = `${percent}%`;
-  $('model-bar').setAttribute('aria-valuenow', Math.floor(percent));
-  $('model-load').hidden = name !== 'waiting' && name !== 'failed';
-  $('model-load').textContent = name === 'failed' ? 'Try again' : 'Load the model';
+  showModel(name, title, note, percent);
   showSplit();
 }
 
@@ -76,17 +68,17 @@ function loadModel() {
   worker.onmessage = ({ data }) => receive[data.type](data);
   worker.onerror = (event) => {
     event.preventDefault();
-    receive.error({ loading: true, message: event.message || 'the model could not start' });
+    receive.error({ loading: !state.job, message: event.message || 'the model could not start' });
   };
 }
 
 const receive = {
   download({ loaded, total }) {
     if (state.model !== 'downloading') return;
-    setModel('downloading', 'Loading the model', `${mb(Math.min(loaded, total))} of ${mb(total)} MB, downloaded only once. You can already choose a song.`, Math.min(100, (100 * loaded) / total));
+    setModel('downloading', 'Loading the model', `${mb(Math.min(loaded, total))} of ${mb(total)} MB · Saved for next time`, Math.min(100, (100 * loaded) / total));
   },
   preparing() {
-    setModel('preparing', 'Preparing the model', 'Moving it to your graphics card.', 100);
+    setModel('preparing', 'Preparing the model', 'Loading onto your graphics card…', 100);
   },
   ready() {
     setModel('ready', 'Model ready', '', 100);
@@ -121,7 +113,7 @@ function showError(text) {
 // The song
 // ---------------------------------------------------------------------------
 async function openSong(file, sampleKey = '') {
-  if (!file || state.reading || state.job) return;
+  if (!file || state.reading || state.job || state.saving) return;
   showError('');
   state.reading = true;
   state.sample = sampleKey;
@@ -136,7 +128,7 @@ async function openSong(file, sampleKey = '') {
     state.gain = null;
     $('song-name').textContent = file.name;
     $('song-note').textContent = `${clock(decoded.duration)}, ${decoded.numberOfChannels === 1 ? 'mono' : 'stereo'}`;
-    $('browse').textContent = 'Choose another';
+    $('browse-label').textContent = 'Choose another';
     showSong();
     track('stemmer_start');
   } catch (error) {
@@ -173,7 +165,7 @@ async function openSample(key) {
 
 /** Says why Split has to wait. */
 function showSplit() {
-  const { song, reading, job, model, percent, stems } = state;
+  const { song, reading, job, model, stems } = state;
   const ready = model === 'ready';
   const busy = reading || Boolean(job) || state.saving;
   $('split').disabled = !song || !ready || reading || Boolean(job) || Boolean(stems);
@@ -184,12 +176,10 @@ function showSplit() {
     chip.disabled = busy;
     chip.setAttribute('aria-pressed', String(chip.dataset.sample === state.sample));
   }
-  const waiting = { downloading: `the model, ${Math.floor(percent)}% loaded`, preparing: 'the model, almost ready' }[model];
   $('split-note').textContent = reading ? 'Reading the song…'
     : job || stems ? ''
-    : song && waiting ? `Split unlocks when the model is here. Waiting for ${waiting}.`
-    : song && !ready ? 'Load the model to split this song.'
-    : ready && !song ? 'The model is ready. Choose a song to split.' : '';
+    : song && !ready && model !== 'failed' ? 'Waiting for the model to split your song.'
+    : ready && !song ? 'Choose a song or try a sample.' : '';
 }
 
 // ---------------------------------------------------------------------------
@@ -253,7 +243,8 @@ function addChunk({ done, count, from, stems }) {
   // Release the original decoded AudioBuffer once splitting completes (up to 317 MB for 15 min).
   state.song.buffer = null;
   mixer.load(state.stems);
-  $('mixer-note').textContent = `Done in ${clock(seconds)}. Click a waveform to play from there.`;
+  renderDownloads();
+  $('mixer-note').textContent = `Done in ${clock(seconds)}. Select a point on a waveform to play from there.`;
   showSplit();
   mixerChanged();
 }
@@ -291,6 +282,7 @@ function showRows(list) {
     const canvas = el('canvas');
     const head = el('i', { className: 'row-head' });
     const paper = el('div', { className: 'row-paper', tabIndex: 0 }, canvas, head);
+    paper.dataset.cta = 'seek';
     paper.setAttribute('role', 'slider');
     paper.setAttribute('aria-label', `Position in ${name}`);
     paper.setAttribute('aria-valuemin', '0');
@@ -314,6 +306,7 @@ function showRows(list) {
     if (!whole) {
       const toggle = (what, label) => {
         const button = el('button', { type: 'button', textContent: label });
+        addIcon(button, what === 'muted' ? 'mute' : 'solo');
         button.setAttribute('aria-label', `${label} ${name}`);
         button.dataset.cta = `${label}-${name}`.toLowerCase();
         button.addEventListener('click', () => mixer.toggle(mixer.tracks[at], what));
@@ -321,14 +314,12 @@ function showRows(list) {
       };
       row.mute = toggle('muted', 'Mute');
       row.solo = toggle('solo', 'Solo');
-      row.save = el('button', { type: 'button', className: 'btn-text', textContent: 'Download' });
-      row.save.setAttribute('aria-label', `Download ${name}`);
-      row.save.dataset.cta = `download-${name}`.toLowerCase();
-      row.save.addEventListener('click', () => save([row]));
+      row.sizes = {};
+      row.downloads = downloadGroup(STEM_FORMATS, name, 'download_' + name.toLowerCase(), format => save([row], format));
       node.append(el('div', { className: 'row-switches' }, row.mute, row.solo));
     }
     node.append(paper);
-    if (row.save) node.append(row.save);
+    if (row.downloads) node.append(row.downloads);
     if (whole) row.wave.add(Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)));
     return row;
   });
@@ -345,7 +336,6 @@ function mixerChanged() {
     if (!row.mute) return;
     const track = state.stems && mixer.tracks[i];
     for (const button of [row.mute, row.solo]) button.disabled = !track;
-    row.save.disabled = !track || state.saving;
     row.mute.setAttribute('aria-pressed', Boolean(track?.muted));
     row.solo.setAttribute('aria-pressed', Boolean(track?.solo));
     row.node.classList.toggle('is-quiet', Boolean(track) && !mixer.audible(track));
@@ -403,12 +393,21 @@ function encode(buffer, format, gain) {
   });
 }
 
-async function save(list) {
-  const format = $('format').value;
+const allDownloads = downloadGroup(STEM_FORMATS, 'all stems', 'download_all', format => save(rows, format));
+$('save-all').append(allDownloads);
+
+function renderDownloads() {
+  if (!state.stems) return;
+  for (const row of rows) updateDownloads(row.downloads, [row], state.saving);
+  updateDownloads(allDownloads, rows, state.saving);
+}
+
+async function save(list, format) {
+  if (state.saving || !state.stems) return;
   const type = format.split('_')[0];
   const { name } = state.song;
   state.saving = true;
-  $('download-all').disabled = $('format').disabled = true;
+  renderDownloads();
   showSplit();
   mixerChanged();
   try {
@@ -416,6 +415,7 @@ async function save(list) {
     for (const row of list) {
       $('mixer-note').textContent = `Preparing ${row.name} as ${type.toUpperCase()}…`;
       const bytes = await encode(row.buffer, format, gain);
+      row.sizes[format] = { bytes: bytes.byteLength };
       const url = URL.createObjectURL(new Blob([bytes], { type: { wav: 'audio/wav', flac: 'audio/flac', mp3: 'audio/mpeg' }[type] }));
       el('a', { href: url, download: `${name} - ${row.name}.${type}` }).click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -429,7 +429,7 @@ async function save(list) {
     track('stemmer_export_error', { file_extension: type });
   }
   state.saving = false;
-  $('download-all').disabled = $('format').disabled = false;
+  renderDownloads();
   showSplit();
   mixerChanged();
 }
@@ -455,18 +455,11 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
 $('split').addEventListener('click', split);
 $('cancel').addEventListener('click', cancel);
 $('play').addEventListener('click', () => (mixer.playing ? mixer.pause() : mixer.play()));
-$('download-all').addEventListener('click', () => save(rows));
 $('model-load').addEventListener('click', () => {
   showError('');
   loadModel();
 });
-// The tool has data-analytics-ignore because its links carry song names, so it counts its buttons itself.
-$('main').addEventListener('click', (event) => {
-  const button = event.target.closest('button, .row-paper');
-  if (!button) return;
-  const name = button.id || button.dataset.cta || 'seek';
-  track('ui_action', { cta_id: `stemmer_${name.replace(/-/g, '_')}`, cta_location: 'tool', action: 'click' });
-}, true);
+countToolControls('stemmer');
 window.addEventListener('beforeunload', (event) => {
   if (state.job) event.preventDefault();
 });

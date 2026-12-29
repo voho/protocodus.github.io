@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { checkBatch, checkFileButtons, toolEvents } from '../helpers/audio-tools.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const outputDir = resolve(root, 'test-results/samplay');
@@ -97,7 +98,8 @@ async function open(hasGpu) {
   const body = hasGpu
     ? worker.replace('if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter()))', 'if (false)')
     : worker.replace('if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter()))', 'if (true)');
-  await context.route((url) => url.origin !== origin, (route) => route.abort());
+  await context.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true }; });
+  await context.route((url) => url.origin !== origin, (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
   await context.route('**/product/samplay/engine/worker.js', (route) => route.fulfill({ body, contentType: 'text/javascript' }));
   const page = await context.newPage();
   const problems = [];
@@ -121,8 +123,13 @@ try {
   assert.match(await page.inputValue('#prompt'), /guitar solo/i);
   await page.waitForFunction(() => /Waiting for the model/.test(document.getElementById('gen-note').textContent));
   assert.ok(await page.locator('#generate').isDisabled(), 'Generate waits for the model');
+  assert.equal(await page.innerText('#generate'), 'Generate (waiting for model)');
+  assert.ok((await page.locator('#model-bar').boundingBox()).height >= 14);
+  assert.match(await page.getAttribute('#generate use', 'href'), /#wand$/);
+  await page.screenshot({ path: resolve(outputDir, 'loading.png') });
 
   // Musical controls: 1 bar at 120 BPM in G minor, note G2.
+  await page.click('#ch-stereo');
   await page.fill('#bpm', '120');
   await page.selectOption('#key', 'G minor');
   await page.selectOption('#note', 'G2');
@@ -132,6 +139,7 @@ try {
 
   await page.waitForFunction(() => !document.getElementById('generate').disabled);
   assert.equal(await page.textContent('#model-title'), 'Model ready');
+  assert.equal(await page.innerText('#generate'), 'Generate 4 samples');
 
   // Start generation, verify progress, cancel, then re-run.
   await page.click('#generate');
@@ -141,9 +149,19 @@ try {
 
   // Generate 4 stereo samples.
   await page.click('#generate');
-  await page.waitForSelector('#download-all-wav:not([disabled])');
-  await page.waitForFunction(() => document.querySelectorAll('.sample-row .dl-btn:not([disabled])').length === 8);
+  await page.waitForSelector('#save-all .file-download:enabled');
   assert.equal(await page.locator('.sample-row').count(), 4);
+
+  assert.equal(await page.locator('#wav-depth, [data-format^="mp3"]').count(), 0);
+  assert.equal(await page.locator('#save-all .file-download').count(), 4);
+  assert.equal(await page.locator('.sample-row .file-download').count(), 16);
+  const first = format => page.locator(`.sample-row [data-format="${format}"]`).first();
+  const wav = first('wav_24');
+  assert.match(await wav.innerText(), /529\sKB · Lossless/);
+  assert.match(await page.innerText('#save-all [data-format="wav_24"]'), /2.1\sMB · Lossless/);
+  assert.match(await first('wav_32').innerText(), /706\sKB · Lossless/);
+  assert.match(await first('wav_16').innerText(), /353\sKB · Lossless/);
+  assert.match(await page.innerText('#save-all [data-format="flac_16"]'), /≈.*[KM]B · Lossless/);
 
   // Playback, loop toggle, waveform scrub.
   await page.click('#loop');
@@ -154,10 +172,9 @@ try {
   await page.locator('.sample-row .strip-play').first().click();
 
   // Download stereo WAV (24-bit) — verify RIFF header, 2 channels, exact 88,200 frames (1 bar @ 120 BPM).
-  await page.selectOption('#wav-depth', 'wav_24');
   const [wavStereo] = await Promise.all([
     page.waitForEvent('download'),
-    page.locator('.sample-row .dl-btn >> text=WAV').first().click(),
+    wav.click(),
   ]);
   assert.match(wavStereo.suggestedFilename(), /120bpm-gmin-g2-1bar-stereo-1\.wav$/);
   const wavStereoBytes = await readFile(await wavStereo.path());
@@ -166,39 +183,39 @@ try {
   assert.equal(wavStereoBytes.readUInt32LE(24), 44100, 'WAV is 44.1 kHz');
   assert.equal(wavStereoBytes.readUInt32LE(40), 88200 * 2 * 3, 'exact 1 bar @ 120 BPM (88,200 frames) 24-bit stereo');
 
-  await page.waitForFunction(() => !document.getElementById('download-all-wav').disabled);
+  await page.waitForSelector('#save-all .file-download:enabled');
 
   // Download stereo FLAC — verify fLaC magic header.
   const [flacStereo] = await Promise.all([
     page.waitForEvent('download'),
-    page.locator('.sample-row .dl-btn >> text=FLAC').first().click(),
+    first('flac_16').click(),
   ]);
   assert.match(flacStereo.suggestedFilename(), /stereo-1\.flac$/);
   const flacStereoBytes = await readFile(await flacStereo.path());
   assert.equal(flacStereoBytes.toString('latin1', 0, 4), 'fLaC');
 
-  await page.waitForFunction(() => !document.getElementById('download-all-flac').disabled);
+  await page.waitForSelector('#save-all .file-download:enabled');
 
   // Switch to Mono and verify exact 1-channel WAV and FLAC exports.
   await page.click('#ch-mono');
   assert.match(await page.textContent('#prompt-summary'), /mono$/);
   await page.click('#generate');
-  await page.waitForFunction(() => document.querySelectorAll('.sample-row .dl-btn:not([disabled])').length === 8);
+  await page.waitForSelector('#save-all .file-download:enabled');
 
   const [wavMono] = await Promise.all([
     page.waitForEvent('download'),
-    page.locator('.sample-row .dl-btn >> text=WAV').first().click(),
+    wav.click(),
   ]);
   assert.match(wavMono.suggestedFilename(), /mono-1\.wav$/);
   const wavMonoBytes = await readFile(await wavMono.path());
   assert.equal(wavMonoBytes.readUInt16LE(22), 1, 'mono WAV has 1 channel');
   assert.equal(wavMonoBytes.readUInt32LE(40), 88200 * 1 * 3, 'exact 1 bar @ 120 BPM 24-bit mono');
 
-  await page.waitForFunction(() => !document.getElementById('download-all-wav').disabled);
+  await page.waitForSelector('#save-all .file-download:enabled');
 
   const [flacMono] = await Promise.all([
     page.waitForEvent('download'),
-    page.locator('.sample-row .dl-btn >> text=FLAC').first().click(),
+    first('flac_16').click(),
   ]);
   const flacMonoBytes = await readFile(await flacMono.path());
   assert.equal(flacMonoBytes.toString('latin1', 0, 4), 'fLaC');
@@ -206,9 +223,24 @@ try {
   const flacChannelsMinus1 = (flacMonoBytes[20] >> 1) & 0x7;
   assert.equal(flacChannelsMinus1, 0, 'mono FLAC STREAMINFO reports 1 channel');
 
+  const counted = await toolEvents(page, 'samplay');
+  const clicks = counted.filter(([name]) => name === 'ui_action').map(([, p]) => p.cta_id);
+  for (const id of ['preset', 'random_prompt', 'generate', 'cancel', 'play', 'loop', 'seek', 'download_wav_24', 'download_flac_16']) {
+    assert.ok(clicks.includes('samplay_' + id), id + ' is counted');
+  }
+  const lifecycle = counted.filter(([name]) => name !== 'ui_action');
+  assert.deepEqual(lifecycle.map(([name]) => name), [
+    'samplay_model', 'samplay_generate_start', 'samplay_generate', 'samplay_generate_start', 'samplay_generate',
+    'samplay_download', 'samplay_download', 'samplay_generate_start', 'samplay_generate', 'samplay_download', 'samplay_download',
+  ]);
+  assert.deepEqual(lifecycle.filter(([name]) => name === 'samplay_generate').map(([, p]) => p.result), ['cancelled', 'complete', 'complete']);
+  assert.doesNotMatch(JSON.stringify(counted), /guitar|overdrive|reverb|\.wav|\.flac/i);
+
+  await checkBatch(page, 'samplay', 16);
+  await checkBatch(page, 'samplay', 32);
+
   // Responsive phone check.
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'no sideways scrolling on a phone');
+  await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
   assert.deepEqual(problems, []);
 

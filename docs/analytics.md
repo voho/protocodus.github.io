@@ -78,7 +78,7 @@ in the property. Account settings are separate from this repository.
 | `navigation_click`, `outbound_click`, `social_click` | Internal/section navigation and external/social destinations; includes middle clicks |
 | `section_view`, `scroll_depth` | Once-per-page section/card visibility and 25/50/75/90/100% scroll milestones |
 | `engagement_time` | 10/30/60/180/600 seconds of visible-page time; background tabs excluded |
-| `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions. On Podcare, every button, player position, transcript word and changed setting. On Stemmer, every button and waveform click |
+| `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions. On Podcare, every button, player position, transcript word and changed setting. On Stemmer and Samplay, buttons, waveform clicks and changes to dropdowns, using fixed control IDs |
 | `video_*`, `audio_*` | Native video/audio, YouTube and SoundCloud start, pause, progress, completion, seek and errors |
 | `game_start`, `game_end` | Actual starts and decided outcomes in all seven games; mode, difficulty, score and active duration where available |
 | `podcare_demo` | First play of each demo per page, with `method` set to `before` or `after` |
@@ -90,6 +90,9 @@ in the property. Account settings are separate from this repository.
 | `stemmer_start`, `stemmer_import_error` | A song was opened, or could not be read or was too long |
 | `stemmer_split_start`, `stemmer_split` | An attempt and its outcome: `result` is `complete`, `cancelled` or `error`, with `duration_seconds` and `error_code` |
 | `stemmer_download`, `stemmer_export_error` | One event for each stem saved, or one failure, with `file_extension` (`mp3`, `wav`, `flac`) |
+| `samplay_model` | The model became ready or failed. Includes the same result, processing time and error categories as Stemmer |
+| `samplay_generate_start`, `samplay_generate` | One attempt and its outcome per batch. Includes mono or stereo, requested seconds at the start, processing seconds and result at the end |
+| `samplay_download`, `samplay_export_error` | One event per sample download or export failure, with the audio format and channel mode |
 | `web_vital` | CLS, LCP, INP, FCP, TTFB from locally vendored official `web-vitals`; value and rating |
 | `exception` | Up to five same-origin runtime/resource errors and unhandled promise-rejection categories per page; no raw messages/stacks |
 
@@ -252,6 +255,21 @@ The shared loader limits the `podcare_*` events to the values above and page con
 Episode length, recordings, file names, preset names, transcript text, searches
 and raw error messages stay out of these events. The page denies advertising
 storage, ad user data and ad personalization before either Google script runs.
+
+### Other audio tools
+
+Filter by `product_id` and use **Total users** to count people. For Stemmer,
+follow `stemmer_start`, `stemmer_split_start`, `stemmer_split` with
+`result = complete`, then `stemmer_download`. For Samplay, follow
+`samplay_generate_start`, `samplay_generate` with `result = complete`,
+then `samplay_download`. A batch can start four file downloads.
+Model readiness can happen automatically on page load. Prompts, seeds, file
+names, audio and raw errors stay out of these tool events.
+
+For samplibro, the site tracks product views and installer clicks
+(`file_download`), including AppImage, DEB and RPM. When a visitor opens
+the GitHub release page to choose a platform, that is an `outbound_click`.
+The site cannot see installations or use inside the desktop app.
 
 ## Search Console and indexing
 

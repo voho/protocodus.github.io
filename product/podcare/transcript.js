@@ -1,5 +1,6 @@
 // The transcript under the finished version: writes it, plays from a word, marks the word that is
 // spoken and searches. dsp/transcribe-worker.js does the listening.
+import { fileButton } from '../../assets/js/audio-downloads.js';
 import { formatTime } from './player.js';
 import { language as pageLanguage, t } from './i18n.js';
 import { LANGUAGES, downloadBytes, recognizer } from './dsp/languages.js';
@@ -403,6 +404,12 @@ export class Transcript {
     $('write').hidden = busy || current;
     $('write').textContent = t(this.completed ? 'Rewrite transcript' : 'Write the transcript');
     $('exports').hidden = phase !== 'done' || !this.words.length;
+    if (!$('exports').hidden) {
+      for (const format of ['txt', 'srt']) {
+        const bytes = new Blob([this.exportText(format)]).size;
+        fileButton($(format), format.toUpperCase(), { bytes }, { action: t('Download') });
+      }
+    }
     $('progress').hidden = !busy;
     $('search').hidden = phase === 'idle' || !this.words.length;
     $('text').hidden = !busy && !this.words.length;

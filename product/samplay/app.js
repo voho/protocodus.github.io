@@ -4,6 +4,8 @@ import { BARS, DEFAULT_BPM, KEYS, NOTES, PRESETS, SR, composePrompt, pickRandomP
 import { randomSeeds } from './engine/sampler.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
+import { SAMPLE_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
+import { addIcon, showModel, countToolControls, track } from '/assets/js/audio-tools.js';
 
 const SAMPLE_COUNT = 4;
 const STEPS = 8;
@@ -44,7 +46,6 @@ let jobs = 0;
 // ---------------------------------------------------------------------------
 // Analytics (privacy-safe: never sends prompt text or filenames)
 // ---------------------------------------------------------------------------
-const track = (name, params = {}) => window.protocodusAnalytics?.track(name, params);
 const errorCode = (message) => (/no-gpu/.test(message) ? 'no_webgpu'
   : /memory|allocat|device.*lost|lost.*device/i.test(message) ? 'graphics'
     : /fetch|network|HTTP|Incomplete/i.test(message) ? 'network' : 'other');
@@ -55,6 +56,8 @@ const errorCode = (message) => (/no-gpu/.test(message) ? 'no_webgpu'
 function initControls() {
   for (const preset of PRESETS) {
     const btn = el('button', { type: 'button', className: 'chip', textContent: preset.label });
+    btn.dataset.cta = 'preset';
+    addIcon(btn, preset.icon);
     btn.addEventListener('click', () => {
       $('prompt').value = preset.prompt;
       $('prompt').focus();
@@ -63,6 +66,7 @@ function initControls() {
     $('presets').append(btn);
   }
   const randomBtn = el('button', { id: 'random-prompt', type: 'button', className: 'chip', textContent: 'Random' });
+  addIcon(randomBtn, 'shuffle');
   randomBtn.addEventListener('click', () => {
     applyPromptPreset(pickRandomPrompt($('prompt').value));
     $('prompt').focus();
@@ -102,8 +106,6 @@ function initControls() {
     player.setLoop(!player.loop);
     $('loop').setAttribute('aria-pressed', String(player.loop));
   });
-  $('download-all-wav').addEventListener('click', () => saveAll('wav'));
-  $('download-all-flac').addEventListener('click', () => saveAll('flac'));
 
   document.addEventListener('keydown', (event) => {
     if (event.code !== 'Space' || event.target.closest('input, textarea, select, button')) return;
@@ -179,7 +181,7 @@ function updateForm() {
 
   $('prompt-summary').textContent = spec.error ? '' : spec.summary;
   $('control-error').textContent = spec.error || '';
-  $('generate').disabled = !ready || busy || !hasPrompt || Boolean(spec.error);
+  $('generate').disabled = !ready || busy || state.saving || !hasPrompt || Boolean(spec.error);
 
   for (const id of ['prompt', 'seconds', 'bars', 'bpm', 'key', 'note', 'mode-seconds', 'mode-bars', 'ch-stereo', 'ch-mono']) {
     $(id).disabled = busy;
@@ -188,15 +190,9 @@ function updateForm() {
     chip.disabled = busy;
   }
 
-  const waiting = state.model === 'downloading'
-    ? `the model, ${Math.floor(state.percent)}% loaded`
-    : state.model === 'preparing' ? 'the model, almost ready' : '';
-
-  $('gen-note').textContent = busy ? ''
-    : hasPrompt && waiting ? `Generate unlocks when ready. Waiting for ${waiting}.`
-      : hasPrompt && !ready && state.model !== 'failed' ? 'Load the model to generate samples.'
-        : ready && !hasPrompt ? 'Model ready. Describe a sound or pick a quick prompt.'
-          : '';
+  $('gen-note').textContent = busy || state.model === 'failed' ? ''
+    : !hasPrompt ? 'Describe a sound or choose a sample prompt.'
+    : !ready ? 'Waiting for the model to generate samples.' : '';
 }
 
 // ---------------------------------------------------------------------------
@@ -204,13 +200,8 @@ function updateForm() {
 // ---------------------------------------------------------------------------
 function setModel(name, title, note = '', percent = state.percent) {
   Object.assign(state, { model: name, percent });
-  $('model').dataset.state = name;
-  if ($('model-title').textContent !== title) $('model-title').textContent = title;
-  $('model-note').textContent = note;
-  $('model-bar').firstElementChild.style.width = `${percent}%`;
-  $('model-bar').setAttribute('aria-valuenow', String(Math.floor(percent)));
-  $('model-load').hidden = name !== 'waiting' && name !== 'failed';
-  $('model-load').textContent = name === 'failed' ? 'Try again' : 'Load the model';
+  showModel(name, title, note, percent);
+  $('generate-label').textContent = name === 'ready' ? 'Generate 4 samples' : 'Generate (waiting for model)';
   updateForm();
 }
 
@@ -235,7 +226,7 @@ function loadModel() {
   worker.onmessage = ({ data }) => receive[data.type]?.(data);
   worker.onerror = (event) => {
     event.preventDefault();
-    receive.error({ loading: true, message: event.message || 'the model could not start' });
+    receive.error({ loading: !state.job, message: event.message || 'the model could not start' });
   };
 }
 
@@ -245,12 +236,12 @@ const receive = {
     setModel(
       'downloading',
       'Loading the model',
-      `${mb(Math.min(loaded, total))} of ${mb(total)} MB, downloaded only once. You can write a prompt now.`,
+      `${mb(Math.min(loaded, total))} of ${mb(total)} MB · Saved for next time`,
       Math.min(100, (100 * loaded) / total),
     );
   },
   preparing() {
-    setModel('preparing', 'Preparing the model', 'Loading onto your graphics card.', 100);
+    setModel('preparing', 'Preparing the model', 'Loading onto your graphics card…', 100);
   },
   ready() {
     setModel('ready', 'Model ready', '', 100);
@@ -272,6 +263,7 @@ const receive = {
     state.samples[index] = {
       buffer,
       seed,
+      sizes: {},
       slug: state.job.slug,
       channelsMode: channels.length === 1 ? 'mono' : 'stereo',
       sr,
@@ -287,9 +279,8 @@ const receive = {
     const elapsed = (performance.now() - state.job.startedAt) / 1000;
     const method = state.job.channelsMode;
     endJob();
-    $('results-note').textContent = `Done in ${elapsed.toFixed(1)} s. Click a waveform to scrub, or save any variation as WAV or FLAC.`;
+    $('results-note').textContent = `Done in ${elapsed.toFixed(1)} s. Select a point on a waveform to play from there.`;
     track('samplay_generate', { result: 'complete', duration_seconds: elapsed, method });
-    updateForm();
     updateActions();
   },
   error({ loading, message }) {
@@ -317,6 +308,7 @@ function ensureRows() {
   rows = Array.from({ length: SAMPLE_COUNT }, (_, i) => {
     const color = ACCENTS[i];
     const playBtn = el('button', { type: 'button', className: 'strip-play' });
+    playBtn.dataset.cta = 'play';
     playBtn.setAttribute('aria-label', `Play sample ${i + 1}`);
     playBtn.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
     playBtn.addEventListener('click', () => player.toggle(i));
@@ -328,6 +320,7 @@ function ensureRows() {
     const canvas = el('canvas');
     const head = el('i', { className: 'sample-head' });
     const paper = el('div', { className: 'sample-paper', tabIndex: 0 }, canvas, head);
+    paper.dataset.cta = 'seek';
     paper.setAttribute('role', 'slider');
     paper.setAttribute('aria-label', `Position in sample ${i + 1}`);
     paper.setAttribute('aria-valuemin', '0');
@@ -350,19 +343,11 @@ function ensureRows() {
 
     const time = el('span', { className: 'sample-time num', textContent: '—' });
 
-    const wavBtn = el('button', { type: 'button', className: 'dl-btn', textContent: 'WAV' });
-    wavBtn.setAttribute('aria-label', `Download sample ${i + 1} as WAV`);
-    wavBtn.addEventListener('click', () => saveOne(i, $('wav-depth').value));
-
-    const flacBtn = el('button', { type: 'button', className: 'dl-btn', textContent: 'FLAC' });
-    flacBtn.setAttribute('aria-label', `Download sample ${i + 1} as FLAC`);
-    flacBtn.addEventListener('click', () => saveOne(i, 'flac_16'));
-
-    const dl = el('div', { className: 'sample-dl' }, wavBtn, flacBtn);
-    const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, dl);
+    const downloads = downloadGroup(SAMPLE_FORMATS, `sample ${i + 1}`, 'download', format => saveSamples(format, i));
+    const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, downloads);
     node.style.setProperty('--ink-row', color);
 
-    return { index: i, node, playBtn, sub, paper, head, time, wavBtn, flacBtn, wave: new Wave(canvas, color) };
+    return { index: i, node, playBtn, sub, paper, head, time, downloads, wave: new Wave(canvas, color) };
   });
   $('rows').replaceChildren(...rows.map((r) => r.node));
 }
@@ -375,8 +360,6 @@ function renderRow(index) {
   row.node.classList.toggle('is-empty', !sample && !pending);
   row.node.classList.toggle('is-pending', pending);
   row.playBtn.disabled = !sample;
-  row.wavBtn.disabled = !sample || state.saving;
-  row.flacBtn.disabled = !sample || state.saving;
   if (sample) {
     row.wave.setBuffer(sample.buffer);
     row.sub.textContent = `${sample.channelsMode} · #${sample.seed}`;
@@ -391,7 +374,7 @@ function renderRow(index) {
 
 function generate() {
   const spec = readSpec();
-  if (spec.error || !spec.text || state.model !== 'ready' || state.job) return;
+  if (spec.error || !spec.text || state.saving || state.model !== 'ready' || state.job) return;
   showError('');
   player.stop();
   state.samples = Array(SAMPLE_COUNT).fill(null);
@@ -416,7 +399,6 @@ function generate() {
   $('work').hidden = false;
   state.job.timer = setInterval(showWork, 400);
   showWork();
-  updateForm();
   updateActions();
 
   track('samplay_generate_start', { method: spec.channelsMode, duration_seconds: spec.seconds });
@@ -477,7 +459,6 @@ function cancel() {
   endJob();
   for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
   track('samplay_generate', { result: 'cancelled', duration_seconds: elapsed, method });
-  updateForm();
   updateActions();
 }
 
@@ -509,17 +490,20 @@ function updatePlayheads() {
   if (player.playing) updatePlayheads.frame = requestAnimationFrame(updatePlayheads);
 }
 
+const allDownloads = downloadGroup(SAMPLE_FORMATS, 'all samples', 'download_all', format => saveSamples(format));
+$('save-all').append(allDownloads);
+
 function updateActions() {
-  const anyReady = state.samples.some(Boolean);
-  $('loop').disabled = !anyReady;
-  $('wav-depth').disabled = !anyReady || state.saving;
-  $('download-all-wav').disabled = !anyReady || state.saving;
-  $('download-all-flac').disabled = !anyReady || state.saving;
+  updateForm();
+  const ready = state.samples.filter(Boolean);
+  $('loop').disabled = !ready.length;
   rows.forEach((row, i) => {
-    const ready = Boolean(state.samples[i]);
-    row.wavBtn.disabled = !ready || state.saving;
-    row.flacBtn.disabled = !ready || state.saving;
+    const sample = state.samples[i];
+    row.downloads.hidden = !sample;
+    if (sample) updateDownloads(row.downloads, [sample], state.saving);
   });
+  $('save-all').hidden = Boolean(state.job) || ready.length < 2;
+  if (!$('save-all').hidden) updateDownloads(allDownloads, ready, state.saving);
 }
 
 // ---------------------------------------------------------------------------
@@ -548,57 +532,35 @@ function encodeSample(sample, format) {
 
 function triggerDownload(bytes, filename, mime) {
   const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-  const link = el('a', { href: url, download: filename });
-  document.body.append(link);
-  link.click();
-  link.remove();
+  el('a', { href: url, download: filename }).click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-async function saveOne(index, format) {
-  const sample = state.samples[index];
-  if (!sample || state.saving) return;
-  const ext = format.startsWith('flac') ? 'flac' : 'wav';
-  const mime = ext === 'flac' ? 'audio/flac' : 'audio/wav';
-  state.saving = true;
-  updateActions();
-  try {
-    const bytes = await encodeSample(sample, format);
-    triggerDownload(bytes, `${sample.slug}-${index + 1}.${ext}`, mime);
-    track('samplay_download', { file_extension: ext, method: sample.channelsMode });
-  } catch (error) {
-    showError(`Could not save ${ext.toUpperCase()}: ${error.message}`);
-    track('samplay_export_error', { file_extension: ext, method: sample.channelsMode });
-  } finally {
-    state.saving = false;
-    updateActions();
-  }
-}
-
-async function saveAll(kind) {
-  const ready = state.samples.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
+async function saveSamples(format, onlyIndex) {
+  const ready = state.samples.map((sample, index) => ({ sample, index }))
+    .filter(({ sample, index }) => sample && (onlyIndex === undefined || onlyIndex === index));
   if (!ready.length || state.saving) return;
-  const format = kind === 'flac' ? 'flac_16' : $('wav-depth').value;
-  const ext = kind === 'flac' ? 'flac' : 'wav';
-  const mime = ext === 'flac' ? 'audio/flac' : 'audio/wav';
+  const ext = format.split('_')[0];
+  const method = ready[0].sample.channelsMode;
   state.saving = true;
   updateActions();
   try {
-    for (const index of ready) {
-      const sample = state.samples[index];
+    for (const { sample, index } of ready) {
       const bytes = await encodeSample(sample, format);
-      triggerDownload(bytes, `${sample.slug}-${index + 1}.${ext}`, mime);
-      track('samplay_download', { file_extension: ext, method: sample.channelsMode });
-      await new Promise((r) => setTimeout(r, 120));
+      sample.sizes[format] = { bytes: bytes.byteLength };
+      triggerDownload(bytes, `${sample.slug}-${index + 1}.${ext}`, `audio/${ext}`);
+      track('samplay_download', { file_extension: ext, method });
+      if (ready.length > 1) await new Promise(resolve => setTimeout(resolve, 120));
     }
   } catch (error) {
     showError(`Could not save ${ext.toUpperCase()}: ${error.message}`);
-    track('samplay_export_error', { file_extension: ext, method: sample.channelsMode });
+    track('samplay_export_error', { file_extension: ext, method });
   } finally {
     state.saving = false;
     updateActions();
   }
 }
 
+countToolControls('samplay');
 initControls();
 loadModel();

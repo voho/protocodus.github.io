@@ -589,6 +589,9 @@ try {
     check(filename === `Host-microphone-podcare${ending}`, `unexpected file name ${filename}`);
     const info = await decodeDownloadedBytesInPage(page, bytes, format);
     check(Math.abs(info.duration - report.outputDurationS) < 0.2, `${format} lasts ${info.duration} s`);
+    const button = page.locator(`[data-format="${format}"]`);
+    const meta = await button.locator('.format-size').innerText();
+    check(meta.includes('Lossless') === !format.startsWith('mp3') && !meta.includes('≈'), `${format} shows its measured size and lossless status`);
     sizes[format] = bytes.length;
   }
   const saved = JSON.parse((await waitForDownloadBytes(page, () => page.locator('#download-qc').click())).bytes);
@@ -822,7 +825,7 @@ try {
   current = 'Czech, Slovak and English';
   const czech = await openPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'cs-CZ' });
   await czech.goto(origin + '/product/podcare/', { waitUntil: 'load' });
-  check(await czech.locator('html').getAttribute('lang') === 'cs' && (await czech.locator('h1').first().innerText()).includes('Čistý podcast'),
+  check(await czech.locator('html').getAttribute('lang') === 'cs' && (await czech.locator('h1').first().innerText()).includes('Vyčistěte si podcast'),
     'a Czech browser gets the page in Czech');
   await checkOpeningActions(czech);
   await checkLayout(czech, 'czech-1-opening');
@@ -847,7 +850,7 @@ try {
     && (await czech.locator('#wizard-step-3 > .progress').textContent()).includes('Done')
     && await czech.locator('#ledger [data-stage="denoise"] .strip-name').innerText() === '6 Remove noise'
     && await czech.locator('[data-key="final"] .strip-name').innerText() === 'After'
-    && await czech.locator('.is-best').innerText().then(text => /^\s*MP3 320 kbps\s+Publishing\s+\d+\.\d\sMB$/.test(text)), 'the result can be read in another language');
+    && await czech.locator('.is-best').innerText().then(text => /^\s*MP3 320 kbps\s+≈[\d.]+\s[KM]B$/.test(text)), 'the result can be read in another language');
   check(await czech.locator('#transcript-language').inputValue() === 'en', 'choosing English also chooses it for the transcript');
   await checkPlays(czech, '[data-key="final"] .strip-play');
   await checkControlsCounted(czech);

@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { checkBatch, checkFileButtons, toolEvents } from '../helpers/audio-tools.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const outputDir = resolve(root, 'test-results/stemmer');
@@ -68,11 +69,9 @@ const browser = await chromium.launch({
 });
 async function open(gpu) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
-  await context.route((url) => url.origin !== origin, (route) => route.abort());
+  await context.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true }; });
+  await context.route((url) => url.origin !== origin, (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
   await context.route('**/product/stemmer/engine/worker.js', (route) => route.fulfill({ body: worker, contentType: 'text/javascript' }));
-  // The real script stays off on a local address, so this records what the page would count.
-  await context.route('**/assets/js/analytics.js', (route) => route.fulfill({ contentType: 'text/javascript',
-    body: 'window.counted = []; window.protocodusAnalytics = { track: (name, params) => window.counted.push([name, params]) };' }));
   await context.addInitScript((value) => Object.defineProperty(navigator, 'gpu', { value }), gpu);
   const page = await context.newPage();
   const problems = [];
@@ -103,6 +102,7 @@ try {
   await page.setInputFiles('#file', { name: 'My song.wav', mimeType: 'audio/wav', buffer: song() });
   await page.waitForFunction(() => /Waiting for the model/.test(document.getElementById('split-note').textContent));
   assert.equal(await page.textContent('#model-title'), 'Loading the model');
+  assert.ok((await page.locator('#model-bar').boundingBox()).height >= 14);
   assert.match(await page.textContent('#model-note'), /\d+ of \d+ MB/);
   assert.ok(await split.isDisabled(), 'Split waits for the model');
   await page.waitForFunction(() => !document.getElementById('split').disabled);
@@ -128,13 +128,22 @@ try {
   assert.deepEqual(await quiet(), [false, true, false, false]);
   await page.screenshot({ path: resolve(outputDir, 'desktop.png'), fullPage: true });
 
-  const magic = { wav_24: ['wav', 'RIFF'], flac_16: ['flac', 'fLaC'], mp3_320: ['mp3', '\xff\xfb'] };
+  assert.equal(await page.locator('#format').count(), 0);
+  assert.equal(await page.locator('#save-all .file-download').count(), 6);
+  assert.equal(await page.locator('.row .file-download').count(), 24);
+  const magic = { wav_16: ['wav', 'RIFF'], wav_24: ['wav', 'RIFF'], wav_32: ['wav', 'RIFF'], flac_16: ['flac', 'fLaC'], mp3_320: ['mp3', '\xff\xfb'], mp3_160: ['mp3', '\xff\xfb'] };
   for (const [format, [extension, start]] of Object.entries(magic)) {
-    await page.selectOption('#format', format);
-    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.row >> text=Download').first().click()]);
+    const save = page.locator(`.row [data-format="${format}"]`).first();
+    assert.equal(await save.locator('strong').innerText(), extension.toUpperCase());
+    assert.equal((await save.innerText()).includes('Lossless'), extension !== 'mp3');
+    if (format === 'wav_24') assert.match(await page.innerText('#save-all [data-format="wav_24"]'), /10.6\sMB/);
+    const [download] = await Promise.all([page.waitForEvent('download'), save.click()]);
     assert.ok(download.suggestedFilename().startsWith('My song') && download.suggestedFilename().endsWith(`.${extension}`));
     const bytes = await readFile(await download.path());
+    const measured = bytes.length >= 1e6 ? (bytes.length / 1e6).toFixed(1) : String(Math.round(bytes.length / 1000));
+    assert.ok((await save.locator('.format-size').innerText()).startsWith(measured), 'export shows the measured size');
     assert.equal(bytes.toString('latin1', 0, start.length), start, `${format} has its header`);
+    if (extension === 'wav') assert.equal(bytes.readUInt16LE(34), Number(format.split('_')[1]));
     if (format === 'wav_24') {
       // Header aside, ten seconds of two 24-bit channels, with the left one at a quarter of the song.
       assert.ok(Math.abs(bytes.length - 10 * 44100 * 6) < 100);
@@ -142,26 +151,26 @@ try {
       for (let at = bytes.length - 6 * 44100 * 6; at < bytes.length - 6 * 44100 * 5; at += 6) peak = Math.max(peak, Math.abs(bytes.readIntLE(at, 3)));
       assert.ok(Math.abs(peak / 2 ** 23 - 20000 / 32768 / 4) < 0.002, 'the stem has its level');
     }
-    await page.waitForFunction(() => !document.getElementById('download-all').disabled);
+    await page.waitForSelector('#save-all .file-download:enabled');
   }
 
-  const counted = await page.evaluate(() => window.counted);
+  const counted = await toolEvents(page, 'stemmer');
   const names = counted.map(([name]) => name).filter((name) => name !== 'ui_action');
   assert.deepEqual(names, ['stemmer_start', 'stemmer_start', 'stemmer_model', 'stemmer_split_start', 'stemmer_split', 'stemmer_split_start',
-    'stemmer_split', 'stemmer_download', 'stemmer_download', 'stemmer_download'], 'the visit is counted step by step');
+    'stemmer_split', ...Object.keys(magic).map(() => 'stemmer_download')], 'the visit is counted step by step');
   const clicks = counted.filter(([name]) => name === 'ui_action').map(([, { cta_id: id }]) => id);
-  for (const id of ['stemmer_sample_acoustic', 'stemmer_split', 'stemmer_cancel', 'stemmer_seek', 'stemmer_solo_vocals', 'stemmer_mute_drums', 'stemmer_download_vocals']) assert.ok(clicks.includes(id), `${id} is counted`);
+  for (const id of ['stemmer_sample_acoustic', 'stemmer_split', 'stemmer_cancel', 'stemmer_seek', 'stemmer_solo_vocals', 'stemmer_mute_drums', 'stemmer_download_vocals_wav_24']) assert.ok(clicks.includes(id), `${id} is counted`);
   assert.doesNotMatch(JSON.stringify(counted), /My song/, 'the song name is not counted');
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'no sideways scrolling on a phone');
+  await checkBatch(page, 'stemmer', 16);
+  await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
   assert.deepEqual(problems, []);
 
   const without = await open(undefined);
   await without.page.waitForSelector('#error:not([hidden])');
   assert.match(await without.page.textContent('#error'), /WebGPU/, 'a browser without WebGPU is told so');
-  assert.deepEqual(await without.page.evaluate(() => window.counted), [['stemmer_model', { result: 'error', error_code: 'no_webgpu' }]]);
+  assert.deepEqual(await toolEvents(without.page, 'stemmer'), [['stemmer_model', { page_type: 'product', page_path: '/product/stemmer/', product_id: 'stemmer', result: 'error', error_code: 'no_webgpu' }]]);
   console.log('Stemmer browser checks passed.');
 } finally {
   await browser.close();

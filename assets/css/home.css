@@ -10,14 +10,16 @@
 /* The button sits at the bottom, level across the row. The card's title link covers the rest. */
 .app-card.product-card { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; overflow: hidden; }
 .app-shot img { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; object-fit: cover; object-position: top; border-bottom: 1px solid var(--line); }
-.app-body { flex: 1; padding: 1rem 1rem 0; }
+.app-body { display: flex; flex-direction: column; flex: 1; padding: 1rem 1rem 0; }
 .app-body h2 { font-size: 1.25rem; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; }
 .app-body h2 a::after { content: ""; position: absolute; inset: 0; }
 .app-body p { margin-top: .5rem; color: var(--fg-muted); font-size: .875rem; line-height: 1.5; }
 .app-body .app-line { margin-top: .25rem; color: var(--fg); font-size: 1rem; line-height: 1.35; }
-.app-body .app-facts { color: var(--fg-faint); font-size: .8125rem; }
-.app-card .btn { position: relative; z-index: 1; min-height: 44px; margin: 1rem; background: var(--signal); }
-.app-card .btn:hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--signal) 15%, transparent); }
+.app-body .app-facts { margin-top: auto; padding-top: .6rem; color: var(--fg-faint); font-size: .8125rem; }
+.app-card .btn { position: relative; z-index: 1; min-height: 48px; margin: 1rem; padding-inline: 0.5rem; gap: 0.45rem; background: var(--signal); }
+.app-card .btn:hover, .app-card .btn:focus-visible { background: white; box-shadow: 0 0 0 4px color-mix(in srgb, var(--signal) 35%, transparent); }
+.app-card .tool-icon { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.app-card .btn span { flex: 0 1 auto; }
 
 .rack-index { background: var(--bg-well); }
 .rack-intro { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 1rem clamp(2rem, 6vw, 5rem); margin-bottom: clamp(2rem, 4vw, 3rem); }

@@ -23,6 +23,7 @@ import { Strips } from './strips.js';
 import { Transcript } from './transcript.js';
 import { mp3Info, readMp3 } from './dsp/mp3-input.js';
 import { localNumber, preferredLanguage, setLanguage, startLanguage, t } from './i18n.js';
+import { audioButton, audioSize, fileButton } from '../../assets/js/audio-downloads.js';
 
 startLanguage();
 
@@ -435,7 +436,7 @@ function renderTracks() {
   $('clear-tracks').hidden = state.opening;
   $('step1-heading').textContent = t(sample ? 'Sample recording' : tracks.length ? 'Your recordings' : 'Add your recordings');
   $('track-count').textContent = state.opening ? t('Opening the sample recording…') : t(`${tracks.length} ${tracks.length === 1 ? 'file' : 'files'} · ${formatTime(Math.max(...tracks.map(({ audio, sr }) => audio.length / sr), 0))}`);
-  $('browse-tracks').textContent = t(sample ? 'Use my own audio' : tracks.length ? 'Add more files' : 'Choose files');
+  $('browse-label').textContent = t(sample ? 'Use my own audio' : tracks.length ? 'Add more files' : 'Choose files');
   $('browse-tracks').classList.toggle('btn-quiet', Boolean(tracks.length));
   $('drop-hint').textContent = t(sample ? 'Adding your own files will replace these sample tracks.' : tracks.length ? 'Add another microphone from this conversation.' : 'One mixed episode or a file for each microphone.');
   $('track-list').replaceChildren(...tracks.map(() => el('li')));
@@ -523,6 +524,7 @@ function renderPresets() {
   $('preset-rename').hidden = !isOwn;
   $('preset-delete').hidden = !isOwn;
   $('preset-export').hidden = !own.length;
+  if (own.length) fileButton($('preset-export'), 'JSON', { bytes: new Blob([exportPresetsJson(own)]).size }, { action: t('Export mine') });
 }
 
 function usePreset(preset) {
@@ -1278,6 +1280,7 @@ function showResult(msg, job) {
 }
 
 function renderQc() {
+  fileButton($('download-qc'), 'JSON', { bytes: new Blob([reportText()]).size }, { action: t('Report') });
   const { result } = state;
   const { outputDurationS, timeline: { cuts }, format } = result; // the format is the last one saved, if any
   const download = result.downloads[format];
@@ -1305,22 +1308,14 @@ function renderQc() {
   $('qc-warnings').replaceChildren(...Array.from(warnings, (w) => el('li', {}, t(w))));
 }
 
-/** FLAC has no size: it depends on the audio. */
-function fileSize(format) {
-  const { outputDurationS, outputSr } = state.result;
-  const bits = Number(format.match(/\d+$/)[0]);
-  if (format.startsWith('flac')) return '';
-  const mb = outputDurationS * bits * (format.startsWith('mp3') ? 1000 : outputSr) / 8e6;
-  return `${mb < 0.1 ? '<\u00a0' : ''}${localNumber(Math.max(mb, 0.1).toFixed(1))}\u00a0MB`;
-}
-
-/** Podcast hosts take MP3, but only WAV and FLAC keep the exact length in every video editor. */
 function renderDownloads() {
-  const { nocut } = JSON.parse(state.result.settings);
+  const { outputAudio, outputSr, downloads, settings } = state.result;
+  const { nocut } = JSON.parse(settings);
   for (const button of $('downloads').querySelectorAll('.format')) {
     const { format } = button.dataset;
     button.classList.toggle('is-best', format === (nocut ? 'wav16' : 'mp3_320'));
-    button.querySelector('.format-size').textContent = fileSize(format);
+    const size = downloads[format] ? { bytes: downloads[format].sizeBytes } : audioSize(format, outputAudio, outputSr);
+    audioButton(button, format, size, t('Download'), t);
   }
   $('export-status').textContent = nocut ? t('For exact video sync in every editor, choose WAV or FLAC.') : '';
 }
@@ -1360,6 +1355,7 @@ async function downloadResult(button) {
     result.format = format.value;
     result.downloads[format.value] = { sampleRate: effectiveSr, sizeBytes: bytes.byteLength, qc };
     renderQc();
+    renderDownloads();
     const filename = `${result.name}${format.tag}.${format.ext}`;
     triggerDownload(bytes, filename, mimeType);
     count('podcare_download', { action: result.action, file_extension: format.ext });
@@ -1376,13 +1372,13 @@ async function downloadResult(button) {
   }
 }
 
-function downloadReport() {
+function reportText() {
   const { outputSr, inputDurationS, outputDurationS, totalTimeMs, qc, stageLogs, downloads } = state.result;
-  triggerDownload(
-    JSON.stringify({ app: 'Podcare', generatedAt: new Date().toISOString(), outputSr, inputDurationS, outputDurationS, totalTimeMs, qc, stageLogs, downloads }, null, 2),
-    `${state.result.name}-report.json`,
-    'application/json',
-  );
+  return JSON.stringify({ app: 'Podcare', generatedAt: new Date().toISOString(), outputSr, inputDurationS, outputDurationS, totalTimeMs, qc, stageLogs, downloads }, null, 2);
+}
+
+function downloadReport() {
+  triggerDownload(reportText(), `${state.result.name}-report.json`, 'application/json');
 }
 
 // ---------------------------------------------------------------------------
@@ -1709,9 +1705,13 @@ function mountDemo() {
     });
     return loading;
   };
-  const download = () => [button('Download', () => {
-    el('a', { href: './sample/after.mp3', download: 'podcare-sample.mp3', 'data-analytics-ignore': true }).click();
-  }, { dataset: { analyticsCta: 'download-sample' } })];
+  const download = () => {
+    const save = button('Download', () => {
+      el('a', { href: './sample/after.mp3', download: 'podcare-sample.mp3', 'data-analytics-ignore': true }).click();
+    }, { className: '', dataset: { analyticsCta: 'download-sample' } });
+    fileButton(save, 'MP3', { bytes: 948960 }, { action: t('Download') });
+    return [save];
+  };
   for (const [name, label, note, inks, actions] of [
     ['before', 'Before', 'Two microphones', BEFORE, loudnessMatch],
     ['after', 'After', 'Cleaned up', AFTER, download],

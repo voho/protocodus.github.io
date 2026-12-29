@@ -1,76 +1,41 @@
-/* Stemmer. The base (type, buttons, header, dropzone, progress) is Podcare's style.css, loaded first. */
-.site-footer p + p { margin-top: 0.5rem; }
-.site-footer p { max-width: 60rem; }
-
-/* The model, always in view above the song. */
-.model { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.4rem 1rem; margin-top: var(--section); }
-.model p { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
-.model #model-note { color: var(--ink-2); }
-.model .progress-track { grid-column: 1 / -1; }
-.model[data-state='ready'] .progress-track i { background: var(--green); }
-.model[data-state='ready'] #model-title { color: var(--green); }
-.model[data-state='failed'] .progress-track { display: none; }
-/* Preparing has no measure, so the bar moves instead of filling. */
-.model[data-state='preparing'] .progress-track i { background: linear-gradient(100deg, var(--blue) 35%, var(--mint) 50%, var(--blue) 65%) 0 0 / 200% 100%; animation: flow 1.2s linear infinite; }
-@keyframes flow { to { background-position-x: -200%; } }
-.progress-track i { width: 0; transition: width 0.3s linear; }
-
-.dropzone { margin-top: 1rem; }
-.dropzone p:first-child { min-width: 0; flex: 1 1 18rem; }
-.dropzone-title { overflow-wrap: anywhere; }
-.samples { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; flex-basis: 100%; }
-.samples-label { font-size: 0.875rem; color: var(--ink-2); margin-right: 0.1rem; }
-.sample-chip {
-  min-height: 2rem;
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--rule-strong);
-  border-radius: 999px;
-  background: var(--sheet);
-  color: var(--ink);
-  font-size: 0.875rem;
-  font-weight: 540;
-  white-space: nowrap;
+/* The song and mixer. Shared controls and waveforms are in audio-tools.css. */
+.song-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  background: white;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  border: 1.5px dashed var(--rule-strong);
+  border-radius: 10px;
 }
-.sample-chip:hover:not(:disabled):not([aria-pressed='true']) {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #fff;
-}
-.sample-chip[aria-pressed='true'] {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: #fff;
-}
-.sample-chip:disabled { opacity: 0.45; }
-#split-note { flex-basis: 100%; }
-#split-note:empty { display: none; }
-.work { margin-top: 1.25rem; }
-.work p { align-items: center; }
-#cancel { margin-left: 1rem; }
-
-.mixer { margin-top: 1.5rem; }
-.transport { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.9rem; }
-.transport .strip-play { --play: 3rem; }
-.transport .strip-play:disabled { opacity: 0.45; background: var(--rule-soft); color: inherit; }
-.save-all { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-left: auto; }
-.rows { margin-top: 0.75rem; }
-.row { --ink-row: var(--ink); display: grid; grid-template-columns: 5rem auto minmax(0, 1fr) 7rem; align-items: center; gap: 0 0.9rem; padding-block: 0.35rem; }
+.song-input.is-over { border-color: var(--blue); background: #edf1ff; box-shadow: 0 0 0 2px var(--blue); }
+.song-file { display: flex; align-items: center; gap: 1rem; flex: 1 1 24rem; min-width: 0; }
+.song-file svg { width: 2.8rem; height: 2.8rem; background: #e6ecff; padding: 0.65rem; border-radius: 50%; color: var(--blue); }
+.song-file p { overflow-wrap: anywhere; }
+.song-file .dropzone-hint { font-size: 0.9375rem; }
+.row { grid-template-columns: 4.5rem auto minmax(0, 1fr); }
 .row-name { font-weight: 640; color: var(--ink-row); }
 .row-switches { display: flex; gap: 0.35rem; }
-.row-switches button { min-width: 2.75rem; min-height: 2.5rem; padding-inline: 0.5rem; border: 1px solid var(--rule-strong); border-radius: var(--radius); font-size: 0.875rem; font-weight: 600; }
-.row-switches button:hover:not(:disabled) { border-color: var(--ink); }
-.row-switches [aria-pressed='true'] { background: var(--ink-row); border-color: var(--ink-row); color: #fff; }
-.row-switches button:disabled { opacity: 0.45; }
-.row-paper { position: relative; height: 4.5rem; border-radius: 10px; background: var(--sheet); overflow: hidden; cursor: pointer; touch-action: pan-y; }
-.row-paper canvas { display: block; width: 100%; height: 100%; }
 .row.is-quiet .row-paper canvas { opacity: 0.25; }
-.row-head { position: absolute; inset-block: 0; left: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
 .mixer.is-working .row-paper { cursor: progress; }
 .mixer.is-working .row-head { width: 0; }
-.row.is-song { grid-template-columns: 5rem minmax(0, 1fr); }
+.row.is-song { grid-template-columns: 4.5rem minmax(0, 1fr); }
 
-@media (max-width: 56rem) {
-  .row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.35rem 0.75rem; padding-block: 0.5rem; }
-  .row-paper { grid-area: 2 / 1 / auto / -1; height: 3.5rem; }
-  .save-all { margin-left: 0; }
+@media (max-width: 52rem) {
+  .row { grid-template-columns: minmax(0, 1fr) auto; }
+  .row:not(.is-song) .row-paper { grid-area: 2 / 1 / auto / -1; }
+}
+@media (max-width: 43rem) {
+  .song-input .btn { width: 100%; }
+}
+@media (max-width: 31rem) {
+  .song-file { gap: 0.7rem; }
+  .song-file svg { width: 2.25rem; height: 2.25rem; padding: 0.5rem; }
+  .tool-studio .row-switches button { padding-inline: 0.45rem; }
+}
+@media (max-width: 23rem) {
+  .tool-studio .rows > li { column-gap: 0.4rem; }
+  .song-file svg { display: none; }
 }

@@ -142,6 +142,34 @@ try {
     assert.equal(status.events.page_view, 1, `${file}: exactly one page view`);
     assert.equal(status.measurementId, 'G-0TEFG3XSN5', file);
     assert.equal(status.tagManagerId, 'GTM-TZZVDH4B', file);
+    const tools = ['podcare', 'stemmer', 'samplay', 'samplibro'];
+    const tool = status.page.product_id;
+    if (tools.includes(tool)) {
+      assert.equal(status.events.view_item, 1, tool);
+      await page.evaluate(() => document.addEventListener('click', event => {
+        if (event.target.closest('a')) event.preventDefault();
+      }));
+      const links = page.locator('.tool-links a');
+      assert.equal(await links.count(), 3);
+      for (const target of tools.filter(id => id !== tool)) {
+        const cta = 'try_' + target;
+        await page.locator('[data-analytics-cta="' + cta + '"]').click();
+        const matches = (await events()).filter(row => row.analytics.cta_id === cta);
+        assert.equal(matches.length, 1, cta);
+        assert.equal(matches[0].event, 'protocodus.select_item');
+        assert.equal(matches[0].analytics.product_id, target);
+      }
+      if (tool === 'samplibro') {
+        for (const extension of ['appimage', 'deb', 'rpm']) {
+          const cta = 'download_linux_' + extension;
+          await page.locator('[data-analytics-cta="' + cta + '"]').click();
+          const matches = (await events()).filter(row => row.analytics.cta_id === cta);
+          assert.equal(matches.length, 1, cta);
+          assert.equal(matches[0].event, 'protocodus.file_download');
+          assert.equal(matches[0].analytics.file_extension, extension);
+        }
+      }
+    }
     const demos = await page.locator('video, audio, iframe.soundcloud-player, iframe.youtube-player').count();
     if (demos) {
       await page.waitForFunction(() => window.protocodusAnalytics.status().scripts.media === 'loaded');
