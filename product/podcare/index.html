@@ -14,14 +14,14 @@
   <meta property="og:url" content="https://protocodus.cz/product/podcare/">
   <meta property="og:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta property="og:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=6ee95bbc50b8">
+  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=034525023c3a">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta name="twitter:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=6ee95bbc50b8">
+  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=034525023c3a">
   <meta name="twitter:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <link rel="preload" href="./fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
@@ -33,7 +33,7 @@
       "@type": "WebApplication",
       "name": "Podcare",
       "url": "https://protocodus.cz/product/podcare/",
-      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=6ee95bbc50b8",
+      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=034525023c3a",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web browser",
       "description": "Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.",
@@ -102,11 +102,6 @@
         <h1 id="intro-heading" tabindex="-1">Clean up a podcast.</h1>
         <p class="intro-sub">Reduce noise and echo, balance voices and set loudness. Get transcripts and subtitles in 1,600+ languages.</p>
       </div>
-      <dl class="promise">
-        <div><dt>Free</dt><dd>All of it. No account, no trial, no watermark.</dd></div>
-        <div><dt>In your browser</dt><dd>Nothing to install. Runs locally.</dd></div>
-        <div><dt>Private</dt><dd>Your audio never leaves your computer.</dd></div>
-      </dl>
     </section>
 
     <noscript><p class="wrap noscript-note">Podcare needs JavaScript, because all the work happens on this page.</p></noscript>
@@ -341,11 +336,11 @@
       <details id="about" class="fold">
         <summary>About <span class="fold-note">The sample and the audio models</span></summary>
         <p>We added noise and other recording problems to AI-generated voices for the sample. <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet3</a> reduces noise. Studio can also use <a href="https://huggingface.co/Ceva-IP/DPDFNet">DPDFNet8</a> for noise and <a href="https://github.com/FireRedTeam/FireRedVAD">FireRedVAD</a> to check pauses for speech.</p>
-        <p>Transcripts stay in the spoken language. Auto uses <a href="https://github.com/openai/whisper">Whisper</a> for 99 languages. If your language is missing or the words look wrong, try Auto 1,600+ with <a href="https://github.com/facebookresearch/omnilingual-asr">Omnilingual ASR</a>. It detects the language itself and may omit punctuation. English Fast uses <a href="https://huggingface.co/nvidia/parakeet-tdt_ctc-110m">Parakeet</a>. All three run on your device.</p>
+        <p>Transcripts stay in the spoken language. Auto uses <a href="https://github.com/openai/whisper">Whisper</a> for 99 languages. If your language is missing or the words look wrong, try Auto 1,600+ with <a href="https://github.com/facebookresearch/omnilingual-asr">Omnilingual ASR</a>. It detects the language itself and may omit punctuation. English Fast uses <a href="https://huggingface.co/nvidia/parakeet-tdt_ctc-110m">Parakeet</a>.</p>
       </details>
       <details id="privacy" class="fold">
-        <summary>Privacy <span class="fold-note">Google Analytics counts visits and clicks</span></summary>
-        <p>Google Analytics counts visits, button clicks, changed settings, cleanups, transcripts and downloads. Your audio, file names, transcript text and searches stay on this device.</p>
+        <summary>Privacy <span class="fold-note">Your audio, file names, transcript text and searches stay in your browser.</span></summary>
+        <p>Google Analytics counts visits, button clicks, changed settings, cleanups, transcripts and downloads.</p>
       </details>
       <nav class="tool-links" aria-labelledby="try-also">
         <strong id="try-also">Try also</strong>
@@ -354,13 +349,12 @@
         <a href="/product/samplibro/" data-analytics-cta="try_samplibro" data-analytics-action="select_product"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#library"/></svg><span><b>samplibro</b> <small>Find samples on your desktop</small></span><span aria-hidden="true">→</span></a>
       </nav>
     </div>
-  </footer>
-
-  <div class="private">
-    <div class="wrap">
-      <p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg> <strong><span>On your computer. </span>Nothing is uploaded.</strong> <span>Free, with no account.</span></p>
-      <a href="https://buymeacoffee.com/protocodus" id="coffee" class="coffee-btn" target="_blank" rel="noopener" title="Buy me a coffee (opens in a new tab)" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><img width="20" height="20" src="/assets/images/buymeacoffee.svg" alt=""> <span aria-hidden="true" class="coffee-label">Buy me a coffee</span><span aria-hidden="true" class="coffee-short">Coffee</span><span class="sr-only">Buy me a coffee (opens in a new tab)</span></a>
+    <div class="support">
+      <div class="wrap">
+        <p>Free, with no account.</p>
+        <a href="https://buymeacoffee.com/protocodus" id="coffee" class="coffee-btn" target="_blank" rel="noopener" title="Buy me a coffee (opens in a new tab)" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><img width="20" height="20" src="/assets/images/buymeacoffee.svg" alt=""> <span aria-hidden="true" class="coffee-label">Buy me a coffee</span><span aria-hidden="true" class="coffee-short">Coffee</span><span class="sr-only">Buy me a coffee (opens in a new tab)</span></a>
+      </div>
     </div>
-  </div>
+  </footer>
 </body>
 </html>

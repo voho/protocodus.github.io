@@ -192,15 +192,15 @@ async function checkControlsCounted(page) {
 /** The folds below the downloads are details, so only everything down to the downloads has to fit. */
 async function checkFits(page, last = 'main') {
   const past = await page.evaluate(last => document.querySelector(last).getBoundingClientRect().bottom + scrollY
-    - document.querySelector('.private').getBoundingClientRect().top, last);
+    - innerHeight, last);
   check(past < (last === 'main' ? 60 : 0), `${Math.round(past)}px do not fit on the screen`);
 }
 
-/** The way back and the blue button on this step can be seen without looking for them, wherever the page is scrolled. */
-async function checkWayOn(page, selectors) {
+/** Step controls stay reachable while scrolling. Footer links are reachable at the end. */
+async function checkWayOn(page, selectors, footerLinks = []) {
   for (const end of ['top', 'bottom']) {
     await page.evaluate(end => window.scrollTo(0, end === 'top' ? 0 : document.body.scrollHeight), end);
-    for (const selector of selectors) {
+    for (const selector of end === 'bottom' ? [...selectors, ...footerLinks] : selectors) {
       const seen = await page.locator(selector).evaluate(el => {
         const { left, top, width, height } = el.getBoundingClientRect();
         return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
@@ -217,7 +217,7 @@ async function downloadReport(page) {
 }
 
 async function checkDownloadActions(page) {
-  await checkWayOn(page, ['#wizard-back', '#coffee']);
+  await checkWayOn(page, ['#wizard-back'], ['footer #coffee']);
   const [after, downloads, best] = await page.evaluate(() => ['[data-key="final"]', '#downloads', '#downloads .is-best']
     .map(selector => document.querySelector(selector).getBoundingClientRect().toJSON()));
   check(best.height >= 40 && downloads.top >= after.bottom && downloads.top < after.bottom + 40, 'the downloads are right below After');
@@ -311,9 +311,11 @@ try {
 
   current = 'opening';
   const intro = await page.locator('#intro').innerText();
-  for (const claim of [/free/i, /in your browser/i, /never leaves your computer/i]) check(claim.test(intro), `the opening must say ${claim}`);
-  check(await page.locator('.private').getByText('Nothing is uploaded').isVisible(), 'the bar at the bottom says that nothing is uploaded');
-  check(await page.locator('.private a').getAttribute('target') === '_blank', 'the coffee link must not replace the page, which would lose the audio');
+  check(!/in your browser|never leaves|private|runs locally/i.test(intro), 'keep the privacy explanation in the footer');
+  const privacy = page.locator('footer #privacy summary');
+  check(await privacy.isVisible() && (await privacy.innerText()).includes('stay in your browser'), 'the privacy note is visible with the details closed');
+  check(await page.locator('footer .support').getByText('Free, with no account.').isVisible(), 'the footer states that Podcare is free');
+  check(await page.locator('footer #coffee').getAttribute('target') === '_blank', 'the coffee link must not replace the page, which would lose the audio');
   await page.waitForFunction(inked, '#demo-before canvas, #demo-after canvas');
   await checkOpeningActions(page);
   await checkLayout(page, 'desktop-1-opening');
