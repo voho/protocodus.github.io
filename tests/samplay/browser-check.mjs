@@ -39,15 +39,15 @@ const replace = (source, pattern, value) => {
 
 // Stub only the ONNX Runtime sessions and asset downloads inside worker.js.
 let worker = await readFile(resolve(root, 'product/samplay/engine/worker.js'), 'utf8');
-worker = replace(worker, /import \* as ort.*\n/, `const ort = {
-  Tensor: class Tensor {
-    constructor(type, data, dims) { this.type = type; this.data = data; this.dims = dims; }
-    dispose() {}
-  },
-};\n`);
-worker = replace(worker, /import \{ DOWNLOAD, FILES, PART \} from '\.\/files\.js';\n/, 'const DOWNLOAD = 360000000;\n');
+worker = replace(worker, /import \{ DOWNLOAD, FILES, PART \} from '\.\/files\.js';\n/, 'const DOWNLOAD = 306000000;\n');
 worker = replace(worker, /async function start\(\) \{[\s\S]*?\n\}\n/, `async function start() {
   if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter())) throw new Error('no-gpu');
+  const ort = {
+    Tensor: class Tensor {
+      constructor(type, data, dims) { this.type = type; this.data = data; this.dims = dims; }
+      dispose() {}
+    },
+  };
   for (let step = 0; step <= 8; step++) {
     postMessage({ type: 'download', loaded: (step * DOWNLOAD) / 8, total: DOWNLOAD });
     await new Promise((resolve) => { setTimeout(resolve, 180); });
@@ -65,7 +65,7 @@ worker = replace(worker, /async function start\(\) \{[\s\S]*?\n\}\n/, `async fun
   };
   const dit = {
     async run({ x }) {
-      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      await new Promise((resolve) => { setTimeout(resolve, 25); });
       return { v: new ort.Tensor('float32', new Float32Array(x.data.length), x.dims) };
     },
   };
@@ -84,7 +84,7 @@ worker = replace(worker, /async function start\(\) \{[\s\S]*?\n\}\n/, `async fun
       return { audio: new ort.Tensor('float32', out, [1, 2, frames]) };
     },
   };
-  return { cond, dit, dec, tokenize };
+  return { ort, cond, dit, dec, tokenize, batched: true };
 }\n`);
 
 const browser = await chromium.launch({
@@ -109,6 +109,13 @@ async function open(hasGpu) {
 try {
   const { page, problems } = await open(true);
 
+  // Opens with a random sample prompt already filled in; Random picks a different one.
+  const initialPrompt = await page.inputValue('#prompt');
+  assert.ok(initialPrompt.trim().length > 5, 'initial prompt is pre-filled with a random sample');
+  await page.click('#random-prompt');
+  const nextPrompt = await page.inputValue('#prompt');
+  assert.ok(nextPrompt.trim().length > 5 && nextPrompt !== initialPrompt, 'Random button switches prompt');
+
   // Quick prompt chip populates textarea while model loads.
   await page.click('.chip >> text=Guitar solo');
   assert.match(await page.inputValue('#prompt'), /guitar solo/i);
@@ -128,7 +135,7 @@ try {
 
   // Start generation, verify progress, cancel, then re-run.
   await page.click('#generate');
-  await page.waitForFunction(() => /Sample 1 of 4/.test(document.getElementById('work-stage').textContent));
+  await page.waitForFunction(() => /Generating 4 samples|Sample 1 of 4/.test(document.getElementById('work-stage').textContent));
   await page.click('#cancel');
   assert.ok(await page.locator('#generate').isEnabled(), 'cancelled generation can run again');
 

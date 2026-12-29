@@ -13,7 +13,7 @@ const outputDir = resolve(root, 'test-results/stemmer');
 await mkdir(outputDir, { recursive: true });
 const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
-  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp',
+  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp', '.mp3': 'audio/mpeg',
 };
 const server = createServer(async (req, res) => {
   try {
@@ -84,6 +84,21 @@ async function open(gpu) {
 try {
   const { page, problems } = await open({});
   const split = page.locator('#split');
+  // All three public domain sample buttons are visible and load real MP3 audio.
+  const sampleButtons = page.locator('#samples .sample-chip');
+  assert.equal(await sampleButtons.count(), 3, 'three sample song buttons are shown');
+  for (const key of ['acoustic', 'edm', 'pop']) {
+    const res = await page.request.get(`${origin}/product/stemmer/sample/${key}.mp3`);
+    assert.equal(res.status(), 200, `${key}.mp3 is served`);
+    const buf = await res.body();
+    assert.ok(buf.length > 50000, `${key}.mp3 is non-trivial audio`);
+    assert.ok(buf.subarray(0, 3).toString('latin1') === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0), `${key}.mp3 has valid MP3 header`);
+  }
+  await page.click('.sample-chip[data-sample="acoustic"]');
+  await page.waitForFunction(() => /Acoustic sample\.mp3/.test(document.getElementById('song-name').textContent));
+  assert.equal(await page.getAttribute('.sample-chip[data-sample="acoustic"]', 'aria-pressed'), 'true');
+  assert.equal(await page.locator('.row').count(), 1, 'sample song renders its waveform');
+
   // A song can be chosen while the model loads, and the page says what Split waits for.
   await page.setInputFiles('#file', { name: 'My song.wav', mimeType: 'audio/wav', buffer: song() });
   await page.waitForFunction(() => /Waiting for the model/.test(document.getElementById('split-note').textContent));
@@ -132,10 +147,10 @@ try {
 
   const counted = await page.evaluate(() => window.counted);
   const names = counted.map(([name]) => name).filter((name) => name !== 'ui_action');
-  assert.deepEqual(names, ['stemmer_start', 'stemmer_model', 'stemmer_split_start', 'stemmer_split', 'stemmer_split_start',
+  assert.deepEqual(names, ['stemmer_start', 'stemmer_start', 'stemmer_model', 'stemmer_split_start', 'stemmer_split', 'stemmer_split_start',
     'stemmer_split', 'stemmer_download', 'stemmer_download', 'stemmer_download'], 'the visit is counted step by step');
   const clicks = counted.filter(([name]) => name === 'ui_action').map(([, { cta_id: id }]) => id);
-  for (const id of ['stemmer_split', 'stemmer_cancel', 'stemmer_seek', 'stemmer_solo_vocals', 'stemmer_mute_drums', 'stemmer_download_vocals']) assert.ok(clicks.includes(id), `${id} is counted`);
+  for (const id of ['stemmer_sample_acoustic', 'stemmer_split', 'stemmer_cancel', 'stemmer_seek', 'stemmer_solo_vocals', 'stemmer_mute_drums', 'stemmer_download_vocals']) assert.ok(clicks.includes(id), `${id} is counted`);
   assert.doesNotMatch(JSON.stringify(counted), /My song/, 'the song name is not counted');
 
   await page.setViewportSize({ width: 390, height: 844 });

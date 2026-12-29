@@ -12,6 +12,34 @@ export const PRESETS = [
   { label: 'Sound effect', prompt: 'cinematic metallic whoosh impact sound effect with deep sub tail' },
 ];
 
+export const RANDOM_PROMPTS = [
+  { prompt: 'tight acoustic drum fill with snappy snare and crisp hi-hat', durationMode: 'bars', bars: 1, bpm: 120, key: '', note: '', channels: 'stereo' },
+  { prompt: 'expressive electric guitar solo with warm overdrive and subtle reverb', durationMode: 'bars', bars: 2, bpm: 120, key: 'G minor', note: '', channels: 'stereo' },
+  { prompt: 'realistic tree frog croaking by a quiet pond at night', durationMode: 'seconds', seconds: 4, bpm: '', key: '', note: '', channels: 'stereo' },
+  { prompt: 'cinematic metallic whoosh impact sound effect with deep sub tail', durationMode: 'seconds', seconds: 3.5, bpm: '', key: '', note: '', channels: 'stereo' },
+  { prompt: 'punchy analog synth bassline with resonant filter sweep', durationMode: 'bars', bars: 2, bpm: 124, key: 'F minor', note: '', channels: 'mono' },
+  { prompt: 'warm Rhodes electric piano chord progression with gentle tape wobble', durationMode: 'bars', bars: 2, bpm: 92, key: 'D minor', note: '', channels: 'stereo' },
+  { prompt: 'crisp vinyl boom-bap drum break with dusty room tone', durationMode: 'bars', bars: 2, bpm: 90, key: '', note: '', channels: 'stereo' },
+  { prompt: 'plucked acoustic guitar fingerpicking melody close-miked', durationMode: 'bars', bars: 2, bpm: 108, key: 'C major', note: '', channels: 'stereo' },
+  { prompt: 'deep 808 sub bass hit with subtle saturation and clean tail', durationMode: 'seconds', seconds: 2, bpm: '', key: '', note: 'G1', channels: 'mono' },
+  { prompt: 'bright brass horn stab hit with tight studio reverb', durationMode: 'seconds', seconds: 1.5, bpm: '', key: 'A minor', note: '', channels: 'stereo' },
+  { prompt: 'heavy rain pattering on a tin roof with distant soft thunder', durationMode: 'seconds', seconds: 6, bpm: '', key: '', note: '', channels: 'stereo' },
+  { prompt: 'sci-fi glass chime UI notification sound with airy shimmer', durationMode: 'seconds', seconds: 1.5, bpm: '', key: 'E major', note: '', channels: 'stereo' },
+  { prompt: 'funky clavinet riff with wah pedal and tight mute notes', durationMode: 'bars', bars: 1, bpm: 112, key: 'E minor', note: '', channels: 'mono' },
+  { prompt: 'shimmering ambient synthesizer pad swelling slowly in stereo', durationMode: 'seconds', seconds: 6, bpm: '', key: 'A minor', note: '', channels: 'stereo' },
+  { prompt: 'wooden door creaking open slowly followed by a soft latch click', durationMode: 'seconds', seconds: 3.5, bpm: '', key: '', note: '', channels: 'mono' },
+  { prompt: 'fast breakbeat jungle drum loop with chopped amen snares', durationMode: 'bars', bars: 2, bpm: 170, key: '', note: '', channels: 'stereo' },
+  { prompt: 'solo muted trumpet jazz lick in a cozy intimate club', durationMode: 'bars', bars: 2, bpm: 100, key: 'Bb major', note: '', channels: 'stereo' },
+  { prompt: 'crackling campfire embers with gentle night crickets', durationMode: 'seconds', seconds: 5, bpm: '', key: '', note: '', channels: 'stereo' },
+];
+
+export function pickRandomPrompt(excludePrompt = '') {
+  const excluded = String(excludePrompt || '').trim().toLowerCase();
+  const pool = RANDOM_PROMPTS.filter((item) => item.prompt.toLowerCase() !== excluded);
+  const choices = pool.length ? pool : RANDOM_PROMPTS;
+  return choices[Math.floor(Math.random() * choices.length)];
+}
+
 const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const KEY_SHORT = {
   'C': 'c', 'C#': 'cs', 'D': 'd', 'Eb': 'eb', 'E': 'e', 'F': 'f',

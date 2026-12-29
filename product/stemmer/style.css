@@ -18,6 +18,30 @@
 .dropzone { margin-top: 1rem; }
 .dropzone p:first-child { min-width: 0; flex: 1 1 18rem; }
 .dropzone-title { overflow-wrap: anywhere; }
+.samples { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; flex-basis: 100%; }
+.samples-label { font-size: 0.875rem; color: var(--ink-2); margin-right: 0.1rem; }
+.sample-chip {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 540;
+  white-space: nowrap;
+}
+.sample-chip:hover:not(:disabled):not([aria-pressed='true']) {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+.sample-chip[aria-pressed='true'] {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+.sample-chip:disabled { opacity: 0.45; }
 #split-note { flex-basis: 100%; }
 #split-note:empty { display: none; }
 .work { margin-top: 1.25rem; }

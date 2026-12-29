@@ -11,6 +11,11 @@ const STEMS = [
   { name: 'Other', color: '#8a5200' }, { name: 'Vocals', color: '#ba1252' },
 ];
 const ROWS = [3, 0, 1, 2];
+const SAMPLES = {
+  acoustic: { path: './sample/acoustic.mp3', label: 'Acoustic song', filename: 'Acoustic sample.mp3' },
+  edm: { path: './sample/edm.mp3', label: 'EDM song', filename: 'EDM sample.mp3' },
+  pop: { path: './sample/pop.mp3', label: 'Pop song', filename: 'Pop sample.mp3' },
+};
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -30,6 +35,7 @@ const state = {
   model: 'waiting', // waiting, downloading, preparing, ready, failed
   percent: 0,
   song: null, // { name, buffer }
+  sample: '',
   reading: false,
   job: null, // { id, startedAt, done, count, buffers }
   stems: null,
@@ -114,10 +120,11 @@ function showError(text) {
 // ---------------------------------------------------------------------------
 // The song
 // ---------------------------------------------------------------------------
-async function openSong(file) {
+async function openSong(file, sampleKey = '') {
   if (!file || state.reading || state.job) return;
   showError('');
   state.reading = true;
+  state.sample = sampleKey;
   showSplit();
   try {
     // Decodes at the model's rate, whatever the sound card runs at.
@@ -133,6 +140,7 @@ async function openSong(file) {
     showSong();
     track('stemmer_start');
   } catch (error) {
+    state.sample = '';
     showError(error.message);
     track('stemmer_import_error');
   }
@@ -140,14 +148,42 @@ async function openSong(file) {
   showSplit();
 }
 
+async function openSample(key) {
+  const sample = SAMPLES[key];
+  if (!sample || state.reading || state.job || state.saving) return;
+  showError('');
+  state.reading = true;
+  state.sample = key;
+  showSplit();
+  try {
+    const response = await fetch(sample.path);
+    if (!response.ok) throw new Error(`Could not load the ${sample.label.toLowerCase()} (HTTP ${response.status}).`);
+    const blob = await response.blob();
+    const file = new File([blob], sample.filename, { type: 'audio/mpeg' });
+    state.reading = false;
+    await openSong(file, key);
+  } catch (error) {
+    state.sample = '';
+    state.reading = false;
+    showError(error.message);
+    track('stemmer_import_error');
+    showSplit();
+  }
+}
+
 /** Says why Split has to wait. */
 function showSplit() {
   const { song, reading, job, model, percent, stems } = state;
   const ready = model === 'ready';
+  const busy = reading || Boolean(job) || state.saving;
   $('split').disabled = !song || !ready || reading || Boolean(job) || Boolean(stems);
   $('split').hidden = Boolean(stems);
-  $('browse').disabled = reading || Boolean(job);
+  $('browse').disabled = busy;
   $('browse').classList.toggle('btn-quiet', Boolean(song) && !stems);
+  for (const chip of $('samples').querySelectorAll('.sample-chip')) {
+    chip.disabled = busy;
+    chip.setAttribute('aria-pressed', String(chip.dataset.sample === state.sample));
+  }
   const waiting = { downloading: `the model, ${Math.floor(percent)}% loaded`, preparing: 'the model, almost ready' }[model];
   $('split-note').textContent = reading ? 'Reading the song…'
     : job || stems ? ''
@@ -372,7 +408,8 @@ async function save(list) {
   const type = format.split('_')[0];
   const { name } = state.song;
   state.saving = true;
-  $('download-all').disabled = $('format').disabled = $('browse').disabled = true;
+  $('download-all').disabled = $('format').disabled = true;
+  showSplit();
   mixerChanged();
   try {
     const gain = format === 'wav_32' ? 1 : (state.gain ??= headroom());
@@ -401,6 +438,9 @@ async function save(list) {
 // Start
 // ---------------------------------------------------------------------------
 $('browse').addEventListener('click', () => $('file').click());
+for (const chip of $('samples').querySelectorAll('.sample-chip')) {
+  chip.addEventListener('click', () => openSample(chip.dataset.sample));
+}
 $('file').addEventListener('change', () => {
   openSong($('file').files[0]);
   $('file').value = '';

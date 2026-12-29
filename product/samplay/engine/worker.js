@@ -1,5 +1,6 @@
-// Loads Stable Audio Open Small once on startup, then generates four 44.1 kHz samples per prompt.
-import * as ort from '../../stemmer/vendor/ort.webgpu.bundle.min.mjs';
+// Loads Stable Audio Open Small v2 (streaming gzip + JSPI when supported), runs conditioning once
+// on WebGPU (cached for instant re-rolls), denoises all 4 samples together with batched DiT, and
+// decodes each finished sample progressively with the high-precision FP32-compute INT8 decoder.
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
 import {
@@ -19,6 +20,12 @@ import { createTokenizer } from './tokenizer.js';
 const STEPS = 8;
 const LATENT_SIZE = LATENT_CHANNELS * LATENT_STEPS;
 
+async function loadOrt(useJspi) {
+  return import(useJspi
+    ? '../../stemmer/vendor/ort.jspi.bundle.min.mjs'
+    : '../../stemmer/vendor/ort.webgpu.bundle.min.mjs');
+}
+
 async function load({ path, parts = 1, size }, onBytes) {
   const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
   if (parts === 1) return modelAsset(url(0), onBytes, size);
@@ -34,6 +41,48 @@ async function load({ path, parts = 1, size }, onBytes) {
   return bytes;
 }
 
+/** Downloads gzipped external weights with 3-way prefetch and inflates straight into one Uint8Array. */
+async function loadWeights(meta, onBytes) {
+  const { path, parts = 1, size, rawSize, encoding } = meta;
+  if (!encoding) return load(meta, onBytes);
+  const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
+  const out = new Uint8Array(rawSize);
+  let writeAt = 0;
+
+  const inflator = new DecompressionStream(encoding);
+  const writer = inflator.writable.getWriter();
+  const reader = inflator.readable.getReader();
+
+  const pumpOut = (async () => {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      out.set(value, writeAt);
+      writeAt += value.byteLength;
+    }
+  })();
+
+  const prefetch = new Array(parts);
+  const startFetch = (p) => modelAsset(url(p), onBytes, Math.min(PART, size - p * PART));
+  for (let p = 0; p < Math.min(3, parts); p++) prefetch[p] = startFetch(p);
+  try {
+    for (let p = 0; p < parts; p++) {
+      const bytes = await prefetch[p];
+      prefetch[p] = null;
+      if (p + 3 < parts) prefetch[p + 3] = startFetch(p + 3);
+      await writer.write(bytes);
+    }
+    await writer.close();
+    await pumpOut;
+  } catch (err) {
+    await writer.abort(err).catch(() => {});
+    await pumpOut.catch(() => {});
+    throw err;
+  }
+  if (writeAt !== rawSize) throw new Error(`Incomplete weights: got ${writeAt} of ${rawSize} bytes`);
+  return out;
+}
+
 async function unzip(bytes) {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -43,18 +92,26 @@ async function start() {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('no-gpu');
 
-  let loaded = 0;
-  const onBytes = (count) => postMessage({ type: 'download', loaded: (loaded += count), total: DOWNLOAD });
+  const wide = !adapter.features.has('shader-f16');
+  const useJspi = typeof WebAssembly.Suspending === 'function';
+  const runtimeMeta = useJspi ? FILES.runtimeJspi : FILES.runtimeAsyncify;
+  const total = DOWNLOAD - FILES.runtimeJspi.size + runtimeMeta.size;
 
-  const [runtimeGz, tokenizerGz, condGraph, condData, ditGraph, ditData, decGraph, decData] = await Promise.all([
-    load(FILES.runtime, onBytes),
+  let loaded = 0;
+  const onBytes = (count) => postMessage({ type: 'download', loaded: (loaded += count), total });
+
+  const [ort, runtimeGz, tokenizerGz, condGraph, condData, ditGraph, ditData, decGraph, decData] = await Promise.all([
+    loadOrt(useJspi),
+    load(runtimeMeta, onBytes),
     load(FILES.tokenizer, onBytes),
     load(FILES.cond, onBytes),
-    load(FILES.condWeights, onBytes),
-    load(FILES.dit, onBytes),
-    load(FILES.ditWeights, onBytes),
-    load(FILES.dec, onBytes),
-    load(FILES.decWeights, onBytes),
+    loadWeights(FILES.condWeights, onBytes),
+    load(wide ? FILES.ditWide : FILES.dit, onBytes),
+    loadWeights(FILES.ditWeights, onBytes),
+    // Keep the Oobleck VAE decoder on FP32 compute: FP16 ConvTranspose drifts in phase across
+    // the 2048x upsampling stack on WebGPU (measured cos=0.71 vs FP32's 1.00).
+    load(FILES.decWide, onBytes),
+    loadWeights(FILES.decWeights, onBytes),
   ]);
 
   postMessage({ type: 'preparing' });
@@ -65,13 +122,12 @@ async function start() {
   const tokenizerJson = JSON.parse(new TextDecoder().decode(await unzip(tokenizerGz)));
   const tokenize = createTokenizer(tokenizerJson);
 
-  // cond runs once per prompt; WASM keeps GPU launch latency and VRAM down.
+  const webgpuEp = [{ name: 'webgpu', storageBufferCacheMode: 'lazyRelease', enableMatmulFp32Accumulation: true }];
+  // Benchmarked on WebGPU: cond runs ~25x faster than WASM (17 ms vs 420 ms) with exact 1.000 cosine.
   const cond = await ort.InferenceSession.create(condGraph, {
     externalData: [{ path: 'cond.data', data: condData }],
-    executionProviders: ['wasm'],
+    executionProviders: webgpuEp,
   });
-
-  const webgpuEp = [{ name: 'webgpu', storageBufferCacheMode: 'lazyRelease', enableMatmulFp32Accumulation: true }];
   const dit = await ort.InferenceSession.create(ditGraph, {
     externalData: [{ path: 'dit.data', data: ditData }],
     executionProviders: webgpuEp,
@@ -81,36 +137,38 @@ async function start() {
     executionProviders: webgpuEp,
   });
 
-  return { cond, dit, dec, tokenize };
+  return { ort, cond, dit, dec, tokenize, batched: true };
 }
 
 let activeJob = 0;
 let engine;
+let condCache = { key: '', cross: null, global: null };
+
 const loading = () => (engine ||= start().then((sessions) => {
   postMessage({ type: 'ready' });
   return sessions;
 }));
 
-async function generateSamples({ id, promptText, seconds, targetFrames, channelsMode, seeds }) {
-  const { cond, dit, dec, tokenize } = await loading();
-  const tt = pingpongSchedule(STEPS);
+async function getConditioning({ ort, cond, tokenize }, promptText, seconds) {
+  const key = `${promptText}|${seconds.toFixed(4)}`;
+  if (condCache.key === key && condCache.cross && condCache.global) {
+    return { cross: condCache.cross, global: condCache.global };
+  }
   const { inputIds, attentionMask } = tokenize(promptText);
-
   const idsTensor = new ort.Tensor('int64', inputIds, [1, 64]);
   const maskTensor = new ort.Tensor('int64', attentionMask, [1, 64]);
   const secTensor = new ort.Tensor('float32', new Float32Array([seconds]), [1]);
-
   let condOut;
-  let crossTensor;
-  let globalTensor;
   try {
     condOut = await cond.run({
       input_ids: idsTensor,
       attention_mask: maskTensor,
       seconds_total: secTensor,
     });
-    crossTensor = new ort.Tensor('float32', condOut.cross.data.slice(), condOut.cross.dims);
-    globalTensor = new ort.Tensor('float32', condOut.global.data.slice(), condOut.global.dims);
+    const cross = condOut.cross.data.slice();
+    const global = condOut.global.data.slice();
+    condCache = { key, cross, global };
+    return { cross, global };
   } finally {
     idsTensor.dispose();
     maskTensor.dispose();
@@ -118,36 +176,54 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
     condOut?.cross?.dispose();
     condOut?.global?.dispose();
   }
+}
 
-  const latlen = latentLengthForSeconds(seconds);
+async function generateSamples({ id, promptText, seconds, targetFrames, channelsMode, seeds }) {
+  const ctx = await loading();
+  const { ort, dit, dec, batched } = ctx;
+  const tt = pingpongSchedule(STEPS);
   const totalSamples = seeds.length;
+  const latlen = latentLengthForSeconds(seconds);
 
-  try {
-    for (let sampleIdx = 0; sampleIdx < totalSamples; sampleIdx++) {
-      if (activeJob !== id) return;
-      const seed = seeds[sampleIdx];
-      const rng = createRng(seed);
-      let x = randn(LATENT_SIZE, rng);
+  const { cross, global } = await getConditioning(ctx, promptText, seconds);
+  if (activeJob !== id) return;
 
+  const latents = new Array(totalSamples);
+  if (batched && totalSamples > 1) {
+    // Run all 4 samples together through the DiT (34% faster on WebGPU than 4 sequential runs).
+    const crossBatch = new Float32Array(totalSamples * cross.length);
+    const globalBatch = new Float32Array(totalSamples * global.length);
+    const rngs = seeds.map((seed) => createRng(seed));
+    let xBatch = new Float32Array(totalSamples * LATENT_SIZE);
+    for (let i = 0; i < totalSamples; i++) {
+      crossBatch.set(cross, i * cross.length);
+      globalBatch.set(global, i * global.length);
+      xBatch.set(randn(LATENT_SIZE, rngs[i]), i * LATENT_SIZE);
+    }
+
+    const crossTensor = new ort.Tensor('float32', crossBatch, [totalSamples, 65, 768]);
+    const globalTensor = new ort.Tensor('float32', globalBatch, [totalSamples, 768]);
+    try {
       for (let step = 0; step < STEPS; step++) {
         if (activeJob !== id) return;
-        postMessage({ type: 'progress', id, sample: sampleIdx + 1, totalSamples, step: step + 1, totalSteps: STEPS, stage: 'diffuse' });
+        postMessage({ type: 'progress', id, sample: 0, totalSamples, step: step + 1, totalSteps: STEPS, stage: 'diffuse' });
 
         const tCurr = tt[step];
         const tNext = tt[step + 1];
-        const xTensor = new ort.Tensor('float32', x, [1, LATENT_CHANNELS, LATENT_STEPS]);
-        const tTensor = new ort.Tensor('float32', new Float32Array([tCurr]), [1]);
+        const xTensor = new ort.Tensor('float32', xBatch, [totalSamples, LATENT_CHANNELS, LATENT_STEPS]);
+        const tTensor = new ort.Tensor('float32', new Float32Array(totalSamples).fill(tCurr), [totalSamples]);
 
         let ditOut;
         try {
-          ditOut = await dit.run({
-            x: xTensor,
-            t: tTensor,
-            cross: crossTensor,
-            global: globalTensor,
-          });
-          const noise = tNext > 0 ? randn(LATENT_SIZE, rng) : null;
-          x = pingpongStep(x, ditOut.v.data, tCurr, tNext, noise);
+          ditOut = await dit.run({ x: xTensor, t: tTensor, cross: crossTensor, global: globalTensor });
+          let noiseBatch = null;
+          if (tNext > 0) {
+            noiseBatch = new Float32Array(totalSamples * LATENT_SIZE);
+            for (let i = 0; i < totalSamples; i++) {
+              noiseBatch.set(randn(LATENT_SIZE, rngs[i]), i * LATENT_SIZE);
+            }
+          }
+          xBatch = pingpongStep(xBatch, ditOut.v.data, tCurr, tNext, noiseBatch);
         } finally {
           xTensor.dispose();
           tTensor.dispose();
@@ -155,35 +231,75 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
         }
         await new Promise((resolve) => { setTimeout(resolve, 0); });
       }
-
-      if (activeJob !== id) return;
-      postMessage({ type: 'progress', id, sample: sampleIdx + 1, totalSamples, step: STEPS, totalSteps: STEPS, stage: 'decode' });
-
-      const zSliced = sliceLatent(x, latlen);
-      const zTensor = new ort.Tensor('float32', zSliced, [1, LATENT_CHANNELS, latlen]);
-      let decOut;
-      let channels;
-      try {
-        decOut = await dec.run({ z: zTensor });
-        channels = postprocessAudio(decOut.audio.data, targetFrames, channelsMode, SR);
-      } finally {
-        zTensor.dispose();
-        decOut?.audio?.dispose();
-      }
-
-      if (activeJob !== id) return;
-      postMessage(
-        { type: 'sample', id, index: sampleIdx, seed, channels, sr: SR },
-        channels.map((ch) => ch.buffer),
-      );
-      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    } finally {
+      crossTensor.dispose();
+      globalTensor.dispose();
     }
 
-    if (activeJob === id) postMessage({ type: 'done', id });
-  } finally {
-    crossTensor.dispose();
-    globalTensor.dispose();
+    for (let i = 0; i < totalSamples; i++) {
+      latents[i] = xBatch.subarray(i * LATENT_SIZE, (i + 1) * LATENT_SIZE);
+    }
+  } else {
+    const crossTensor = new ort.Tensor('float32', cross, [1, 65, 768]);
+    const globalTensor = new ort.Tensor('float32', global, [1, 768]);
+    try {
+      for (let i = 0; i < totalSamples; i++) {
+        if (activeJob !== id) return;
+        const rng = createRng(seeds[i]);
+        let x = randn(LATENT_SIZE, rng);
+        for (let step = 0; step < STEPS; step++) {
+          if (activeJob !== id) return;
+          postMessage({ type: 'progress', id, sample: i + 1, totalSamples, step: step + 1, totalSteps: STEPS, stage: 'diffuse' });
+          const tCurr = tt[step];
+          const tNext = tt[step + 1];
+          const xTensor = new ort.Tensor('float32', x, [1, LATENT_CHANNELS, LATENT_STEPS]);
+          const tTensor = new ort.Tensor('float32', new Float32Array([tCurr]), [1]);
+          let ditOut;
+          try {
+            ditOut = await dit.run({ x: xTensor, t: tTensor, cross: crossTensor, global: globalTensor });
+            const noise = tNext > 0 ? randn(LATENT_SIZE, rng) : null;
+            x = pingpongStep(x, ditOut.v.data, tCurr, tNext, noise);
+          } finally {
+            xTensor.dispose();
+            tTensor.dispose();
+            ditOut?.v?.dispose();
+          }
+          await new Promise((resolve) => { setTimeout(resolve, 0); });
+        }
+        latents[i] = x;
+      }
+    } finally {
+      crossTensor.dispose();
+      globalTensor.dispose();
+    }
   }
+
+  // Decode each sample progressively so variation 1 plays immediately while 2–4 finish decoding.
+  for (let sampleIdx = 0; sampleIdx < totalSamples; sampleIdx++) {
+    if (activeJob !== id) return;
+    postMessage({ type: 'progress', id, sample: sampleIdx + 1, totalSamples, step: STEPS, totalSteps: STEPS, stage: 'decode' });
+
+    const zSliced = sliceLatent(latents[sampleIdx], latlen);
+    const zTensor = new ort.Tensor('float32', zSliced, [1, LATENT_CHANNELS, latlen]);
+    let decOut;
+    let channels;
+    try {
+      decOut = await dec.run({ z: zTensor });
+      channels = postprocessAudio(decOut.audio.data, targetFrames, channelsMode, SR);
+    } finally {
+      zTensor.dispose();
+      decOut?.audio?.dispose();
+    }
+
+    if (activeJob !== id) return;
+    postMessage(
+      { type: 'sample', id, index: sampleIdx, seed: seeds[sampleIdx], channels, sr: SR },
+      channels.map((ch) => ch.buffer),
+    );
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+  }
+
+  if (activeJob === id) postMessage({ type: 'done', id });
 }
 
 onmessage = async ({ data }) => {

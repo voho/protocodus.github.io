@@ -22,6 +22,17 @@
 - [onnxruntime-web](https://github.com/microsoft/onnxruntime) 1.31.1. Copyright (c) Microsoft Corporation. MIT License.
 - Changed: the source map links are removed and the WebAssembly files are gzipped.
 
+## Sample songs (`sample/`)
+
+All three 20-second excerpts are public domain works dedicated under
+[CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), sourced via
+[SoundSafari/CC0-1.0-Music](https://github.com/SoundSafari/CC0-1.0-Music), loudness-normalized to
+−14 LUFS with short fade-in/fade-out, and encoded as 44.1 kHz stereo 192 kbps MP3:
+
+- `sample/acoustic.mp3`: *All The Ugly Space Folk* by **HoliznaCC0** (Free Music Archive, excerpt `1:05–1:25`). CC0 1.0.
+- `sample/edm.mp3`: *Classic Edm* by **Aminudinaszad** ([Freesound #572169](https://freesound.org/people/Aminudinaszad/sounds/572169/), excerpt `0:18–0:38`). CC0 1.0.
+- `sample/pop.mp3`: *Why Oh You Are L O V E* by **Dancefloor is Lava** (Free Music Archive / Loyalty Freak Music, excerpt `0:55–1:15`). CC0 1.0.
+
 The MP3 encoder and the other shared parts are Podcare's:
 [its notices](../../podcare/vendor/THIRD_PARTY_NOTICES.md).
 

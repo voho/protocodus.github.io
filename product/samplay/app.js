@@ -1,6 +1,6 @@
 // Samplay page. Loads Stable Audio Open Small while the visitor writes a prompt, then generates
 // four playable, downloadable 44.1 kHz WAV / FLAC variations locally in the browser.
-import { BARS, DEFAULT_BPM, KEYS, NOTES, PRESETS, SR, composePrompt } from './engine/prompt.js';
+import { BARS, DEFAULT_BPM, KEYS, NOTES, PRESETS, SR, composePrompt, pickRandomPrompt } from './engine/prompt.js';
 import { randomSeeds } from './engine/sampler.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
@@ -62,6 +62,12 @@ function initControls() {
     });
     $('presets').append(btn);
   }
+  const randomBtn = el('button', { id: 'random-prompt', type: 'button', className: 'chip', textContent: 'Random' });
+  randomBtn.addEventListener('click', () => {
+    applyPromptPreset(pickRandomPrompt($('prompt').value));
+    $('prompt').focus();
+  });
+  $('presets').append(randomBtn);
 
   for (const item of BARS) {
     $('bars').append(el('option', { value: String(item.value), textContent: item.label, selected: item.value === 1 }));
@@ -107,6 +113,29 @@ function initControls() {
     }
   });
 
+  applyPromptPreset(pickRandomPrompt());
+}
+
+function applyPromptPreset(entry) {
+  if (!entry) return;
+  $('prompt').value = entry.prompt;
+  if (entry.durationMode === 'bars' || entry.durationMode === 'seconds') {
+    state.durationMode = entry.durationMode;
+    $('mode-seconds').setAttribute('aria-pressed', String(entry.durationMode === 'seconds'));
+    $('mode-bars').setAttribute('aria-pressed', String(entry.durationMode === 'bars'));
+    $('seconds').hidden = entry.durationMode !== 'seconds';
+    $('bars').hidden = entry.durationMode !== 'bars';
+  }
+  if (entry.bars !== undefined) $('bars').value = String(entry.bars);
+  if (entry.seconds !== undefined) $('seconds').value = String(entry.seconds);
+  if (entry.bpm !== undefined) $('bpm').value = entry.bpm === '' ? '' : String(entry.bpm);
+  if (entry.key !== undefined) $('key').value = entry.key;
+  if (entry.note !== undefined) $('note').value = entry.note;
+  if (entry.channels === 'mono' || entry.channels === 'stereo') {
+    state.channelsMode = entry.channels;
+    $('ch-stereo').setAttribute('aria-pressed', String(entry.channels === 'stereo'));
+    $('ch-mono').setAttribute('aria-pressed', String(entry.channels === 'mono'));
+  }
   updateForm();
 }
 
@@ -406,10 +435,14 @@ function showWork() {
   const job = state.job;
   if (!job) return;
   const elapsed = (performance.now() - job.startedAt) / 1000;
-  // Each sample = STEPS diffuse steps + 1 decode step.
-  const unitsPerSample = STEPS + 1;
-  const totalUnits = SAMPLE_COUNT * unitsPerSample;
-  const doneUnits = job.completed * unitsPerSample + (job.stage === 'decode' ? STEPS : job.stage === 'diffuse' ? job.step : 0);
+  // Batched diffusion = STEPS units (weighted heavier), plus 1 unit per decoded sample.
+  const diffuseWeight = 2;
+  const totalUnits = STEPS * diffuseWeight + SAMPLE_COUNT;
+  const doneUnits = job.stage === 'decode'
+    ? STEPS * diffuseWeight + job.completed
+    : job.stage === 'diffuse' && job.sample === 0
+      ? job.step * diffuseWeight
+      : job.completed * 2 + (job.stage === 'diffuse' ? job.step * 0.5 : 0);
   const percent = Math.min(99, (100 * doneUnits) / totalUnits);
   $('work-bar').firstElementChild.style.width = `${percent}%`;
   $('work-bar').setAttribute('aria-valuenow', String(Math.floor(percent)));
@@ -418,7 +451,9 @@ function showWork() {
     ? 'Reading prompt'
     : job.stage === 'decode'
       ? `Decoding sample ${job.sample} of ${SAMPLE_COUNT}`
-      : `Sample ${job.sample} of ${SAMPLE_COUNT} · step ${job.step} of ${STEPS}`;
+      : job.sample === 0
+        ? `Generating ${SAMPLE_COUNT} samples · step ${job.step} of ${STEPS}`
+        : `Sample ${job.sample} of ${SAMPLE_COUNT} · step ${job.step} of ${STEPS}`;
   $('work-stage').textContent = stageText;
 
   const eta = doneUnits >= 2 ? ((totalUnits - doneUnits) * elapsed) / doneUnits : 0;

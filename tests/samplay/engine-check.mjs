@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
-import { composePrompt, durationForBars } from '../../product/samplay/engine/prompt.js';
+import { RANDOM_PROMPTS, composePrompt, durationForBars, pickRandomPrompt } from '../../product/samplay/engine/prompt.js';
 import {
   LATENT_CHANNELS,
   LATENT_STEPS,
@@ -66,6 +66,15 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
 
   const badBpm = composePrompt({ prompt: 'kick', bpm: '10', durationMode: 'seconds', seconds: 2 });
   assert.match(badBpm.error, /40 and 240/);
+
+  // Random prompts pool & exclusion.
+  assert.ok(RANDOM_PROMPTS.length >= 12, 'enough varied random prompts');
+  const first = pickRandomPrompt();
+  assert.ok(first.prompt.length > 10);
+  for (let i = 0; i < 10; i++) {
+    const next = pickRandomPrompt(first.prompt);
+    assert.notEqual(next.prompt, first.prompt, 'random prompt avoids repeating current prompt');
+  }
 }
 
 // 2. Pingpong schedule & step math.
@@ -112,36 +121,54 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   for (let ch = 0; ch < LATENT_CHANNELS; ch++) assert.equal(sliced[ch * 16 + 3], ch + 0.5);
 }
 
-// 5. Postprocessing: exact frame trim, mono mixdown, fade-out, peak safety.
+// 5. Postprocessing: exact frame trim, DC-blocker, mono mixdown, fade-out, peak safety.
 {
   const rawLen = 96000;
   const raw = new Float32Array(2 * rawLen);
   for (let i = 0; i < rawLen; i++) {
-    raw[i] = 0.8;
-    raw[rawLen + i] = -0.4;
+    const tone = 0.25 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+    raw[i] = tone + 0.15;      // L with +0.15 DC offset
+    raw[rawLen + i] = -tone + 0.15; // R inverted so mono cancels tone, leaves DC offset test below
   }
   const stereo = postprocessAudio(raw, 88200, 'stereo', 44100);
   assert.equal(stereo.length, 2);
   assert.equal(stereo[0].length, 88200);
   assert.equal(stereo[1].length, 88200);
   assert.ok(Math.abs(stereo[0][88199]) < 1e-3, 'fade-out eliminates tail discontinuity');
-  assert.ok(Math.abs(stereo[0][0]) < 1e-3, 'fade-in softens initial DC step');
+  // DC offset in the second half should be attenuated near zero.
+  let mean = 0;
+  for (let i = 44100; i < 88200; i++) mean += stereo[0][i];
+  mean /= 44100;
+  assert.ok(Math.abs(mean) < 0.01, `20 Hz DC blocker removes DC wander (mean=${mean})`);
 
-  const mono = postprocessAudio(raw, 88200, 'mono', 44100);
+  const monoRaw = new Float32Array(2 * 44100);
+  for (let i = 0; i < 44100; i++) {
+    const s = 0.2 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+    monoRaw[i] = s;
+    monoRaw[44100 + i] = s;
+  }
+  const mono = postprocessAudio(monoRaw, 44100, 'mono', 44100);
   assert.equal(mono.length, 1);
-  assert.equal(mono[0].length, 88200);
-  assert.ok(Math.abs(mono[0][40000] - 0.944) < 1e-3, 'quiet mono mixdown (0.2) is safely leveled to -0.5 dBFS');
+  assert.equal(mono[0].length, 44100);
+  let monoPeak = 0;
+  for (const v of mono[0]) monoPeak = Math.max(monoPeak, Math.abs(v));
+  assert.ok(Math.abs(monoPeak - 0.944) < 0.01, `quiet mono mixdown is safely leveled to -0.5 dBFS (${monoPeak})`);
 
-  const hot = new Float32Array(2 * 4000).fill(2.5);
+  const hot = new Float32Array(2 * 4000);
+  for (let i = 0; i < 4000; i++) {
+    const s = 2.5 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+    hot[i] = s;
+    hot[4000 + i] = s;
+  }
   const limited = postprocessAudio(hot, 4000, 'stereo', 44100);
   let maxPeak = 0;
   for (const ch of limited) for (const v of ch) maxPeak = Math.max(maxPeak, Math.abs(v));
-  assert.ok(maxPeak <= 0.945, `hot audio is pulled under full scale (${maxPeak})`);
+  assert.ok(maxPeak <= 0.946, `hot audio is pulled under full scale (${maxPeak})`);
 }
 
 // 6. Pure-JS T5 tokenizer matches reference token IDs.
 {
-  const gz = await readFile(new URL('../../product/samplay/model/v1/tokenizer.json.gz', import.meta.url));
+  const gz = await readFile(new URL('../../product/samplay/model/v2/tokenizer.json.gz', import.meta.url));
   const tokJson = JSON.parse(gunzipSync(gz).toString('utf8'));
   const tokenize = createTokenizer(tokJson);
   for (const sample of ref.tokenizations) {

@@ -90,6 +90,12 @@
             <button id="browse" type="button" class="btn btn-quiet">Choose a song</button>
             <button id="split" type="button" class="btn btn-go" aria-describedby="split-note" disabled>Split into stems</button>
           </div>
+          <div id="samples" class="samples" aria-label="Sample songs">
+            <span class="samples-label">Or try a sample:</span>
+            <button type="button" class="sample-chip" data-sample="acoustic" data-cta="sample_acoustic" aria-pressed="false">Acoustic song</button>
+            <button type="button" class="sample-chip" data-sample="edm" data-cta="sample_edm" aria-pressed="false">EDM song</button>
+            <button type="button" class="sample-chip" data-sample="pop" data-cta="sample_pop" aria-pressed="false">Pop song</button>
+          </div>
           <input id="file" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aac" hidden>
           <p id="split-note" class="hint" role="status"></p>
         </div>
@@ -125,7 +131,7 @@
 
   <footer class="site-footer">
     <div class="wrap">
-      <p>Credits: the separation is <a href="https://github.com/facebookresearch/stem-fission" data-analytics-cta="credits_stem_fission">Stem Fission</a> by Meta (<a href="https://arxiv.org/abs/2612.27694" data-analytics-cta="credits_paper">paper</a>), with an audio encoder derived from <a href="https://github.com/sizigi/PupuM2D" data-analytics-cta="credits_pupum2d">PupuM2D</a>. Both are under the MIT license. Stemmer runs its small model, compressed for the browser with <a href="https://onnxruntime.ai/" data-analytics-cta="credits_onnx">ONNX Runtime</a>. <a href="./vendor/THIRD_PARTY_NOTICES.md" data-analytics-cta="credits_notices">All notices</a></p>
+      <p>Credits: the separation is <a href="https://github.com/facebookresearch/stem-fission" data-analytics-cta="credits_stem_fission">Stem Fission</a> by Meta (<a href="https://arxiv.org/abs/2612.27694" data-analytics-cta="credits_paper">paper</a>), with an audio encoder derived from <a href="https://github.com/sizigi/PupuM2D" data-analytics-cta="credits_pupum2d">PupuM2D</a>. Both are under the MIT license. Stemmer runs its small model, compressed for the browser with <a href="https://onnxruntime.ai/" data-analytics-cta="credits_onnx">ONNX Runtime</a>. Sample songs are public domain (CC0 1.0). <a href="./vendor/THIRD_PARTY_NOTICES.md" data-analytics-cta="credits_notices">All notices</a></p>
       <p>Google Analytics counts visits. Your song, its name and the stems stay on this device.</p>
     </div>
   </footer>

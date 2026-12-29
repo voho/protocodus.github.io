@@ -98,8 +98,8 @@ export function sliceLatent(latent, latlen, channels = LATENT_CHANNELS, fullLen 
 
 /**
  * Trims/pads decoded stereo `[1, 2, decodedLen]` to exact `targetFrames`,
- * applies gentle edge fades to prevent clicks, mixes to mono if requested,
- * and safely peak-levels to avoid clipping or quiet renders.
+ * removes sub-20 Hz DC wander, applies gentle edge fades to prevent clicks,
+ * mixes to mono if requested, and safely peak-levels to avoid clipping or quiet renders.
  */
 export function postprocessAudio(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR) {
   const decodedLen = Math.floor(rawStereo.length / 2);
@@ -121,6 +121,20 @@ export function postprocessAudio(rawStereo, targetFrames, channelsMode = 'stereo
     channels = [mono];
   } else {
     channels = [left, right];
+  }
+
+  // First-order 20 Hz DC-blocking high-pass filter so VAE DC offset never wastes headroom or clicks loops.
+  const dcR = Math.exp((-2 * Math.PI * 20) / sr);
+  for (const ch of channels) {
+    let prevX = 0;
+    let prevY = 0;
+    for (let i = 0; i < targetFrames; i++) {
+      const x = ch[i];
+      const y = x - prevX + dcR * prevY;
+      prevX = x;
+      prevY = y;
+      ch[i] = y;
+    }
   }
 
   // Soft 2 ms fade-in only if start has a noticeable DC step.

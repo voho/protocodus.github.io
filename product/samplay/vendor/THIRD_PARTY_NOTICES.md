@@ -1,6 +1,6 @@
 # Third-party notices for Samplay
 
-## Stable Audio Open Small (`model/v1/cond.*`, `model/v1/dit.*`, `model/v1/dec.*`)
+## Stable Audio Open Small (`model/v2/cond.*`, `model/v2/dit.*`, `model/v2/dec.*`)
 
 This Stability AI Model is licensed under the Stability AI Community License, Copyright © Stability AI Ltd. All Rights Reserved.
 
@@ -11,10 +11,10 @@ This Stability AI Model is licensed under the Stability AI Community License, Co
   - `dit.onnx`: `8e9c8b14baac4a26159d5ecf3d365ef5a097f321541f9548d62d136354a23d8b`
   - `dec.onnx`: `96029859b4d563f3aff266e97e715190e8d53278c6e27ab94095535a0da4c911`
   - `tokenizer.json`: `d2acde0d8d71dd30a711834b07781b9c89feaac33fd332f60507699282740066`
-- Changes made: `scripts/samplay-export.py` compresses the FP32 ONNX graphs for browser delivery using 4-bit block quantization (`com.microsoft:MatMulNBits`) on large linear projections, per-row INT8 storage on the T5 token embedding table, and INT8 or FP16 weight storage on the audio decoder, keeping activations in float32. `scripts/samplay-model.mjs` splits external weight files into 20 MiB parts and gzips `tokenizer.json`.
+- Changes made: `scripts/samplay-export.py` compresses the FP32 ONNX graphs for browser delivery using per-block MSE-optimal symmetric 4-bit quantization (`com.microsoft:MatMulNBits`, `block_size=32`) on large linear projections, FP16 on the 6 small conditioning and boundary layers in the DiT, per-row 4-bit packing on the T5 token embedding table, and per-channel INT8 weight storage on the audio decoder (run in FP32 compute on WebGPU to prevent upsampling phase drift) with dynamic batching on the DiT. `scripts/samplay-model.mjs` gzip-compresses external weight files and splits them into 20 MiB parts.
 - Output ownership: under Section 4(c)(iii) of the Stability AI Community License below, as between the user and Stability AI, the user owns outputs generated from the model to the extent permitted by applicable law and may use them in personal or commercial creations (music, podcasts, games, videos, etc.).
 
-## T5 Tokenizer (`model/v1/tokenizer.json.gz`)
+## T5 Tokenizer (`model/v2/tokenizer.json.gz`)
 
 - From [`google-t5/t5-base`](https://huggingface.co/google-t5/t5-base).
 - Licensed under the Apache License, Version 2.0 (NOT a Stability AI Material).
