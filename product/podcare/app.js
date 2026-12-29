@@ -1637,7 +1637,9 @@ for (const each of $('downloads').querySelectorAll('.format')) each.addEventList
  */
 function countControl(control, action) {
   const { analyticsCta, focus, word } = control.dataset;
-  const name = analyticsCta || control.id || focus || (word ? 'transcript-word' : `${control.name}-${control.value}`);
+  const choice = control.type === 'radio' && ['delivery', 'engine'].includes(control.name);
+  const name = analyticsCta || control.id || focus || (word !== undefined ? 'transcript-word' : choice ? `${control.name}-${control.value}` : '');
+  if (!name || control.disabled) return;
   const step = `wizard-step-${state.step}`;
   count('ui_action', {
     cta_id: `podcare_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,

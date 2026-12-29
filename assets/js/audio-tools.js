@@ -46,5 +46,5 @@ export function countToolControls(tool) {
     if (name) track('ui_action', { cta_id: `${tool}_${name.replaceAll('-', '_')}`, cta_location: 'tool', action });
   }
   main.addEventListener('click', event => count(event.target.closest('button, [role="slider"]'), 'click'), true);
-  main.addEventListener('change', event => count(event.target.closest('select'), 'change'), true);
+  main.addEventListener('change', event => count(event.target.closest('select, input[type="number"]'), 'change'), true);
 }

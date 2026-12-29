@@ -2,6 +2,18 @@ export function createInstrumentAudio({ baseUrl, processor, instrument, accelera
   const startButton = document.querySelector('#audio-start');
   const status = document.querySelector('#audio-status');
   let session = null;
+  let played = false;
+
+  // Count the first note delivered to a running instrument, including a key
+  // pressed while the worklet was loading. Never pass performance data to GA.
+  function countPlay(current) {
+    if (played || !current.hasNote || !current.ready || current.context.state !== 'running') return;
+    try {
+      if (!window.protocodusAnalytics?.isEnabled()) return;
+      played = true;
+      window.protocodusAnalytics.track('instrument_play');
+    } catch { /* Analytics is optional. */ }
+  }
 
   function showAudio(label, message, active = false) {
     startButton.textContent = label;
@@ -31,6 +43,7 @@ export function createInstrumentAudio({ baseUrl, processor, instrument, accelera
     if (session !== current || !current.ready) return;
     if (current.context.state === 'running') {
       showAudio('Stop audio', 'Audio on', true);
+      countPlay(current);
     } else {
       releaseAll();
       showAudio('Resume audio', 'Audio paused');
@@ -146,14 +159,19 @@ export function createInstrumentAudio({ baseUrl, processor, instrument, accelera
   }
 
   function perform(event) {
-    if ((event.type === 'noteOn' || event.type === 'divisionNoteOn') && (!session || session.context.state !== 'running')) startAudio();
+    const note = event.type === 'noteOn' || event.type === 'divisionNoteOn';
+    if (note && (!session || session.context.state !== 'running')) startAudio();
     if (!session) return;
     if (session.ready) send(event);
     else session.events.push({ ...event, time: performance.now() });
+    if (note && !played) {
+      session.hasNote = true;
+      countPlay(session);
+    }
   }
 
   function panic() {
-    if (session) session.events = [];
+    if (session) { session.events = []; session.hasNote = false; }
     send({ type: 'panic' });
   }
 

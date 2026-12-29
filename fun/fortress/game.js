@@ -202,7 +202,8 @@ $('sound-button').addEventListener('click', () => {
 function track(event, extra) {
   window.protocodusAnalytics?.track(event, {
     game_name: 'fortress',
-    game_mode: marching() ? 'campaign' : sim.siege.raid ? 'raid' : 'skirmish',
+    game_mode: marching() ? 'campaign' : sim.siege.raid ? 'raid'
+      : sim.difficulty === 'medium' && sim.seed === dailySeed() ? 'daily' : 'skirmish',
     ...((marching() || sim.siege.raid) && { level: sim.siege.march ?? sim.siege.raid }),
     difficulty: sim.difficulty,
     ...extra,
@@ -699,7 +700,7 @@ function showOutcome() {
   const won = !sim.lost;
   if (sim.siege.raid) showRaidReport();
   else if (sim.lost) {
-    track('game_end', { result: 'lose', score: sim.spent, duration_seconds: Math.round(sim.time) });
+    track('game_end', { result: 'loss', score: sim.spent, duration_seconds: Math.round(sim.time) });
     $('announcement').textContent = 'The siege is lost.';
     report.lost(sim.lost, marching());
   } else if (marching()) showSiegeReport(marching());
@@ -723,7 +724,7 @@ function award(met) {
 }
 function showRaidReport() {
   const { raid: fort } = sim.siege, won = !sim.lost;
-  track('game_end', { result: won ? 'win' : 'lose', score: fort, duration_seconds: Math.round(sim.time) });
+  track('game_end', { result: won ? 'win' : 'loss', score: fort, duration_seconds: Math.round(sim.time) });
   if (!won) {
     $('announcement').textContent = 'The raid ends at fort ' + fort + '.';
     report.raidOver(sim.lost, fort, raid.best);

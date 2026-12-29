@@ -296,6 +296,27 @@ homepage.click(cardButton);
 assert.equal(homepage.gaEvents('ui_action').at(-1)[2].product_id, 'lamer', 'Button CTAs inside product cards retain product attribution');
 assert.equal(homepage.gaEvents('ui_action').at(-1)[2].cta_id, 'card_preview');
 const puzzlePage = browser('https://protocodus.cz/fun/puzzles/');
+for (const name of ['zipper', 'patcher', 'nester', 'slider']) {
+  const site = browser('https://protocodus.cz/fun/puzzles/?game=' + name + '#private-board');
+  assert.equal(site.gaEvents('page_view')[0][2].game_name, name);
+  assert.equal(site.gaEvents('game_start').length, 0);
+  assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private-board|\?game=/);
+  puzzlePage.click(puzzlePage.document.body.appendChild(new puzzlePage.Element('a', { href: '?game=' + name })));
+  assert.equal(puzzlePage.gaEvents('navigation_click').at(-1)[2].game_name, name);
+}
+const savedPuzzle = browser('https://protocodus.cz/fun/puzzles/?game=private-input', undefined, {
+  window: { localStorage: { getItem: key => key === 'puzzles-game' ? 'slider' : 'private-board' } },
+});
+assert.equal(savedPuzzle.gaEvents('page_view')[0][2].game_name, 'slider');
+assert.doesNotMatch(JSON.stringify(savedPuzzle.window.dataLayer), /private-input|private-board/);
+for (const id of ['keyra', 'oregana', 'youknow']) {
+  const site = browser('https://protocodus.cz/fun/' + id + '/');
+  site.window.protocodusAnalytics.track('instrument_play', { score: 60, method: 'private-midi' });
+  assert.deepEqual({ ...site.customEvents('instrument_play')[0].analytics },
+    { page_type: 'instrument', page_path: '/fun/' + id + '/', product_id: id });
+  assert.equal(site.gaEvents('view_item').length, 0, 'playing an instrument is separate from viewing its product page');
+  assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private-midi/);
+}
 const undoButton = puzzlePage.document.body.appendChild(new puzzlePage.Element('button', { 'data-action': 'undo' }));
 puzzlePage.click(undoButton);
 assert.equal(puzzlePage.gaEvents('ui_action').at(-1)[2].action, 'undo', 'Puzzle undo button emits ui_action');

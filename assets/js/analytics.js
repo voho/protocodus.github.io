@@ -5,7 +5,7 @@
   if (window.protocodusAnalytics) return;
 
   // Pages need only this stable script URL; sibling versions are managed here.
-  const version = '20261229.1';
+  const version = '20261229.2';
   const scriptUrl = document.currentScript?.src || new URL('/assets/js/analytics.js', location.href).href;
   const scriptStates = {};
   const eventCounts = {};
@@ -19,19 +19,35 @@
   const production = /^(?:www\.)?protocodus\.cz$/.test(location.hostname) && /^https?:$/.test(location.protocol);
   const eligible = production || config.debug === true;
   let enabled = eligible && window.protocodusAnalyticsEnabled !== false;
-  const events = new Set(('page_view view_item view_item_list select_item shop_click file_download contact_click social_click navigation_click outbound_click screenshot_open section_view scroll_depth engagement_time disclosure_toggle ui_action video_start video_progress video_pause video_complete video_seek video_error audio_start audio_progress audio_pause audio_complete audio_seek audio_error game_start game_end game_action level_start level_end podcare_demo podcare_start podcare_import_error podcare_cleanup_start podcare_cleanup podcare_transcript podcare_transcript_export podcare_download podcare_export_error stemmer_model stemmer_start stemmer_import_error stemmer_split_start stemmer_split stemmer_download stemmer_export_error samplay_model samplay_generate_start samplay_generate samplay_download samplay_export_error web_vital exception').split(' '));
-  const fields = new Set(('page_location page_referrer page_title page_type page_path product_id game_name game_mode difficulty level checkpoint result score duration_seconds hints_used action theme cta_id cta_location link_url link_domain link_id section_id method file_name file_extension percent engagement_time_msec media_provider media_id media_duration current_time chapter_seconds watched_seconds error_code metric_name metric_value metric_rating error_type error_source fatal item_list_id items').split(' '));
+  const events = new Set(('page_view view_item view_item_list select_item shop_click file_download contact_click social_click navigation_click outbound_click screenshot_open section_view scroll_depth engagement_time disclosure_toggle ui_action video_start video_progress video_pause video_complete video_seek video_error audio_start audio_progress audio_pause audio_complete audio_seek audio_error instrument_play game_start game_end game_action level_start level_end podcare_demo podcare_start podcare_import_error podcare_cleanup_start podcare_cleanup podcare_transcript podcare_transcript_export podcare_download podcare_export_error stemmer_model stemmer_start stemmer_import_error stemmer_split_start stemmer_split stemmer_download stemmer_export_error samplay_model samplay_generate_start samplay_generate samplay_download samplay_export_error web_vital exception').split(' '));
+  const fields = new Set(('page_location page_referrer page_title page_type page_path product_id game_name game_mode difficulty level checkpoint result score stars duration_seconds hints_used action theme cta_id cta_location link_url link_domain link_id section_id method file_name file_extension percent engagement_time_msec media_provider media_id media_duration current_time chapter_seconds watched_seconds error_code metric_name metric_value metric_rating error_type error_source fatal item_list_id items').split(' '));
   const products = new Set(['youknow', 'maremba', 'acustra', 'ceres', 'press78', 'aculele', 'respira', 'aculyre', 'lamer', 'acukoto', 'binaurel', 'remix', 'keyra', 'retra', 'electry', 'basstra', 'oregana', 'remit', 'fluxor', 'unrest', 'reboot', 'churech', 'trancera', 'reform', 'recut', 'reelism', 'reika', 'samplibro', 'podcare', 'stemmer', 'samplay', 'bloomer']);
   const games = new Set(['tyran', 'ashline', 'alpen', 'meteora', 'puzzles', 'bridger', 'fortress', 'rally']);
+  const puzzles = new Set(['zipper', 'patcher', 'nester', 'slider']);
+  const instruments = new Set(['keyra', 'oregana', 'youknow']);
+  // Match Puzzle Box's initial board selection. Never send a seed, board or arbitrary query value.
+  function puzzleName(url, opening = false) {
+    const requested = url.searchParams.get('game');
+    if (puzzles.has(requested)) return requested;
+    if (!opening) return 'puzzles';
+    try {
+      const saved = window.localStorage?.getItem('puzzles-game');
+      if (puzzles.has(saved)) return saved;
+    } catch { /* Storage is optional for Puzzle Box. */ }
+    return 'zipper';
+  }
   const path = location.pathname.replace(/index\.html$/, '');
   const product = /^\/product\/([^/]+)\//.exec(path)?.[1];
-  const game = /^\/fun\/([^/]+)\//.exec(path)?.[1];
+  const activity = /^\/fun\/([^/]+)\//.exec(path)?.[1];
+  const instrument = instruments.has(activity) ? activity : undefined;
+  const game = activity === 'puzzles' ? puzzleName(new URL(location.href), true) : games.has(activity) ? activity : undefined;
   const context = {
-    page_type: products.has(product) ? 'product' : games.has(game) ? 'game'
+    page_type: products.has(product) ? 'product' : instrument ? 'instrument' : game ? 'game'
       : path.startsWith('/fun/') ? 'games' : 'studio',
     page_path: path,
     ...(products.has(product) ? { product_id: product } : {}),
-    ...(games.has(game) ? { game_name: game } : {}),
+    ...(instrument ? { product_id: instrument } : {}),
+    ...(game ? { game_name: game } : {}),
   };
   const privateText = /@|%40|(?:access[_-]?token|password|authorization|bearer|email)=/i;
   function safeText(value, limit = 100) {
@@ -193,7 +209,8 @@
   function track(name, params = {}) {
     try {
       if (!isEnabled() || !events.has(name)) return;
-      const eventParams = name.startsWith('podcare_') ? podcareParams(name, params)
+      const eventParams = name === 'instrument_play' ? (instrument ? {} : null)
+        : name.startsWith('podcare_') ? podcareParams(name, params)
         : name.startsWith('stemmer_') ? stemmerParams(name, params)
           : name.startsWith('samplay_') ? samplayParams(name, params) : cleanParams(params);
       if (!eventParams) return;
@@ -281,8 +298,9 @@
     const params = { ...base, link_url: url.href, link_domain: url.hostname };
     const item = productOf(link, url);
     if (products.has(item)) params.product_id = item;
-    const destinationGame = /^\/fun\/([^/]+)\//.exec(url.pathname)?.[1];
-    if (games.has(destinationGame) && url.origin === location.origin) params.game_name = destinationGame;
+    const destination = url.origin === location.origin && /^\/fun\/([^/]+)\//.exec(url.pathname)?.[1];
+    if (games.has(destination)) params.game_name = destination === 'puzzles' ? puzzleName(url) : destination;
+    if (instruments.has(destination)) params.product_id = destination;
     const file = /\.([a-z0-9]+)$/i.exec(url.pathname)?.[1]?.toLowerCase();
     let name;
     if ((/(^|\.)reasonstudios\.com$/.test(url.hostname) && url.pathname.startsWith('/shop/'))
@@ -362,6 +380,7 @@
           else if (link) {
             const name = /^\/fun\/([^/]+)\//.exec(url.pathname)?.[1];
             if (games.has(name)) track('section_view', { section_id: 'game_card', game_name: name });
+            if (instruments.has(name)) track('section_view', { section_id: 'instrument_card', product_id: name });
           }
         }
         observer.unobserve(element);

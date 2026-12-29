@@ -78,9 +78,10 @@ in the property. Account settings are separate from this repository.
 | `navigation_click`, `outbound_click`, `social_click` | Internal/section navigation and external/social destinations; includes middle clicks |
 | `section_view`, `scroll_depth` | Once-per-page section/card visibility and 25/50/75/90/100% scroll milestones |
 | `engagement_time` | 10/30/60/180/600 seconds of visible-page time; background tabs excluded |
-| `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions. On Podcare, every button, player position, transcript word and changed setting. On Stemmer and Samplay, buttons, waveform clicks and changes to dropdowns, using fixed control IDs |
+| `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions. On Podcare, every button, player position, transcript word and changed setting. On Stemmer and Samplay, buttons, waveform clicks and changes to dropdowns and numeric controls, using fixed control IDs |
 | `video_*`, `audio_*` | Native video/audio, YouTube and SoundCloud start, pause, progress, completion, seek and errors |
-| `game_start`, `game_end` | Actual starts and decided outcomes in all seven games; mode, difficulty, score and active duration where available |
+| `game_start`, `game_end` | Attempts and outcomes for all eight game pages, including each of the four Puzzle Box games |
+| `instrument_play` | First note sent to a running Keyra, Oregana or YouKnow instrument per page load. Only page context and product ID are sent |
 | `podcare_demo` | First play of each demo per page, with `method` set to `before` or `after` |
 | `podcare_start`, `podcare_import_error` | First successful import per episode, or one error per batch containing an unreadable file |
 | `podcare_cleanup_start`, `podcare_cleanup` | An attempt and its outcome. `method` is `quick` or `guided`. The outcome includes `result` and whole seconds spent processing in `duration_seconds` |
@@ -105,14 +106,27 @@ stable authored media IDs. SoundCloud uses its official Widget API and only
 playlist embeds; blocked widgets cannot report listening. The SoundCloud track identifier is
 only its numeric playlist index, never its title or creator metadata.
 
-Game starts come from the game state, rather than a Play-link click. Pausing does
-not start another attempt. Zipper/Patcher start at the first move and record
-difficulty, daily/puzzle mode, active solve time and hints used. Tyran reports each
-sector attempt, Meteora each mission attempt and Ashline each operation/skirmish.
-Ashline identifies campaign, training, relay, survival and skirmish, with
-authored mission, difficulty and displayed end score. Alpen is endless: it
-reports drop-ins and restarts with the authored chapter, without inventing a
-win or loss.
+### Reading game and instrument usage
+
+In GA4, use **Total users** filtered to `game_start` and group by **Game name**.
+Use **Event count** for attempts, then filter `game_end` by **Result** for
+outcomes. Visitors can leave during a run, so an unmatched start does not imply
+a loss. The games hub records card impressions and navigation separately.
+
+| Game name | What starts an attempt | What ends it |
+| --- | --- | --- |
+| `zipper`, `patcher`, `nester`, `slider` | The first move in Puzzle Box | A solve, or one total score for the entire three-minute rush |
+| `bridger` | Each manual crossing test | Win, loss or over budget. Automatic load tests and replays are excluded |
+| `fortress` | The first shot of a siege | Victory or defeat in a skirmish, daily fort, campaign or raid |
+| `rally` | The end of the countdown | Crossing the finish line, including practice and time trials |
+| `alpen` | Drop-in or restart | Race finish. Endless freeride has no finish |
+| `ashline` | Starting a playable operation | The operation's win or loss and final score |
+| `meteora` | Starting a mission | Mission outcome. Automated benchmark runs are excluded |
+| `tyran` | Starting a sector | Sector outcome. Opening a saved report does not count again |
+
+For the instruments, filter `instrument_play` by **Product**. Opening the page,
+enabling audio and connecting MIDI do not count as playing. Notes, MIDI messages
+and device details stay out of the event.
 
 The site cannot observe purchases completed on Reason Studios, download
 completion, or visitors who block analytics. `shop_click` is **not** a `purchase`,
@@ -221,8 +235,10 @@ INP without a user interaction or a final LCP/CLS until a visibility transition.
 
 Registered in GA4 on 5 November 2026: event-scoped dimensions `page_type`,
 `product_id`, `section_id`, `action`, `cta_id`, `cta_location`, `media_provider`
-and `media_id`. Optional additional dimensions for game/performance reporting:
-`game_name`, `game_mode`, `difficulty`, `result`, `metric_name`, `metric_rating`.
+and `media_id`. Added and verified on 29 December 2026 in the same property
+were **Game name** (`game_name`), **Game mode** (`game_mode`), **Difficulty**
+(`difficulty`) and **Result** (`result`). The Result dimension also applies to audio
+processing outcomes. Optional performance dimensions include `metric_name` and `metric_rating`.
 Optional numeric metrics:
 `duration_seconds`, `hints_used`, `watched_seconds`, `metric_value` (split by
 `metric_name`; CLS has no unit, other vitals are milliseconds). GA4's standard
@@ -275,9 +291,9 @@ The site cannot see installations or use inside the desktop app.
 
 `robots.txt`, `sitemap.xml`, and `llms.txt` are published at the site root for Google Search
 Console, search crawlers, and AI answer engines (GEO). Every public HTML page declares one canonical URL,
-matching Open Graph (`og:site_name`, `og:locale`, `og:title`, `og:description`, `og:image`) and Twitter card metadata, and validated JSON-LD structured data across all 23 public pages:
+matching Open Graph (`og:site_name`, `og:locale`, `og:title`, `og:description`, `og:image`) and Twitter card metadata, and validated JSON-LD structured data across all 45 public pages, including
 the homepage (`Organization` with registered entity/Prague address/ARES/Reason Shop identity and `WebSite`),
-all 15 product pages (`SoftwareApplication` and `BreadcrumbList`), the games hub (`CollectionPage` with `ItemList` and `BreadcrumbList`),
+32 product pages (`SoftwareApplication` and `BreadcrumbList`), the games hub (`CollectionPage` with `ItemList` and `BreadcrumbList`),
 and all six browser game pages (`VideoGame` and `BreadcrumbList`). Released Reason Shop products include `InStock` offers and `sameAs` store links;
 unpublished products omit `datePublished` and `InStock` offers while documenting their verified device version;
 `node tests/site-content-check.mjs` verifies that
@@ -287,7 +303,7 @@ The domain property `sc-domain:protocodus.cz` was verified in Search Console on
 5 November 2026, with the existing DNS TXT verification record. The canonical
 `https://protocodus.cz/sitemap.xml` was submitted and returned **Success** on the
 same date. The 27 discovered pages at submission reflect the then-deployed
-site; the updated sitemap contains 23 public pages after removing Electry and the releases pages.
+site. The current sitemap includes all public pages.
 No invented verification token or duplicate HTML verification tag is needed.
 
 The verified `protocodus.cz` domain property was also linked to the matching

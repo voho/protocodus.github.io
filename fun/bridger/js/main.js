@@ -47,7 +47,7 @@ const money = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const read = (name) => { try { return localStorage.getItem(`bridger-${name}`); } catch { return null; } };
 const store = (name, value) => { try { localStorage.setItem(`bridger-${name}`, value); } catch { /* private mode */ } };
 const track = (event, fields = {}) => window.protocodusAnalytics?.track(event, {
-  game_name: 'bridger', game_mode: mission?.level ? 'journey' : 'mission', difficulty, level: mission?.vehicle, ...fields,
+  game_name: 'bridger', game_mode: mission?.level ? 'journey' : seed === dailySeed() ? 'daily' : 'mission', difficulty, level: mission?.vehicle, ...fields,
 });
 
 let difficulty = 'medium', seed = '', mission = null, view = null, parked = null, scenery = null;
@@ -60,7 +60,7 @@ let members = [], undoStack = [], redoStack = [], roadGaps = [], tool = 'wood', 
 let joints = [], sites = [];
 let mode = 'build', sim = null, simClock = 0, resultShown = false, drawnBroken = new Set();
 let celebration = null, vehicleGone = false;
-let peaks = new Map(), weak = null, weakAt = 0, weakPulled = false, breakWord = 'Broke first', replay = null, started = false, startedAt = 0;
+let peaks = new Map(), weak = null, weakAt = 0, weakPulled = false, breakWord = 'Broke first', replay = null;
 let recentSolutions = [], picture = null, opening = null;
 let pointer = null, hover = null, drag = null, focus = null, cursor = null;
 const camera = createCamera(), effects = createEffects();
@@ -163,7 +163,6 @@ async function load(nextDifficulty, nextSeed, pushRiver = false, design = '') {
       undoStack = [];
       redoStack = [];
       peaks = new Map();
-      started = false;
     }
     const themeId = themeOverride || level?.theme || THEME_IDS[mission.theme] || THEME_IDS[hashSeed(`${seed}:world`) % THEME_IDS.length];
     theme = THEMES[themeId];
@@ -715,14 +714,16 @@ function prepareTest() {
   if (view) projectTestBridge(view, preparedSim);
 }
 
-function startTest() {
+function startTest({ attempt = true } = {}) {
   last = performance.now();
   clearTimeout(toastTimer);
   toastEl.classList.remove('on');
   cancelDrag();
   brief.hidden = true;
-  if (!started) { started = true; startedAt = performance.now(); track('game_start', { action: 'test' }); }
   sim = preparedSim;
+  // Replays and automatic load tests run the same simulation as a real crossing.
+  sim.attempt = attempt;
+  if (attempt) track('game_start', { action: 'test' });
   preparedSim = null;
   simClock = 0;
   resultShown = false;
@@ -749,7 +750,7 @@ function replayBreak() {
   if (mode !== 'test' || ballast || !document.body.classList.contains('failed')) return;
   const again = { beam: members.indexOf(weak), at: weakAt };
   stopTest();
-  startTest();
+  startTest({ attempt: false });
   replay = again;
   weak = members[again.beam];
   while (sim.time < replay.at - 1.3) sim.step();
@@ -778,7 +779,7 @@ function breakIt() {
 }
 function drive(load) {
   preparedSim = createSim(mission, members, mission.vehicle, { load });
-  startTest();
+  startTest({ attempt: false });
   ballast = load;
   $('[data-load]').textContent = `${load}× load`;
   document.body.classList.add('loading-up');
@@ -1002,6 +1003,13 @@ function finishTest(result) {
   const finishedSim = sim;
   const name = VEHICLES[mission.vehicle].name.toLowerCase();
   const cost = buildCost(mission, members);
+  if (sim.attempt) {
+    const outcome = result !== 'win' ? 'loss' : cost > mission.budget ? 'over_budget' : 'win';
+    track('game_end', {
+      result: outcome, duration_seconds: Math.round(sim.time), hints_used: borrowed.has(members) ? 1 : 0,
+      ...(outcome === 'win' && { score: mission.budget - cost }),
+    });
+  }
   if (result === 'win') {
     const broken = sim.brokeCount;
     celebration = createCelebration(mission, sim, reducedMotion.matches);
@@ -1024,7 +1032,6 @@ function finishTest(result) {
     showBadges($('[data-win-badges]'), {
       peak: sim.peakUsage(), days: dailyStreak(dailySeed(), yesterdaySeed()).days, met: [mission.vehicle, ...(mission.hazard ? [mission.hazard.kind] : [])],
     });
-    track('game_end', { result: 'win', score: mission.budget - cost, duration_seconds: Math.round((performance.now() - startedAt) / 1000), hints_used: own ? 0 : 1 });
     $('[data-win-cost]').textContent = money(cost);
     const saved = mission.budget - cost;
     $('[data-win-title]').textContent = broken ? 'Wobbly, but across!' : mission.vehicle === 'rocket' ? 'We have liftoff!' : 'Safe across!';

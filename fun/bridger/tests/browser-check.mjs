@@ -114,6 +114,7 @@ const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { execut
 try {
   for (const device of [{ name: 'desktop', viewport: { width: 1280, height: 760 } }, { name: 'phone', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]) {
     const context = await browser.newContext({ viewport: device.viewport, hasTouch: device.hasTouch, isMobile: device.isMobile });
+    await context.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true, transport: 'gtm', tagManagerId: '' }; });
     await context.route('**/*', (route) => (route.request().url().startsWith(origin) ? route.continue() : route.abort()));
     const page = await context.newPage();
     const errors = [];
@@ -304,6 +305,11 @@ try {
     assert.equal(await page.evaluate(() => bridger.sim.result), 'win', `${device.name}: the solution carries the vehicle across`);
     await page.waitForFunction(() => document.querySelector('[data-dialog="win"]').open, null, { timeout: 5000 });
     await page.screenshot({ path: `${output}/${device.name}-win.png` });
+    const attempts = await page.evaluate(() => window.dataLayer
+      .filter(row => ['protocodus.game_start', 'protocodus.game_end'].includes(row.event))
+      .map(row => [row.analytics.game_name, row.analytics.result ?? 'start']));
+    assert.deepEqual(attempts, ['start', 'loss', 'start', 'win'].map(result => ['bridger', result]),
+      'each bridge test has its own outcome, including a failed crossing before the solution');
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     assert.equal(overflow, false, `${device.name}: no sideways scrolling`);

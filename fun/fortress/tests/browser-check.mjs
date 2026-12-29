@@ -38,6 +38,7 @@ try {
     process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {},
   );
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  await page.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true, transport: 'gtm', tagManagerId: '' }; });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('response', (response) => {
@@ -360,7 +361,14 @@ try {
     await page.locator('#fire-button').click();
     await page.getByRole('heading', { name: /has fallen/i }).waitFor({ timeout: 16000 });
   }
+  const attempts = () => page.evaluate(() => window.dataLayer.filter(row =>
+    ['protocodus.game_start', 'protocodus.game_end'].includes(row.event)));
+  const previous = (await attempts()).length;
   await clearSmallKeep();
+  const siege = (await attempts()).slice(previous);
+  assert.deepEqual(siege.map(row => row.event), ['protocodus.game_start', 'protocodus.game_end']);
+  assert.ok(siege.every(row => row.analytics.game_name === 'fortress'));
+  assert.equal(siege[1].analytics.result, 'win');
   const victoryTrack = await player.evaluate((p) => {
     if (p.paused) throw new Error('The soundtrack stopped at victory');
     p.currentTime = p.duration - 0.09;

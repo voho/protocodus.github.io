@@ -437,7 +437,10 @@ async function checkFinishRecords() {
         return resetVehicle(state, course, Math.min(course.length, state.distance + 20));
       }`
   }));
+  const attempts = () => page.evaluate(() => window.dataLayer.filter(row =>
+    ['protocodus.game_start', 'protocodus.game_end'].includes(row.event)));
   for (const [direction, car] of [['forward', 'audi'], ['reverse', 'lancia']]) {
+    const beforeRace = (await attempts()).length;
     await page.locator('.tabs [data-panel="garage"]').click();
     await page.locator('[data-car="' + car + '"]').click();
     await page.locator('#garage-panel .back-hub').click();
@@ -460,7 +463,10 @@ async function checkFinishRecords() {
     const elapsed = parseTime(await page.locator('#timer').textContent());
     assert.ok(Math.abs(seconds.reduce((sum, time) => sum + time, 0) - elapsed) < 0.05, 'sector times add up to the finish time');
     assert.ok(await page.locator('#resume').isHidden());
-    const finish = await page.evaluate(() => window.dataLayer.filter(entry => entry.event === 'protocodus.game_end').at(-1)?.analytics);
+    const run = (await attempts()).slice(beforeRace);
+    assert.deepEqual(run.map(row => row.event), ['protocodus.game_start', 'protocodus.game_end']);
+    assert.ok(run.every(row => row.analytics.game_name === 'rally' && row.analytics.game_mode === 'time_trial'));
+    const finish = run[1].analytics;
     assert.equal(finish?.level, 'czech_' + direction);
     assert.equal(finish.result, 'win');
     if (direction === 'forward') {

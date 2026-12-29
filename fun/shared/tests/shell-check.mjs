@@ -174,6 +174,7 @@ assert.equal(JSON.parse(storage.get('zipper-daily')).run, 4);
 $('[data-dialog="win"]').close();
 // A rush: the clock runs down over many boards and only waits for the first move.
 const beforeRush = location.hash;
+const beforeRushEvents = analyticsEvents.length;
 $('[data-action="rush"]').emit('click');
 assert.equal($('[data-timer]').textContent, '3:00');
 clock += 5000; tick();
@@ -193,6 +194,8 @@ assert.equal($('[data-dialog="win"]').open, true);
 assert.equal($('[data-dialog="win"]').querySelector('[data-win-time]').textContent, '4');
 assert.equal(storage.get('zipper-rush-best'), '4');
 assert.equal(analyticsEvents.at(-1).parameters.score, 4);
+assert.deepEqual(analyticsEvents.slice(beforeRushEvents).map(({ event, parameters }) => [event, parameters.game_mode]),
+  [['game_start', 'rush'], ['game_end', 'rush']], 'playing multiple boards in one rush is one attempt');
 assert.equal(location.hash, beforeRush, 'a rush leaves the address alone');
 $('[data-dialog="win"]').close();
 $('[data-dialog="win"]').emit('close');

@@ -233,7 +233,7 @@ try {
 
   const counted = await toolEvents(page, 'samplay');
   const clicks = counted.filter(([name]) => name === 'ui_action').map(([, p]) => p.cta_id);
-  for (const id of ['preset', 'random_prompt', 'generate', 'cancel', 'play', 'loop', 'seek', 'download_wav_24', 'download_flac_16']) {
+  for (const id of ['preset', 'random_prompt', 'bpm', 'generate', 'cancel', 'play', 'loop', 'seek', 'download_wav_24', 'download_flac_16']) {
     assert.ok(clicks.includes('samplay_' + id), id + ' is counted');
   }
   const lifecycle = counted.filter(([name]) => name !== 'ui_action');

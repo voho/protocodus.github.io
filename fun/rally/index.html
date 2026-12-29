@@ -70,7 +70,7 @@
     <main class="hub-inner">
       <section id="stages-panel" aria-label="Race hub">
         <div id="hero-scene" class="hero-scene" aria-hidden="true"></div>
-        <div class="mode-switch" role="group" aria-label="Game mode"><button data-mode="trial"><svg><use href="#i-clock"/></svg>Time trial</button><button data-mode="daily"><svg><use href="#i-pin"/></svg>Daily</button><button data-mode="rally"><svg><use href="#i-flag"/></svg>Rally</button></div>
+        <div class="mode-switch" role="group" aria-label="Game mode"><button data-mode="trial" data-analytics-cta="hud_mode_trial" data-analytics-action="select_mode"><svg><use href="#i-clock"/></svg>Time trial</button><button data-mode="daily" data-analytics-cta="hud_mode_daily" data-analytics-action="select_mode"><svg><use href="#i-pin"/></svg>Daily</button><button data-mode="rally" data-analytics-cta="hud_mode_rally" data-analytics-action="select_mode"><svg><use href="#i-flag"/></svg>Rally</button></div>
         <div class="stage-choice" id="stage-choice" role="group" aria-label="Stage"></div>
         <article id="stage-hero" class="hero">
           <div class="hero-copy">
@@ -85,7 +85,7 @@
             </dl>
             <ul class="targets" id="targets" aria-label="Target times"></ul>
             <p class="duel" id="duel" hidden><span id="duel-text"></span><button class="text-button" id="duel-end">Dismiss</button></p>
-            <div class="hero-actions"><button class="primary" id="start"><span id="start-label">Start stage</span> <svg><use href="#i-arrow"/></svg></button>
+            <div class="hero-actions"><button class="primary" id="start" data-analytics-cta="hud_start" data-analytics-action="start_stage"><span id="start-label">Start stage</span> <svg><use href="#i-arrow"/></svg></button>
               <label class="direction-select"><svg><use href="#i-direction"/></svg><select id="direction" aria-label="Stage direction"><option value="forward">Forward</option><option value="reverse">Reverse</option></select><svg class="caret"><use href="#i-down"/></svg></label>
               <label class="direction-select"><svg><use href="#i-flag"/></svg><select id="level" aria-label="Rally level"><option value="club">Club</option><option value="national">National</option><option value="works">Works</option></select><svg class="caret"><use href="#i-down"/></svg></label>
               <label class="direction-select"><svg><use href="#i-ghost"/></svg><select id="ghost" aria-label="Ghost car"><option value="target">Ghost: next target</option><option value="best">Ghost: my best</option><option value="off">Ghost: off</option></select><svg class="caret"><use href="#i-down"/></svg></label>
@@ -121,9 +121,9 @@
         </div>
         <div id="pace-note" role="group" aria-label="Co-driver pace note" hidden><svg aria-hidden="true"><use id="pace-symbol"/></svg><span id="pace-call"></span><span id="pace-distance"></span><span id="pace-next" aria-hidden="true"></span></div>
         <div class="race-tools">
-          <button class="icon-button" id="race-sound" title="Mute audio (M)" aria-label="Mute audio"><svg aria-hidden="true"><use href="#i-sound"/></svg></button>
+          <button class="icon-button" id="race-sound" data-analytics-cta="hud_race_sound" data-analytics-action="sound" title="Mute audio (M)" aria-label="Mute audio"><svg aria-hidden="true"><use href="#i-sound"/></svg></button>
           <button class="icon-button" id="view-camera" title="Change camera (C)" aria-label="Change camera"><svg aria-hidden="true"><use href="#i-camera"/></svg></button>
-          <button class="icon-button" id="pause" title="Pause (Esc)" aria-label="Pause stage"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
+          <button class="icon-button" id="pause" data-analytics-cta="hud_pause" data-analytics-action="pause" title="Pause (Esc)" aria-label="Pause stage"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
         </div>
       </div>
       <div id="camera-toast" role="status" aria-live="polite" hidden></div>
@@ -187,7 +187,7 @@
         </div>
       </div>
     </section>
-    <div id="race-menu" class="race-overlay" hidden><div class="dialog-card"><span class="eyebrow"><span class="slash"></span><span id="menu-kicker">Time trial</span></span><h2 id="menu-title">Paused</h2><p id="menu-detail" role="status"></p><progress class="stage-progress" id="restore-progress" max="1" aria-label="Restoring graphics" hidden></progress><div id="finish-report" hidden></div><dl id="split-times" hidden></dl><div class="menu-buttons"><button class="primary" id="next-leg" hidden></button><button class="primary" id="resume">Resume stage</button><button class="secondary" id="practice" hidden></button><button class="secondary" id="replay" hidden>Watch replay</button><button class="secondary" id="restart">Restart stage</button><button class="secondary" id="recover">Recover car <small>+3 s</small></button><button class="secondary" id="menu-controls">Controls</button><button class="secondary" id="exit">Race hub</button></div><dl id="run-facts" class="run-facts" hidden></dl><figure id="gap-chart" class="gap-chart" hidden></figure></div></div>
+    <div id="race-menu" class="race-overlay" hidden><div class="dialog-card"><span class="eyebrow"><span class="slash"></span><span id="menu-kicker">Time trial</span></span><h2 id="menu-title">Paused</h2><p id="menu-detail" role="status"></p><progress class="stage-progress" id="restore-progress" max="1" aria-label="Restoring graphics" hidden></progress><div id="finish-report" hidden></div><dl id="split-times" hidden></dl><div class="menu-buttons"><button class="primary" id="next-leg" data-analytics-cta="hud_next_leg" data-analytics-action="next_stage" hidden></button><button class="primary" id="resume" data-analytics-cta="hud_resume" data-analytics-action="resume">Resume stage</button><button class="secondary" id="practice" data-analytics-cta="hud_practice" data-analytics-action="practice" hidden></button><button class="secondary" id="replay" data-analytics-cta="hud_replay" data-analytics-action="watch_replay" hidden>Watch replay</button><button class="secondary" id="restart" data-analytics-cta="hud_restart" data-analytics-action="restart">Restart stage</button><button class="secondary" id="recover">Recover car <small>+3 s</small></button><button class="secondary" id="menu-controls">Controls</button><button class="secondary" id="exit" data-analytics-cta="hud_exit" data-analytics-action="exit_stage">Race hub</button></div><dl id="run-facts" class="run-facts" hidden></dl><figure id="gap-chart" class="gap-chart" hidden></figure></div></div>
   </section>
   <dialog id="map-dialog" class="dialog-card map-dialog"><div class="dialog-heading"><div><span class="eyebrow">Stage briefing</span><h2>Route map</h2></div><button class="icon-button" id="map-close" aria-label="Close route map"><svg><use href="#i-close"/></svg></button></div><canvas id="briefing-chart" role="img"></canvas><p id="map-description"></p></dialog>
   <dialog id="sector-dialog" class="dialog-card sector-dialog"><div class="dialog-heading"><span class="eyebrow" id="sector-tag"></span><button class="icon-button" id="sector-close" aria-label="Close sector briefing"><svg><use href="#i-close"/></svg></button></div><h2 id="sector-name"></h2><p id="sector-meta"></p><i class="card-span" id="sector-span"></i><p id="sector-brief"></p><div class="sector-next"><button class="secondary" id="sector-prev">Previous</button><button class="secondary" id="sector-next">Next sector</button></div><button class="primary" id="sector-practice">Practise this sector</button></dialog>

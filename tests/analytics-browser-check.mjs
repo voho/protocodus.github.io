@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
-const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png' };
+const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png' };
 const server = createServer(async (req, res) => {
   try {
     let path = resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
@@ -107,6 +107,23 @@ try {
   assert.deepEqual(chapters.map(row => row.analytics.chapter_seconds), [0, 24, 48, 72, 24]);
   assert.ok(chapters.every(row => row.analytics.product_id === 'lamer' && row.analytics.cta_location === 'demo'));
 
+  const instruments = ['keyra', 'oregana', 'youknow'];
+  for (const id of instruments) {
+    await page.goto(origin + '/fun/' + id + '/');
+    await page.waitForSelector('#keyboard [data-note]');
+    if (id === 'oregana') {
+      await page.click('#audio-start');
+      await page.waitForSelector('#audio-start[aria-pressed="true"]');
+    }
+    assert.ok(!(await events()).some(row => row.event === 'protocodus.instrument_play'), 'powering up is not playing');
+    await page.keyboard.press('KeyZ');
+    await page.waitForFunction(() => window.protocodusAnalytics.status().events.instrument_play);
+    await page.keyboard.press('KeyX');
+    const plays = (await events()).filter(row => row.event === 'protocodus.instrument_play');
+    assert.deepEqual(plays.map(row => row.analytics), [{ page_type: 'instrument', page_path: '/fun/' + id + '/', product_id: id }]);
+    assert.equal(await page.evaluate(() => window.dataLayer.filter(row => row[0] === 'event' && row[1] === 'instrument_play').length), 1);
+  }
+
   await page.goto(origin + '/fun/puzzles/?game=zipper#medium-analytics-private-seed');
   await page.waitForFunction(() => window.protocodusAnalytics?.isEnabled());
   // Finish this game's imports before installing the empty script routes below.
@@ -116,11 +133,18 @@ try {
     const unavailable = document.querySelector('[data-loading].failed [data-loading-text]');
     return ready || unavailable?.textContent ===
       'Zipper needs WebGL 2, which this browser or device does not provide.';
-  });
+  }, null, { timeout: 60000 });
   rows = await events();
-  assert.equal(rows.find(row => row.event === 'protocodus.page_view').analytics.game_name, 'puzzles');
+  assert.equal(rows.find(row => row.event === 'protocodus.page_view').analytics.game_name, 'zipper');
   assert.ok(!JSON.stringify(rows).includes('analytics-private-seed'));
   assert.equal(rows.filter(row => row.event === 'protocodus.game_start').length, 0, 'Opening the game is not an attempt');
+  if (await page.locator('body.ready').count()) {
+    if (await page.locator('[data-dialog="help"][open]').count()) await page.keyboard.press('Escape');
+    for (const arrow of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) await page.locator('#stage').press(arrow);
+    const starts = (await events()).filter(row => row.event === 'protocodus.game_start');
+    assert.deepEqual(starts.map(row => row.analytics.game_name), ['zipper']);
+    assert.doesNotMatch(JSON.stringify(starts), /analytics-private-seed/);
+  }
 
   // Verify direct entry into every public HTML page, including future pages.
   // Their game engines have independent lifecycle tests; this loop isolates the
@@ -142,6 +166,19 @@ try {
     assert.equal(status.events.page_view, 1, `${file}: exactly one page view`);
     assert.equal(status.measurementId, 'G-0TEFG3XSN5', file);
     assert.equal(status.tagManagerId, 'GTM-TZZVDH4B', file);
+    const activity = /^fun\/([^/]+)\/index\.html$/.exec(file.replaceAll(sep, '/'))?.[1];
+    if (activity && !instruments.includes(activity)) {
+      assert.equal(status.page.page_type, 'game', file);
+      assert.equal(status.page.game_name, activity === 'puzzles' ? 'zipper' : activity, file);
+      assert.equal(status.events.game_start, undefined, 'opening a game is not a play attempt');
+      if (activity === 'rally') {
+        await page.locator('[data-mode="daily"]').click();
+        const daily = (await events()).filter(row => row.analytics.cta_id === 'hud_mode_daily');
+        assert.equal(daily.length, 1);
+        assert.equal(daily[0].analytics.game_name, 'rally');
+        assert.equal(daily[0].event, 'protocodus.ui_action');
+      }
+    }
     const tools = ['podcare', 'stemmer', 'samplay', 'samplibro'];
     const tool = status.page.product_id;
     if (tools.includes(tool)) {

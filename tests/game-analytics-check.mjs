@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
+import { browser } from './helpers/analytics-harness.mjs';
 import { CAMPAIGN, MISSIONS, SKIRMISH_MODES } from '../fun/ashline/campaign.js';
 import { createGame } from '../fun/ashline/sim.js';
 import { matchReport } from '../fun/ashline/debrief.js';
@@ -22,14 +23,27 @@ async function functions(path, names, globals) {
   }
   return context;
 }
-function collector() {
+function collector(game) {
+  const site = browser(`https://protocodus.cz/fun/${game}/#private-seed`);
   const events = [];
-  return { events, window: { protocodusAnalytics: { track: (event, fields) => events.push({ event, ...plain(fields) }) } } };
+  function track(event, fields) {
+    site.window.protocodusAnalytics.track(event, plain(fields));
+    const queued = site.customEvents().filter(row => row.event === 'protocodus.game_start' || row.event === 'protocodus.game_end');
+    assert.equal(queued.length, events.length + 1);
+    const data = queued.at(-1).analytics;
+    assert.deepEqual(plain(data), { page_type: 'game', page_path: `/fun/${game}/`, ...plain(fields) });
+    const direct = site.gaEvents(event);
+    assert.equal(direct.length, site.customEvents(event).length);
+    for (const [key, value] of Object.entries(data)) assert.equal(direct.at(-1)[2][key], value);
+    assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private-seed/i);
+    events.push({ event, ...plain(fields) });
+  }
+  return { events, window: { protocodusAnalytics: { track } } };
 }
 
 // Ashline uses the authored mission tables, including its three mission-backed
 // skirmishes. An unknown save value must never become a free-form dimension.
-const ash = collector();
+const ash = collector('ashline');
 const ashline = await functions('fun/ashline/main.js', ['operationAnalyticsContext', 'trackOperationStart', 'simulateFrameStep'], {
   ...ash, CAMPAIGN, MISSIONS, SKIRMISH_MODES, matchReport,
   game: createGame('ANALYTICS-PRIVATE-SEED', 'hard', { width: 72, height: 56 }),
@@ -60,7 +74,7 @@ assert.equal('seed' in ash.events[0], false);
 
 // Alpen has no finite levels or difficulty. Its authored chapter is the useful
 // context; pausing must not become a new drop-in and an explicit restart must.
-const alpine = collector();
+const alpine = collector('alpen');
 const alpen = await functions('fun/alpen/js/main.js', ['trackRunStart', 'begin', 'restartRun'], {
   ...alpine, chapterNameAt, rider: { pos: { z: -200 } }, game: { mode: 'attract' },
   input: { calm: noop }, audio: { start: noop, quiet: noop, muted: false }, music: { quiet: noop }, race: null, rivals: null, showMuted: noop,
@@ -88,7 +102,7 @@ assert.equal('seed' in alpine.events[1], false);
 
 // Tyran tracks one start/end pair per sector attempt; pausing or reopening
 // saved reports must not duplicate flights or victories.
-const tyr = collector();
+const tyr = collector('tyran');
 const tyran = await functions('fun/tyran/game.js', ['trackFlightStart', 'trackFlightEnd'], {
   ...tyr, activeCampaign: true, analyticsFlight: null,
   state: { level: 2, time: 10, difficulty: 'hard', score: 1250.9 },
@@ -110,7 +124,7 @@ assert.deepEqual(tyr.events[1], {
 
 // Meteora distinguishes survival, training, special and campaign missions, and
 // suppresses analytics during benchmark or debug-autopilot runs.
-const met = collector();
+const met = collector('meteora');
 const meteora = await functions('fun/meteora/js/main.js', ['missionAnalyticsMode', 'trackMissionStart', 'trackMissionEnd'], {
   ...met, AUTOPILOT: false, survivalRun: false, currentMission: { id: 'm01', training: false, special: false },
   world: { diff: { key: 'veteran' }, mission: { def: { id: 'm01' } } },
