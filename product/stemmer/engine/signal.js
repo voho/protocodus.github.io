@@ -319,15 +319,32 @@ export function mirror(i, length) {
   return at < length ? at : period - at;
 }
 
-/** The chunk that starts `HOP` samples before `index * HOP`. A song is mirrored for one hop at each
- * end, so that its first and last seconds are heard twice as well. After that comes silence. */
+/** The chunk that starts `HOP` samples before `index * HOP` for songs longer than `CHUNK`.
+ * Songs up to `CHUNK` (8 s) are not reflect-padded at the ends, matching stem-fission pipeline.py. */
 export function readChunk(channels, index, out) {
   const length = channels[0].length;
+  const result = out || channels.map(() => new Float32Array(CHUNK));
+  if (length <= CHUNK) {
+    const start = index * HOP;
+    const validLen = Math.max(0, Math.min(CHUNK, length - start));
+    const reflect = validLen > HOP;
+    for (let c = 0; c < channels.length; c++) {
+      const channel = channels[c];
+      const chunk = result[c];
+      if (validLen > 0) chunk.set(channel.subarray(start, start + validLen), 0);
+      if (reflect) {
+        // Match F.pad(chunk, (0, CHUNK - samples), mode='reflect') in pipeline.py.
+        for (let i = validLen; i < CHUNK; i++) chunk[i] = channel[start + mirror(i, validLen)];
+      } else if (validLen < CHUNK) {
+        chunk.fill(0, validLen);
+      }
+    }
+    return result;
+  }
   const start = (index - 1) * HOP;
   const end = start + CHUNK;
   const validEnd = Math.min(end, length + HOP);
   const validLen = validEnd - start;
-  const result = out || channels.map(() => new Float32Array(CHUNK));
   for (let c = 0; c < channels.length; c++) {
     const channel = channels[c];
     const chunk = result[c];
@@ -351,7 +368,7 @@ export function readChunk(channels, index, out) {
 }
 
 export function chunkCount(length) {
-  return Math.ceil((length + HOP) / HOP);
+  return length <= CHUNK ? Math.ceil(length / HOP) : Math.ceil((length + HOP) / HOP);
 }
 
 // 44.1 to 24 kHz as torchaudio does it: a windowed sinc for each of the 80 output phases.
@@ -663,15 +680,18 @@ export class Joiner {
   }
 
   add(stems) {
+    const short = this.length <= CHUNK;
     const first = this.index === 0;
-    const last = this.index === this.count - 1;
-    const fadeStart = first ? 0 : FADE;
-    const fadeEnd = last ? CHUNK : CHUNK - FADE;
+    const last = short || this.index === this.count - 1;
+    const start = short ? this.index * HOP : (this.index - 1) * HOP;
+    const validEnd = short ? Math.min(CHUNK, this.length - start) : CHUNK;
+    const fadeStart = first ? 0 : Math.min(FADE, validEnd);
+    const fadeEnd = last ? validEnd : Math.max(fadeStart, CHUNK - FADE);
     const invFade = 1 / (FADE - 1);
     const weight = this.weight;
 
     if (!first) {
-      for (let i = 0; i < FADE; i++) weight[i] += i * invFade;
+      for (let i = 0; i < fadeStart; i++) weight[i] += i * invFade;
     }
     for (let i = fadeStart; i < fadeEnd; i++) weight[i] += 1;
     if (!last) {
@@ -685,7 +705,7 @@ export class Joiner {
         const dst = stemSum[c];
         const src = stemIn[c];
         if (!first) {
-          for (let i = 0; i < FADE; i++) dst[i] += (i * invFade) * src[i];
+          for (let i = 0; i < fadeStart; i++) dst[i] += (i * invFade) * src[i];
         }
         for (let i = fadeStart; i < fadeEnd; i++) dst[i] += src[i];
         if (!last) {
@@ -695,9 +715,9 @@ export class Joiner {
     }
 
     // The chunk's place in the song, without the mirrored seconds around it.
-    const start = (this.index - 1) * HOP;
     const from = Math.max(0, start);
-    const to = Math.min(this.length, last ? start + CHUNK : start + HOP);
+    const isFinalChunk = this.index === this.count - 1;
+    const to = Math.min(this.length, isFinalChunk ? start + CHUNK : start + HOP);
     const outLen = Math.max(0, to - from);
     const offset = from - start;
 
