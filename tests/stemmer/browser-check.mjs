@@ -86,7 +86,7 @@ try {
   // A song can be chosen while the model loads, and the page says what Split waits for.
   await page.setInputFiles('#file', { name: 'My song.wav', mimeType: 'audio/wav', buffer: song() });
   await page.waitForFunction(() => /Waiting for the model/.test(document.getElementById('split-note').textContent));
-  assert.equal(await page.textContent('#model-title'), 'Downloading the model');
+  assert.equal(await page.textContent('#model-title'), 'Loading the model');
   assert.match(await page.textContent('#model-note'), /\d+ of \d+ MB/);
   assert.ok(await split.isDisabled(), 'Split waits for the model');
   await page.waitForFunction(() => !document.getElementById('split').disabled);

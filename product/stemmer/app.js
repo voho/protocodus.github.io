@@ -57,7 +57,7 @@ const explain = (message) => FAILURES.find(([pattern]) => pattern.test(message))
 
 function loadModel() {
   worker?.terminate();
-  setModel('downloading', 'Downloading the model', '', 0);
+  setModel('downloading', 'Loading the model', '', 0);
   worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data }) => receive[data.type](data);
   worker.onerror = (event) => {
@@ -69,7 +69,7 @@ function loadModel() {
 const receive = {
   download({ loaded, total }) {
     if (state.model !== 'downloading') return;
-    setModel('downloading', 'Downloading the model', `${mb(Math.min(loaded, total))} of ${mb(total)} MB, once. You can already choose a song.`, Math.min(100, (100 * loaded) / total));
+    setModel('downloading', 'Loading the model', `${mb(Math.min(loaded, total))} of ${mb(total)} MB, downloaded only once. You can already choose a song.`, Math.min(100, (100 * loaded) / total));
   },
   preparing() {
     setModel('preparing', 'Preparing the model', 'Moving it to your graphics card.', 100);
@@ -134,7 +134,7 @@ function showSplit() {
   $('split').hidden = Boolean(stems);
   $('browse').disabled = reading || Boolean(job);
   $('browse').classList.toggle('btn-quiet', Boolean(song) && !stems);
-  const waiting = { downloading: `the model, ${Math.floor(percent)}% downloaded`, preparing: 'the model, almost ready' }[model];
+  const waiting = { downloading: `the model, ${Math.floor(percent)}% loaded`, preparing: 'the model, almost ready' }[model];
   $('split-note').textContent = reading ? 'Reading the song…'
     : job || stems ? ''
     : song && waiting ? `Split unlocks when the model is here. Waiting for ${waiting}.`
