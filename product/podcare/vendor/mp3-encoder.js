@@ -27,7 +27,7 @@ function checksum(data) {
  * remove the codec priming and tail instead of shifting the whole episode.
  * See libmp3lame/VbrTag.c and libavformat/mp3enc.c.
  */
-function packFrames(chunks, size, samples) {
+function packFrames(chunks, size, samples, channels) {
   const first = chunks[0];
   if (!first || first.length < 4) throw new Error('Empty MP3 stream');
   const mpeg = (first[1] >> 3) & 3;
@@ -38,7 +38,7 @@ function packFrames(chunks, size, samples) {
     ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
     : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160])[first[2] >>> 4];
   const frameBytes = Math.floor(framesize * kbps * 125 / rate);
-  const offset = 4 + (mpeg === 3 ? 17 : 9); // MPEG header and mono side information
+  const offset = 4 + (mpeg === 3 ? 17 : 9) + (channels > 1 ? (mpeg === 3 ? 15 : 8) : 0); // MPEG header and side information
   // The app always supplies 160 or 320 kbps. Preserve raw streams for low
   // bitrates whose first frame can't hold the full tag.
   const prefix = frameBytes >= offset + 156 ? frameBytes : 0;
@@ -137,18 +137,18 @@ async function createMp3Instance() {
 }
 
 /**
- * Encode a mono Float32Array to CBR MP3 bytes via LAME WebAssembly.
+ * Encode one or two channels to CBR MP3 bytes via LAME WebAssembly.
  *
  * Caller should promote sample rates below 32 kHz to 44.1 kHz when requesting
  * bitrates above 160 kbps (MPEG-2 Layer III caps at 160 kbps).
  *
- * @param {Float32Array} audio
+ * @param {Float32Array[]} channels
  * @param {number} sr
  * @param {number} bitrateKbps
  * @param {number} gain linear input gain
  * @returns {Promise<Uint8Array>}
  */
-export async function encodeMp3Mono(audio, sr, bitrateKbps = 320, gain = 1) {
+export async function encodeMp3Cbr(channels, sr, bitrateKbps = 320, gain = 1) {
   const bitrate = Math.round(Number(bitrateKbps));
   const sampleRate = Math.round(Number(sr));
 
@@ -159,7 +159,7 @@ export async function encodeMp3Mono(audio, sr, bitrateKbps = 320, gain = 1) {
     throw new Error(`Unsupported MP3 sample rate: ${sr} Hz`);
   }
 
-  const samples = audio instanceof Float32Array ? audio : Float32Array.from(audio || []);
+  const { length } = channels[0];
   const wasm = await createMp3Instance();
 
   // Parameter struct layout matching wasm-media-encoders v0.7.0:
@@ -173,7 +173,7 @@ export async function encodeMp3Mono(audio, sr, bitrateKbps = 320, gain = 1) {
   let ref = 0;
   try {
     const view = new DataView(wasm.memory.buffer);
-    view.setUint32(paramPtr + 0, 1, true);           // mono
+    view.setUint32(paramPtr + 0, channels.length, true);
     view.setUint32(paramPtr + 4, sampleRate, true);  // input sample rate
     view.setInt32(paramPtr + 8, bitrate, true);      // CBR bitrate (kbps)
     view.setFloat32(paramPtr + 12, -1.0, true);      // CBR mode (vbrQuality = -1)
@@ -191,16 +191,18 @@ export async function encodeMp3Mono(audio, sr, bitrateKbps = 320, gain = 1) {
   let totalBytes = 0;
 
   try {
-    for (let offset = 0; offset < samples.length; offset += CHUNK_SAMPLES) {
-      const len = Math.min(CHUNK_SAMPLES, samples.length - offset);
+    for (let offset = 0; offset < length; offset += CHUNK_SAMPLES) {
+      const len = Math.min(CHUNK_SAMPLES, length - offset);
       const pcmPtrsAddr = wasm.enc_get_pcm(ref, len);
       if (!pcmPtrsAddr) {
         throw new Error('MP3 encoder PCM buffer allocation failed');
       }
-      const ch0Ptr = new Int32Array(wasm.memory.buffer, pcmPtrsAddr, 1)[0];
-      const pcmBuf = new Float32Array(wasm.memory.buffer, ch0Ptr, len);
-      if (gain === 1) pcmBuf.set(samples.subarray(offset, offset + len));
-      else for (let i = 0; i < len; i++) pcmBuf[i] = gain * samples[offset + i];
+      const pointers = new Int32Array(wasm.memory.buffer, pcmPtrsAddr, channels.length);
+      channels.forEach((samples, c) => {
+        const pcmBuf = new Float32Array(wasm.memory.buffer, pointers[c], len);
+        if (gain === 1) pcmBuf.set(samples.subarray(offset, offset + len));
+        else for (let i = 0; i < len; i++) pcmBuf[i] = gain * samples[offset + i];
+      });
 
       const outLen = wasm.enc_encode(ref, len);
       if (outLen < 0) {
@@ -228,5 +230,5 @@ export async function encodeMp3Mono(audio, sr, bitrateKbps = 320, gain = 1) {
     wasm.enc_free(ref);
   }
 
-  return packFrames(chunks, totalBytes, samples.length);
+  return packFrames(chunks, totalBytes, length, channels.length);
 }

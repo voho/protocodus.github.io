@@ -25,7 +25,7 @@ import {
   resampleAudio,
   percentile,
 } from './core.js';
-import { encodeMp3Mono } from '../vendor/mp3-encoder.js';
+import { encodeMp3Cbr } from '../vendor/mp3-encoder.js';
 
 const DUAL_MONO_DB = 10.0 * Math.log10(2.0);
 const HEADROOM_LIN = 10.0 ** (-1.0 / 20.0); // -1 dBFS
@@ -861,17 +861,22 @@ function quantizePcm16TpdfHp(audio) {
 // WAV Encoder (16-bit TPDF-HP, 24-bit PCM, 32-bit IEEE Float)
 // ---------------------------------------------------------------------------
 
+/** The encoders take a mono Float32Array, or an array of them with one for each channel. */
+const channelsOf = (audio) => (ArrayBuffer.isView(audio) ? [audio] : audio);
+
 /**
- * Encode mono Float32Array to RIFF/WAVE bytes (16, 24, or 32-bit float).
+ * Encode audio to RIFF/WAVE bytes (16, 24, or 32-bit float).
  * Returns Uint8Array.
  */
 export function encodeWav(audio, sr, bitDepth = 16) {
   if (bitDepth !== 16 && bitDepth !== 24 && bitDepth !== 32) {
     throw new Error(`Unsupported WAV bit depth: ${bitDepth} (expected 16, 24, or 32)`);
   }
-  const n = audio.length;
+  const channels = channelsOf(audio);
+  const n = channels[0].length;
   const bytesPerSample = bitDepth / 8;
-  const dataBytes = n * bytesPerSample;
+  const frameBytes = channels.length * bytesPerSample;
+  const dataBytes = n * frameBytes;
   const out = new Uint8Array(44 + dataBytes);
   const view = new DataView(out.buffer);
 
@@ -884,43 +889,35 @@ export function encodeWav(audio, sr, bitDepth = 16) {
   out.set([0x66, 0x6d, 0x74, 0x20], 12); // "fmt "
   view.setUint32(16, 16, true);
   view.setUint16(20, bitDepth === 32 ? 3 : 1, true); // IEEE float=3, PCM=1
-  view.setUint16(22, 1, true); // mono
+  view.setUint16(22, channels.length, true);
   view.setUint32(24, sr, true);
-  view.setUint32(28, sr * bytesPerSample, true);
-  view.setUint16(32, bytesPerSample, true);
+  view.setUint32(28, sr * frameBytes, true);
+  view.setUint16(32, frameBytes, true);
   view.setUint16(34, bitDepth, true);
 
   // data chunk
   out.set([0x64, 0x61, 0x74, 0x61], 36); // "data"
   view.setUint32(40, dataBytes, true);
 
-  if (bitDepth === 16) {
-    const pcm = quantizePcm16TpdfHp(audio);
-    let off = 44;
-    for (let i = 0; i < n; i++) {
-      const v = pcm[i];
-      out[off++] = v & 0xff;
-      out[off++] = (v >> 8) & 0xff;
+  channels.forEach((samples, c) => {
+    let off = 44 + c * bytesPerSample;
+    if (bitDepth === 16) {
+      const pcm = quantizePcm16TpdfHp(samples);
+      for (let i = 0; i < n; i++, off += frameBytes) view.setInt16(off, pcm[i], true);
+    } else if (bitDepth === 24) {
+      for (let i = 0; i < n; i++, off += frameBytes) {
+        const s = Number.isFinite(samples[i]) ? Math.max(-1.0, Math.min(1.0, samples[i])) : 0.0;
+        const q = Math.round(s * 8388607.0);
+        out[off] = q & 0xff;
+        out[off + 1] = (q >> 8) & 0xff;
+        out[off + 2] = (q >> 16) & 0xff;
+      }
+    } else {
+      for (let i = 0; i < n; i++, off += frameBytes) {
+        view.setFloat32(off, Number.isFinite(samples[i]) ? samples[i] : 0.0, true);
+      }
     }
-  } else if (bitDepth === 24) {
-    let off = 44;
-    for (let i = 0; i < n; i++) {
-      const s = Number.isFinite(audio[i]) ? Math.max(-1.0, Math.min(1.0, audio[i])) : 0.0;
-      let q = Math.round(s * 8388607.0);
-      if (q < -8388608) q = -8388608;
-      else if (q > 8388607) q = 8388607;
-      out[off++] = q & 0xff;
-      out[off++] = (q >> 8) & 0xff;
-      out[off++] = (q >> 16) & 0xff;
-    }
-  } else {
-    let off = 44;
-    for (let i = 0; i < n; i++) {
-      const s = Number.isFinite(audio[i]) ? audio[i] : 0.0;
-      view.setFloat32(off, s, true);
-      off += 4;
-    }
-  }
+  });
 
   return out;
 }
@@ -1237,26 +1234,27 @@ function bestRiceParam(resU, start, count) {
 }
 
 /**
- * Encode mono Float32Array to spec-compliant 16-bit lossless FLAC (Uint8Array).
+ * Encode audio to spec-compliant 16-bit lossless FLAC (Uint8Array).
  * Includes exact STREAMINFO MD5 digest, fixed predictors 0–4 with Rice coding
  * (plus constant/verbatim fallbacks), CRC-8 frame headers and CRC-16 footers.
  */
 export function encodeFlac16(audio, sr, inspectPcm) {
-  const nSamples = audio.length;
-  const pcm = quantizePcm16TpdfHp(audio);
-  inspectPcm?.(pcm);
+  const channels = channelsOf(audio).map(quantizePcm16TpdfHp);
+  const nSamples = channels[0].length;
+  inspectPcm?.(...channels);
 
   // Exact little-endian signed 16-bit PCM byte representation for FLAC MD5 signature
-  const pcmBytes = new Uint8Array(nSamples * 2);
-  for (let i = 0; i < nSamples; i++) {
-    const v = pcm[i];
-    pcmBytes[i * 2] = v & 0xff;
-    pcmBytes[i * 2 + 1] = (v >> 8) & 0xff;
-  }
+  const pcmBytes = new Uint8Array(nSamples * 2 * channels.length);
+  channels.forEach((pcm, c) => {
+    for (let i = 0, at = 2 * c; i < nSamples; i++, at += 2 * channels.length) {
+      pcmBytes[at] = pcm[i] & 0xff;
+      pcmBytes[at + 1] = (pcm[i] >> 8) & 0xff;
+    }
+  });
   const md5 = md5Digest(pcmBytes);
 
   const BLOCK_SIZE = 4096;
-  const bw = new BitWriter(Math.max(256, nSamples + 128));
+  const bw = new BitWriter(Math.max(256, nSamples * channels.length + 128));
 
   // fLaC magic
   bw.writeByte(0x66); // 'f'
@@ -1277,9 +1275,9 @@ export function encodeFlac16(audio, sr, inspectPcm) {
   // min_framesize, max_framesize (24-bit each, 0 = unknown)
   bw.writeBits(0, 24);
   bw.writeBits(0, 24);
-  // sample_rate (20 bits), channels-1 (3 bits = 0 mono), bps-1 (5 bits = 15 -> 16-bit)
+  // sample_rate (20 bits), channels-1 (3 bits), bps-1 (5 bits = 15 -> 16-bit)
   bw.writeBits(sr, 20);
-  bw.writeBits(0, 3);
+  bw.writeBits(channels.length - 1, 3);
   bw.writeBits(15, 5);
   // total_samples (36 bits)
   bw.writeBits(Math.floor(nSamples / 0x100000000) & 0x0f, 4);
@@ -1308,7 +1306,7 @@ export function encodeFlac16(audio, sr, inspectPcm) {
     else bsCode = 7;               // 16-bit (n - 1) follows UTF-8 frame number
     bw.writeBits(bsCode, 4);
     bw.writeBits(srCode, 4);
-    bw.writeBits(0, 4); // channel assignment: mono
+    bw.writeBits(channels.length - 1, 4); // channel assignment: independent
     bw.writeBits(4, 3); // sample size: 16-bit
     bw.writeBits(0, 1); // reserved
 
@@ -1319,98 +1317,100 @@ export function encodeFlac16(audio, sr, inspectPcm) {
     const headerCrc = crc8(bw.buf, frameStart, bw.byteLen);
     bw.writeByte(headerCrc);
 
-    // Check constant subframe
-    const first = pcm[offset];
-    let allSame = true;
-    for (let i = 1; i < n; i++) {
-      if (pcm[offset + i] !== first) {
-        allSame = false;
-        break;
+    for (const pcm of channels) {
+      // Check constant subframe
+      const first = pcm[offset];
+      let allSame = true;
+      for (let i = 1; i < n; i++) {
+        if (pcm[offset + i] !== first) {
+          allSame = false;
+          break;
+        }
       }
-    }
 
-    if (allSame) {
-      // Subframe header: 0 pad, type 000000 (CONSTANT), wasted bits 0
-      bw.writeByte(0x00);
-      bw.writeSignedBits(first, 16);
-    } else {
-      // Evaluate FIXED predictor orders 0..4 with partition order 0 (single Rice partition)
-      // or best partition order up to 3 when cleanly divisible.
-      const verbatimBits = 8 + n * 16;
-      let bestOrder = -1;
-      let bestPartOrder = 0;
-      let bestTotalBits = verbatimBits;
-      let bestKs = null;
+      if (allSame) {
+        // Subframe header: 0 pad, type 000000 (CONSTANT), wasted bits 0
+        bw.writeBits(0x00, 8);
+        bw.writeSignedBits(first, 16);
+      } else {
+        // Evaluate FIXED predictor orders 0..4 with partition order 0 (single Rice partition)
+        // or best partition order up to 3 when cleanly divisible.
+        const verbatimBits = 8 + n * 16;
+        let bestOrder = -1;
+        let bestPartOrder = 0;
+        let bestTotalBits = verbatimBits;
+        let bestKs = null;
 
-      const maxOrder = Math.min(4, n - 1);
-      for (let order = 0; order <= maxOrder; order++) {
-        const { count } = computeFixedResidual(pcm, offset, n, order, resBuf);
-        if (count <= 0) continue;
+        const maxOrder = Math.min(4, n - 1);
+        for (let order = 0; order <= maxOrder; order++) {
+          const { count } = computeFixedResidual(pcm, offset, n, order, resBuf);
+          if (count <= 0) continue;
 
-        // Try partition orders 0..3 where n % (1 << p) === 0 and (n >> p) > order
-        const maxPartOrder = n === BLOCK_SIZE ? 3 : 0;
-        for (let pOrder = 0; pOrder <= maxPartOrder; pOrder++) {
-          const nParts = 1 << pOrder;
-          if (n % nParts !== 0) continue;
-          const partLen = n / nParts;
-          if (partLen <= order) continue;
+          // Try partition orders 0..3 where n % (1 << p) === 0 and (n >> p) > order
+          const maxPartOrder = n === BLOCK_SIZE ? 3 : 0;
+          for (let pOrder = 0; pOrder <= maxPartOrder; pOrder++) {
+            const nParts = 1 << pOrder;
+            if (n % nParts !== 0) continue;
+            const partLen = n / nParts;
+            if (partLen <= order) continue;
 
-          const ks = [];
-          let bits = 8 + order * 16 + 2 + 4; // header + warmups + rice coding method + pOrder
-          let rOff = 0;
-          let feasible = true;
-          for (let p = 0; p < nParts; p++) {
-            const pCount = p === 0 ? partLen - order : partLen;
-            const res = bestRiceParam(resBuf, rOff, pCount);
-            if (!Number.isFinite(res.bits)) {
-              feasible = false;
-              break;
+            const ks = [];
+            let bits = 8 + order * 16 + 2 + 4; // header + warmups + rice coding method + pOrder
+            let rOff = 0;
+            let feasible = true;
+            for (let p = 0; p < nParts; p++) {
+              const pCount = p === 0 ? partLen - order : partLen;
+              const res = bestRiceParam(resBuf, rOff, pCount);
+              if (!Number.isFinite(res.bits)) {
+                feasible = false;
+                break;
+              }
+              ks.push(res.k);
+              bits += res.bits;
+              rOff += pCount;
             }
-            ks.push(res.k);
-            bits += res.bits;
+            if (feasible && bits < bestTotalBits) {
+              bestTotalBits = bits;
+              bestOrder = order;
+              bestPartOrder = pOrder;
+              bestKs = ks;
+              bestResBuf.set(resBuf.subarray(0, count));
+            }
+          }
+        }
+
+        if (bestOrder < 0 || !bestKs) {
+          // VERBATIM subframe: 0 pad, type 000001, wasted bits 0 -> 0x02
+          bw.writeBits(0x02, 8);
+          for (let i = 0; i < n; i++) {
+            bw.writeSignedBits(pcm[offset + i], 16);
+          }
+        } else {
+          // FIXED subframe: 0 pad, type 001000 | order, wasted bits 0
+          bw.writeBits((0x08 | bestOrder) << 1, 8);
+          for (let i = 0; i < bestOrder; i++) {
+            bw.writeSignedBits(pcm[offset + i], 16);
+          }
+          // Residual header: coding method 00 (4-bit Rice param), partition order (4 bits)
+          bw.writeBits(0, 2);
+          bw.writeBits(bestPartOrder, 4);
+
+          const nParts = 1 << bestPartOrder;
+          const partLen = n / nParts;
+          let rOff = 0;
+          for (let p = 0; p < nParts; p++) {
+            const pCount = p === 0 ? partLen - bestOrder : partLen;
+            const k = bestKs[p];
+            bw.writeBits(k, 4);
+            for (let i = 0; i < pCount; i++) {
+              bw.writeRice(bestResBuf[rOff + i], k);
+            }
             rOff += pCount;
           }
-          if (feasible && bits < bestTotalBits) {
-            bestTotalBits = bits;
-            bestOrder = order;
-            bestPartOrder = pOrder;
-            bestKs = ks;
-            bestResBuf.set(resBuf.subarray(0, count));
-          }
         }
-      }
-
-      if (bestOrder < 0 || !bestKs) {
-        // VERBATIM subframe: 0 pad, type 000001, wasted bits 0 -> 0x02
-        bw.writeByte(0x02);
-        for (let i = 0; i < n; i++) {
-          bw.writeSignedBits(pcm[offset + i], 16);
-        }
-      } else {
-        // FIXED subframe: 0 pad, type 001000 | order, wasted bits 0
-        bw.writeByte((0x08 | bestOrder) << 1);
-        for (let i = 0; i < bestOrder; i++) {
-          bw.writeSignedBits(pcm[offset + i], 16);
-        }
-        // Residual header: coding method 00 (4-bit Rice param), partition order (4 bits)
-        bw.writeBits(0, 2);
-        bw.writeBits(bestPartOrder, 4);
-
-        const nParts = 1 << bestPartOrder;
-        const partLen = n / nParts;
-        let rOff = 0;
-        for (let p = 0; p < nParts; p++) {
-          const pCount = p === 0 ? partLen - bestOrder : partLen;
-          const k = bestKs[p];
-          bw.writeBits(k, 4);
-          for (let i = 0; i < pCount; i++) {
-            bw.writeRice(bestResBuf[rOff + i], k);
-          }
-          rOff += pCount;
-        }
-        bw.alignToByte();
       }
     }
+    bw.alignToByte();
 
     const frameCrc = crc16(bw.buf, frameStart, bw.byteLen);
     bw.writeBits(frameCrc, 16);
@@ -1438,16 +1438,15 @@ export function effectiveMp3SampleRate(sr, bitrateKbps = 320) {
 }
 
 /**
- * Encode mono Float32 audio to CBR MP3 (e.g. 320 or 160 kbps) using vendored LAME WASM.
+ * Encode audio to CBR MP3 (e.g. 320 or 160 kbps) using vendored LAME WASM.
  */
 export async function encodeMp3(audio, sr, bitrateKbps = 320, gain = 1) {
   const br = Math.round(Number(bitrateKbps) || 320);
-  const input = audio instanceof Float32Array ? audio : Float32Array.from(audio || []);
   const srcSr = Math.round(Number(sr) || 44100);
   const targetSr = effectiveMp3SampleRate(srcSr, br);
-  const workAudio = targetSr === srcSr ? input : resampleAudio(input, srcSr, targetSr);
+  const channels = channelsOf(audio).map((input) => (targetSr === srcSr ? input : resampleAudio(input, srcSr, targetSr)));
   // LAME turns lower bitrates down, to 0.95 up to 160 kbps and 0.97 at 192, which would leave
   // the file under the loudness that was measured. The limiter has left room for the encoder.
   const lameScale = br <= 160 ? 0.95 : br <= 192 ? 0.97 : 1.0;
-  return encodeMp3Mono(workAudio, targetSr, br, gain / lameScale);
+  return encodeMp3Cbr(channels, targetSr, br, gain / lameScale);
 }
