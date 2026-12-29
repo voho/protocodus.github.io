@@ -110,14 +110,36 @@ async function runModel({ encoder, separator }, melData, specData) {
   }
 }
 
-function isSilent(channels) {
+function analyzeChunk(channels) {
+  let peak = 0;
+  let sumSq = 0;
+  let count = 0;
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
-    for (let i = 0; i < ch.length; i++) {
-      if (Math.abs(ch[i]) >= 1e-7) return false;
+    const len = ch.length;
+    count += len;
+    for (let i = 0; i < len; i++) {
+      const v = ch[i];
+      const a = Math.abs(v);
+      if (a > peak) peak = a;
+      sumSq += v * v;
     }
   }
-  return true;
+  if (peak < 1e-7) return { silent: true, scale: 1 };
+  const rms = Math.sqrt(sumSq / count);
+  // Keep chunks in the encoder's healthy range (avoids log-mel 1e-5 floor collapse on quiet audio
+  // and bounds peak to avoid FP16 overflow on hot audio).
+  const raw = Math.max(rms / 0.1, peak / 0.8);
+  const scale = Math.abs(raw - 1) > 0.05 ? Math.max(raw, 1e-3) : 1;
+  return { silent: false, scale };
+}
+
+function scaleChannels(channels, factor) {
+  if (factor === 1) return;
+  for (let c = 0; c < channels.length; c++) {
+    const ch = channels[c];
+    for (let i = 0; i < ch.length; i++) ch[i] *= factor;
+  }
 }
 
 const yieldLoop = () => new Promise((resolve) => { setTimeout(resolve); });
@@ -161,13 +183,16 @@ onmessage = async ({ data }) => {
       const slot = slots[index & 1];
       const readTargets = mono ? [slot.chunk[0]] : slot.chunk;
       readChunk(channels, index, readTargets);
-      if (mono) slot.chunk[1].set(slot.chunk[0]);
-      const silent = isSilent(readTargets);
+      const { silent, scale } = analyzeChunk(readTargets);
       if (!silent) {
+        if (scale !== 1) scaleChannels(readTargets, 1 / scale);
+        if (mono) slot.chunk[1].set(slot.chunk[0]);
         melSpectrogram(slot.chunk, slot.mel);
         spectrogram(slot.chunk, slot.spec);
+      } else if (mono) {
+        slot.chunk[1].set(slot.chunk[0]);
       }
-      return { index, slot, silent, masks: null };
+      return { index, slot, silent, scale, masks: null };
     };
 
     const flush = (item) => {
@@ -180,6 +205,9 @@ onmessage = async ({ data }) => {
         } finally {
           item.masks.dispose();
           item.masks = null;
+        }
+        if (item.scale !== 1) {
+          for (let s = 0; s < stemsIn.length; s++) scaleChannels(stemsIn[s], item.scale);
         }
       }
       const { from, stems } = joiner.add(stemsIn);
