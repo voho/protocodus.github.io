@@ -112,7 +112,7 @@ try {
       check(frame.width >= 200 && frame.height >= 200, `${frame.provider} player is only ${frame.width}×${frame.height}`);
       check(frame.left >= -1 && frame.right <= width + 1, `${frame.provider} player escapes the viewport`);
     }
-    if (route === '/') check(report.firstProduct?.includes('p-samplibro'), 'samplibro must be the first product in the catalog');
+    if (route === '/') check(report.firstProduct?.includes('p-podcare'), 'Podcare must be the first product on the home page');
     const menu = page.locator('.menu-toggle');
     if (await menu.isVisible()) {
       await menu.click();
