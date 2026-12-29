@@ -12,9 +12,9 @@ const VERSION = 'v2';
 const PART = 20 * 1024 * 1024;
 const LIMIT = 25 * 1024 * 1024;
 const SEP_STAGES = [
-  'spec_enc', 'core_pre', 'l0_time', 'l0_band',
+  'spec_enc', 'core_pre', 'core_l0',
   'core_l1', 'core_l2', 'core_l34', 'core_l5', 'core_l6',
-  'l7_time', 'l7_band', 'core_post', 'spec_dec',
+  'core_l7', 'core_post', 'spec_dec',
 ];
 const [from, runtime] = process.argv.slice(2);
 const root = fileURLToPath(new URL('../product/stemmer/', import.meta.url));

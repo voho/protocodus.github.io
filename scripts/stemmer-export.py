@@ -1,25 +1,23 @@
 """Writes Stem Fission v1-Small as modular ONNX graphs for ONNX Runtime Web (v2).
 
 encoder.onnx    mel [1,1,800,128] -> r0..r8  (incremental adapters, INT4 block_size=256 DQ -> FP16 MatMul)
-separator:      13 tiny graphs sharing ONE separator.data (INT8 block_size=32 DQ -> FP16 MatMul, eps=1e-6):
-  spec_enc      spectrum [1,4,34,1025] -> bands [1,128,32,128]   (loop 26x over padded 832 frames)
+separator:      11 tiny graphs sharing ONE separator.data (INT8 block_size=32 DQ -> FP16 MatMul, eps=1e-6):
+  spec_enc      spectrum [1,4,66,1025] -> bands [1,128,64,128]   (loop 13x over padded 832 frames)
   core_pre      bands [1,128,801,128], r0 -> x0 [801,128,384]
-  l0_time       x [32,801,384] -> y [32,801,384]                 (loop 4x along bands)
-  l0_band       x [101,128,384] -> y [101,128,384]               (loop 8x along padded 808 frames)
-  core_l1       x0 [801,128,384], r1, r2 -> skip0 [801,128,384], x1 [401,128,384]
+  core_l0       x0 [801,128,384], r1 -> skip0 [801,128,384]
+  core_l1       skip0 [801,128,384], r2 -> x1 [401,128,384]
   core_l2       x1 [401,128,384], r3 -> skip1 [401,128,384], x2 [201,128,384]
   core_l34      x2 [201,128,384], r4, r5 -> y4 [201,128,384]
   core_l5       y4 [201,128,384], skip1 [401,128,384], r6 -> y5 [401,128,384]
   core_l6       y5 [401,128,384], skip0 [801,128,384], r7 -> y7 [801,128,384]
-  l7_time       x [32,801,384] -> y [32,801,384]                 (loop 4x along bands)
-  l7_band       x [101,128,384] -> y [101,128,384]               (loop 8x along padded 808 frames)
-  core_post     x7 [801,128,384], r8 -> hidden [1,128,801,128]
-  spec_dec      hidden [1,128,34,128] -> masks [1,16,32,1025]    (loop 26x, FP16 in f16 mode)
+  core_l7       y7 [801,128,384], r8 -> x7 [801,128,384]
+  core_post     x7 [801,128,384] -> hidden [1,128,801,128]
+  spec_dec      hidden [1,128,66,128] -> masks [1,16,64,1025]    (loop 13x, FP16 in f16 mode)
 
 Every graph also emits a *.fp32.onnx sibling reading the same *.data for GPUs without shader-f16.
 Needs torch, numpy, onnx, a clone of https://github.com/facebookresearch/stem-fission and a folder
 with its v1-Small encoder and separator weights.
-Usage: python3 scripts/stemmer-export.py CLONE WEIGHTS OUT [--enc-block 256] [--sep-block 32] [--segment 32]
+Usage: python3 scripts/stemmer-export.py CLONE WEIGHTS OUT [--enc-block 256] [--sep-block 32] [--segment 64]
 Then:  node scripts/stemmer-model.mjs OUT <onnxruntime-web folder>
 """
 import argparse, math, sys
@@ -336,26 +334,24 @@ def separator(sep, block, segment, wide, out):
     g.save(out, [('bands', g.ftype, [1, c.spectral_dim, FRAMES, c.bands]), ('r0', g.ftype, [1, 800, 1, c.dim])],
            [('x0', g.ftype, [FRAMES, c.bands, c.dim])])
 
-    # 3. l0 / l7 axial blocks (looped in JS over fixed-shape slices; zero Split/Concat bloat)
-    for li, pfx in ((0, 'l0'), (7, 'l7')):
-        g = Graph(pack, f'{pfx}_time')
-        g.nodes.append(h.make_node('Identity', [emit_block(g, 'x', f'layers.{li}.time.', FRAMES, True)], ['y'], name='out'))
-        g.save(out, [('x', g.ftype, [32, FRAMES, c.dim])], [('y', g.ftype, [32, FRAMES, c.dim])])
-        g = Graph(pack, f'{pfx}_band')
-        g.nodes.append(h.make_node('Identity', [emit_block(g, 'x', f'layers.{li}.band.', c.bands, False)], ['y'], name='out'))
-        g.save(out, [('x', g.ftype, [101, c.bands, c.dim])], [('y', g.ftype, [101, c.bands, c.dim])])
+    # 3. core_l0: x0 [801, 128, 384], r1 -> skip0 [801, 128, 384] (runs 100% on GPU, no JS transpose!)
+    g = Graph(pack, 'core_l0')
+    x = g.transpose(in_parts(g, g.transpose('x0', 1, 0, 2), 'layers.0.time.', FRAMES, True, 4, c.bands), 1, 0, 2)
+    x = in_parts(g, x, 'layers.0.band.', c.bands, False, 4, FRAMES)
+    skip0 = g.reshape(add_res(g, g.reshape(x, 1, FRAMES, c.bands, c.dim), 1, FRAMES, 800), FRAMES, c.bands, c.dim)
+    g.nodes.append(h.make_node('Identity', [skip0], ['skip0'], name='out'))
+    g.save(out, [('x0', g.ftype, [FRAMES, c.bands, c.dim]), ('r1', g.ftype, [1, 800, 1, c.dim])],
+           [('skip0', g.ftype, [FRAMES, c.bands, c.dim])])
 
-    # 4. core_l1: x0, r1, r2 -> skip0 [801, 128, 384], x1 [401, 128, 384]
+    # 4. core_l1: skip0, r2 -> x1 [401, 128, 384]
     g = Graph(pack, 'core_l1')
-    skip0 = g.reshape(add_res(g, g.reshape('x0', 1, FRAMES, c.bands, c.dim), 1, FRAMES, 800), FRAMES, c.bands, c.dim)
-    x = down_op(g, skip0, 0)
+    x = down_op(g, 'skip0', 0)
     x = g.transpose(in_parts(g, g.transpose(x, 1, 0, 2), 'layers.1.time.', 401, True, 4, c.bands), 1, 0, 2)
     x = in_parts(g, x, 'layers.1.band.', c.bands, False, 4, 401)
     x1 = g.reshape(add_res(g, g.reshape(x, 1, 401, c.bands, c.dim), 2, 401, 400), 401, c.bands, c.dim)
-    g.nodes.append(h.make_node('Identity', [skip0], ['skip0'], name='out0'))
-    g.nodes.append(h.make_node('Identity', [x1], ['x1'], name='out1'))
-    g.save(out, [('x0', g.ftype, [FRAMES, c.bands, c.dim]), ('r1', g.ftype, [1, 800, 1, c.dim]), ('r2', g.ftype, [1, 400, 1, c.dim])],
-           [('skip0', g.ftype, [FRAMES, c.bands, c.dim]), ('x1', g.ftype, [401, c.bands, c.dim])])
+    g.nodes.append(h.make_node('Identity', [x1], ['x1'], name='out'))
+    g.save(out, [('skip0', g.ftype, [FRAMES, c.bands, c.dim]), ('r2', g.ftype, [1, 400, 1, c.dim])],
+           [('x1', g.ftype, [401, c.bands, c.dim])])
 
     # 5. core_l2: x1, r3 -> skip1 [401, 128, 384], x2 [201, 128, 384]
     g = Graph(pack, 'core_l2')
@@ -400,15 +396,23 @@ def separator(sep, block, segment, wide, out):
     g.save(out, [('y5', g.ftype, [401, c.bands, c.dim]), ('skip0', g.ftype, [FRAMES, c.bands, c.dim]), ('r7', g.ftype, [1, 400, 1, c.dim])],
            [('y7', g.ftype, [FRAMES, c.bands, c.dim])])
 
-    # 9. core_post: x7, r8 -> hidden [1, 128, 801, 128]
+    # 9. core_l7: y7 [801, 128, 384], r8 -> x7 [801, 128, 384] (runs 100% on GPU, no JS transpose!)
+    g = Graph(pack, 'core_l7')
+    x = g.transpose(in_parts(g, g.transpose('y7', 1, 0, 2), 'layers.7.time.', FRAMES, True, 4, c.bands), 1, 0, 2)
+    x = in_parts(g, x, 'layers.7.band.', c.bands, False, 4, FRAMES)
+    x7 = g.reshape(add_res(g, g.reshape(x, 1, FRAMES, c.bands, c.dim), 8, FRAMES, 800), FRAMES, c.bands, c.dim)
+    g.nodes.append(h.make_node('Identity', [x7], ['x7'], name='out'))
+    g.save(out, [('y7', g.ftype, [FRAMES, c.bands, c.dim]), ('r8', g.ftype, [1, 800, 1, c.dim])],
+           [('x7', g.ftype, [FRAMES, c.bands, c.dim])])
+
+    # 10. core_post: x7 -> hidden [1, 128, 801, 128]
     g = Graph(pack, 'core_post')
-    y = add_res(g, g.reshape('x7', 1, FRAMES, c.bands, c.dim), 8, FRAMES, 800)
-    y = g.conv2d(g.transpose(y, 0, 3, 1, 2), 'decoder.conv_in', [1, 1, 1, 1])
+    y = g.conv2d(g.transpose(g.reshape('x7', 1, FRAMES, c.bands, c.dim), 0, 3, 1, 2), 'decoder.conv_in', [1, 1, 1, 1])
     g.nodes.append(h.make_node('Identity', [y], ['hidden'], name='out'))
-    g.save(out, [('x7', g.ftype, [FRAMES, c.bands, c.dim]), ('r8', g.ftype, [1, 800, 1, c.dim])],
+    g.save(out, [('x7', g.ftype, [FRAMES, c.bands, c.dim])],
            [('hidden', g.ftype, [1, c.spectral_dim, FRAMES, c.bands])])
 
-    # 10. spec_dec: hidden [1, 128, S+2, 128] -> masks [1, 16, S, 1025] (FP16 in f16 mode)
+    # 11. spec_dec: hidden [1, 128, S+2, 128] -> masks [1, 16, S, 1025] (FP16 in f16 mode)
     g = Graph(pack, 'spec_dec')
     y = g.transpose('hidden', 0, 2, 3, 1)
     y = spectral(g, g.reshape(y, segment + 2, c.bands, c.spectral_dim), 'decoder.attention.', FREQS, segment + 2, c.bands)
@@ -425,7 +429,7 @@ if __name__ == '__main__':
     p.add_argument('clone'); p.add_argument('weights'); p.add_argument('out')
     p.add_argument('--enc-block', type=int, default=256)
     p.add_argument('--sep-block', type=int, default=32)
-    p.add_argument('--segment', type=int, default=32)
+    p.add_argument('--segment', type=int, default=64)
     a = p.parse_args()
     enc = torch.load(a.weights + '/' + SPEC.encoder_weights, map_location='cpu', weights_only=True, mmap=True)
     sep = torch.load(a.weights + '/' + next(iter(SPEC.separator_weights.values())), map_location='cpu', weights_only=True, mmap=True)
