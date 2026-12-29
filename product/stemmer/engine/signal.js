@@ -1,7 +1,7 @@
 // Stem Fission's own signal steps around the two networks. They follow encoder.py, separator.py and
 // pipeline.py of https://github.com/facebookresearch/stem-fission, and tests/stemmer/signal-check.mjs
 // holds them to numbers from that code.
-import { hannWindow, transformComplex } from '../../podcare/dsp/core.js';
+import { hannWindow } from '../../podcare/dsp/core.js';
 
 export const SR = 44100;
 export const CHUNK = 8 * SR;
@@ -14,12 +14,270 @@ export const MELS = 128;
 
 const NFFT = 2048;
 const STFT_HOP = 441;
+const HALF_NFFT = NFFT >> 1;
 const FADE = CHUNK / 10;
 
 const EAR_SR = 24000; // the encoder's rate
 const EAR_NFFT = 1024;
 const EAR_HOP = 240;
 const EAR_LENGTH = 8 * EAR_SR;
+const EAR_HALF_NFFT = EAR_NFFT >> 1;
+const EAR_BINS = EAR_HALF_NFFT + 1;
+
+const ENV_LEN = (FRAMES - 1) * STFT_HOP + NFFT;
+const PLANE = FRAMES * BINS;
+
+// Cached windows and overlap-add envelope computed once at module load.
+const EAR_WINDOW = hannWindow(EAR_NFFT);
+const STFT_WINDOW = hannWindow(NFFT);
+const STFT_WINDOW_INV_N = Float64Array.from(STFT_WINDOW, (v) => v / NFFT);
+const INV_ENVELOPE = (() => {
+  const sum = new Float64Array(ENV_LEN);
+  for (let frame = 0; frame < FRAMES; frame++) {
+    const start = frame * STFT_HOP;
+    for (let i = 0; i < NFFT; i++) sum[start + i] += STFT_WINDOW[i] * STFT_WINDOW[i];
+  }
+  const inv = new Float64Array(CHUNK);
+  for (let i = 0; i < CHUNK; i++) inv[i] = 1 / sum[HALF_NFFT + i];
+  return inv;
+})();
+
+/** Iterative radix-4/2 FFT plan with precomputed bit-reversal and contiguous twiddle tables. */
+function makeFFT(n) {
+  const bits = Math.round(Math.log2(n));
+  const bitrev = new Uint16Array(n);
+  for (let i = 0; i < n; i++) {
+    let x = i;
+    let r = 0;
+    for (let b = 0; b < bits; b++) {
+      r = (r << 1) | (x & 1);
+      x >>>= 1;
+    }
+    bitrev[i] = r;
+  }
+
+  // Build one contiguous twiddle table for base N (cos/sin for k = 0..n/2-1).
+  const half = n >> 1;
+  const cos = new Float64Array(half);
+  const sin = new Float64Array(half);
+  const step = (-2 * Math.PI) / n;
+  for (let i = 0; i < half; i++) {
+    const angle = step * i;
+    cos[i] = Math.cos(angle);
+    sin[i] = Math.sin(angle);
+  }
+
+  // Precompute per-stage radix-4 twiddle arrays (stages: 16, 64, 256, ... <= n)
+  const r4Stages = [];
+  for (let size = 16; size <= n; size <<= 2) {
+    const q = size >> 2;
+    const stride = n / size;
+    const c1 = new Float64Array(q);
+    const s1 = new Float64Array(q);
+    const c2 = new Float64Array(q);
+    const s2 = new Float64Array(q);
+    const c3 = new Float64Array(q);
+    const s3 = new Float64Array(q);
+    for (let k = 0; k < q; k++) {
+      const a1 = step * k * stride;
+      const a2 = 2 * a1;
+      const a3 = 3 * a1;
+      c1[k] = Math.cos(a1); s1[k] = Math.sin(a1);
+      c2[k] = Math.cos(a2); s2[k] = Math.sin(a2);
+      c3[k] = Math.cos(a3); s3[k] = Math.sin(a3);
+    }
+    r4Stages.push({ size, q, c1, s1, c2, s2, c3, s3 });
+  }
+  const hasFinalR2 = (bits & 1) === 1;
+
+  // Forward FFT (normal order in, normal order out)
+  function forward(re, im) {
+    // Bit-reversal swap
+    for (let i = 0; i < n; i++) {
+      const j = bitrev[i];
+      if (j > i) {
+        let t = re[i]; re[i] = re[j]; re[j] = t;
+        t = im[i]; im[i] = im[j]; im[j] = t;
+      }
+    }
+    // Stage size = 4 (twiddle-free; binary bit-rev places mod-4 order as [0, 2, 1, 3])
+    for (let i = 0; i < n; i += 4) {
+      const r0 = re[i], i0 = im[i];
+      const r2 = re[i + 1], i2 = im[i + 1];
+      const r1 = re[i + 2], i1 = im[i + 2];
+      const r3 = re[i + 3], i3 = im[i + 3];
+      const t0r = r0 + r2, t0i = i0 + i2;
+      const t1r = r0 - r2, t1i = i0 - i2;
+      const t2r = r1 + r3, t2i = i1 + i3;
+      const t3r = r1 - r3, t3i = i1 - i3;
+      re[i] = t0r + t2r;     im[i] = t0i + t2i;
+      re[i + 1] = t1r + t3i; im[i + 1] = t1i - t3r;
+      re[i + 2] = t0r - t2r; im[i + 2] = t0i - t2i;
+      re[i + 3] = t1r - t3i; im[i + 3] = t1i + t3r;
+    }
+    // Subsequent radix-4 stages
+    for (let s = 0; s < r4Stages.length; s++) {
+      const { size, q, c1, s1, c2, s2, c3, s3 } = r4Stages[s];
+      for (let start = 0; start < n; start += size) {
+        // k = 0 (twiddle-free!)
+        const p0 = start;
+        const p1 = p0 + q;
+        const p2 = p1 + q;
+        const p3 = p2 + q;
+        {
+          const ar = re[p0], ai = im[p0];
+          const cr = re[p1], ci = im[p1];
+          const br = re[p2], bi = im[p2];
+          const dr = re[p3], di = im[p3];
+          const t0r = ar + cr, t0i = ai + ci;
+          const t1r = ar - cr, t1i = ai - ci;
+          const t2r = br + dr, t2i = bi + di;
+          const t3r = br - dr, t3i = bi - di;
+          re[p0] = t0r + t2r; im[p0] = t0i + t2i;
+          re[p1] = t1r + t3i; im[p1] = t1i - t3r;
+          re[p2] = t0r - t2r; im[p2] = t0i - t2i;
+          re[p3] = t1r - t3i; im[p3] = t1i + t3r;
+        }
+        for (let k = 1; k < q; k++) {
+          const j0 = p0 + k;
+          const j1 = p1 + k;
+          const j2 = p2 + k;
+          const j3 = p3 + k;
+          const ar = re[j0], ai = im[j0];
+          const x2r = re[j1], x2i = im[j1];
+          const x1r = re[j2], x1i = im[j2];
+          const x3r = re[j3], x3i = im[j3];
+          const br = c1[k] * x1r - s1[k] * x1i;
+          const bi = c1[k] * x1i + s1[k] * x1r;
+          const cr = c2[k] * x2r - s2[k] * x2i;
+          const ci = c2[k] * x2i + s2[k] * x2r;
+          const dr = c3[k] * x3r - s3[k] * x3i;
+          const di = c3[k] * x3i + s3[k] * x3r;
+          const t0r = ar + cr, t0i = ai + ci;
+          const t1r = ar - cr, t1i = ai - ci;
+          const t2r = br + dr, t2i = bi + di;
+          const t3r = br - dr, t3i = bi - di;
+          re[j0] = t0r + t2r; im[j0] = t0i + t2i;
+          re[j1] = t1r + t3i; im[j1] = t1i - t3r;
+          re[j2] = t0r - t2r; im[j2] = t0i - t2i;
+          re[j3] = t1r - t3i; im[j3] = t1i + t3r;
+        }
+      }
+    }
+    if (hasFinalR2) {
+      for (let k = 0; k < half; k++) {
+        const j1 = k + half;
+        const wr = cos[k], wi = sin[k];
+        const x1r = re[j1], x1i = im[j1];
+        const tr = wr * x1r - wi * x1i;
+        const ti = wr * x1i + wi * x1r;
+        re[j1] = re[k] - tr; im[j1] = im[k] - ti;
+        re[k] += tr;         im[k] += ti;
+      }
+    }
+  }
+
+  // Unscaled inverse FFT (caller bakes 1/N into window multiplication)
+  function inverseUnscaled(re, im) {
+    for (let i = 0; i < n; i++) {
+      const j = bitrev[i];
+      if (j > i) {
+        let t = re[i]; re[i] = re[j]; re[j] = t;
+        t = im[i]; im[i] = im[j]; im[j] = t;
+      }
+    }
+    for (let i = 0; i < n; i += 4) {
+      const r0 = re[i], i0 = im[i];
+      const r2 = re[i + 1], i2 = im[i + 1];
+      const r1 = re[i + 2], i1 = im[i + 2];
+      const r3 = re[i + 3], i3 = im[i + 3];
+      const t0r = r0 + r2, t0i = i0 + i2;
+      const t1r = r0 - r2, t1i = i0 - i2;
+      const t2r = r1 + r3, t2i = i1 + i3;
+      const t3r = r1 - r3, t3i = i1 - i3;
+      re[i] = t0r + t2r;     im[i] = t0i + t2i;
+      re[i + 1] = t1r - t3i; im[i + 1] = t1i + t3r;
+      re[i + 2] = t0r - t2r; im[i + 2] = t0i - t2i;
+      re[i + 3] = t1r + t3i; im[i + 3] = t1i - t3r;
+    }
+    for (let s = 0; s < r4Stages.length; s++) {
+      const { size, q, c1, s1, c2, s2, c3, s3 } = r4Stages[s];
+      for (let start = 0; start < n; start += size) {
+        const p0 = start;
+        const p1 = p0 + q;
+        const p2 = p1 + q;
+        const p3 = p2 + q;
+        {
+          const ar = re[p0], ai = im[p0];
+          const cr = re[p1], ci = im[p1];
+          const br = re[p2], bi = im[p2];
+          const dr = re[p3], di = im[p3];
+          const t0r = ar + cr, t0i = ai + ci;
+          const t1r = ar - cr, t1i = ai - ci;
+          const t2r = br + dr, t2i = bi + di;
+          const t3r = br - dr, t3i = bi - di;
+          re[p0] = t0r + t2r; im[p0] = t0i + t2i;
+          re[p1] = t1r - t3i; im[p1] = t1i + t3r;
+          re[p2] = t0r - t2r; im[p2] = t0i - t2i;
+          re[p3] = t1r + t3i; im[p3] = t1i - t3r;
+        }
+        for (let k = 1; k < q; k++) {
+          const j0 = p0 + k;
+          const j1 = p1 + k;
+          const j2 = p2 + k;
+          const j3 = p3 + k;
+          const ar = re[j0], ai = im[j0];
+          const x2r = re[j1], x2i = im[j1];
+          const x1r = re[j2], x1i = im[j2];
+          const x3r = re[j3], x3i = im[j3];
+          // Conjugate twiddles: wi = -sin
+          const br = c1[k] * x1r + s1[k] * x1i;
+          const bi = c1[k] * x1i - s1[k] * x1r;
+          const cr = c2[k] * x2r + s2[k] * x2i;
+          const ci = c2[k] * x2i - s2[k] * x2r;
+          const dr = c3[k] * x3r + s3[k] * x3i;
+          const di = c3[k] * x3i - s3[k] * x3r;
+          const t0r = ar + cr, t0i = ai + ci;
+          const t1r = ar - cr, t1i = ai - ci;
+          const t2r = br + dr, t2i = bi + di;
+          const t3r = br - dr, t3i = bi - di;
+          re[j0] = t0r + t2r; im[j0] = t0i + t2i;
+          re[j1] = t1r - t3i; im[j1] = t1i + t3r;
+          re[j2] = t0r - t2r; im[j2] = t0i - t2i;
+          re[j3] = t1r + t3i; im[j3] = t1i - t3r;
+        }
+      }
+    }
+    if (hasFinalR2) {
+      for (let k = 0; k < half; k++) {
+        const j1 = k + half;
+        const wr = cos[k], wi = -sin[k];
+        const x1r = re[j1], x1i = im[j1];
+        const tr = wr * x1r - wi * x1i;
+        const ti = wr * x1i + wi * x1r;
+        re[j1] = re[k] - tr; im[j1] = im[k] - ti;
+        re[k] += tr;         im[k] += ti;
+      }
+    }
+  }
+
+  return { forward, inverseUnscaled };
+}
+
+const earFFT = makeFFT(EAR_NFFT);
+const stftFFT = makeFFT(NFFT);
+
+// Preallocated scratch buffers (single-threaded per worker / JS context).
+const earAudio = new Float32Array(EAR_LENGTH);
+const earRe = new Float64Array(EAR_NFFT);
+const earIm = new Float64Array(EAR_NFFT);
+const earMagA = new Float64Array(EAR_BINS);
+const earMagB = new Float64Array(EAR_BINS);
+
+const stftRe = new Float64Array(NFFT);
+const stftIm = new Float64Array(NFFT);
+const sumL = new Float64Array(ENV_LEN);
+const sumR = new Float64Array(ENV_LEN);
 
 /** Index into a signal of `length` samples that is mirrored at both ends, without repeating the ends. */
 export function mirror(i, length) {
@@ -31,18 +289,33 @@ export function mirror(i, length) {
 
 /** The chunk that starts `HOP` samples before `index * HOP`. A song is mirrored for one hop at each
  * end, so that its first and last seconds are heard twice as well. After that comes silence. */
-export function readChunk(channels, index) {
+export function readChunk(channels, index, out) {
   const length = channels[0].length;
   const start = (index - 1) * HOP;
-  return channels.map((channel) => {
-    const chunk = new Float32Array(CHUNK);
-    for (let i = 0; i < CHUNK; i++) {
-      const at = start + i;
-      if (at >= length + HOP) break;
-      chunk[i] = channel[mirror(at, length)];
+  const end = start + CHUNK;
+  const validEnd = Math.min(end, length + HOP);
+  const validLen = validEnd - start;
+  const result = out || channels.map(() => new Float32Array(CHUNK));
+  for (let c = 0; c < channels.length; c++) {
+    const channel = channels[c];
+    const chunk = result[c];
+    if (validLen <= 0) {
+      chunk.fill(0);
+      continue;
     }
-    return chunk;
-  });
+    // Fast copy for the interior region [0, length) that needs no mirroring.
+    const innerStart = Math.max(0, start);
+    const innerEnd = Math.min(length, validEnd);
+    const headEnd = Math.max(0, innerStart - start);
+    for (let i = 0; i < headEnd; i++) chunk[i] = channel[mirror(start + i, length)];
+    if (innerEnd > innerStart) {
+      chunk.set(channel.subarray(innerStart, innerEnd), headEnd);
+    }
+    const tailStart = headEnd + Math.max(0, innerEnd - innerStart);
+    for (let i = tailStart; i < validLen; i++) chunk[i] = channel[mirror(start + i, length)];
+    if (validLen < CHUNK) chunk.fill(0, validLen);
+  }
+  return result;
 }
 
 export function chunkCount(length) {
@@ -50,28 +323,63 @@ export function chunkCount(length) {
 }
 
 // 44.1 to 24 kHz as torchaudio does it: a windowed sinc for each of the 80 output phases.
+// Trim zero tails (|t| >= 6 -> cos(t*pi/12)^2 == 0) so only ~23 non-zero taps run per sample.
+// Bake the 0.5 stereo-to-mono factor into the taps to avoid an intermediate downmix allocation.
 const FROM = 147;
 const TO = 80;
 const WIDTH = 12;
 const kernels = Array.from({ length: TO }, (_, phase) => {
   const base = TO * 0.99;
-  return Float64Array.from({ length: 2 * WIDTH + FROM }, (_, i) => {
-    const t = Math.max(-6, Math.min(6, (-phase / TO + (i - WIDTH) / FROM) * base));
-    const window = Math.cos((t * Math.PI) / 12) ** 2;
-    return ((t ? Math.sin(t * Math.PI) / (t * Math.PI) : 1) * window * base) / FROM;
-  });
+  const fullLen = 2 * WIDTH + FROM;
+  const full = new Float64Array(fullLen);
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < fullLen; i++) {
+    const raw = (-phase / TO + (i - WIDTH) / FROM) * base;
+    if (raw <= -6 || raw >= 6) continue;
+    const window = Math.cos((raw * Math.PI) / 12) ** 2;
+    const val = 0.5 * ((raw ? Math.sin(raw * Math.PI) / (raw * Math.PI) : 1) * window * base) / FROM;
+    if (val !== 0) {
+      full[i] = val;
+      if (first === -1) first = i;
+      last = i;
+    }
+  }
+  return {
+    offset: first,
+    taps: full.slice(first, last + 1),
+  };
 });
 
-function toEarRate(audio) {
-  const out = new Float32Array(EAR_LENGTH);
+function toEarRateMono(left, right) {
+  const inLen = left.length;
+  let phase = 0;
+  let base = -WIDTH;
   for (let i = 0; i < EAR_LENGTH; i++) {
-    const kernel = kernels[i % TO];
-    const start = Math.floor(i / TO) * FROM - WIDTH;
+    const { offset, taps } = kernels[phase];
+    const start = base + offset;
+    const kLen = taps.length;
     let sum = 0;
-    for (let k = Math.max(0, -start); k < kernel.length && start + k < audio.length; k++) sum += kernel[k] * audio[start + k];
-    out[i] = sum;
+    if (start >= 0 && start + kLen <= inLen) {
+      for (let k = 0; k < kLen; k++) {
+        const idx = start + k;
+        sum += taps[k] * (left[idx] + right[idx]);
+      }
+    } else {
+      const k0 = start < 0 ? -start : 0;
+      const k1 = Math.min(kLen, inLen - start);
+      for (let k = k0; k < k1; k++) {
+        const idx = start + k;
+        sum += taps[k] * (left[idx] + right[idx]);
+      }
+    }
+    earAudio[i] = sum;
+    if (++phase === TO) {
+      phase = 0;
+      base += FROM;
+    }
   }
-  return out;
+  return earAudio;
 }
 
 /** Slaney's mel scale, each band with the same area. */
@@ -90,106 +398,188 @@ const bands = (() => {
       const hz = (k * EAR_SR) / EAR_NFFT;
       weights.push((Math.min((hz - low) / (mid - low), (high - hz) / (high - mid)) * 2) / (high - low));
     }
-    return { first, weights };
+    return { first, weights: Float64Array.from(weights) };
   });
 })();
 
-/** What the encoder hears of a chunk: a normalized log mel spectrogram, frame by frame. */
-export function melSpectrogram([left, right]) {
-  const audio = toEarRate(left.map((v, i) => (v + right[i]) / 2));
-  const window = hannWindow(EAR_NFFT);
-  const pad = (EAR_NFFT - EAR_HOP) / 2;
-  const out = new Float32Array(MEL_FRAMES * MELS);
-  const re = new Float64Array(EAR_NFFT);
-  const im = new Float64Array(EAR_NFFT);
-  const magnitude = new Float64Array(EAR_NFFT / 2 + 1);
-  for (let frame = 0; frame < MEL_FRAMES; frame++) {
-    for (let i = 0; i < EAR_NFFT; i++) re[i] = audio[mirror(frame * EAR_HOP - pad + i, EAR_LENGTH)] * window[i];
-    im.fill(0);
-    transformComplex(re, im);
-    for (let k = 0; k < magnitude.length; k++) magnitude[k] = Math.sqrt(re[k] ** 2 + im[k] ** 2 + 1e-9);
-    for (let b = 0; b < MELS; b++) {
-      const { first, weights } = bands[b];
-      let sum = 0;
-      for (let i = 0; i < weights.length; i++) sum += weights[i] * magnitude[first + i];
-      out[frame * MELS + b] = (Math.log(Math.max(sum, 1e-5)) + 4.089994845986366) / 2.0242277159094813;
-    }
+const MEL_BIAS = 4.089994845986366;
+const MEL_INV_SCALE = 1 / 2.0242277159094813;
+
+function fillEarFrame(dst, audio, frame) {
+  const pad = (EAR_NFFT - EAR_HOP) >> 1;
+  const start = frame * EAR_HOP - pad;
+  const end = start + EAR_NFFT;
+  if (start >= 0 && end <= EAR_LENGTH) {
+    for (let i = 0; i < EAR_NFFT; i++) dst[i] = audio[start + i] * EAR_WINDOW[i];
+  } else {
+    for (let i = 0; i < EAR_NFFT; i++) dst[i] = audio[mirror(start + i, EAR_LENGTH)] * EAR_WINDOW[i];
   }
-  return out;
+}
+
+function writeMelFrame(out, frame, mag) {
+  const outBase = frame * MELS;
+  for (let b = 0; b < MELS; b++) {
+    const { first, weights } = bands[b];
+    let sum = 0;
+    for (let i = 0; i < weights.length; i++) sum += weights[i] * mag[first + i];
+    out[outBase + b] = (Math.log(sum > 1e-5 ? sum : 1e-5) + MEL_BIAS) * MEL_INV_SCALE;
+  }
+}
+
+/** What the encoder hears of a chunk: a normalized log mel spectrogram, frame by frame. */
+export function melSpectrogram([left, right], out) {
+  const audio = toEarRateMono(left, right);
+  const result = out || new Float32Array(MEL_FRAMES * MELS);
+  // Pack two consecutive real frames into one complex FFT (400 transforms instead of 800).
+  for (let frame = 0; frame < MEL_FRAMES; frame += 2) {
+    fillEarFrame(earRe, audio, frame);
+    fillEarFrame(earIm, audio, frame + 1);
+    earFFT.forward(earRe, earIm);
+    earMagA[0] = Math.sqrt(earRe[0] * earRe[0] + 1e-9);
+    earMagB[0] = Math.sqrt(earIm[0] * earIm[0] + 1e-9);
+    earMagA[EAR_HALF_NFFT] = Math.sqrt(earRe[EAR_HALF_NFFT] * earRe[EAR_HALF_NFFT] + 1e-9);
+    earMagB[EAR_HALF_NFFT] = Math.sqrt(earIm[EAR_HALF_NFFT] * earIm[EAR_HALF_NFFT] + 1e-9);
+    for (let k = 1; k < EAR_HALF_NFFT; k++) {
+      const n = EAR_NFFT - k;
+      const ar = 0.5 * (earRe[k] + earRe[n]);
+      const ai = 0.5 * (earIm[k] - earIm[n]);
+      const br = 0.5 * (earIm[k] + earIm[n]);
+      const bi = 0.5 * (earRe[n] - earRe[k]);
+      earMagA[k] = Math.sqrt(ar * ar + ai * ai + 1e-9);
+      earMagB[k] = Math.sqrt(br * br + bi * bi + 1e-9);
+    }
+    writeMelFrame(result, frame, earMagA);
+    writeMelFrame(result, frame + 1, earMagB);
+  }
+  return result;
 }
 
 /** Spectrum of a stereo chunk as four planes of frames × bins: left re, left im, right re, right im. */
-export function spectrogram([left, right]) {
-  const window = hannWindow(NFFT);
-  const plane = FRAMES * BINS;
-  const out = new Float32Array(4 * plane);
-  const re = new Float64Array(NFFT);
-  const im = new Float64Array(NFFT);
+export function spectrogram([left, right], out) {
+  const result = out || new Float32Array(4 * PLANE);
   for (let frame = 0; frame < FRAMES; frame++) {
-    for (let i = 0; i < NFFT; i++) {
-      const at = mirror(frame * STFT_HOP - NFFT / 2 + i, CHUNK);
-      re[i] = left[at] * window[i];
-      im[i] = right[at] * window[i];
+    const start = frame * STFT_HOP - HALF_NFFT;
+    const end = start + NFFT;
+    if (start >= 0 && end <= CHUNK) {
+      for (let i = 0; i < NFFT; i++) {
+        const w = STFT_WINDOW[i];
+        const idx = start + i;
+        stftRe[i] = left[idx] * w;
+        stftIm[i] = right[idx] * w;
+      }
+    } else {
+      for (let i = 0; i < NFFT; i++) {
+        const at = mirror(start + i, CHUNK);
+        const w = STFT_WINDOW[i];
+        stftRe[i] = left[at] * w;
+        stftIm[i] = right[at] * w;
+      }
     }
     // One transform does both channels: left in the real part, right in the imaginary part.
-    transformComplex(re, im);
-    for (let k = 0; k < BINS; k++) {
-      const n = (NFFT - k) % NFFT;
-      const at = frame * BINS + k;
-      out[at] = (re[k] + re[n]) / 2;
-      out[plane + at] = (im[k] - im[n]) / 2;
-      out[2 * plane + at] = (im[k] + im[n]) / 2;
-      out[3 * plane + at] = (re[n] - re[k]) / 2;
+    stftFFT.forward(stftRe, stftIm);
+    const frameOff = frame * BINS;
+    // k = 0 (DC)
+    result[frameOff] = stftRe[0];
+    result[PLANE + frameOff] = 0;
+    result[2 * PLANE + frameOff] = stftIm[0];
+    result[3 * PLANE + frameOff] = 0;
+    // k = BINS - 1 (Nyquist)
+    const nyq = frameOff + HALF_NFFT;
+    result[nyq] = stftRe[HALF_NFFT];
+    result[PLANE + nyq] = 0;
+    result[2 * PLANE + nyq] = stftIm[HALF_NFFT];
+    result[3 * PLANE + nyq] = 0;
+    // Interior bins 1..HALF_NFFT-1
+    for (let k = 1; k < HALF_NFFT; k++) {
+      const n = NFFT - k;
+      const at = frameOff + k;
+      result[at] = 0.5 * (stftRe[k] + stftRe[n]);
+      result[PLANE + at] = 0.5 * (stftIm[k] - stftIm[n]);
+      result[2 * PLANE + at] = 0.5 * (stftIm[k] + stftIm[n]);
+      result[3 * PLANE + at] = 0.5 * (stftRe[n] - stftRe[k]);
     }
   }
-  return out;
+  return result;
 }
 
-const envelope = (() => {
-  const window = hannWindow(NFFT);
-  const sum = new Float64Array((FRAMES - 1) * STFT_HOP + NFFT);
-  for (let frame = 0; frame < FRAMES; frame++) {
-    for (let i = 0; i < NFFT; i++) sum[frame * STFT_HOP + i] += window[i] ** 2;
-  }
-  return sum;
-})();
-
 /** Applies the network's complex masks. Returns [left, right] for each of STEMS. */
-export function applyMasks(masks, spectrum) {
-  const window = hannWindow(NFFT);
-  const plane = FRAMES * BINS;
-  const re = new Float64Array(NFFT);
-  const im = new Float64Array(NFFT);
-  return STEMS.map((_, stem) => {
-    const sum = [new Float64Array(envelope.length), new Float64Array(envelope.length)];
+export function applyMasks(masks, spectrum, out) {
+  const result = out || STEMS.map(() => [new Float32Array(CHUNK), new Float32Array(CHUNK)]);
+  for (let stem = 0; stem < STEMS.length; stem++) {
+    sumL.fill(0);
+    sumR.fill(0);
+    const s2 = stem << 1;
+    const mrLBase = s2 * PLANE;
+    const mrRBase = (s2 + 1) * PLANE;
+    const miLBase = (8 + s2) * PLANE;
+    const miRBase = (9 + s2) * PLANE;
+
     for (let frame = 0; frame < FRAMES; frame++) {
-      for (let k = 0; k < BINS; k++) {
-        const at = frame * BINS + k;
-        const bin = [];
-        for (let c = 0; c < 2; c++) {
-          const mr = masks[(2 * stem + c) * plane + at];
-          const mi = masks[(8 + 2 * stem + c) * plane + at];
-          const xr = spectrum[2 * c * plane + at];
-          const xi = spectrum[(2 * c + 1) * plane + at];
-          bin.push(mr * xr - mi * xi, k % (BINS - 1) ? mr * xi + mi * xr : 0);
-        }
-        const [lr, li, rr, ri] = bin;
-        re[k] = lr - ri;
-        im[k] = li + rr;
-        if (k % (BINS - 1)) {
-          re[NFFT - k] = lr + ri;
-          im[NFFT - k] = rr - li;
-        }
+      const fOff = frame * BINS;
+      const mrLOff = mrLBase + fOff;
+      const mrROff = mrRBase + fOff;
+      const miLOff = miLBase + fOff;
+      const miROff = miRBase + fOff;
+      const xrLOff = fOff;
+      const xiLOff = PLANE + fOff;
+      const xrROff = 2 * PLANE + fOff;
+      const xiROff = 3 * PLANE + fOff;
+
+      // k = 0 (DC): imaginary parts of masked spectrum are forced to 0
+      {
+        const lr = masks[mrLOff] * spectrum[xrLOff] - masks[miLOff] * spectrum[xiLOff];
+        const rr = masks[mrROff] * spectrum[xrROff] - masks[miROff] * spectrum[xiROff];
+        stftRe[0] = lr;
+        stftIm[0] = rr;
       }
-      transformComplex(re, im, true);
+      // k = BINS - 1 (Nyquist): imaginary parts of masked spectrum are forced to 0
+      {
+        const lr = masks[mrLOff + HALF_NFFT] * spectrum[xrLOff + HALF_NFFT] - masks[miLOff + HALF_NFFT] * spectrum[xiLOff + HALF_NFFT];
+        const rr = masks[mrROff + HALF_NFFT] * spectrum[xrROff + HALF_NFFT] - masks[miROff + HALF_NFFT] * spectrum[xiROff + HALF_NFFT];
+        stftRe[HALF_NFFT] = lr;
+        stftIm[HALF_NFFT] = rr;
+      }
+      // Interior bins 1..HALF_NFFT-1
+      for (let k = 1; k < HALF_NFFT; k++) {
+        const mrL = masks[mrLOff + k];
+        const miL = masks[miLOff + k];
+        const xrL = spectrum[xrLOff + k];
+        const xiL = spectrum[xiLOff + k];
+        const lr = mrL * xrL - miL * xiL;
+        const li = mrL * xiL + miL * xrL;
+
+        const mrR = masks[mrROff + k];
+        const miR = masks[miROff + k];
+        const xrR = spectrum[xrROff + k];
+        const xiR = spectrum[xiROff + k];
+        const rr = mrR * xrR - miR * xiR;
+        const ri = mrR * xiR + miR * xrR;
+
+        stftRe[k] = lr - ri;
+        stftIm[k] = li + rr;
+        const n = NFFT - k;
+        stftRe[n] = lr + ri;
+        stftIm[n] = rr - li;
+      }
+
+      stftFFT.inverseUnscaled(stftRe, stftIm);
       const start = frame * STFT_HOP;
       for (let i = 0; i < NFFT; i++) {
-        sum[0][start + i] += re[i] * window[i];
-        sum[1][start + i] += im[i] * window[i];
+        const w = STFT_WINDOW_INV_N[i];
+        sumL[start + i] += stftRe[i] * w;
+        sumR[start + i] += stftIm[i] * w;
       }
     }
-    return sum.map((channel) => Float32Array.from({ length: CHUNK }, (_, i) => channel[NFFT / 2 + i] / envelope[NFFT / 2 + i]));
-  });
+
+    const outL = result[stem][0];
+    const outR = result[stem][1];
+    for (let i = 0; i < CHUNK; i++) {
+      const inv = INV_ENVELOPE[i];
+      outL[i] = sumL[HALF_NFFT + i] * inv;
+      outR[i] = sumR[HALF_NFFT + i] * inv;
+    }
+  }
+  return result;
 }
 
 /** Cross-fades the chunks of a song. `add` returns the stretch that no later chunk will change. */
@@ -205,26 +595,61 @@ export class Joiner {
   add(stems) {
     const first = this.index === 0;
     const last = this.index === this.count - 1;
-    for (let i = 0; i < CHUNK; i++) {
-      let w = 1;
-      if (!first && i < FADE) w = i / (FADE - 1);
-      if (!last && i >= CHUNK - FADE) w = (CHUNK - 1 - i) / (FADE - 1);
-      this.weight[i] += w;
-      stems.forEach((stem, s) => stem.forEach((channel, c) => { this.sum[s][c][i] += w * channel[i]; }));
+    const fadeStart = first ? 0 : FADE;
+    const fadeEnd = last ? CHUNK : CHUNK - FADE;
+    const invFade = 1 / (FADE - 1);
+    const weight = this.weight;
+
+    if (!first) {
+      for (let i = 0; i < FADE; i++) weight[i] += i * invFade;
     }
+    for (let i = fadeStart; i < fadeEnd; i++) weight[i] += 1;
+    if (!last) {
+      for (let i = fadeEnd; i < CHUNK; i++) weight[i] += (CHUNK - 1 - i) * invFade;
+    }
+
+    for (let s = 0; s < STEMS.length; s++) {
+      const stemSum = this.sum[s];
+      const stemIn = stems[s];
+      for (let c = 0; c < 2; c++) {
+        const dst = stemSum[c];
+        const src = stemIn[c];
+        if (!first) {
+          for (let i = 0; i < FADE; i++) dst[i] += (i * invFade) * src[i];
+        }
+        for (let i = fadeStart; i < fadeEnd; i++) dst[i] += src[i];
+        if (!last) {
+          for (let i = fadeEnd; i < CHUNK; i++) dst[i] += ((CHUNK - 1 - i) * invFade) * src[i];
+        }
+      }
+    }
+
     // The chunk's place in the song, without the mirrored seconds around it.
     const start = (this.index - 1) * HOP;
     const from = Math.max(0, start);
     const to = Math.min(this.length, last ? start + CHUNK : start + HOP);
-    const done = this.sum.map((stem) => stem.map((channel) => {
-      const out = new Float32Array(Math.max(0, to - from));
-      for (let i = 0; i < out.length; i++) out[i] = channel[from - start + i] / this.weight[from - start + i];
-      channel.copyWithin(0, HOP);
-      channel.fill(0, HOP);
-      return out;
-    }));
-    this.weight.copyWithin(0, HOP);
-    this.weight.fill(0, HOP);
+    const outLen = Math.max(0, to - from);
+    const offset = from - start;
+
+    const invWeight = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) invWeight[i] = 1 / weight[offset + i];
+
+    const done = new Array(STEMS.length);
+    for (let s = 0; s < STEMS.length; s++) {
+      const stemSum = this.sum[s];
+      const outStem = new Array(2);
+      for (let c = 0; c < 2; c++) {
+        const channel = stemSum[c];
+        const out = new Float32Array(outLen);
+        for (let i = 0; i < outLen; i++) out[i] = channel[offset + i] * invWeight[i];
+        channel.copyWithin(0, HOP);
+        channel.fill(0, HOP);
+        outStem[c] = out;
+      }
+      done[s] = outStem;
+    }
+    weight.copyWithin(0, HOP);
+    weight.fill(0, HOP);
     this.index++;
     return { from, stems: done };
   }

@@ -3,7 +3,7 @@ import * as ort from '../vendor/ort.webgpu.bundle.min.mjs';
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
 import {
-  BINS, FRAMES, MELS, MEL_FRAMES, Joiner, STEMS, applyMasks, melSpectrogram, readChunk, spectrogram,
+  BINS, CHUNK, FRAMES, MELS, MEL_FRAMES, Joiner, STEMS, applyMasks, melSpectrogram, readChunk, spectrogram,
 } from './signal.js';
 
 const RESIDUALS = ['r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8'];
@@ -28,18 +28,13 @@ async function unzip(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-async function open(name, wide, onBytes, options) {
-  const [graph, weights] = await Promise.all([
-    load(FILES[wide ? `${name}Wide` : name], onBytes),
-    load(FILES[`${name}Weights`], onBytes),
-  ]);
-  return () => ort.InferenceSession.create(graph, {
-    externalData: [{ path: `${name}.data`, data: weights }],
+function sessionOptions(options) {
+  return {
     // Other cache modes hold on to every buffer size they meet, 10.8 GB in the 32-bit form against 6.7 GB.
     // Sums in 32 bits keep loud passages from overflowing a 16-bit float.
     executionProviders: [{ name: 'webgpu', storageBufferCacheMode: 'lazyRelease', enableMatmulFp32Accumulation: true }],
     ...options,
-  });
+  };
 }
 
 async function start() {
@@ -49,54 +44,209 @@ async function start() {
 
   let loaded = 0;
   const onBytes = (count) => postMessage({ type: 'download', loaded: (loaded += count), total: DOWNLOAD });
-  const [runtime, openEncoder, openSeparator] = await Promise.all([
+
+  // Download and initialize encoder first, releasing its ~237 MB JS weight buffer before
+  // allocating separator's ~40 MB JS buffer to lower peak CPU RAM during startup.
+  let [runtime, encoderGraph, encoderWeights] = await Promise.all([
     load(FILES.runtime, onBytes),
-    open('encoder', wide, onBytes, { preferredOutputLocation: Object.fromEntries(RESIDUALS.map((name) => [name, 'gpu-buffer'])) }),
-    open('separator', wide, onBytes),
+    load(FILES[wide ? 'encoderWide' : 'encoder'], onBytes),
+    load(FILES.encoderWeights, onBytes),
+  ]);
+  const wasmBinary = await unzip(runtime);
+  runtime = null;
+
+  // Download separator weights only after encoder creation releases its JS buffer?
+  // Wait: show 'preparing' once downloads finish, so load separator right after encoder creation.
+  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.wasmBinary = wasmBinary;
+  ort.env.webgpu.powerPreference = 'high-performance';
+
+  const encoder = await ort.InferenceSession.create(
+    encoderGraph,
+    sessionOptions({
+      externalData: [{ path: 'encoder.data', data: encoderWeights }],
+      preferredOutputLocation: Object.fromEntries(RESIDUALS.map((name) => [name, 'gpu-buffer'])),
+    }),
+  );
+  encoderGraph = null;
+  encoderWeights = null;
+
+  let [separatorGraph, separatorWeights] = await Promise.all([
+    load(FILES[wide ? 'separatorWide' : 'separator'], onBytes),
+    load(FILES.separatorWeights, onBytes),
   ]);
   postMessage({ type: 'preparing' });
-  ort.env.wasm.numThreads = 1;
-  ort.env.wasm.wasmBinary = await unzip(runtime);
-  ort.env.webgpu.powerPreference = 'high-performance';
-  return { encoder: await openEncoder(), separator: await openSeparator() };
+
+  const separator = await ort.InferenceSession.create(
+    separatorGraph,
+    sessionOptions({ externalData: [{ path: 'separator.data', data: separatorWeights }] }),
+  );
+  separatorGraph = null;
+  separatorWeights = null;
+
+  return { encoder, separator };
 }
 
-async function separate({ encoder, separator }, channels) {
-  const spectrum = spectrogram(channels);
-  const mel = new ort.Tensor('float32', melSpectrogram(channels), [1, 1, MEL_FRAMES, MELS]);
-  const heard = await encoder.run({ mel });
-  const { masks } = await separator.run({ spectrum: new ort.Tensor('float32', spectrum, [1, 4, FRAMES, BINS]), ...heard });
-  for (const name of RESIDUALS) heard[name].dispose();
-  return applyMasks(masks.data, spectrum);
+async function runModel({ encoder, separator }, melData, specData) {
+  const mel = new ort.Tensor('float32', melData, [1, 1, MEL_FRAMES, MELS]);
+  let heard;
+  let specTensor;
+  try {
+    heard = await encoder.run({ mel });
+    specTensor = new ort.Tensor('float32', specData, [1, 4, FRAMES, BINS]);
+    const { masks } = await separator.run({ spectrum: specTensor, ...heard });
+    return masks;
+  } finally {
+    mel.dispose();
+    specTensor?.dispose();
+    if (heard) {
+      for (const name of RESIDUALS) heard[name]?.dispose();
+    }
+  }
 }
 
-const isSilent = (channels) => channels.every((channel) => channel.every((v) => Math.abs(v) < 1e-7));
+function isSilent(channels) {
+  for (let c = 0; c < channels.length; c++) {
+    const ch = channels[c];
+    for (let i = 0; i < ch.length; i++) {
+      if (Math.abs(ch[i]) >= 1e-7) return false;
+    }
+  }
+  return true;
+}
 
-// The page may cancel or replace a song while a chunk is being worked on. The loop looks between chunks.
+const yieldLoop = () => new Promise((resolve) => { setTimeout(resolve); });
+
+// The page may cancel or replace a song while a chunk is being worked on.
 let job;
 let engine;
+let inFlight = Promise.resolve();
 const loading = () => (engine ||= start().then((sessions) => {
   postMessage({ type: 'ready' });
   return sessions;
 }));
 
+function makeBuffers() {
+  return {
+    chunk: [new Float32Array(CHUNK), new Float32Array(CHUNK)],
+    mel: new Float32Array(MEL_FRAMES * MELS),
+    spec: new Float32Array(4 * FRAMES * BINS),
+  };
+}
+
 onmessage = async ({ data }) => {
   job = data.id;
   if (data.type !== 'split') return;
-  const { id, channels } = data;
+  const { id } = data;
+  let { channels } = data;
+  // Support mono songs sent as a single channel without doubling full-song RAM.
+  const mono = channels.length === 1;
   try {
     const sessions = await loading();
-    const joiner = new Joiner(channels[0].length);
+    // Never overlap two GPU runs on the same sessions after a fast cancel + re-split.
+    await inFlight;
+    if (job !== id) return;
+
+    const length = channels[0].length;
+    const joiner = new Joiner(length);
+    const slots = [makeBuffers(), makeBuffers()];
+    const stemBuf = STEMS.map(() => [new Float32Array(CHUNK), new Float32Array(CHUNK)]);
+
+    const prepare = (index) => {
+      const slot = slots[index & 1];
+      const readTargets = mono ? [slot.chunk[0]] : slot.chunk;
+      readChunk(channels, index, readTargets);
+      if (mono) slot.chunk[1].set(slot.chunk[0]);
+      const silent = isSilent(readTargets);
+      if (!silent) {
+        melSpectrogram(slot.chunk, slot.mel);
+        spectrogram(slot.chunk, slot.spec);
+      }
+      return { index, slot, silent, masks: null };
+    };
+
+    const flush = (item) => {
+      let stemsIn;
+      if (item.silent) {
+        stemsIn = STEMS.map(() => item.slot.chunk);
+      } else {
+        try {
+          stemsIn = applyMasks(item.masks.data, item.slot.spec, stemBuf);
+        } finally {
+          item.masks.dispose();
+          item.masks = null;
+        }
+      }
+      const { from, stems } = joiner.add(stemsIn);
+      postMessage(
+        { type: 'chunk', id, done: item.index + 1, count: joiner.count, from, stems },
+        stems.flat().map((channel) => channel.buffer),
+      );
+    };
+
+    if (joiner.count === 0) return;
+
+    // CPU/GPU pipeline: while chunk N executes on the GPU, finish post-processing chunk N-1
+    // (applyMasks + Joiner.add + postMessage) and prepare chunk N+1 (readChunk + mel + spectrogram).
+    let curr = prepare(0);
+    let prev = null;
     for (let index = 0; index < joiner.count; index++) {
-      const chunk = readChunk(channels, index);
-      const { from, stems } = joiner.add(isSilent(chunk) ? STEMS.map(() => chunk) : await separate(sessions, chunk));
-      await new Promise((resolve) => { setTimeout(resolve); });
-      if (job !== id) return;
-      postMessage({ type: 'chunk', id, done: index + 1, count: joiner.count, from, stems },
-        stems.flat().map((channel) => channel.buffer));
+      let gpuPromise = null;
+      if (!curr.silent) {
+        gpuPromise = runModel(sessions, curr.slot.mel, curr.slot.spec);
+        inFlight = gpuPromise.then(
+          (masks) => { if (job !== id) masks?.dispose(); },
+          () => {},
+        );
+      }
+
+      if (prev) {
+        try {
+          flush(prev);
+        } catch (err) {
+          prev.masks?.dispose();
+          prev = null;
+          if (gpuPromise) {
+            const m = await gpuPromise.catch(() => null);
+            m?.dispose();
+          }
+          throw err;
+        }
+        prev = null;
+      }
+
+      await yieldLoop();
+      if (job !== id) {
+        // Let inFlight dispose the GPU output once it resolves.
+        return;
+      }
+
+      let next = null;
+      if (index + 1 < joiner.count) {
+        next = prepare(index + 1);
+      }
+
+      if (gpuPromise) {
+        curr.masks = await gpuPromise;
+      }
+      if (job !== id) {
+        curr.masks?.dispose();
+        curr.masks = null;
+        return;
+      }
+
+      prev = curr;
+      curr = next;
+    }
+
+    if (prev && job === id) {
+      flush(prev);
+      prev = null;
     }
   } catch (error) {
     postMessage({ type: 'error', message: error?.message || String(error) });
+  } finally {
+    channels = null;
   }
 };
 

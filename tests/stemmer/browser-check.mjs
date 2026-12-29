@@ -44,9 +44,9 @@ worker = replace(worker, /async function start\(\) \{[\s\S]*?\n\}\n/, `async fun
   await new Promise((resolve) => { setTimeout(resolve, 300); });
   return {};
 }\n`);
-worker = replace(worker, /async function separate\([\s\S]*?\n\}\n/, `async function separate(_, channels) {
-  const spectrum = spectrogram(channels);
-  return applyMasks(new Float32Array(4 * spectrum.length).fill(0.25, 0, 2 * spectrum.length), spectrum);
+worker = replace(worker, /async function runModel\([\s\S]*?\n\}\n/, `async function runModel(_, _mel, specData) {
+  const data = new Float32Array(4 * specData.length).fill(0.25, 0, 2 * specData.length);
+  return { data, dispose() {} };
 }\n`);
 
 /** Ten seconds of stereo as a 16-bit WAV. */
