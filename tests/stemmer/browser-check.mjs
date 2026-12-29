@@ -1,0 +1,144 @@
+// End-to-end browser check of /product/stemmer/. Test machines have no graphics card that could run
+// the networks, so the worker keeps everything but them: every stem comes back as a quarter of the song.
+import assert from 'node:assert/strict';
+import { createReadStream } from 'node:fs';
+import { mkdir, readFile, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const outputDir = resolve(root, 'test-results/stemmer');
+await mkdir(outputDir, { recursive: true });
+const mime = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
+  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp',
+};
+const server = createServer(async (req, res) => {
+  try {
+    let target = resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
+    if (!target.startsWith(root + sep)) throw new Error('path');
+    if ((await stat(target)).isDirectory()) target = resolve(target, 'index.html');
+    res.setHeader('Content-Type', mime[extname(target)] || 'application/octet-stream');
+    createReadStream(target).on('error', () => res.destroy()).pipe(res);
+  } catch {
+    res.writeHead(404).end('Not Found');
+  }
+});
+await new Promise((done) => server.listen(0, '127.0.0.1', done));
+const origin = `http://127.0.0.1:${server.address().port}`;
+
+const replace = (source, pattern, value) => {
+  assert.match(source, pattern, 'the worker still has the part this check stands in for');
+  return source.replace(pattern, value);
+};
+let worker = await readFile(resolve(root, 'product/stemmer/engine/worker.js'), 'utf8');
+worker = replace(worker, /import \* as ort.*\n/, '');
+worker = replace(worker, /async function start\(\) \{[\s\S]*?\n\}\n/, `async function start() {
+  for (let step = 0; step <= 10; step++) {
+    postMessage({ type: 'download', loaded: step * DOWNLOAD / 10, total: DOWNLOAD });
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+  }
+  postMessage({ type: 'preparing' });
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  return {};
+}\n`);
+worker = replace(worker, /async function separate\([\s\S]*?\n\}\n/, `async function separate(_, channels) {
+  const spectrum = spectrogram(channels);
+  return applyMasks(new Float32Array(4 * spectrum.length).fill(0.25, 0, 2 * spectrum.length), spectrum);
+}\n`);
+
+/** Ten seconds of stereo as a 16-bit WAV. */
+function song() {
+  const frames = 10 * 44100;
+  const bytes = Buffer.alloc(44 + frames * 4);
+  bytes.write('RIFF', 0); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write('WAVEfmt ', 8);
+  bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(2, 22);
+  bytes.writeUInt32LE(44100, 24); bytes.writeUInt32LE(44100 * 4, 28); bytes.writeUInt16LE(4, 32); bytes.writeUInt16LE(16, 34);
+  bytes.write('data', 36); bytes.writeUInt32LE(frames * 4, 40);
+  for (let i = 0; i < frames; i++) {
+    bytes.writeInt16LE(Math.round(20000 * Math.sin(i * 0.05)), 44 + i * 4);
+    bytes.writeInt16LE(Math.round(10000 * Math.sin(i * 0.03)), 46 + i * 4);
+  }
+  return bytes;
+}
+
+const browser = await chromium.launch({
+  args: ['--autoplay-policy=no-user-gesture-required'],
+  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+});
+async function open(gpu) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+  await context.route((url) => url.origin !== origin, (route) => route.abort());
+  await context.route('**/product/stemmer/engine/worker.js', (route) => route.fulfill({ body: worker, contentType: 'text/javascript' }));
+  await context.addInitScript((value) => Object.defineProperty(navigator, 'gpu', { value }), gpu);
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', (error) => problems.push(error.message));
+  await page.goto(`${origin}/product/stemmer/`);
+  return { page, problems };
+}
+
+try {
+  const { page, problems } = await open({});
+  const split = page.locator('#split');
+  // A song can be chosen while the model loads, and the page says what Split waits for.
+  await page.setInputFiles('#file', { name: 'My song.wav', mimeType: 'audio/wav', buffer: song() });
+  await page.waitForFunction(() => /Waiting for the model/.test(document.getElementById('split-note').textContent));
+  assert.equal(await page.textContent('#model-title'), 'Downloading the model');
+  assert.match(await page.textContent('#model-note'), /\d+ of \d+ MB/);
+  assert.ok(await split.isDisabled(), 'Split waits for the model');
+  await page.waitForFunction(() => !document.getElementById('split').disabled);
+  assert.equal(await page.textContent('#model-title'), 'Model ready');
+
+  await split.click();
+  await page.waitForFunction(() => /part 2 of/.test(document.getElementById('work-stage').textContent));
+  await page.click('#cancel');
+  assert.ok(await split.isEnabled(), 'a cancelled song can be split again');
+  assert.equal(await page.locator('.row').count(), 1, 'cancelling brings the song back');
+
+  await split.click();
+  await page.waitForSelector('#save-all:not([hidden])');
+  assert.equal(await page.locator('.row').count(), 4);
+  await page.locator('.row-paper').first().click({ position: { x: 200, y: 20 } });
+  await page.waitForFunction(() => document.getElementById('play').getAttribute('aria-label') === 'Pause');
+  assert.doesNotMatch(await page.textContent('#time'), /^0:00/, 'a click in a waveform plays from there');
+  await page.locator('.row >> text=Solo').first().click();
+  const quiet = () => page.evaluate(() => [...document.querySelectorAll('.row')].map((row) => row.classList.contains('is-quiet')));
+  assert.deepEqual(await quiet(), [false, true, true, true], 'solo silences the others');
+  await page.locator('.row >> text=Solo').first().click();
+  await page.locator('.row >> text=Mute').nth(1).click();
+  assert.deepEqual(await quiet(), [false, true, false, false]);
+  await page.screenshot({ path: resolve(outputDir, 'desktop.png'), fullPage: true });
+
+  const magic = { wav_24: ['wav', 'RIFF'], flac_16: ['flac', 'fLaC'], mp3_320: ['mp3', '\xff\xfb'] };
+  for (const [format, [extension, start]] of Object.entries(magic)) {
+    await page.selectOption('#format', format);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.row >> text=Download').first().click()]);
+    assert.ok(download.suggestedFilename().startsWith('My song') && download.suggestedFilename().endsWith(`.${extension}`));
+    const bytes = await readFile(await download.path());
+    assert.equal(bytes.toString('latin1', 0, start.length), start, `${format} has its header`);
+    if (format === 'wav_24') {
+      // Header aside, ten seconds of two 24-bit channels, with the left one at a quarter of the song.
+      assert.ok(Math.abs(bytes.length - 10 * 44100 * 6) < 100);
+      let peak = 0;
+      for (let at = bytes.length - 6 * 44100 * 6; at < bytes.length - 6 * 44100 * 5; at += 6) peak = Math.max(peak, Math.abs(bytes.readIntLE(at, 3)));
+      assert.ok(Math.abs(peak / 2 ** 23 - 20000 / 32768 / 4) < 0.002, 'the stem has its level');
+    }
+    await page.waitForFunction(() => !document.getElementById('download-all').disabled);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'no sideways scrolling on a phone');
+  await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
+  assert.deepEqual(problems, []);
+
+  const without = await open(undefined);
+  await without.page.waitForSelector('#error:not([hidden])');
+  assert.match(await without.page.textContent('#error'), /WebGPU/, 'a browser without WebGPU is told so');
+  console.log('Stemmer browser checks passed.');
+} finally {
+  await browser.close();
+  server.close();
+}

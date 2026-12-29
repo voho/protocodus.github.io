@@ -62,6 +62,7 @@
 ## Browser Audio Tools
 
 - [Podcare — Free Podcast Cleanup](https://protocodus.cz/product/podcare/) cleans up podcast recordings in the browser, with no upload or account. It reduces hum, noise and echo, repairs clipping and dropouts, lines up and balances microphones, shortens long pauses and sets the loudness (−16, −14 or −23 LUFS). Clear recordings skip unnecessary effects. Use one-click cleanup or preview individual steps. An optional mode keeps audio in sync with video. Download checked WAV, FLAC or MP3 audio. Optional on-device transcription supports automatic detection across 99 languages, a broader model covering over 1,600 languages, and a fast English option. Export a text transcript or SRT subtitles in the spoken language.
+- [Stemmer — Free Stem Splitter](https://protocodus.cz/product/stemmer/) splits a song into vocals, drums, bass and other stems in the browser, with no upload or account. It runs Meta's open-source Stem Fission small model on the visitor's graphics card, so it needs a browser with WebGPU and a first download of about 285 MB. Listen with mute, solo and click-to-seek waveforms, then save stems as WAV, FLAC or MP3. Songs can be up to 15 minutes long.
 
 ## Browser Games and Musical Instruments
 

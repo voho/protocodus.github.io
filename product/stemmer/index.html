@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stemmer: free stem splitter in your browser | Protocodus</title>
+  <meta name="description" content="Split a song into vocals, drums, bass and the rest, free and in your browser. Listen with mute and solo, then save stems as WAV, FLAC or MP3. No upload or account.">
+  <meta name="theme-color" content="#16191d">
+  <link rel="canonical" href="https://protocodus.cz/product/stemmer/">
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20260911">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Protocodus">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://protocodus.cz/product/stemmer/">
+  <meta property="og:title" content="Stemmer: free stem splitter in your browser | Protocodus">
+  <meta property="og:description" content="Split a song into vocals, drums, bass and the rest, free and in your browser. Listen with mute and solo, then save stems as WAV, FLAC or MP3. No upload or account.">
+  <meta property="og:image" content="https://protocodus.cz/product/stemmer/stemmer-card.webp?v=20261229">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Stemmer with a song split into vocals, drums, bass and other, each with its waveform.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Stemmer: free stem splitter in your browser | Protocodus">
+  <meta name="twitter:description" content="Split a song into vocals, drums, bass and the rest, free and in your browser. Listen with mute and solo, then save stems as WAV, FLAC or MP3. No upload or account.">
+  <meta name="twitter:image" content="https://protocodus.cz/product/stemmer/stemmer-card.webp?v=20261229">
+  <meta name="twitter:image:alt" content="Stemmer with a song split into vocals, drums, bass and other, each with its waveform.">
+  <link rel="preload" href="../podcare/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../podcare/style.css">
+  <link rel="stylesheet" href="./style.css">
+  <script type="application/ld+json">
+  [
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "Stemmer",
+      "url": "https://protocodus.cz/product/stemmer/",
+      "image": "https://protocodus.cz/product/stemmer/stemmer-card.webp?v=20261229",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Web browser",
+      "description": "Split a song into vocals, drums, bass and the rest, free and in your browser. Listen with mute and solo, then save stems as WAV, FLAC or MP3. No upload or account.",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "author": { "@type": "Organization", "name": "Protocodus", "url": "https://protocodus.cz/" }
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Protocodus", "item": "https://protocodus.cz/" },
+        { "@type": "ListItem", "position": 2, "name": "Stemmer", "item": "https://protocodus.cz/product/stemmer/" }
+      ]
+    }
+  ]
+  </script>
+  <script defer src="/assets/js/analytics.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body class="stemmer-page">
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
+  <a class="skip-link" href="#main" data-analytics-cta="skip_to_content" data-analytics-action="skip_navigation">Skip to the tool</a>
+
+  <header class="site-header">
+    <div class="wrap header-bar">
+      <a class="brand" href="/" aria-label="Protocodus Stemmer – home" data-analytics-cta="header_brand" data-analytics-action="navigate_home">
+        <img src="/assets/images/logo.svg?v=20260911" alt="" width="32" height="32">
+        <span>Protocodus</span> <span class="brand-tool">Stemmer</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main" data-analytics-ignore>
+    <section class="intro wrap" aria-labelledby="intro-heading">
+      <h1 id="intro-heading"><span>Split a song into stems.</span> <span>It never leaves your computer.</span></h1>
+      <p class="intro-sub">Get vocals, drums, bass and everything else as separate files. Free, with no account.</p>
+    </section>
+
+    <noscript><p class="wrap noscript-note">Stemmer needs JavaScript, because all the work happens on this page.</p></noscript>
+
+    <div class="wrap studio">
+      <section id="model" class="model" aria-labelledby="model-title" data-state="waiting">
+        <p><strong id="model-title" role="status">Model</strong> <span id="model-note" class="num"></span></p>
+        <div id="model-bar" class="progress-track" role="progressbar" aria-label="Model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+        <button id="model-load" type="button" class="btn-text" hidden></button>
+      </section>
+
+      <div id="error" class="notice is-error" role="alert" hidden></div>
+
+      <section aria-label="Song">
+        <div id="dropzone" class="dropzone">
+          <p><strong id="song-name" class="dropzone-title">Drop a song here</strong> <span id="song-note" class="dropzone-hint">WAV, MP3, FLAC, M4A or OGG, up to 15 minutes.</span></p>
+          <div class="dropzone-actions">
+            <button id="browse" type="button" class="btn btn-quiet">Choose a song</button>
+            <button id="split" type="button" class="btn btn-go" aria-describedby="split-note" disabled>Split into stems</button>
+          </div>
+          <input id="file" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aac" hidden>
+          <p id="split-note" class="hint" role="status"></p>
+        </div>
+      </section>
+
+      <section id="work" class="progress work" aria-label="Progress" hidden>
+        <div id="work-bar" class="progress-track" role="progressbar" aria-label="Splitting progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+        <p><span id="work-stage" role="status"></span> <span><span id="work-meta" class="num"></span> <button id="cancel" type="button" class="btn-text">Cancel</button></span></p>
+      </section>
+
+      <section id="mixer" class="mixer" aria-label="Player" hidden>
+        <div class="transport">
+          <button id="play" type="button" class="strip-play" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg></button>
+          <span id="time" class="num"></span>
+          <div id="save-all" class="save-all" hidden>
+            <label for="format">Save as</label>
+            <select id="format">
+              <option value="wav_16">WAV 16-bit</option>
+              <option value="wav_24" selected>WAV 24-bit</option>
+              <option value="wav_32">WAV 32-bit float</option>
+              <option value="flac_16">FLAC 16-bit</option>
+              <option value="mp3_320">MP3 320 kbps</option>
+              <option value="mp3_160">MP3 160 kbps</option>
+            </select>
+            <button id="download-all" type="button" class="btn">Download all</button>
+          </div>
+        </div>
+        <ul id="rows" class="rows"></ul>
+        <p id="mixer-note" class="hint" role="status"></p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Credits: the separation is <a href="https://github.com/facebookresearch/stem-fission" data-analytics-cta="credits_stem_fission">Stem Fission</a> by Meta (<a href="https://arxiv.org/abs/2612.27694" data-analytics-cta="credits_paper">paper</a>), with an audio encoder derived from <a href="https://github.com/sizigi/PupuM2D" data-analytics-cta="credits_pupum2d">PupuM2D</a>. Both are under the MIT license. Stemmer runs its small model, compressed for the browser with <a href="https://onnxruntime.ai/" data-analytics-cta="credits_onnx">ONNX Runtime</a>. <a href="./vendor/THIRD_PARTY_NOTICES.md" data-analytics-cta="credits_notices">All notices</a></p>
+      <p>Google Analytics counts visits. Your song, its name and the stems stay on this device.</p>
+    </div>
+  </footer>
+
+  <div class="private">
+    <div class="wrap">
+      <p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg> <strong><span>On your computer. </span>Nothing is uploaded.</strong> <span>Free, with no account.</span></p>
+      <a href="https://buymeacoffee.com/protocodus" id="coffee" class="coffee-btn" target="_blank" rel="noopener" title="Buy me a coffee (opens in a new tab)" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><img width="20" height="20" src="/assets/images/buymeacoffee.svg" alt=""> <span aria-hidden="true" class="coffee-label">Buy me a coffee</span><span aria-hidden="true" class="coffee-short">Coffee</span><span class="sr-only">Buy me a coffee (opens in a new tab)</span></a>
+    </div>
+  </div>
+</body>
+</html>

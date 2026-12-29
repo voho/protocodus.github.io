@@ -11,7 +11,7 @@ For game, gallery or browser instrument work in Codex, ask for the
 “Use games_website to playtest Bridger and refresh its gallery screenshot.”
 
 The homepage leads with samplibro, followed by Reason instruments and effects,
-Podcare, and games. Released versions and current Shop artwork are recorded in
+Stemmer, Podcare, and games. Released versions and current Shop artwork are recorded in
 [`product/STORE_SNAPSHOT.json`](product/STORE_SNAPSHOT.json); development
 candidates are identified separately. All channel videos and SoundCloud
 **playlists only** are recorded in [`product/MEDIA.json`](product/MEDIA.json).
