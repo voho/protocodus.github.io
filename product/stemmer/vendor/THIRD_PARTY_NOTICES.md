@@ -1,6 +1,6 @@
 # Third-party notices for Stemmer
 
-## Stem Fission (`model/v1/`)
+## Stem Fission (`model/v2/`)
 
 - [Stem Fission](https://github.com/facebookresearch/stem-fission) 1.0.0, model `v1-Small`, by Reuben Dunn,
   Labinot Polisi, Zhentian Qian, Jiahui Cheng and Gene-Ping Yang. [Paper](https://arxiv.org/abs/2612.27694),
@@ -8,17 +8,19 @@
   Copyright (c) Meta Platforms, Inc. and affiliates. MIT License.
 - The audio encoder's weights are derived from [PupuM2D](https://github.com/sizigi/PupuM2D).
   Copyright (c) 2026 PupuM2D contributors. MIT License.
-- Changed: `scripts/stemmer-export.py` writes the two networks as ONNX graphs, with the encoder in 4-bit and the
-  separator in 8-bit blocks and the rest in 16-bit floats. `scripts/stemmer-model.mjs` splits the files.
+- Changed: `scripts/stemmer-export.py` writes the encoder as an ONNX graph with 4-bit symmetric weights
+  (`block_size=256`, `DequantizeLinear` to `MatMul`) and incremental adapters, and splits the separator into 11
+  ONNX graphs with 8-bit weights (`block_size=32`, `DequantizeLinear` to `MatMul`) and 16-bit floats.
+  `scripts/stemmer-model.mjs` compresses (`deflate-raw`) and splits the weight files into parts of at most 20 MiB.
   `engine/signal.js` is a JavaScript version of the steps around the networks.
 - Source weights, SHA-256:
   - `stem-fission-v1-Small-encoder-da2aaa09.pt` `da2aaa09c546e89a4cb7329797e0dc8c7430befb42652e62fe184f6b71b3ceee`
   - `stem-fission-v1-Small-separator-967e9642.pt` `967e9642af28005e741453542be00846cccb0dbd58bff67c0164514f60ebcef3`
 
-## ONNX Runtime Web (`vendor/ort.webgpu.bundle.min.mjs`, `vendor/ort-asyncify.wasm.gz`)
+## ONNX Runtime Web (`vendor/ort.jspi.bundle.min.mjs`, `vendor/ort-jspi.wasm.gz`, `vendor/ort.webgpu.bundle.min.mjs`, `vendor/ort-asyncify.wasm.gz`)
 
 - [onnxruntime-web](https://github.com/microsoft/onnxruntime) 1.31.1. Copyright (c) Microsoft Corporation. MIT License.
-- Changed: the source map link is removed and the WebAssembly file is gzipped.
+- Changed: the source map links are removed and the WebAssembly files are gzipped.
 
 The MP3 encoder and the other shared parts are Podcare's:
 [its notices](../../podcare/vendor/THIRD_PARTY_NOTICES.md).

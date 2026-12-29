@@ -1,4 +1,5 @@
 // Stemmer's page. The networks load while a song is being chosen; Split waits for both.
+import { DOWNLOAD } from './engine/files.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
 
@@ -162,7 +163,10 @@ let jobs = 0;
 
 function split() {
   const { buffer } = state.song;
-  const channels = [0, 1].map((c) => buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)).slice());
+  // Send a single channel for mono songs to halve transfer and worker memory.
+  const channels = buffer.numberOfChannels === 1
+    ? [buffer.getChannelData(0).slice()]
+    : [0, 1].map((c) => buffer.getChannelData(c).slice());
   mixer.pause();
   showError('');
   track('stemmer_split_start');
@@ -210,6 +214,8 @@ function addChunk({ done, count, from, stems }) {
   track('stemmer_split', { result: 'complete', duration_seconds: seconds });
   endJob();
   state.stems = rows.map((row) => row.buffer);
+  // Release the original decoded AudioBuffer once splitting completes (up to 317 MB for 15 min).
+  state.song.buffer = null;
   mixer.load(state.stems);
   $('mixer-note').textContent = `Done in ${clock(seconds)}. Click a waveform to play from there.`;
   showSplit();
@@ -332,7 +338,13 @@ function showTime() {
 function headroom() {
   let peak = 1;
   for (const buffer of state.stems) {
-    for (let c = 0; c < 2; c++) for (const v of buffer.getChannelData(c)) peak = Math.max(peak, Math.abs(v));
+    for (let c = 0; c < 2; c++) {
+      const data = buffer.getChannelData(c);
+      for (let i = 0; i < data.length; i++) {
+        const v = Math.abs(data[i]);
+        if (v > peak) peak = v;
+      }
+    }
   }
   return 1 / peak;
 }
@@ -426,7 +438,7 @@ if (!navigator.gpu) {
   showError(explain('no-gpu'));
 } else if (navigator.connection?.saveData || matchMedia('(pointer: coarse) and (hover: none)').matches) {
   // Phones and metered connections ask before a download of this size.
-  setModel('waiting', 'The model is a 285 MB download', 'It is kept for your next visit.');
+  setModel('waiting', `The model is a ${mb(DOWNLOAD)} MB download`, 'It is kept for your next visit.');
 } else {
   loadModel();
 }
