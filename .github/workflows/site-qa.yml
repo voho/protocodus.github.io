@@ -30,7 +30,18 @@ jobs:
         run: npm run test:static
 
   browser:
-    name: Responsive presentation and browser analytics
+    # `npm run test:browser` in parallel parts: one after another they outgrow the time limit.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: Site, instruments, audio tools and small games
+            command: test:site:browser
+          - part: Rally driving and stages
+            command: test:rally:browser -- drive
+          - part: Rally finishes and records
+            command: test:rally:browser -- records
+    name: Browser (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -46,9 +57,9 @@ jobs:
       - name: Install Chromium and its system dependencies
         run: npx playwright install --with-deps chromium
       - name: Exercise the site with third-party requests stubbed
-        run: npm run test:browser
+        run: npm run ${{ matrix.command }}
       - name: Save responsive screenshots and reports
-        if: always()
+        if: always() && matrix.command == 'test:site:browser'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: website-qa

@@ -1,4 +1,5 @@
 // Full WebGL control checks on loopback, including real multi-touch events.
+// Runs everything, or one part for a parallel CI job: browser-check.mjs [drive|records]
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -6,6 +7,9 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STAGES } from '../route.js';
+
+const part = process.argv[2];
+assert.ok([undefined, 'drive', 'records'].includes(part), 'unknown part ' + part);
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml',
@@ -600,17 +604,22 @@ try {
     args: ['--use-gl=angle', '--use-angle=' + angle,
       angle === 'swiftshader' ? '--enable-unsafe-swiftshader' : '--ignore-gpu-blocklist']
   });
-  await checkDistanceFocus();
-  await checkKeyboardDrive();
-  console.log('Rally hub, cancelled load, failed-asset retry, keyboard driving and recovery passed.');
-  await checkTouchDrive();
-  console.log('Rally reverse stage and multi-touch driving passed.');
-  // Each region brings its own shader mix and a table keyed to its scenery.
-  for (const { id } of STAGES) await checkTextureUnits(id);
-  console.log('All rally stages fit the 16 textures of common graphics cards.');
-  await checkFinishRecords();
+  if (part !== 'records') {
+    await checkDistanceFocus();
+    await checkKeyboardDrive();
+    console.log('Rally hub, cancelled load, failed-asset retry, keyboard driving and recovery passed.');
+    await checkTouchDrive();
+    console.log('Rally reverse stage and multi-touch driving passed.');
+    // Each region brings its own shader mix and a table keyed to its scenery.
+    for (const { id } of STAGES) await checkTextureUnits(id);
+    console.log('All rally stages fit the 16 textures of common graphics cards.');
+  }
+  if (part !== 'drive') {
+    await checkFinishRecords();
+    console.log('Rally finishes, replays, practice, championship legs and saved records passed.');
+  }
   assert.deepEqual(errors, [], 'browser errors or failed local assets');
-  console.log('Rally browser checks passed: hub, garage, WebGL, keyboard, touch, pause, recovery, restart and persistent finish records.');
+  console.log('Rally browser checks passed' + (part ? ' (' + part + ').' : '.'));
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));
