@@ -10,10 +10,11 @@ import { addIcon, showModel, durationScale, countToolControls, track } from '/as
 const SAMPLE_COUNT = 4;
 const showDuration = durationScale(MAX_SECONDS, 's');
 const STEPS = 8;
-// How much of a sample its variations keep; the rest starts as noise (owner, 2026-12-29). On four prompts, 40% stayed
-// at 0.93-0.97 spectrogram correlation with the source and 20% at 0.63-0.96.
+// How much of a sample its variations keep; the rest starts as noise (owner, 2026-12-29). Measured on eight prompts as a
+// share of the spectral distance between unrelated samples of one prompt, 35% lands at 0.49-0.67 and 20% at 0.65-0.98,
+// further from the source on every prompt. At 5% the average is 1: unrelated to it.
 const VARIATIONS = [
-  { id: 'similar', label: 'Similar', keep: 0.4, aria: (n) => `Generate samples similar to sample ${n}` },
+  { id: 'similar', label: 'Similar', keep: 0.35, aria: (n) => `Generate samples similar to sample ${n}` },
   { id: 'vary', label: 'Vary', keep: 0.2, aria: (n) => `Generate looser variations of sample ${n}` },
 ];
 const ACCENTS = ['#1c3eb2', '#17694a', '#8a5200', '#ba1252'];
