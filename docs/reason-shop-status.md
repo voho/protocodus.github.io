@@ -14,6 +14,10 @@ Checked the public listings (`node scripts/catalog-live-check.mjs`). The same tw
 - Videos: `llLsU2rT9nI` replaces Reika's `z0QCIzDNS80`, which is no longer on YouTube. `RT2qBYVwhAs`, a new upload of Reelism's nine-deck comparison, replaces `_Lp1B12YdmY` at the owner's request. The old one is listed under `removed_videos` in `product/MEDIA.json`, so the live check does not ask for it again.
 - Preset demos: no recording a page plays has changed.
 
+## Fluxor 1.6.3f1 · 29 December 2026
+
+The [Fluxor preview](../product/fluxor/) shows [Rack 1.6.3f1](https://github.com/protocodus/reason-rack-extensions/commit/b5525d5a344e12e889892531d176c6e84d9f4562). Steps and Latch switch more smoothly on soft notes. The 20 factory patches keep their settings. Fluxor remains in development with no Shop link.
+
 ## Fluxor candidate · 29 December 2026
 
 The [Fluxor preview](../product/fluxor/) shows [Rack 1.6.2f1](https://github.com/protocodus/reason-rack-extensions/commit/8a1ef43bd17111077feec810d17342fed5b045c8). It includes five stereo positions in Steps, a longer hold in Latch and 20 factory patches. Fluxor remains in development. Its Shop status has not changed.

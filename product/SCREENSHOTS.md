@@ -1,5 +1,9 @@
 # Product media and claim sources
 
+## Fluxor 1.6.3f1 · 29 December 2026
+
+The [Fluxor page](fluxor/) uses the front and back panels of the [Rack candidate](https://github.com/protocodus/reason-rack-extensions/commit/b5525d5a344e12e889892531d176c6e84d9f4562). Only the version on the back changed. The [asset record](fluxor/ASSET_PROVENANCE.json) lists the sources and hashes. The video shows an earlier version.
+
 ## Fluxor 1.6.2f1 · 29 December 2026
 
 The [Fluxor page](fluxor/) uses the front and back panels of the [Rack candidate](https://github.com/protocodus/reason-rack-extensions/commit/8a1ef43bd17111077feec810d17342fed5b045c8). The front and cover are unchanged. The back shows 1.6.2f1. The [asset record](fluxor/ASSET_PROVENANCE.json) lists the sources and hashes. The video shows an earlier version.
