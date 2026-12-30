@@ -5,6 +5,16 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 30 December 2026
+
+Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery, cover or playlist change since 29 December. The site now follows Rack main at `9a996b57`; none of the builds newer than the Shop's is public yet.
+
+- Videos: seven uploads of 29 December, one each for Recut, Acustra, Aculele, Aculyre, Acukoto, Ceres and Press78. The first five play builds newer than the Shop's (Recut's shows the 1.1 panel; Acustra 1.9.117f1, Aculele 1.0.21f1, Aculyre 1.0.25f1, Acukoto 1.0.23f1), and a line above the videos says so. The descriptions of the Ceres and Press78 videos name no build.
+- Version histories: built are Maremba 1.10.3f1 and Remit 1.0.4f2; source only are Acustra 1.9.117f1 and Aculele 1.0.21f1. Fluxor 1.6.3f1 was already on the site.
+- Panels: the rears of Maremba 1.10.3f1 and Remit 1.0.4f2 replaced from `dist/`. Their fronts are unchanged.
+- Covers: Rack main has new covers for Aculyre, Acustra, Ceres and Press78. The site keeps the Shop's until the listings change.
+- Preset demos: no recording a page plays has changed.
+
 ## Public check — 29 December 2026
 
 Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery, cover or playlist change since 28 December. The site now follows Rack main at `752d7dc8`; none of the builds newer than the Shop's is public yet.

@@ -392,13 +392,13 @@
   "verified_on": "2026-11-28"
  },
  "development_panels": {
-  "reviewed": "2026-12-27",
-  "build_version": "1.10.1f1",
-  "version_on_panel": "1.10.0f1",
+  "reviewed": "2026-12-30",
+  "build_version": "1.10.3f1",
+  "version_on_panel": "1.10.3f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
-  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "9a996b5707bceac6ba04c34e491efd98e6c1dab1",
+  "note": "The panels in dist/ on Rack origin/main (9a996b570), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "maremba-rack-front.webp",
@@ -412,9 +412,9 @@
    },
    {
     "file": "maremba-rack-rear.webp",
-    "sha256": "576227736283e0ace00d624bae0c1fbc9f48e01fbe0d91f2c201080349e4930f",
+    "sha256": "2452c0249fa1ee3ca5cc55dfb57aa29581612d500a58104748d95b83d39f8519",
     "source": "dist/Maremba_Back.png",
-    "source_sha256": "372c6e53b9cbfaf8a5cfb154e3808007a5af863d4bec056732ef5c99581a3bb4",
+    "source_sha256": "0337831deb001412dfa7f996237f919a86010e0a6bb1e9b7a247eed209e62c9c",
     "pixels": [
      1457,
      1200
@@ -422,8 +422,9 @@
    }
   ],
   "earlier": {
-   "build_version": "1.6.5f3",
-   "source_commit": "8e7b3240af2dc5068fc55f0f239db772c72ce06e"
+   "build_version": "1.10.1f1",
+   "version_on_panel": "1.10.0f1",
+   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
   }
  },
  "earlier_public_release": {
