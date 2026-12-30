@@ -210,6 +210,10 @@ for (const transport of ['gtag', 'gtm']) {
   api.track('samplay_download', { file_extension: 'mp3' });
   assert.equal(site.customEvents('samplay_generate').length, 1);
   assert.equal(site.customEvents('samplay_download').length, 1);
+  api.track('samplay_generate', { result: 'error', error_code: 'crash', action: 'decode' });
+  api.track('samplay_generate', { result: 'error', error_code: 'crash', action: 'private' });
+  const [, crash, unknown] = site.customEvents('samplay_generate').map(({ analytics }) => analytics);
+  assert.deepEqual([crash.error_code, crash.action, unknown.action], ['crash', 'decode', undefined]);
   assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
 }
 

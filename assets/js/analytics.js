@@ -139,7 +139,8 @@
       if (!['complete', 'cancelled', 'error'].includes(params?.result)) return null;
       data.result = params.result;
       if (Number.isFinite(params.duration_seconds) && params.duration_seconds >= 0) data.duration_seconds = Math.round(params.duration_seconds);
-      if (['no_webgpu', 'graphics', 'network', 'other'].includes(params.error_code)) data.error_code = params.error_code;
+      if (['no_webgpu', 'graphics', 'network', 'crash', 'other'].includes(params.error_code)) data.error_code = params.error_code;
+      if (['downloading', 'preparing', 'condition', 'diffuse', 'decode'].includes(params.action)) data.action = params.action;
       if (name === 'samplay_generate' && ['mono', 'stereo'].includes(params.method)) data.method = params.method;
       return data;
     }
