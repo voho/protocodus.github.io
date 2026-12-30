@@ -4,6 +4,8 @@ import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, NOTES, PRESETS, SR, composePrompt
 import { randomSeeds } from './engine/sampler.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
+import { isLight, keepLight, lastCrash, working } from './crash.js';
+import { DOWNLOAD } from './engine/files.js';
 import { SAMPLE_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
 import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
 
@@ -31,6 +33,9 @@ const clock = (seconds) => {
   const rem = s % 60;
   return `${mins}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`;
 };
+// Facebook, Messenger and Instagram open links in a browser of their own.
+const IN_APP = /FBAN|FBAV|Instagram/.test(navigator.userAgent);
+const BROWSER = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'Safari' : 'Chrome';
 const mb = (bytes) => Math.round(bytes / 1e6);
 
 const state = {
@@ -42,6 +47,7 @@ const state = {
   samples: Array(SAMPLE_COUNT).fill(null), // { buffer, latent, seed, slug, channelsMode, sr }
   saving: false,
   modelStartedAt: 0,
+  light: isLight(), // one sample at a time, in smaller pieces, after a crash or a graphics error
 };
 
 let worker;
@@ -203,6 +209,7 @@ function updateForm() {
   $('gen-note').classList.toggle('sr-only', Boolean(prompt));
   $('gen-note').textContent = busy || state.model === 'failed' ? ''
     : !prompt ? 'Describe a sound or choose a sample prompt.'
+    : state.model === 'waiting' ? 'Load the model to generate samples.'
     : !ready ? 'Waiting for the model to generate samples.' : '';
 }
 
@@ -211,17 +218,29 @@ function updateForm() {
 // ---------------------------------------------------------------------------
 function setModel(name, title, note = '', percent = state.percent) {
   Object.assign(state, { model: name, percent });
+  working(name === 'downloading' || name === 'preparing' ? name : null);
   showModel(name, title, note, percent);
   $('generate-label').textContent = name === 'ready' ? 'Generate 4 samples' : 'Generate (waiting for model)';
   updateForm();
 }
 
 const FAILURES = [
-  [/no-gpu/, 'Samplay needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer.'],
-  [/memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics card ran out of memory or stopped. Close other tabs and apps, then try again.'],
+  [/no-gpu/, 'Samplay needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer. An iPhone needs iOS 26 or later.'],
+  [/memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics processor ran out of memory or stopped. Samplay will now use a lighter, slower mode. Close other tabs and apps, then try again.'],
   [/fetch|network|HTTP|Incomplete/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
 ];
-const explain = (message) => FAILURES.find(([pattern]) => pattern.test(message))?.[1] || `Something went wrong: ${message}`;
+function explain(message) {
+  const known = FAILURES.find(([pattern]) => pattern.test(message))?.[1] || 'Something went wrong. Try again, or reload the page.';
+  // The first line is enough to report a problem from a screenshot.
+  return message === 'no-gpu' ? known : `${known} Details: ${message.split('\n')[0].slice(0, 160)}`;
+}
+
+function explainCrash(stage) {
+  const doing = stage === 'downloading' || stage === 'preparing' ? 'loading the model' : 'generating';
+  return `The page stopped while ${doing}, probably out of memory. `
+    + 'Load the model to try again in a lighter, slower mode. '
+    + `If it stops again, ${IN_APP ? `open this page in ${BROWSER} or` : 'open this page'} on a computer.`;
+}
 
 function showError(text) {
   $('error').textContent = text;
@@ -233,7 +252,7 @@ function loadModel() {
   showError('');
   state.modelStartedAt = performance.now();
   setModel('downloading', 'Loading the model', '', 0);
-  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: state.light ? 'light' : '' });
   worker.onmessage = ({ data }) => receive[data.type]?.(data);
   worker.onerror = (event) => {
     event.preventDefault();
@@ -264,6 +283,7 @@ const receive = {
     state.job.step = data.step;
     state.job.steps = data.totalSteps;
     state.job.stage = data.stage;
+    working(data.stage);
     state.job.lastUpdateAt = performance.now();
     showWork();
   },
@@ -306,10 +326,14 @@ const receive = {
   error({ loading, message }) {
     console.error(message);
     const code = errorCode(message);
+    if (code === 'graphics') {
+      state.light = true;
+      keepLight();
+    }
     if (loading) {
-      track('samplay_model', { result: 'error', error_code: code, duration_seconds: (performance.now() - state.modelStartedAt) / 1000 });
+      track('samplay_model', { result: 'error', error_code: code, action: state.model, duration_seconds: (performance.now() - state.modelStartedAt) / 1000 });
     } else if (state.job) {
-      track('samplay_generate', { result: 'error', error_code: code, duration_seconds: (performance.now() - state.job.startedAt) / 1000, method: state.job.channelsMode });
+      track('samplay_generate', { result: 'error', error_code: code, action: state.job.stage, duration_seconds: (performance.now() - state.job.startedAt) / 1000, method: state.job.channelsMode });
       endJob();
     }
     worker?.terminate();
@@ -426,6 +450,7 @@ function generate(sourceIndex, noise) {
     seconds: spec.seconds,
     targetFrames: spec.targetFrames,
   };
+  working('condition');
   for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
   $('work').hidden = false;
   $('work').classList.remove('is-done');
@@ -483,6 +508,7 @@ function endJob() {
   if (!state.job) return;
   clearInterval(state.job.timer);
   state.job = null;
+  working(null);
   $('work').hidden = true;
 }
 
@@ -598,4 +624,18 @@ async function saveSamples(format, onlyIndex) {
 
 countToolControls('samplay');
 initControls();
-loadModel();
+const crashed = await lastCrash();
+if (crashed) {
+  state.light = true;
+  keepLight();
+  showError(explainCrash(crashed));
+  const event = crashed === 'downloading' || crashed === 'preparing' ? 'samplay_model' : 'samplay_generate';
+  track(event, { result: 'error', error_code: 'crash', action: crashed });
+}
+if (IN_APP && !crashed) {
+  $('in-app').textContent = `This app's built-in browser may be too small for the model. Use the app's menu to open the page in ${BROWSER}.`;
+  $('in-app').hidden = false;
+}
+// Loading by itself would repeat a crash forever, because iOS reloads the page after one.
+if (state.light || IN_APP) setModel('waiting', 'The model is not loaded', `${mb(DOWNLOAD)} MB · Saved for next time`);
+else loadModel();

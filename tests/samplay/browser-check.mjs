@@ -7,7 +7,7 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, devices } from 'playwright';
 import { checkBatch, checkDownloadAlignment, checkFileButtons, checkPressedButtons, toolEvents } from '../helpers/audio-tools.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -85,7 +85,7 @@ worker = replace(worker, /async function start\(\) \{[\s\S]*?\n\}\n/, `async fun
       return { audio: new ort.Tensor('float32', out, [1, 2, frames]) };
     },
   };
-  return { ort, cond, dit, dec, tokenize, batched: true };
+  return { ort, cond, dit, dec, tokenize, batched: !LIGHT, piece: LIGHT ? 32 : 52 };
 }\n`);
 
 const browser = await chromium.launch({
@@ -93,8 +93,8 @@ const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
 });
 
-async function open(hasGpu) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+async function open(hasGpu, device = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, ...device });
   const body = hasGpu
     ? worker.replace('if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter()))', 'if (false)')
     : worker.replace('if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter()))', 'if (true)');
@@ -286,6 +286,48 @@ try {
   const without = await open(false);
   await without.page.waitForSelector('#error:not([hidden])');
   assert.match(await without.page.textContent('#error'), /WebGPU/, 'a browser without WebGPU is told so');
+
+  // iOS kills a page that needs too much memory. The next visit says so, waits to be asked, and generates one by one.
+  const facebook = {
+    ...devices['iPhone 15'],
+    userAgent: `${devices['iPhone 15'].userAgent} [FBAN/FBIOS;FBAV/540.0.0;FBDV/iPhone16,2]`,
+  };
+  delete facebook.defaultBrowserType;
+  const phone = await open(true, facebook);
+  assert.match(await phone.page.textContent('#in-app'), /Safari/);
+  assert.equal(await phone.page.textContent('#gen-note'), 'Load the model to generate samples.');
+  await phone.page.screenshot({ path: resolve(outputDir, 'in-app.png') });
+  await phone.page.click('#model-load');
+  await phone.page.click('#generate');
+  await phone.page.waitForFunction(() => /Generating 4 samples/.test(document.getElementById('work-stage').textContent));
+  const cdp = await phone.page.context().newCDPSession(phone.page);
+  cdp.send('Page.crash').catch(() => {});
+  await phone.page.waitForEvent('crash');
+  const again = await phone.page.context().newPage();
+  await phone.page.close();
+  await again.goto(`${origin}/product/samplay/`);
+  await again.waitForSelector('#error:not([hidden])');
+  assert.match(await again.textContent('#error'), /stopped while generating.*lighter.*open this page in Safari/);
+  assert.ok(await again.locator('#in-app').isHidden(), 'one notice at a time');
+  assert.ok(await again.locator('#model-load').isVisible(), 'the model does not load by itself after a crash');
+  await again.screenshot({ path: resolve(outputDir, 'after-crash.png') });
+  const [, report] = (await toolEvents(again, 'samplay')).find(([name]) => name === 'samplay_generate');
+  assert.deepEqual([report.result, report.error_code, report.action], ['error', 'crash', 'diffuse']);
+  await again.click('#model-load');
+  await again.click('#generate');
+  await again.waitForFunction(() => /^Sample 1 of 4/.test(document.getElementById('work-stage').textContent));
+  await again.waitForSelector('#save-all .file-download:enabled');
+  assert.ok(await again.locator('#error').isHidden());
+  await again.reload();
+  await again.waitForFunction(() => document.getElementById('model-note').textContent);
+  assert.ok(await again.locator('#error').isHidden(), 'a crash is reported once');
+
+  // Leaving while the model loads is not a crash.
+  const left = await open(true);
+  await left.page.waitForFunction(() => document.getElementById('model').dataset.state === 'downloading');
+  await left.page.reload();
+  await left.page.waitForFunction(() => document.getElementById('model').dataset.state === 'downloading');
+  assert.ok(await left.page.locator('#error').isHidden());
   console.log('Samplay browser checks passed.');
 } finally {
   await browser.close();

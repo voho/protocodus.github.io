@@ -5,10 +5,12 @@ import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
 import {
   addNoise,
+  DOWNSAMPLING_RATIO,
   LATENT_CHANNELS,
   LATENT_STEPS,
   SR,
   createRng,
+  decodePieces,
   latentLengthForSeconds,
   pingpongSchedule,
   pingpongStep,
@@ -19,6 +21,8 @@ import {
 import { createTokenizer } from './tokenizer.js';
 
 const STEPS = 8;
+// The page asks for this after a crash or a graphics error: one sample at a time, decoded in smaller pieces.
+const LIGHT = self.name === 'light';
 const LATENT_SIZE = LATENT_CHANNELS * LATENT_STEPS;
 
 async function loadOrt(useJspi) {
@@ -101,21 +105,11 @@ async function start() {
   let loaded = 0;
   const onBytes = (count) => postMessage({ type: 'download', loaded: (loaded += count), total });
 
-  const [ort, runtimeGz, tokenizerGz, condGraph, condData, ditGraph, ditData, decGraph, decData] = await Promise.all([
+  const [ort, runtimeGz, tokenizerGz] = await Promise.all([
     loadOrt(useJspi),
     load(runtimeMeta, onBytes),
     load(FILES.tokenizer, onBytes),
-    load(FILES.cond, onBytes),
-    loadWeights(FILES.condWeights, onBytes),
-    load(wide ? FILES.ditWide : FILES.dit, onBytes),
-    loadWeights(FILES.ditWeights, onBytes),
-    // Keep the Oobleck VAE decoder on FP32 compute: FP16 ConvTranspose drifts in phase across
-    // the 2048x upsampling stack on WebGPU (measured cos=0.71 vs FP32's 1.00).
-    load(FILES.decWide, onBytes),
-    loadWeights(FILES.decWeights, onBytes),
   ]);
-
-  postMessage({ type: 'preparing' });
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.wasmBinary = await unzip(runtimeGz);
   ort.env.webgpu.powerPreference = 'high-performance';
@@ -123,22 +117,24 @@ async function start() {
   const tokenizerJson = JSON.parse(new TextDecoder().decode(await unzip(tokenizerGz)));
   const tokenize = createTokenizer(tokenizerJson);
 
+  // Freed buffers are only reused after a submit, so submitting every 4 dispatches instead of 16 halves the peak.
   const webgpuEp = [{ name: 'webgpu', storageBufferCacheMode: 'lazyRelease', enableMatmulFp32Accumulation: true }];
+  const extra = { ep: { webgpuexecutionprovider: { maxNumPendingDispatches: '4' } } };
+  // One model at a time: each one's weights leave memory before the next one's arrive.
+  const session = async (graphFile, weightsFile, dataPath, executionProviders = webgpuEp) => {
+    const [graph, data] = await Promise.all([load(graphFile, onBytes), loadWeights(weightsFile, onBytes)]);
+    if (loaded >= total) postMessage({ type: 'preparing' });
+    return ort.InferenceSession.create(graph, { externalData: [{ path: dataPath, data }], executionProviders, extra });
+  };
   // Benchmarked on WebGPU: cond runs ~25x faster than WASM (17 ms vs 420 ms) with exact 1.000 cosine.
-  const cond = await ort.InferenceSession.create(condGraph, {
-    externalData: [{ path: 'cond.data', data: condData }],
-    executionProviders: webgpuEp,
-  });
-  const dit = await ort.InferenceSession.create(ditGraph, {
-    externalData: [{ path: 'dit.data', data: ditData }],
-    executionProviders: webgpuEp,
-  });
-  const dec = await ort.InferenceSession.create(decGraph, {
-    externalData: [{ path: 'dec.data', data: decData }],
-    executionProviders: webgpuEp,
-  });
+  // Its graph is FP16 only, so a graphics card without shader-f16 has to take the WASM one.
+  const cond = await session(FILES.cond, FILES.condWeights, 'cond.data', wide ? ['wasm'] : webgpuEp);
+  const dit = await session(wide ? FILES.ditWide : FILES.dit, FILES.ditWeights, 'dit.data');
+  // Keep the Oobleck VAE decoder on FP32 compute: FP16 ConvTranspose drifts in phase across
+  // the 2048x upsampling stack on WebGPU (measured cos=0.71 vs FP32's 1.00).
+  const dec = await session(FILES.decWide, FILES.decWeights, 'dec.data');
 
-  return { ort, cond, dit, dec, tokenize, batched: true };
+  return { ort, cond, dit, dec, tokenize, batched: !LIGHT, piece: LIGHT ? 32 : 52 };
 }
 
 let activeJob = 0;
@@ -182,7 +178,7 @@ async function getConditioning({ ort, cond, tokenize }, promptText, seconds) {
 /** With `from`, a sample's latent, generates variations of it: they start from it mixed with `noise` (0-1) instead of from noise alone. */
 async function generateSamples({ id, promptText, seconds, targetFrames, channelsMode, seeds, from, noise: level }) {
   const ctx = await loading();
-  const { ort, dit, dec, batched } = ctx;
+  const { ort, dit, dec, batched, piece } = ctx;
   const schedule = pingpongSchedule(STEPS);
   const tt = from ? [level, ...schedule.filter((t) => t < level)] : schedule;
   const totalSteps = tt.length - 1;
@@ -287,19 +283,24 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
     if (activeJob !== id) return;
     postMessage({ type: 'progress', id, sample: sampleIdx + 1, totalSamples, step: totalSteps, totalSteps, stage: 'decode' });
 
-    const zSliced = sliceLatent(latents[sampleIdx], latlen);
-    const zTensor = new ort.Tensor('float32', zSliced, [1, LATENT_CHANNELS, latlen]);
-    let decOut;
-    let channels;
-    try {
-      decOut = await dec.run({ z: zTensor });
-      channels = postprocessAudio(decOut.audio.data, targetFrames, channelsMode, SR);
-    } finally {
-      zTensor.dispose();
-      decOut?.audio?.dispose();
+    const frames = latlen * DOWNSAMPLING_RATIO;
+    const audio = new Float32Array(2 * frames);
+    for (const { first, length, start, end } of decodePieces(latlen, piece)) {
+      const zTensor = new ort.Tensor('float32', sliceLatent(latents[sampleIdx], length, first), [1, LATENT_CHANNELS, length]);
+      let decOut;
+      try {
+        decOut = await dec.run({ z: zTensor });
+        for (let c = 0; c < 2; c++) {
+          const at = c * length * DOWNSAMPLING_RATIO;
+          audio.set(decOut.audio.data.subarray(at + (start - first) * DOWNSAMPLING_RATIO, at + (end - first) * DOWNSAMPLING_RATIO), c * frames + start * DOWNSAMPLING_RATIO);
+        }
+      } finally {
+        zTensor.dispose();
+        decOut?.audio?.dispose();
+      }
+      if (activeJob !== id) return;
     }
-
-    if (activeJob !== id) return;
+    const channels = postprocessAudio(audio, targetFrames, channelsMode, SR);
     const latent = latents[sampleIdx].slice();
     postMessage(
       { type: 'sample', id, index: sampleIdx, seed: seeds[sampleIdx], channels, sr: SR, latent },

@@ -91,8 +91,8 @@ in the property. Account settings are separate from this repository.
 | `stemmer_start`, `stemmer_import_error` | A song was opened, or could not be read or was too long |
 | `stemmer_split_start`, `stemmer_split` | An attempt and its outcome: `result` is `complete`, `cancelled` or `error`, with `duration_seconds` and `error_code` |
 | `stemmer_download`, `stemmer_export_error` | One event for each stem saved, or one failure, with `file_extension` (`mp3`, `wav`, `flac`) |
-| `samplay_model` | The model became ready or failed. Includes the same result, processing time and error categories as Stemmer |
-| `samplay_generate_start`, `samplay_generate` | One attempt and its outcome per batch, of new or similar samples. Includes mono or stereo, requested seconds at the start, processing seconds and result at the end |
+| `samplay_model` | The model became ready or failed. Includes the same result, processing time and error categories as Stemmer, plus `crash`, sent by the next visit when the browser ended the page while Samplay was working. A failure also has its stage in `action`: `downloading` or `preparing` |
+| `samplay_generate_start`, `samplay_generate` | One attempt and its outcome per batch, of new or similar samples. Includes mono or stereo, requested seconds at the start, processing seconds and result at the end. A failure has the same error categories, and its stage in `action`: `condition`, `diffuse` or `decode` |
 | `samplay_download`, `samplay_export_error` | One event per sample download or export failure, with the audio format and channel mode |
 | `web_vital` | CLS, LCP, INP, FCP, TTFB from locally vendored official `web-vitals`; value and rating |
 | `exception` | Up to five same-origin runtime/resource errors and unhandled promise-rejection categories per page; no raw messages/stacks |
