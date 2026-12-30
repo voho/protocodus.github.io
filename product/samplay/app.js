@@ -4,7 +4,7 @@ import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, NOTES, PRESETS, SR, composePrompt
 import { randomSeeds } from './engine/sampler.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
-import { isLight, keepLight, lastCrash, working } from './crash.js';
+import { BROWSER, IN_APP, crashWatch } from '/assets/js/crash.js';
 import { DOWNLOAD } from './engine/files.js';
 import { SAMPLE_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
 import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
@@ -33,9 +33,7 @@ const clock = (seconds) => {
   const rem = s % 60;
   return `${mins}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`;
 };
-// Facebook, Messenger and Instagram open links in a browser of their own.
-const IN_APP = /FBAN|FBAV|Instagram/.test(navigator.userAgent);
-const BROWSER = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'Safari' : 'Chrome';
+const { isLight, keepLight, lastCrash, working } = crashWatch('samplay');
 const mb = (bytes) => Math.round(bytes / 1e6);
 
 const state = {

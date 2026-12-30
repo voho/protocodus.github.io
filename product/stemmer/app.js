@@ -4,9 +4,13 @@ import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
 import { STEM_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
 import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
+import { BROWSER, IN_APP, IOS, crashWatch } from '/assets/js/crash.js';
 
 const SR = 44100;
-const MAX_MINUTES = 15; // four stereo stems of this length take 1.3 GB of memory
+// Four stereo stems of 15 minutes take 1.3 GB of memory. iOS ends a page at about 2 GB, and there the networks
+// and the page itself already need about 1.3 GB (estimate).
+const MAX_MINUTES = IOS ? 5 : 15;
+const { lastCrash, working } = crashWatch('stemmer');
 const showDuration = durationScale(MAX_MINUTES, 'min');
 // In the order the network returns them. Vocals go on top, because most people come for them.
 const STEMS = [
@@ -49,17 +53,27 @@ let rows = [];
 // ---------------------------------------------------------------------------
 function setModel(name, title, note = '', percent = state.percent) {
   Object.assign(state, { model: name, percent });
+  working(name === 'downloading' || name === 'preparing' ? name : null);
   showModel(name, title, note, percent);
   showSplit();
 }
 
 const FAILURES = [
-  ['no_webgpu', /no-gpu/, 'Stemmer needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer.'],
+  ['no_webgpu', /no-gpu/, 'Stemmer needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer. An iPhone needs iOS 26 or later.'],
   ['graphics', /memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics card ran out of memory or stopped. Close other tabs and apps, then try again.'],
   ['network', /fetch|network|HTTP|Incomplete/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
 ];
-const failure = (message) => FAILURES.find(([, pattern]) => pattern.test(message)) || ['other', null, `Something went wrong: ${message}`];
-const explain = (message) => failure(message)[2];
+const failure = (message) => FAILURES.find(([, pattern]) => pattern.test(message)) || ['other', null, 'Something went wrong. Try again, or reload the page.'];
+// The first line is enough to report a problem from a screenshot.
+const explain = (message) => (message === 'no-gpu' ? failure(message)[2]
+  : `${failure(message)[2]} Details: ${message.split('\n')[0].slice(0, 160)}`);
+
+function explainCrash(stage) {
+  const where = `${IN_APP ? `open this page in ${BROWSER} or` : 'open this page'} on a computer`;
+  return stage === 'split'
+    ? `The page stopped while splitting the song, probably out of memory. Close other tabs and apps, then try a shorter song, or ${where}.`
+    : `The page stopped while loading the model, probably out of memory. Close other tabs and apps, then load it again. If it stops again, ${where}.`;
+}
 
 function loadModel() {
   worker?.terminate();
@@ -90,11 +104,12 @@ const receive = {
   },
   error({ message }) {
     console.error(message);
-    const working = state.job;
-    track(working ? 'stemmer_split' : 'stemmer_model', {
-      result: 'error', error_code: failure(message)[0], duration_seconds: since(working?.startedAt ?? state.loadingSince),
+    const { job } = state;
+    track(job ? 'stemmer_split' : 'stemmer_model', {
+      result: 'error', error_code: failure(message)[0], duration_seconds: since(job?.startedAt ?? state.loadingSince),
+      ...(job ? {} : { action: state.model }),
     });
-    if (working) {
+    if (job) {
       endJob();
       showSong();
     }
@@ -123,7 +138,7 @@ async function openSong(file, sampleKey = '') {
     // Decodes at the model's rate, whatever the sound card runs at.
     const decoded = await new OfflineAudioContext(2, 1, SR).decodeAudioData(await file.arrayBuffer())
       .catch(() => { throw new Error(`“${file.name}” could not be read. Try exporting it as WAV or MP3.`); });
-    if (decoded.duration > MAX_MINUTES * 60) throw new Error(`“${file.name}” is ${clock(decoded.duration)} long. Stemmer takes up to ${MAX_MINUTES} minutes.`);
+    if (decoded.duration > MAX_MINUTES * 60) throw new Error(`“${file.name}” is ${clock(decoded.duration)} long. Stemmer takes up to ${MAX_MINUTES} minutes${IOS ? ' on this device. Use a computer for longer songs' : ''}.`);
     state.song = { name: file.name.replace(/\.[^.]+$/, ''), buffer: decoded };
     state.stems = null;
     state.gain = null;
@@ -199,6 +214,7 @@ function split() {
   mixer.pause();
   showError('');
   track('stemmer_split_start');
+  working('split');
   state.job = {
     id: ++jobs, startedAt: performance.now(), done: 0, count: 0,
     buffers: STEMS.map(() => new AudioBuffer({ numberOfChannels: 2, length: buffer.length, sampleRate: SR })),
@@ -254,6 +270,7 @@ function addChunk({ done, count, from, stems }) {
 
 function endJob() {
   clearInterval(state.job.timer);
+  working(null);
   state.job = null;
   $('work').hidden = true;
   $('mixer').classList.remove('is-working');
@@ -467,13 +484,24 @@ window.addEventListener('beforeunload', (event) => {
   if (state.job) event.preventDefault();
 });
 
+$('song-note').textContent = `WAV, MP3, FLAC, M4A or OGG · Up to ${MAX_MINUTES} minutes`;
+const crashed = await lastCrash();
+if (crashed) {
+  showError(explainCrash(crashed));
+  track(crashed === 'split' ? 'stemmer_split' : 'stemmer_model', {
+    result: 'error', error_code: 'crash', ...(crashed === 'split' ? {} : { action: crashed }),
+  });
+} else if (IN_APP) {
+  $('in-app').textContent = `This app's built-in browser may be too small for the model. Use the app's menu to open the page in ${BROWSER}.`;
+  $('in-app').hidden = false;
+}
 if (!navigator.gpu) {
   setModel('failed', 'This browser cannot run the model');
   track('stemmer_model', { result: 'error', error_code: 'no_webgpu' });
   $('model-load').hidden = true;
   showError(explain('no-gpu'));
-} else if (navigator.connection?.saveData || matchMedia('(pointer: coarse) and (hover: none)').matches) {
-  // Phones and metered connections ask before a download of this size.
+} else if (crashed || navigator.connection?.saveData || matchMedia('(pointer: coarse) and (hover: none)').matches) {
+  // Phones and metered connections ask before a download of this size. After a crash, loading by itself could repeat it forever.
   setModel('waiting', `${mb(DOWNLOAD)} MB download`, 'Saved for next time');
 } else {
   loadModel();

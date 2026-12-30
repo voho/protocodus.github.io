@@ -102,8 +102,9 @@ function lastUpTo(list, x, value = (v) => v) {
 }
 
 export class Transcript {
-  constructor(player, onDone) {
+  constructor(player, onStart, onDone) {
     this.player = player;
+    this.onStart = onStart;
     this.onDone = onDone;
     this.section = document.getElementById('transcript');
     this.box = $('text');
@@ -226,6 +227,7 @@ export class Transcript {
     this.previous = previous;
     const job = {};
     this.job = job;
+    this.onStart();
     this._render('busy');
     this._progress('Loading', 0, `0 of ${mb} MB`);
     // Keep progress and Cancel just below the sticky download controls.

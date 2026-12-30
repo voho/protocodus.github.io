@@ -6,7 +6,7 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, devices } from 'playwright';
 import { checkBatch, checkDownloadAlignment, checkFileButtons, checkPressedButtons, toolEvents } from '../helpers/audio-tools.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -67,8 +67,8 @@ const browser = await chromium.launch({
   args: ['--autoplay-policy=no-user-gesture-required'],
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
 });
-async function open(gpu) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+async function open(gpu, device = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, ...device });
   await context.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true }; });
   await context.route((url) => url.origin !== origin, (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
   await context.route('**/product/stemmer/engine/worker.js', (route) => route.fulfill({ body: worker, contentType: 'text/javascript' }));
@@ -78,6 +78,17 @@ async function open(gpu) {
   page.on('pageerror', (error) => problems.push(error.message));
   await page.goto(`${origin}/product/stemmer/`);
   return { page, problems };
+}
+
+/** Crashes the page and opens Stemmer again in the same browser. */
+async function crash(page) {
+  const cdp = await page.context().newCDPSession(page);
+  cdp.send('Page.crash').catch(() => {});
+  await page.waitForEvent('crash');
+  const again = await page.context().newPage();
+  await page.close();
+  await again.goto(`${origin}/product/stemmer/`);
+  return again;
 }
 
 try {
@@ -175,6 +186,41 @@ try {
   await without.page.waitForSelector('#error:not([hidden])');
   assert.match(await without.page.textContent('#error'), /WebGPU/, 'a browser without WebGPU is told so');
   assert.deepEqual(await toolEvents(without.page, 'stemmer'), [['stemmer_model', { page_type: 'product', page_path: '/product/stemmer/', product_id: 'stemmer', result: 'error', error_code: 'no_webgpu' }]]);
+
+  // iOS kills a page that needs too much memory. The next visit says so and does not load the model by itself.
+  const facebook = {
+    ...devices['iPhone 15'],
+    userAgent: `${devices['iPhone 15'].userAgent} [FBAN/FBIOS;FBAV/540.0.0;FBDV/iPhone16,2]`,
+  };
+  delete facebook.defaultBrowserType;
+  const phone = await open({}, facebook);
+  await phone.page.waitForSelector('#in-app:not([hidden])');
+  assert.match(await phone.page.textContent('#in-app'), /Safari/);
+  assert.match(await phone.page.textContent('#song-note'), /Up to 5 minutes/);
+  await phone.page.screenshot({ path: resolve(outputDir, 'in-app.png') });
+  await phone.page.click('#model-load');
+  await phone.page.setInputFiles('#file', { name: 'My song.wav', mimeType: 'audio/wav', buffer: song() });
+  await phone.page.waitForFunction(() => !document.getElementById('split').disabled);
+  await phone.page.click('#split');
+  await phone.page.waitForFunction(() => localStorage.getItem('stemmer-working') === 'split');
+  const again = await crash(phone.page);
+  await again.waitForSelector('#error:not([hidden])');
+  assert.match(await again.textContent('#error'), /stopped while splitting.*shorter song.*Safari/);
+  assert.ok(await again.locator('#in-app').isHidden(), 'one notice at a time');
+  await again.screenshot({ path: resolve(outputDir, 'after-crash.png') });
+  const [, report] = (await toolEvents(again, 'stemmer')).find(([name]) => name === 'stemmer_split');
+  assert.deepEqual([report.result, report.error_code], ['error', 'crash']);
+  await again.reload();
+  await again.waitForSelector('#in-app:not([hidden])');
+  assert.ok(await again.locator('#error').isHidden(), 'a crash is reported once');
+
+  // A computer loads the model by itself, but not right after a crash.
+  const computer = await open({});
+  await computer.page.waitForFunction(() => localStorage.getItem('stemmer-working') === 'downloading');
+  const reopened = await crash(computer.page);
+  await reopened.waitForSelector('#error:not([hidden])');
+  assert.match(await reopened.textContent('#error'), /stopped while loading the model/);
+  assert.equal(await reopened.getAttribute('#model', 'data-state'), 'waiting');
   console.log('Stemmer browser checks passed.');
 } finally {
   await browser.close();

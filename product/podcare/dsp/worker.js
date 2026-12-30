@@ -86,10 +86,10 @@ async function runOnHelper(stage, track, cfg, { onProgress, onStatus }) {
   }
 }
 
-/** With one microphone, a long recording or no helpers, runPipeline runs the stages itself. */
+/** With one microphone, a long recording, little memory or no helpers, runPipeline runs the stages itself. */
 async function pickRunner(tracks) {
   const seconds = tracks.reduce((sum, t) => sum + t.audio.length / t.sr, 0);
-  return tracks.length > 1 && seconds <= SIDE_BY_SIDE_MAX_S && await hireHelpers(tracks.length) ? runOnHelper : undefined;
+  return self.name !== 'light' && tracks.length > 1 && seconds <= SIDE_BY_SIDE_MAX_S && await hireHelpers(tracks.length) ? runOnHelper : undefined;
 }
 
 async function helpWith({ stageId, track, cfg }) {
