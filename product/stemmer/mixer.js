@@ -13,6 +13,9 @@ export class Mixer {
     this.playing = false;
     this.position = 0;
     this.startedAt = 0;
+    this.loop = false;
+    this.loopStart = null;
+    this.loopEnd = null;
     this.nodes = null;
     this._onStateChange = () => this._handleStateChange();
   }
@@ -50,6 +53,9 @@ export class Mixer {
       return { buffer, gain, muted: false, solo: false, level: 1 };
     });
     this.position = 0;
+    this.loop = false;
+    this.loopStart = null;
+    this.loopEnd = null;
     this.onChange();
   }
 
@@ -57,9 +63,57 @@ export class Mixer {
     return this.tracks[0]?.buffer.duration || 0;
   }
 
+  loopRange() {
+    if (!this.loop || !this.duration) return null;
+    if (this.loopStart !== null && this.loopEnd !== null && this.loopEnd - this.loopStart >= 0.25) {
+      return { start: clampTime(this.loopStart, this.duration), end: clampTime(this.loopEnd, this.duration) };
+    }
+    return { start: 0, end: this.duration };
+  }
+
   time() {
     if (!this.playing) return clampTime(this.position, this.duration);
-    return Math.min(this.duration, this.position + Math.max(0, this.context.currentTime - this.startedAt));
+    const raw = this.position + Math.max(0, this.context.currentTime - this.startedAt);
+    const range = this.loopRange();
+    if (range && raw >= range.end) {
+      const span = Math.max(0.001, range.end - range.start);
+      return range.start + ((raw - range.start) % span);
+    }
+    return Math.min(this.duration, raw);
+  }
+
+  toggleLoop() {
+    this.loop = !this.loop;
+    if (this.playing) this.play(this.time());
+    else this.onChange();
+  }
+
+  setLoopIn(at = this.time()) {
+    if (!this.duration) return;
+    this.loopStart = clampTime(at, this.duration);
+    if (this.loopEnd !== null && this.loopEnd <= this.loopStart + 0.25) this.loopEnd = null;
+    this.loop = true;
+    if (this.playing) this.play(this.time());
+    else this.onChange();
+  }
+
+  setLoopOut(at = this.time()) {
+    if (!this.duration) return;
+    const end = clampTime(at, this.duration);
+    this.loopEnd = Math.max(Math.min(0.25, this.duration), end);
+    if (this.loopStart === null) this.loopStart = 0;
+    else if (this.loopEnd <= this.loopStart + 0.25) this.loopStart = Math.max(0, this.loopEnd - 0.25);
+    this.loop = true;
+    if (this.playing) this.play(this.time());
+    else this.onChange();
+  }
+
+  clearLoop() {
+    this.loop = false;
+    this.loopStart = null;
+    this.loopEnd = null;
+    if (this.playing) this.play(this.time());
+    else this.onChange();
   }
 
   audible(track) {
@@ -110,7 +164,12 @@ export class Mixer {
     const { context } = this;
     this._stop();
     const target = Number.isFinite(from) ? from : clampTime(this.position, this.duration);
-    this.position = this.duration > 0 && target >= this.duration - 0.05 ? 0 : clampTime(target, this.duration);
+    const range = this.loopRange();
+    if (range) {
+      this.position = target >= range.end - 0.05 ? range.start : clampTime(target, this.duration);
+    } else {
+      this.position = this.duration > 0 && target >= this.duration - 0.05 ? 0 : clampTime(target, this.duration);
+    }
     this.startedAt = context.currentTime + 0.03;
     const nodes = this.tracks.map(({ buffer, gain }) => {
       const fade = context.createGain();
@@ -119,6 +178,11 @@ export class Mixer {
       fade.connect(gain);
       const source = context.createBufferSource();
       source.buffer = buffer;
+      if (range) {
+        source.loop = true;
+        source.loopStart = range.start;
+        source.loopEnd = range.end;
+      }
       source.connect(fade);
       source.start(this.startedAt, this.position);
       return { source, fade };

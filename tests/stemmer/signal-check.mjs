@@ -368,6 +368,29 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(mixer.tracks[0].gain.gain.lastTarget, 1);
   assert.equal(mixer.tracks[1].solo, false);
 
+  // Loop toggle and A/B practice section markers with hardware source.loop sync & wrapped time().
+  mixer.toggleLoop();
+  assert.equal(mixer.loop, true);
+  assert.deepEqual(mixer.loopRange(), { start: 0, end: 10 });
+  mixer.play(1.0);
+  const loopSrc = latestCtx.sources.at(-2);
+  assert.equal(loopSrc.loop, true);
+  assert.equal(loopSrc.loopStart, 0);
+  assert.equal(loopSrc.loopEnd, 10);
+
+  mixer.setLoopIn(2.0);
+  mixer.setLoopOut(6.0);
+  assert.deepEqual(mixer.loopRange(), { start: 2, end: 6 });
+  mixer.play(2.0);
+  mixer.startedAt = 1.03;
+  latestCtx.currentTime = 6.53; // 5.5 s elapsed from 2.0 -> raw 7.5 wraps inside [2, 6) to 3.5
+  assert.ok(Math.abs(mixer.time() - 3.5) < 1e-6, 'looped time() wraps accurately inside [A, B)');
+  mixer.setLoopIn(7.0);
+  assert.equal(mixer.loopEnd, null, 'setting A past B clears invalid B');
+  mixer.clearLoop();
+  assert.equal(mixer.loop, false);
+  assert.equal(mixer.loopRange(), null);
+
   mixer.dispose();
   assert.ok(changes >= 4);
   if (origSession) Object.defineProperty(globalThis.navigator, 'audioSession', origSession);

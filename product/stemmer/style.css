@@ -46,6 +46,22 @@
   .mixer .transport { top: var(--header-height, 3.25rem); }
 }
 .row-paper.is-dragging { cursor: ew-resize; }
+.row-loop {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 0;
+  background: #1c3eb21c;
+  border-inline: 1.5px solid #1c3eb280;
+  pointer-events: none;
+}
+.loop-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.loop-controls .btn-text { min-height: 2.75rem; font-size: 0.875rem; }
 .row.is-quiet .row-paper canvas { opacity: 0.25; }
 .mixer.is-working .row-paper { cursor: progress; }
 .mixer.is-working .row-head { width: 0; }

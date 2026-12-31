@@ -265,6 +265,23 @@ try {
   await page.waitForFunction(() => document.getElementById('play').getAttribute('aria-label') === 'Pause');
   await page.keyboard.press('Space');
   await page.waitForFunction(() => document.getElementById('play').getAttribute('aria-label') === 'Play');
+  // Loop toggle & A/B section practice markers (keyboard + button controls + waveform highlight band).
+  assert.ok(await page.locator('#loop, #loop-in, #loop-out').evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 44)), 'loop controls are >=44px tall');
+  await page.keyboard.press('l');
+  await page.waitForFunction(() => document.getElementById('loop').getAttribute('aria-pressed') === 'true');
+  await page.keyboard.press('0');
+  await page.waitForFunction(() => document.querySelector('.row-paper').getAttribute('aria-valuenow') === '0');
+  await page.keyboard.press('[');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => Number(document.querySelector('.row-paper').getAttribute('aria-valuenow')) === 5);
+  await page.keyboard.press(']');
+  await page.waitForFunction(() => !document.getElementById('loop-clear').hidden && !document.querySelector('.row-loop').hidden);
+  const bandStyle = await page.locator('.row-loop').first().evaluate((el) => ({ left: el.style.left, width: el.style.width }));
+  assert.equal(bandStyle.left, '0%');
+  assert.ok(Math.abs(parseFloat(bandStyle.width) - 50) < 1, `loop band spans ~50% (got ${bandStyle.width})`);
+  await checkPressedButtons(page);
+  await page.click('#loop-clear');
+  await page.waitForFunction(() => document.getElementById('loop-clear').hidden && document.getElementById('loop').getAttribute('aria-pressed') === 'false');
   // Tiny (< 0.05 s) audio is rejected cleanly instead of hanging #work forever.
   const tiny = Buffer.alloc(44 + 400);
   tiny.write('RIFF', 0); tiny.writeUInt32LE(tiny.length - 8, 4); tiny.write('WAVEfmt ', 8);

@@ -306,8 +306,10 @@ function showRows(list) {
   $('mixer-note').textContent = '';
   rows = list.map(({ name, color, index, buffer, whole }, at) => {
     const canvas = el('canvas');
+    const loopBand = el('i', { className: 'row-loop', hidden: true });
+    loopBand.setAttribute('aria-hidden', 'true');
     const head = el('i', { className: 'row-head' });
-    const paper = el('div', { className: 'row-paper', tabIndex: 0 }, canvas, head);
+    const paper = el('div', { className: 'row-paper', tabIndex: 0 }, canvas, loopBand, head);
     paper.dataset.cta = 'seek';
     paper.setAttribute('role', 'slider');
     paper.setAttribute('aria-label', `Position in ${name}`);
@@ -392,7 +394,7 @@ function showRows(list) {
     });
     const node = el('li', { className: `row${whole ? ' is-song' : ''}` }, el('span', { className: 'row-name', textContent: name }));
     node.style.setProperty('--ink-row', color);
-    const row = { name, index, buffer, node, paper, head, wave: new Wave(canvas, color, buffer.length) };
+    const row = { name, index, buffer, node, paper, loopBand, head, wave: new Wave(canvas, color, buffer.length) };
     if (!whole) {
       const toggle = (what, label) => {
         const button = el('button', { type: 'button', textContent: label });
@@ -428,13 +430,32 @@ function showRows(list) {
 
 function mixerChanged() {
   const working = Boolean(state.job);
-  $('play').disabled = working || !mixer.tracks.length;
+  const hasTracks = Boolean(mixer.tracks.length);
+  $('play').disabled = working || !hasTracks;
   $('play').parentElement.classList.toggle('is-playing', mixer.playing);
   $('play').setAttribute('aria-label', mixer.playing ? 'Pause' : 'Play');
+  $('loop').disabled = working || !hasTracks;
+  $('loop').setAttribute('aria-pressed', String(mixer.loop));
+  $('loop-in').disabled = working || !hasTracks;
+  $('loop-out').disabled = working || !hasTracks;
+  const hasMarks = mixer.loopStart !== null || mixer.loopEnd !== null;
+  $('loop-clear').hidden = !hasMarks;
+  $('loop-clear').disabled = working || !hasTracks;
   $('save-all').hidden = !state.stems;
   $('save-mix').hidden = !state.stems;
   $('reset-mix').hidden = !state.stems;
   $('reset-mix').disabled = !state.stems || !mixer.hasChanges();
+  const dur = mixer.duration;
+  const showBand = dur > 0 && hasMarks;
+  const bStart = mixer.loopStart ?? 0;
+  const bEnd = mixer.loopEnd ?? dur;
+  for (const row of rows) {
+    row.loopBand.hidden = !showBand;
+    if (showBand) {
+      row.loopBand.style.left = `${(100 * bStart) / dur}%`;
+      row.loopBand.style.width = `${(100 * Math.max(0, bEnd - bStart)) / dur}%`;
+    }
+  }
   rows.forEach((row, i) => {
     if (!row.mute) return;
     const track = state.stems && mixer.tracks[i];
@@ -717,6 +738,10 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
 $('split').addEventListener('click', split);
 $('cancel').addEventListener('click', cancel);
 $('play').addEventListener('click', () => (mixer.playing ? mixer.pause() : mixer.play()));
+$('loop').addEventListener('click', () => mixer.toggleLoop());
+$('loop-in').addEventListener('click', () => mixer.setLoopIn());
+$('loop-out').addEventListener('click', () => mixer.setLoopOut());
+$('loop-clear').addEventListener('click', () => mixer.clearLoop());
 $('reset-mix').addEventListener('click', () => mixer.reset());
 $('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
 document.addEventListener('keydown', (event) => {
@@ -726,6 +751,15 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     if (mixer.playing) mixer.pause();
     else mixer.play();
+  } else if (event.key === 'l' || event.key === 'L') {
+    event.preventDefault();
+    mixer.toggleLoop();
+  } else if (event.key === '[') {
+    event.preventDefault();
+    mixer.setLoopIn();
+  } else if (event.key === ']') {
+    event.preventDefault();
+    mixer.setLoopOut();
   } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();
     const delta = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 1 : 5);
