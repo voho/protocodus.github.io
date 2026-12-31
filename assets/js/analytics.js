@@ -104,7 +104,7 @@
       }
     }
     if (name === 'podcare_download' || name === 'podcare_export_error' || name === 'podcare_transcript_export') {
-      const formats = name === 'podcare_transcript_export' ? ['txt', 'srt'] : ['mp3', 'wav', 'flac'];
+      const formats = name === 'podcare_transcript_export' ? ['txt', 'srt', 'vtt'] : ['mp3', 'wav', 'flac'];
       if (!formats.includes(params.file_extension)) return null;
       data.file_extension = params.file_extension;
     }
@@ -121,7 +121,7 @@
       if (['no_webgpu', 'graphics', 'network', 'other'].includes(params.error_code)) data.error_code = params.error_code;
     }
     if (name === 'stemmer_download' || name === 'stemmer_export_error') {
-      if (!['mp3', 'wav', 'flac'].includes(params?.file_extension)) return null;
+      if (!['mp3', 'wav', 'flac', 'zip'].includes(params?.file_extension)) return null;
       data.file_extension = params.file_extension;
     }
     return data;
@@ -144,7 +144,7 @@
       return data;
     }
     if (name === 'samplay_download' || name === 'samplay_export_error') {
-      if (!['wav', 'flac'].includes(params?.file_extension)) return null;
+      if (!['wav', 'flac', 'zip'].includes(params?.file_extension)) return null;
       data.file_extension = params.file_extension;
       if (['mono', 'stereo'].includes(params?.method)) data.method = params.method;
       return data;

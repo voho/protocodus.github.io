@@ -146,12 +146,14 @@ for (const transport of ['gtag', 'gtm']) {
     assert.deepEqual({ ...events[0].analytics }, { page_type: 'product', page_path: '/product/podcare/', product_id: 'podcare', ...params });
     assert.equal(site.gaEvents(name).length, transport === 'gtag' ? 1 : 0);
   }
+  api.track('podcare_transcript_export', { ...extra, action, file_extension: 'vtt' });
+  assert.equal(site.customEvents('podcare_transcript_export').length, 2);
   api.track('podcare_download', { action, file_extension: 'private.wav' });
   api.track('podcare_cleanup', { action, result: 'private' });
   api.track('podcare_transcript', { action: 'private', result: 'complete' });
   api.setEnabled(false);
   api.track('podcare_download', { action, file_extension: 'wav' });
-  assert.equal(site.customEvents().filter(e => e.event.startsWith('protocodus.podcare_')).length, journey.length);
+  assert.equal(site.customEvents().filter(e => e.event.startsWith('protocodus.podcare_')).length, journey.length + 1);
   assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
 }
 
@@ -177,11 +179,12 @@ for (const transport of ['gtag', 'gtm']) {
     assert.deepEqual({ ...events[0].analytics }, { page_type: 'product', page_path: '/product/stemmer/', product_id: 'stemmer', ...params });
     assert.equal(site.gaEvents(name).length, transport === 'gtag' ? 1 : 0);
   }
+  api.track('stemmer_download', { ...extra, file_extension: 'zip' });
   api.track('stemmer_model', { result: 'error', error_code: 'private song.wav' });
   api.track('stemmer_split', { result: 'private' });
   api.track('stemmer_download', { file_extension: 'private.wav' });
   assert.equal(site.customEvents('stemmer_split').length, 1);
-  assert.equal(site.customEvents('stemmer_download').length, 1);
+  assert.equal(site.customEvents('stemmer_download').length, 2);
   assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
 }
 
@@ -205,11 +208,12 @@ for (const transport of ['gtag', 'gtm']) {
     assert.deepEqual({ ...events[0].analytics }, { page_type: 'product', page_path: '/product/samplay/', product_id: 'samplay', ...params });
     assert.equal(site.gaEvents(name).length, transport === 'gtag' ? 1 : 0);
   }
+  api.track('samplay_download', { ...extra, file_extension: 'zip', method: 'stereo' });
   api.track('samplay_model', { result: 'error', error_code: 'private prompt' });
   api.track('samplay_generate', { result: 'private' });
   api.track('samplay_download', { file_extension: 'mp3' });
   assert.equal(site.customEvents('samplay_generate').length, 1);
-  assert.equal(site.customEvents('samplay_download').length, 1);
+  assert.equal(site.customEvents('samplay_download').length, 2);
   assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
 }
 
