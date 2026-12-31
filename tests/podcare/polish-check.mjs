@@ -505,5 +505,64 @@ check('mixdown: raw master=false headroom guards inter-sample true peak', () => 
   assert.ok(tpAfter <= -0.95, `raw mixdown true peak ${tpAfter.toFixed(2)} dBTP exceeds -1 dBTP`);
 });
 
+// ---------------------------------------------------------------------------
+// 8. tighten: quietest-edge placement, 45 ms phase-matched xfade, exact cuts
+// ---------------------------------------------------------------------------
+
+check('tighten: shifts pause cut away from inhale and reports exact timeline cuts', () => {
+  const rng = makeRng(501);
+  const n = SR * 8;
+  const x = new Float32Array(n);
+  // Subtle floor
+  for (let i = 0; i < n; i++) x[i] = 0.0002 * gauss(rng);
+  x.set(voicedHarmonic(SR, 150, 0.22), Math.round(0.5 * SR));
+  x.set(voicedHarmonic(SR, 155, 0.22), Math.round(5.5 * SR));
+  // Place a small breath/rustle right at the nominal left cut endpoint (~1.78 s) inside the pause.
+  const bAt = Math.round(1.75 * SR);
+  for (let i = 0; i < Math.round(0.08 * SR); i++) x[bAt + i] += 0.004 * gauss(rng);
+
+  const b0 = polish.tightenTrack({ name: 't', audio: x }, core.normalizeConfig({ strength: 0 }));
+  assert.deepEqual(b0.metrics.cuts, []);
+  assert.equal(b0.audio, x);
+
+  const res = polish.tightenTrack({ name: 't', audio: x }, core.normalizeConfig({ strength: 0.8, leadTrailS: 0 }));
+  assert.ok(allFinite(res.audio));
+  assert.ok(res.metrics.cuts.length >= 1);
+  const totalShift = res.metrics.cuts.reduce((s, c) => s + c.shift, 0);
+  assert.equal(res.audio.length, n - Math.round(totalShift * SR), 'cuts shifts must match lost sample count exactly');
+  const midCut = res.metrics.cuts.find((c) => c.start > 1.0 && c.end < 5.5);
+  assert.ok(midCut, 'expected an interior pause cut');
+  // The cut endpoint should move away from the 1.75..1.83 s rustle rather than slicing its middle.
+  assert.ok(midCut.start < 1.75 || midCut.start > 1.81, `cut start ${midCut.start.toFixed(3)} sliced through rustle`);
+});
+
+// ---------------------------------------------------------------------------
+// 9. leveler: Hann kernel smoothing, noise-floor boost cap, windowS override
+// ---------------------------------------------------------------------------
+
+check('leveler: strength 0 bypass, windowS override, noise-floor caps positive boost', () => {
+  const rng = makeRng(601);
+  const n = SR * 12;
+  const clean = new Float32Array(n);
+  clean.set(voicedHarmonic(SR * 5, 150, 0.25), Math.round(0.5 * SR));
+  clean.set(voicedHarmonic(SR * 5, 150, 0.08), Math.round(6.5 * SR));
+
+  const b0 = polish.levelerTrack({ name: 'l', audio: clean }, core.normalizeConfig({ strength: 0, stageOverrides: { leveler: { windowS: 5.0 } } }));
+  assert.equal(b0.audio, clean);
+  assert.equal(b0.metrics.skipped, true);
+
+  const w1 = polish.levelerTrack({ name: 'l', audio: clean }, core.normalizeConfig({ strength: 1.0, stageOverrides: { leveler: { windowS: 1.0 } } }));
+  const w6 = polish.levelerTrack({ name: 'l', audio: clean }, core.normalizeConfig({ strength: 1.0, stageOverrides: { leveler: { windowS: 6.0 } } }));
+  assert.equal(w1.metrics.windowS, 1.0);
+  assert.equal(w6.metrics.windowS, 6.0);
+  assert.ok(w1.metrics.maxDb > 2.0, `clean quiet voice should still receive boost (${w1.metrics.maxDb.toFixed(2)} dB)`);
+
+  // Noisy version: high floor (-36 dBFS) under the quiet speaker (-22 dBFS -> low SNR ~14 dB)
+  const noisy = Float32Array.from(clean, (v) => v + 0.016 * gauss(rng));
+  const nRes = polish.levelerTrack({ name: 'ln', audio: noisy }, core.normalizeConfig({ strength: 1.0 }));
+  assert.ok(allFinite(nRes.audio));
+  assert.ok(nRes.metrics.maxDb < w1.metrics.maxDb - 1.5, `noisy floor should cap boost: noisy +${nRes.metrics.maxDb.toFixed(2)} dB vs clean +${w1.metrics.maxDb.toFixed(2)} dB`);
+});
+
 console.log(`\npolish-check: ${passed} passed, ${failures.length} failed`);
 if (failures.length > 0) process.exit(1);
