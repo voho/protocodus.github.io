@@ -795,6 +795,18 @@ export function applyTruePeakLimiter(audio, sr, ceilingDb, detector) {
       }
     }
   }
+  // Final localized safety clamp in case a pathological transient still exceeds
+  // ceil after 3 raised-cosine passes (never attenuates clean regions).
+  const { hits: finalHits, hop: finalHop } = findOvershootBlocks(out, sr, ceil);
+  if (finalHits) {
+    for (let h = 0; h < finalHits.length; h++) {
+      const { b, peak: hp } = finalHits[h];
+      const scale = ceil / hp;
+      const from = b * finalHop;
+      const end = Math.min(n, from + finalHop);
+      for (let i = from; i < end; i++) out[i] *= scale;
+    }
+  }
   return out;
 }
 
@@ -824,7 +836,8 @@ function prepareBookend(audio, sr, cfg, name, targetLufs, logs) {
     logs.push(`${name}: silent/near-silent — kept as-is`);
     return audio;
   }
-  const gainDb = Math.min(targetLufs - m.lufsDualMono, cfg.truePeakDb - m.truePeakDb);
+  const tpLimit = cfg.master ? cfg.truePeakDb - cfg.tpLimiterMarginDb : cfg.truePeakDb;
+  const gainDb = Math.min(targetLufs - m.lufsDualMono, tpLimit - m.truePeakDb);
   const gainLin = dbToLin(gainDb);
   const out = new Float32Array(audio.length);
   for (let i = 0; i < audio.length; i++) out[i] = audio[i] * gainLin;
@@ -1050,24 +1063,25 @@ export function verifyDelivery(audio, sr, cfg) {
 /** Recheck after the delivery-rate filter and bookend fades. Do not feed
  * the output through the compressor twice or boost a missing passband. */
 export function finalizeDelivery(audio, sr, cfg) {
-  let qc = verifyDelivery(audio, sr, cfg);
-  if (!cfg.master) {
+  const c = normalizeConfig(cfg);
+  let qc = verifyDelivery(audio, sr, c);
+  if (!c.master) {
     const safe = applyHeadroom(audio, []);
-    return { audio: safe, qc: safe === audio ? qc : verifyDelivery(safe, sr, cfg) };
+    return { audio: safe, qc: safe === audio ? qc : verifyDelivery(safe, sr, c) };
   }
-  const ceiling = cfg.truePeakDb - cfg.tpLimiterMarginDb;
-  const delta = qc.finite ? cfg.lufs - qc.lufsDualMono : 0;
+  const ceiling = c.truePeakDb - c.tpLimiterMarginDb;
+  const delta = qc.finite ? c.lufs - qc.lufsDualMono : 0;
   // Large differences indicate a peak-constrained or bandwidth-limited
   // program. Avoid driving the limiter harder for an unreachable target.
   const gain = Math.abs(delta) > 0.1 && Math.abs(delta) <= 1.5
     ? Math.min(delta, Math.max(0, ceiling - qc.truePeakDb - 0.05)) : 0;
   if (qc.truePeakDb > ceiling) {
     audio = applyTruePeakLimiter(audio, sr, ceiling);
-    qc = verifyDelivery(audio, sr, cfg);
+    qc = verifyDelivery(audio, sr, c);
   } else if (Math.abs(gain) > 0.05) {
     const scale = dbToLin(gain);
     audio = audio.map(v => v * scale);
-    qc = verifyDelivery(audio, sr, cfg);
+    qc = verifyDelivery(audio, sr, c);
   }
   return { audio, qc };
 }

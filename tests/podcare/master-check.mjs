@@ -400,4 +400,96 @@ check('exciter: 10 s CPU speedup check', () => {
   console.log(`  [cpu] applyExciter(10s): ${ms.toFixed(2)} ms (baseline 111.41 ms)`);
 });
 
+// ---------------------------------------------------------------------------
+// Subsystem 4: Bookends & multi-target delivery convergence
+// ---------------------------------------------------------------------------
+
+function makeJingle(durS, freq = 330, amp = 0.25, sr = SR) {
+  const n = Math.round(durS * sr);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const env = Math.min(1, i / 480, (n - 1 - i) / 480);
+    out[i] = env * amp * (Math.sin(2 * Math.PI * freq * i / sr) + 0.3 * Math.sin(2 * Math.PI * freq * 1.5 * i / sr));
+  }
+  return out;
+}
+
+check('delivery: masterTrack + finalizeDelivery converge on -23, -19/-3, -16, -14 targets', () => {
+  const targets = [
+    { name: 'broadcast', lufs: -23, truePeakDb: -1.0, tpLimiterMarginDb: 0.5 },
+    { name: 'audiobook', lufs: -19, truePeakDb: -3.0, tpLimiterMarginDb: 0.3 },
+    { name: 'podcast',   lufs: -16, truePeakDb: -1.5, tpLimiterMarginDb: 1.0 },
+    { name: 'social',    lufs: -14, truePeakDb: -1.0, tpLimiterMarginDb: 0.5 },
+  ];
+  const intro = makeJingle(1.2, 330);
+  const outro = makeJingle(1.0, 262);
+  for (const spikes of [false, true]) {
+    const prog = makeSpeechLike(6.0, SR, 0.14);
+    if (spikes) {
+      for (let i = Math.round(0.3 * SR); i < prog.length; i += Math.round(0.8 * SR)) prog[i] += 0.85;
+    }
+    for (const target of targets) {
+      const cfg = core.normalizeConfig({ ...target, strength: 0.8 });
+      const res = mc.masterTrack({ name: 'prog', audio: prog }, cfg, { intro, outro });
+      assert.ok(allFinite(res.audio));
+      assert.equal(res.metrics.joined, true);
+      const fin = mc.finalizeDelivery(res.audio, SR, cfg);
+      const qc = fin.qc;
+      const tpLimit = cfg.truePeakDb - cfg.tpLimiterMarginDb;
+      assert.equal(qc.ok, true, `${target.name} spikes=${spikes} QC failed: ${qc.warnings.join('; ')}`);
+      assert.ok(Math.abs(qc.lufsDualMono - cfg.lufs) <= 0.05,
+        `${target.name} spikes=${spikes} LUFS ${qc.lufsDualMono.toFixed(2)} vs ${cfg.lufs}`);
+      assert.ok(qc.truePeakDb <= tpLimit + 0.01,
+        `${target.name} spikes=${spikes} TP ${qc.truePeakDb.toFixed(2)} > ${tpLimit}`);
+    }
+  }
+});
+
+check('bookends: hard-cut edges crossfade without clicks and nocut skips bookends', () => {
+  const prog = new Float32Array(SR * 2);
+  const intro = new Float32Array(SR);
+  const outro = new Float32Array(SR);
+  // Constant opposite-polarity edges at the exact join points to stress click suppression
+  for (let i = 0; i < prog.length; i++) prog[i] = -0.22 * Math.cos(2 * Math.PI * 180 * i / SR);
+  for (let i = 0; i < intro.length; i++) intro[i] = 0.22;
+  for (let i = 0; i < outro.length; i++) outro[i] = 0.22;
+
+  const cfg = core.normalizeConfig({ lufs: -16, truePeakDb: -1.5, tpLimiterMarginDb: 1.0, strength: 0.8 });
+  const joined = mc.masterTrack({ name: 'edge', audio: prog }, cfg, { intro, outro });
+  assert.ok(allFinite(joined.audio));
+  assert.equal(joined.metrics.joined, true);
+  // Measure max sample-to-sample step across both join regions
+  const j1 = Math.round(joined.metrics.introS * SR);
+  let step1 = 0;
+  for (let i = Math.max(1, j1 - 300); i < Math.min(joined.audio.length, j1 + 300); i++) {
+    step1 = Math.max(step1, Math.abs(joined.audio[i] - joined.audio[i - 1]));
+  }
+  const j2 = joined.audio.length - outro.length;
+  let step2 = 0;
+  for (let i = Math.max(1, j2 - 300); i < Math.min(joined.audio.length, j2 + 300); i++) {
+    step2 = Math.max(step2, Math.abs(joined.audio[i] - joined.audio[i - 1]));
+  }
+  assert.ok(step1 < 0.05 && step2 < 0.05, `click detected at bookend join: intro=${step1.toFixed(4)} outro=${step2.toFixed(4)}`);
+
+  // nocut keeps original timeline and skips bookends
+  const nocut = mc.masterTrack({ name: 'edge', audio: prog }, { ...cfg, nocut: true }, { intro, outro });
+  assert.equal(nocut.metrics.joined, false);
+  assert.equal(nocut.audio.length, prog.length);
+  assert.match(nocut.log, /nocut/);
+
+  // finalizeDelivery handles partial unnormalized config safely
+  const finPartial = mc.finalizeDelivery(joined.audio, SR, { lufs: -16, truePeakDb: -1.5 });
+  assert.ok(finPartial.qc.finite && finPartial.qc.truePeakDb <= -1.5 + 0.01);
+});
+
+check('bookends: dynamic jingle on audiobook (-19/-3) stays within limiter ceiling without clipping', () => {
+  const cfg = core.normalizeConfig({ lufs: -19, truePeakDb: -3.0, tpLimiterMarginDb: 0.3, strength: 0.8 });
+  const prog = makeSpeechLike(4.0, SR, 0.14);
+  const hotIntro = makeJingle(1.0, 440, 0.9);
+  const res = mc.masterTrack({ name: 'book', audio: prog }, cfg, { intro: hotIntro });
+  const qc = mc.verifyDelivery(res.audio, SR, cfg);
+  assert.ok(qc.ok, `audiobook with hot intro failed QC: ${qc.warnings.join('; ')}`);
+  assert.ok(qc.truePeakDb <= -3.3 + 0.01, `audiobook TP ${qc.truePeakDb.toFixed(2)} > -3.3`);
+});
+
 console.log(`master-check: ${passed} passed, 0 failed`);
