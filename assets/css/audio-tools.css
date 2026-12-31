@@ -467,6 +467,63 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
     transition: none !important;
   }
 }
+@media (prefers-contrast: more) {
+  .tool-panel,
+  .intro:not([hidden]) ~ .studio .file-panel,
+  .tool-studio .rows > li,
+  .file-download,
+  .tool-studio :is(.tool-examples button, .row-switches button, .toggle-loop, .similar) {
+    border-color: var(--ink);
+  }
+  .tool-studio .model .progress-track { outline: 1px solid var(--ink); }
+}
+@media (forced-colors: active) {
+  .tool-panel,
+  .intro:not([hidden]) ~ .studio .file-panel,
+  .tool-studio .rows > li,
+  .file-download,
+  .tool-studio [role='slider'] {
+    border: 1px solid CanvasText;
+  }
+  .tool-studio .progress-track {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+  .tool-studio .progress-track i {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  .duration-scale {
+    forced-color-adjust: none;
+    color: CanvasText;
+    background: linear-gradient(to right, Highlight var(--extent), GrayText var(--extent)) top / 100% 0.3125rem no-repeat;
+  }
+  .duration-scale span,
+  .duration-scale span:not(:last-child)::before {
+    border-left-color: CanvasText;
+  }
+  #model-title::before {
+    forced-color-adjust: none;
+    background: currentColor;
+  }
+  .tool-studio :is(.sample-head, .row-head) {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .tool-studio button[aria-pressed='true'],
+  .tool-studio :is(.tool-examples, .row-switches) [aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+  .tool-studio :is(button, .file-download, [role='slider']):focus-visible,
+  .tool-links a:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  .coffee-btn { border: 1px solid ButtonText; }
+}
 
 /* The same file button for a single export and a batch. */
 .file-download {
