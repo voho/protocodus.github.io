@@ -3,7 +3,7 @@
 // decodes each finished sample progressively with the high-precision FP32-compute INT8 decoder.
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
-import { createJobQueue } from './jobs.js';
+import { condCacheKey, createCondCache, createJobQueue } from './jobs.js';
 import { bindDeviceLost, createDitSession, isOomError, requestWebGpuAdapter, shouldBatchDit } from './runtime.js';
 import {
   addNoise,
@@ -166,6 +166,7 @@ async function start() {
   bindDeviceLost(ort.env?.webgpu?.device, (msg) => {
     engine = null;
     modelReady = false;
+    condCache.clear();
     postMessage({ type: 'error', loading: false, message: `WebGPU device lost: ${msg}` });
   });
 
@@ -175,7 +176,7 @@ async function start() {
 let activeJob = 0;
 let engine;
 let modelReady = false;
-let condCache = { key: '', cross: null, global: null };
+const condCache = createCondCache(8);
 const jobQueue = createJobQueue();
 
 const loading = () => (engine ||= start().then((sessions) => {
@@ -185,10 +186,9 @@ const loading = () => (engine ||= start().then((sessions) => {
 }));
 
 async function getConditioning({ ort, cond, tokenize }, promptText, seconds, baseText, tagsText) {
-  const key = `${promptText}|${seconds.toFixed(4)}`;
-  if (condCache.key === key && condCache.cross && condCache.global) {
-    return { cross: condCache.cross, global: condCache.global };
-  }
+  const key = condCacheKey({ promptText, baseText, tagsText, seconds });
+  const cached = condCache.get(key);
+  if (cached) return cached;
   const { inputIds, attentionMask } = tokenize.withTags && baseText !== undefined
     ? tokenize.withTags(baseText, tagsText)
     : tokenize(promptText);
@@ -202,10 +202,9 @@ async function getConditioning({ ort, cond, tokenize }, promptText, seconds, bas
       attention_mask: maskTensor,
       seconds_total: secTensor,
     });
-    const cross = condOut.cross.data.slice();
-    const global = condOut.global.data.slice();
-    condCache = { key, cross, global };
-    return { cross, global };
+    const entry = { cross: condOut.cross.data.slice(), global: condOut.global.data.slice() };
+    condCache.set(key, entry);
+    return entry;
   } finally {
     idsTensor.dispose();
     maskTensor.dispose();

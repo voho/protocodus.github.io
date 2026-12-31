@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { MAX_PROMPT_TOKENS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, pickRandomPrompt } from '../../product/samplay/engine/prompt.js';
-import { createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
+import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { bindDeviceLost, createDitSession, isOomError, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
@@ -750,6 +750,27 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const rnd = resolveSeeds(4, null);
   assert.equal(rnd.length, 4);
   for (const s of rnd) assert.ok(s >= 1 && s <= 999999999);
+}
+
+// 16. LRU conditioning cache and normalized cache keys.
+{
+  const k1 = condCacheKey({ baseText: 'warm  pad', tagsText: '120 BPM', seconds: 4 });
+  const k2 = condCacheKey({ baseText: 'warm pad', tagsText: '120 BPM', seconds: 4.0 });
+  const k3 = condCacheKey({ baseText: 'warm pad', tagsText: '128 BPM', seconds: 4 });
+  assert.equal(k1, k2, 'whitespace-normalized keys hit cache');
+  assert.notEqual(k1, k3, 'different tags produce distinct keys');
+
+  const lru = createCondCache(2);
+  lru.set('a', { cross: 1 });
+  lru.set('b', { cross: 2 });
+  assert.deepEqual(lru.get('a'), { cross: 1 }, 'hit promotes key to MRU');
+  lru.set('c', { cross: 3 });
+  assert.equal(lru.size, 2);
+  assert.equal(lru.get('b'), null, 'LRU entry evicted');
+  assert.deepEqual(lru.get('a'), { cross: 1 });
+  assert.deepEqual(lru.get('c'), { cross: 3 });
+  lru.clear();
+  assert.equal(lru.size, 0);
 }
 
 console.log('Samplay engine checks passed.');

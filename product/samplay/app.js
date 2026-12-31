@@ -52,7 +52,9 @@ const state = {
 
 let worker;
 let exporter;
+let exportIdleTimer = null;
 let exportSeq = 0;
+const EXPORT_IDLE_MS = 60_000;
 const pendingExports = new Map();
 let rows = [];
 let jobs = 0;
@@ -771,7 +773,27 @@ function updateActions() {
 // ---------------------------------------------------------------------------
 // WAV / FLAC export
 // ---------------------------------------------------------------------------
+function clearExporterIdle() {
+  if (exportIdleTimer) {
+    clearTimeout(exportIdleTimer);
+    exportIdleTimer = null;
+  }
+}
+
+function scheduleExporterIdle() {
+  clearExporterIdle();
+  if (pendingExports.size > 0 || !exporter) return;
+  exportIdleTimer = setTimeout(() => {
+    exportIdleTimer = null;
+    if (pendingExports.size > 0 || !exporter) return;
+    const idle = exporter;
+    exporter = null;
+    idle.terminate();
+  }, EXPORT_IDLE_MS);
+}
+
 function failExporter(message) {
+  clearExporterIdle();
   const broken = exporter;
   exporter = null;
   broken?.terminate();
@@ -779,6 +801,7 @@ function failExporter(message) {
 }
 
 function encodeSample(sample, format) {
+  clearExporterIdle();
   exporter ||= (() => {
     const w = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
     w.onmessage = ({ data }) => {
@@ -787,6 +810,7 @@ function encodeSample(sample, format) {
       pendingExports.delete(data.id);
       if (data.error) entry.reject(new Error(data.error));
       else entry.resolve(data.bytes);
+      if (pendingExports.size === 0) scheduleExporterIdle();
     };
     w.onerror = (event) => {
       event.preventDefault();
