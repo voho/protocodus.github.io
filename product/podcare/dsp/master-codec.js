@@ -834,9 +834,9 @@ function deliveryReport(m, durationS, cfg) {
 // Deterministic Triangular High-Pass Dither (matching ffmpeg triangular_hp)
 // ---------------------------------------------------------------------------
 
-function quantizePcm16TpdfHp(audio) {
+function quantizePcm16TpdfHp(audio, onSample) {
   const n = audio.length;
-  const pcm = new Int16Array(n);
+  const pcm = onSample ? null : new Int16Array(n);
   // Deterministic xorshift32 PRNG for reproducible output
   let state = 0x6d2b79f5;
   let prevR = 0.0;
@@ -852,7 +852,8 @@ function quantizePcm16TpdfHp(audio) {
     let q = Math.round(s * 32768.0 + dither);
     if (q < -32768) q = -32768;
     else if (q > 32767) q = 32767;
-    pcm[i] = q;
+    if (onSample) onSample(q, i);
+    else pcm[i] = q;
   }
   return pcm;
 }
@@ -902,8 +903,12 @@ export function encodeWav(audio, sr, bitDepth = 16) {
   channels.forEach((samples, c) => {
     let off = 44 + c * bytesPerSample;
     if (bitDepth === 16) {
-      const pcm = quantizePcm16TpdfHp(samples);
-      for (let i = 0; i < n; i++, off += frameBytes) view.setInt16(off, pcm[i], true);
+      // Quantize directly into the output WAV buffer (avoids a full-length Int16Array temp per channel).
+      quantizePcm16TpdfHp(samples, (q) => {
+        out[off] = q & 0xff;
+        out[off + 1] = (q >> 8) & 0xff;
+        off += frameBytes;
+      });
     } else if (bitDepth === 24) {
       for (let i = 0; i < n; i++, off += frameBytes) {
         const s = Number.isFinite(samples[i]) ? Math.max(-1.0, Math.min(1.0, samples[i])) : 0.0;
@@ -1291,7 +1296,7 @@ function bestRiceParam(resU, start, count) {
  * (plus constant/verbatim fallbacks), CRC-8 frame headers and CRC-16 footers.
  */
 export function encodeFlac16(audio, sr, inspectPcm) {
-  const channels = channelsOf(audio).map(quantizePcm16TpdfHp);
+  const channels = channelsOf(audio).map((c) => quantizePcm16TpdfHp(c));
   const nSamples = channels[0].length;
   inspectPcm?.(...channels);
 

@@ -2237,6 +2237,32 @@ check('codec: encodeWav 16/24/32 header and round-trip fidelity', () => {
     const tol = bits === 16 ? 1.5e-4 : bits === 24 ? 1e-6 : 1e-7;
     assert.ok(maxErr < tol, `WAV ${bits}-bit max error ${maxErr} > ${tol}`);
   }
+  // Inline 16-bit WAV TPDF-HP quantization must stay bit-identical across mono/stereo lengths.
+  const wavHashes = [
+    [0, '531cd597b25052b4', '4872b61c768dff94'],
+    [1, 'c00744703f8b1cc4', '9d971b49d8bb189f'],
+    [123, 'bb49d9aa76ed05fe', 'a6655f655f14256a'],
+    [4096, '00aa8202d19204f3', '8cc485300b24da40'],
+    [4097, '5b53c076a34a0acb', '679adeb29e04583a'],
+  ];
+  for (const [len, monoHash, stereoHash] of wavHashes) {
+    const m = new Float32Array(len);
+    const s = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      m[i] = Math.sin(i * 0.07) * 0.5;
+      s[i] = Math.cos(i * 0.11) * 0.4;
+    }
+    const mh = createHash('sha256').update(masterCodec.encodeWav(m, 48000, 16)).digest('hex').slice(0, 16);
+    const sh = createHash('sha256').update(masterCodec.encodeWav([m, s], 48000, 16)).digest('hex').slice(0, 16);
+    assert.equal(mh, monoHash, `WAV16 mono hash mismatch len=${len}`);
+    assert.equal(sh, stereoHash, `WAV16 stereo hash mismatch len=${len}`);
+  }
+  // Non-finite inputs map to 0 and extreme values clamp cleanly to [-32768, 32767].
+  const edge = new Float32Array([NaN, Infinity, -Infinity, 2.0, -2.0]);
+  const edgeDv = new DataView(masterCodec.encodeWav(edge, 48000, 16).buffer, 44);
+  for (let i = 0; i < 3; i++) assert.ok(Math.abs(edgeDv.getInt16(i * 2, true)) <= 1, 'non-finite sample must dither near 0');
+  assert.equal(edgeDv.getInt16(6, true), 32767);
+  assert.equal(edgeDv.getInt16(8, true), -32768);
 });
 
 check('codec: encodeFlac16 valid magic, STREAMINFO, MD5, CRC-8/16, lossless round-trip', () => {
