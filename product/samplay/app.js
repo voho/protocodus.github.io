@@ -4,6 +4,8 @@ import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from './eng
 import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, NOTES, PRESETS, SR, composePrompt, pickRandomPrompt } from './engine/prompt.js';
 import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
 import { applyLoopPatch, randomSeeds } from './engine/sampler.js';
+import { shouldAutoLoadModel } from './engine/runtime.js';
+import { DOWNLOAD } from './engine/files.js';
 import { buildZip } from './engine/zip.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
@@ -248,9 +250,10 @@ function updateForm() {
     chip.setAttribute('aria-pressed', String(prompt === PRESETS[i].prompt));
   });
 
-  $('gen-note').classList.toggle('sr-only', Boolean(prompt));
+  $('gen-note').classList.toggle('sr-only', Boolean(prompt) && ready);
   $('gen-note').textContent = busy || state.model === 'failed' ? ''
     : !prompt ? 'Describe a sound or choose a sample prompt.'
+    : state.model === 'waiting' ? 'Load the model to generate samples.'
     : !ready ? 'Waiting for the model to generate samples.' : '';
 }
 
@@ -363,7 +366,7 @@ const receive = {
   },
   error({ loading, id, message }) {
     if (isStaleJobError({ loading, id }, state.job?.id ?? 0)) return;
-    console.error(message);
+    if (message !== 'no-gpu') console.error(message);
     const code = errorCode(message);
     if (loading) {
       track('samplay_model', { result: 'error', error_code: code, duration_seconds: (performance.now() - state.modelStartedAt) / 1000 });
@@ -760,4 +763,8 @@ async function saveSamples(format, onlyIndex) {
 
 countToolControls('samplay');
 initControls();
-loadModel();
+if (shouldAutoLoadModel(navigator.connection)) {
+  loadModel();
+} else {
+  setModel('waiting', 'Model ready to download', `Data Saver is on · ${mb(DOWNLOAD)} MB, saved for next time`, 0);
+}

@@ -33,6 +33,24 @@ export function isOomError(error) {
   return OOM_RE.test(error?.message || String(error || ''));
 }
 
+/** Pauses automatic ~306 MB model download when Data Saver or a 2G connection is reported. */
+export function shouldAutoLoadModel(connection) {
+  if (!connection) return true;
+  if (connection.saveData) return false;
+  return connection.effectiveType !== '2g' && connection.effectiveType !== 'slow-2g';
+}
+
+/** Subscribes to WebGPU device.lost, ignoring intentional 'destroyed' teardowns. */
+export function bindDeviceLost(device, onLost) {
+  const lost = device?.lost;
+  if (!lost || typeof lost.then !== 'function' || typeof onLost !== 'function') return false;
+  lost.then((info) => {
+    if (info?.reason === 'destroyed') return;
+    onLost(info?.message || 'WebGPU device lost');
+  }).catch(() => {});
+  return true;
+}
+
 /**
  * Creates the DiT ORT session, falling back from FP16 (dit.onnx) to FP32 (dit.fp32.onnx)
  * if the GPU driver fails to compile or initialize the shader-f16 graph.

@@ -4,7 +4,7 @@
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
 import { createJobQueue } from './jobs.js';
-import { createDitSession, isOomError, requestWebGpuAdapter, shouldBatchDit } from './runtime.js';
+import { bindDeviceLost, createDitSession, isOomError, requestWebGpuAdapter, shouldBatchDit } from './runtime.js';
 import {
   addNoise,
   LATENT_CHANNELS,
@@ -163,6 +163,11 @@ async function start() {
   });
   decGraph = null;
   decData = null;
+  bindDeviceLost(ort.env?.webgpu?.device, (msg) => {
+    engine = null;
+    modelReady = false;
+    postMessage({ type: 'error', loading: false, message: `WebGPU device lost: ${msg}` });
+  });
 
   return { ort, cond, dit, dec, tokenize, batched };
 }

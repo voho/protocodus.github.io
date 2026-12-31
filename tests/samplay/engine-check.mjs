@@ -6,7 +6,7 @@ import { MAX_PROMPT_TOKENS, RANDOM_PROMPTS, composePrompt, durationForBars, esti
 import { createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
 import { buildZip, crc32 } from '../../product/samplay/engine/zip.js';
-import { createDitSession, isOomError, requestWebGpuAdapter, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
+import { bindDeviceLost, createDitSession, isOomError, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer } from '../../product/samplay/player.js';
 import {
   LATENT_CHANNELS,
@@ -397,6 +397,29 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(result.session, fakeSession);
   assert.equal(result.wide, true);
   assert.deepEqual(loaded, ['dit.onnx', 'dit.fp32.onnx']);
+
+  // saveData / 2G auto-load guard.
+  assert.equal(shouldAutoLoadModel(undefined), true);
+  assert.equal(shouldAutoLoadModel({ saveData: false, effectiveType: '4g' }), true);
+  assert.equal(shouldAutoLoadModel({ saveData: true, effectiveType: '4g' }), false);
+  assert.equal(shouldAutoLoadModel({ saveData: false, effectiveType: '2g' }), false);
+  assert.equal(shouldAutoLoadModel({ saveData: false, effectiveType: 'slow-2g' }), false);
+
+  // device.lost handler fires on real loss and ignores intentional 'destroyed'.
+  let lostMsg = null;
+  let resolveLost;
+  assert.equal(bindDeviceLost({ lost: new Promise((r) => { resolveLost = r; }) }, (m) => { lostMsg = m; }), true);
+  resolveLost({ reason: 'unknown', message: 'GPU reset' });
+  await Promise.resolve();
+  assert.equal(lostMsg, 'GPU reset');
+
+  let destroyedFired = false;
+  let resolveDestroyed;
+  bindDeviceLost({ lost: new Promise((r) => { resolveDestroyed = r; }) }, () => { destroyedFired = true; });
+  resolveDestroyed({ reason: 'destroyed', message: 'closed' });
+  await Promise.resolve();
+  assert.equal(destroyedFired, false);
+  assert.equal(bindDeviceLost(null, () => {}), false);
 }
 
 // 9. SamplePlayer iOS Safari audioSession, interruption recovery, NaN guards, and node disconnect.
