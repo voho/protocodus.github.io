@@ -214,18 +214,69 @@ function pitchPeriod(x, sr) {
   return 0;
 }
 
+function catmullRomSample(x, t) {
+  const n = x.length;
+  if (t <= 0) return x[0];
+  if (t >= n - 1) return x[n - 1];
+  const i = Math.floor(t);
+  const f = t - i;
+  const p0 = x[i > 0 ? i - 1 : 0];
+  const p1 = x[i];
+  const p2 = x[i + 1 < n ? i + 1 : n - 1];
+  const p3 = x[i + 2 < n ? i + 2 : n - 1];
+  const a0 = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
+  const a1 = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
+  const a2 = -0.5 * p0 + 0.5 * p2;
+  return ((a0 * f + a1) * f + a2) * f + p1;
+}
+
 function repeatCycle(x, period, cycles) {
   const phase = cycles - Math.floor(cycles);
   const at = x.length - (1 - phase) * period;
-  const sample = t => {
-    const i = Math.floor(t);
-    return x[i] + (t - i) * (x[Math.min(x.length - 1, i + 1)] - x[i]);
-  };
-  const last = sample(at);
-  return last + Math.sin(0.5 * Math.PI * phase) ** 2 * (sample(at - period) - last);
+  const last = catmullRomSample(x, at);
+  return last + Math.sin(0.5 * Math.PI * phase) ** 2 * (catmullRomSample(x, at - period) - last);
 }
 
-// Blend two pitch-synchronous continuations. Integrate a linear glide in pitch between
+function tailRms(x, period) {
+  const win = Math.min(x.length, Math.max(1, Math.round(2 * period)));
+  let sum = 0.0;
+  for (let i = x.length - win; i < x.length; i++) sum += x[i] * x[i];
+  return Math.sqrt(sum / win);
+}
+
+function bestPhaseLag(fwd, bwd, maxLag) {
+  const n = fwd.length;
+  if (n < 8 || maxLag < 1) return 0;
+  const corrAt = (lag) => {
+    const i0 = Math.max(0, -lag);
+    const i1 = Math.min(n, n - lag);
+    let xy = 0.0, xx = 0.0, yy = 0.0;
+    for (let i = i0; i < i1; i++) {
+      const a = fwd[i + lag];
+      const b = bwd[i];
+      xy += a * b;
+      xx += a * a;
+      yy += b * b;
+    }
+    return xy / Math.sqrt(xx * yy + 1e-24);
+  };
+  const r0 = corrAt(0);
+  if (r0 > 0.92) return 0;
+  let bestLag = 0;
+  let bestR = r0;
+  for (let lag = -maxLag; lag <= maxLag; lag++) {
+    if (lag === 0) continue;
+    const r = corrAt(lag);
+    if (r > bestR) {
+      bestR = r;
+      bestLag = lag;
+    }
+  }
+  return bestR > 0.5 && bestR > r0 + 0.05 ? bestLag : 0;
+}
+
+// Blend two pitch-synchronous continuations with cross-correlation phase locking and
+// amplitude-envelope matching across the gap. Integrate a linear glide in pitch between
 // the two edges. Unvoiced or uncertain passages use the two-sided AR fit below.
 function fillVoiced(audio, sr, start, end) {
   const n = end - start;
@@ -236,11 +287,45 @@ function fillVoiced(audio, sr, start, end) {
   const b = pitchPeriod(right, sr);
   if (!a || !b || Math.abs(Math.log(a / b)) > 0.25) return false;
   const slope = (1 / b - 1 / a) / (2 * n);
+  const denom = Math.max(1, n - 1);
+
+  const fwd = new Float64Array(n);
+  const bwd = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const j = n - 1 - i;
-    const forward = repeatCycle(left, a, i / a + slope * i * i);
-    const backward = repeatCycle(right, b, j / b - slope * j * j);
-    audio[start + i] = forward + Math.sin(0.5 * Math.PI * i / (n - 1)) ** 2 * (backward - forward);
+    fwd[i] = repeatCycle(left, a, i / a + slope * i * i);
+    bwd[i] = repeatCycle(right, b, j / b - slope * j * j);
+  }
+
+  const maxLag = Math.min(Math.floor(0.45 * Math.min(a, b)), Math.floor(0.35 * n));
+  const lag = bestPhaseLag(fwd, bwd, maxLag);
+  if (lag !== 0) {
+    for (let i = 0; i < n; i++) {
+      const j = n - 1 - i;
+      const t = i / denom;
+      const iAdj = i + lag * t;
+      const jAdj = j + lag * (1.0 - t);
+      fwd[i] = repeatCycle(left, a, iAdj / a + slope * iAdj * iAdj);
+      bwd[i] = repeatCycle(right, b, jAdj / b - slope * jAdj * jAdj);
+    }
+  }
+
+  const rmsL = tailRms(left, a);
+  const rmsR = tailRms(right, b);
+  const matchEnv = rmsL > 1e-7 && rmsR > 1e-7;
+  for (let i = 0; i < n; i++) {
+    const t = i / denom;
+    let f = fwd[i];
+    let g = bwd[i];
+    if (matchEnv) {
+      const target = rmsL + (rmsR - rmsL) * t;
+      const gF = Math.max(0.35, Math.min(2.8, target / rmsL));
+      const gB = Math.max(0.35, Math.min(2.8, target / rmsR));
+      f *= gF;
+      g *= gB;
+    }
+    const w = Math.sin(0.5 * Math.PI * t) ** 2;
+    audio[start + i] = f + w * (g - f);
   }
   return true;
 }
@@ -358,7 +443,23 @@ function fillGap(audio, sr, start, end) {
   arInterpolate(low, indexRange(g0, g1), order);
   const fill = dec > 1 ? resampleAudio(Float32Array.from(low), sr / dec, sr) : low;
   const limit = 1.25 * maxAbs(seg);
-  for (let i = start; i < end; i++) audio[i] = Math.max(-limit, Math.min(limit, fill[i - lo]));
+  const clampFill = (v) => Math.max(-limit, Math.min(limit, v));
+  const xf = Math.min(Math.round(0.0005 * sr), start - lo, hi - end);
+  if (xf >= 2) {
+    for (let k = 0; k < xf; k++) {
+      const i = start - xf + k;
+      const w = 0.5 - 0.5 * Math.cos(Math.PI * (k + 1) / (xf + 1));
+      audio[i] += w * (clampFill(fill[i - lo]) - audio[i]);
+    }
+  }
+  for (let i = start; i < end; i++) audio[i] = clampFill(fill[i - lo]);
+  if (xf >= 2) {
+    for (let k = 0; k < xf; k++) {
+      const i = end + k;
+      const w = 0.5 + 0.5 * Math.cos(Math.PI * (k + 1) / (xf + 1));
+      audio[i] += w * (clampFill(fill[i - lo]) - audio[i]);
+    }
+  }
 }
 
 export function restoreDropoutsTrack(track, cfg, ctx = {}) {
