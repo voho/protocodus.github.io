@@ -4,6 +4,7 @@ import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from './eng
 import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, NOTES, PRESETS, SR, composePrompt, pickRandomPrompt } from './engine/prompt.js';
 import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
 import { applyLoopPatch, randomSeeds } from './engine/sampler.js';
+import { buildZip } from './engine/zip.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
 import { SAMPLE_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
@@ -307,11 +308,17 @@ const receive = {
   },
   progress(data) {
     if (data.id !== state.job?.id) return;
+    const now = performance.now();
+    // Anchor steady-step ETA after step 1 finishes so cold shader compilation does not skew it.
+    if (data.stage === 'diffuse' && state.job.step === 1 && data.step === 2 && !state.job.steadyAt) {
+      state.job.steadyAt = now;
+      state.job.steadyStep = data.step;
+    }
     state.job.sample = data.sample;
     state.job.step = data.step;
     state.job.steps = data.totalSteps;
     state.job.stage = data.stage;
-    state.job.lastUpdateAt = performance.now();
+    state.job.lastUpdateAt = now;
     showWork();
   },
   sample(data) {
@@ -505,7 +512,8 @@ function generate(sourceIndex) {
 function showWork() {
   const job = state.job;
   if (!job) return;
-  const elapsed = (performance.now() - job.startedAt) / 1000;
+  const now = performance.now();
+  const elapsed = (now - job.startedAt) / 1000;
   // Batched diffusion = STEPS units (weighted heavier), plus 1 unit per decoded sample.
   const diffuseWeight = 2;
   const count = job.slots.length;
@@ -528,7 +536,18 @@ function showWork() {
         : `Sample ${job.sample} of ${count} · step ${job.step} of ${job.steps}`;
   $('work-stage').textContent = stageText;
 
-  const eta = doneUnits >= 2 ? ((totalUnits - doneUnits) * elapsed) / doneUnits : 0;
+  let eta = 0;
+  if (job.steadyAt && doneUnits >= 2) {
+    const steadyDone = job.stage === 'decode'
+      ? Math.max(0, job.steps * diffuseWeight + job.completed - job.steadyStep * diffuseWeight)
+      : job.sample === 0
+        ? Math.max(0, (job.step - job.steadyStep) * diffuseWeight)
+        : Math.max(0, doneUnits - job.steadyStep * 0.5);
+    if (steadyDone > 0) {
+      const steadyElapsed = (now - job.steadyAt) / 1000;
+      eta = ((totalUnits - doneUnits) * steadyElapsed) / steadyDone;
+    }
+  }
   $('work-meta').textContent = eta >= 1
     ? `${Math.floor(percent)}% · about ${clock(eta)} left`
     : `${clock(elapsed)} elapsed`;
@@ -598,7 +617,18 @@ function updatePlayheads() {
 }
 
 const allDownloads = downloadGroup(SAMPLE_FORMATS, 'all samples', 'download_all', format => saveSamples(format));
-$('save-all').append(allDownloads);
+const zipFormat = el('select', { id: 'zip-format', ariaLabel: 'ZIP audio format' },
+  el('option', { value: 'wav_24', textContent: 'WAV 24-bit', selected: true }),
+  el('option', { value: 'wav_16', textContent: 'WAV 16-bit' }),
+  el('option', { value: 'wav_32', textContent: 'WAV 32-bit float' }),
+  el('option', { value: 'flac_16', textContent: 'FLAC 16-bit' }),
+);
+const zipButton = el('button', { id: 'save-zip', type: 'button', textContent: 'Download all as ZIP' });
+zipButton.dataset.cta = 'download_zip';
+addIcon(zipButton, 'download');
+zipButton.addEventListener('click', () => saveZip(zipFormat.value));
+const zipRow = el('div', { className: 'save-zip' }, zipFormat, zipButton);
+$('save-all').append(allDownloads, zipRow);
 
 function updateActions() {
   updateForm();
@@ -612,7 +642,11 @@ function updateActions() {
     if (sample) updateDownloads(row.downloads, [sample], state.saving);
   });
   $('save-all').hidden = Boolean(state.job) || ready.length < 2;
-  if (!$('save-all').hidden) updateDownloads(allDownloads, ready, state.saving);
+  if (!$('save-all').hidden) {
+    updateDownloads(allDownloads, ready, state.saving);
+    zipFormat.disabled = state.saving;
+    zipButton.disabled = state.saving;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -669,6 +703,33 @@ function triggerDownload(bytes, filename, mime) {
   } finally {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+}
+
+async function saveZip(format) {
+  const ready = state.samples.map((sample, index) => ({ sample, index }))
+    .filter(({ sample }) => Boolean(sample));
+  if (!ready.length || state.saving) return;
+  const ext = format.split('_')[0];
+  const method = ready[0].sample.channelsMode;
+  state.saving = true;
+  updateActions();
+  try {
+    const entries = [];
+    for (const { sample, index } of ready) {
+      const bytes = await encodeSample(sample, format);
+      sample.sizes[format] = { bytes: bytes.byteLength };
+      entries.push({ name: `${sample.slug}-${index + 1}.${ext}`, bytes });
+    }
+    const zipBytes = buildZip(entries);
+    triggerDownload(zipBytes, `${ready[0].sample.slug}-samples.zip`, 'application/zip');
+    track('samplay_download', { file_extension: 'zip', method });
+  } catch (error) {
+    showError(`Could not save ZIP: ${error.message}`);
+    track('samplay_export_error', { file_extension: 'zip', method });
+  } finally {
+    state.saving = false;
+    updateActions();
   }
 }
 

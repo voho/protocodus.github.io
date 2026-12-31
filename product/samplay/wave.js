@@ -5,7 +5,9 @@ export class Wave {
   constructor(canvas, color) {
     Object.assign(this, { canvas, color });
     this.peaks = null;
-    this.resize = new ResizeObserver(() => this.draw());
+    this.lastW = 0;
+    this.lastH = 0;
+    this.resize = new ResizeObserver(() => this.draw(true));
     this.resize.observe(canvas);
   }
 
@@ -35,19 +37,23 @@ export class Wave {
     if (ctx && canvas.width && canvas.height) ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
 
-  draw() {
+  draw(fromResize = false) {
     const { canvas, peaks } = this;
-    const width = Math.round(canvas.clientWidth * devicePixelRatio);
-    const height = Math.round(canvas.clientHeight * devicePixelRatio);
+    const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1));
+    const width = Math.round(canvas.clientWidth * dpr);
+    const height = Math.round(canvas.clientHeight * dpr);
     if (!width || !height) return;
-    canvas.width = width;
-    canvas.height = height;
+    if (fromResize && width === this.lastW && height === this.lastH) return;
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    this.lastW = width;
+    this.lastH = height;
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, width, height);
     if (!peaks) return;
     ctx.fillStyle = this.color;
-    const bar = 2 * devicePixelRatio;
-    const gap = devicePixelRatio;
+    const bar = 2 * dpr;
+    const gap = dpr;
     for (let x = 0; x < width; x += bar + gap) {
       let peak = 0;
       const start = Math.floor((x / width) * COLUMNS);
@@ -55,7 +61,7 @@ export class Wave {
       for (let i = start; i < end && i < COLUMNS; i++) {
         if (peaks[i] > peak) peak = peaks[i];
       }
-      const tall = Math.max(devicePixelRatio, Math.sqrt(Math.min(1, peak)) * height);
+      const tall = Math.max(dpr, Math.sqrt(Math.min(1, peak)) * height);
       ctx.fillRect(x, (height - tall) / 2, bar, tall);
     }
   }
