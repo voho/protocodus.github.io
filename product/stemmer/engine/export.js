@@ -4,9 +4,46 @@ import { encodeFlac16, encodeMp3, encodeWav } from '../../podcare/dsp/master-cod
 // Podcare's encodeMp3 divides gain by LAME's internal scale (0.95 <= 160 kbps, 0.97 <= 192 kbps)
 // assuming a -1 dBTP limiter already ran. Stemmer only normalizes stems to 0 dBFS, so undo that
 // boost and leave safe headroom (-1.0 dB at <=160 kbps for hot EDM transients, 0.97 at <=192 kbps,
-// -0.2 dB at 320 kbps) to prevent MP3 clipping.
+// -0.5 dB at 320 kbps) to prevent MP3 clipping.
 const MP3_160_HEADROOM = 10 ** (-1 / 20);
-const MP3_320_HEADROOM = 10 ** (-0.2 / 20);
+const MP3_320_HEADROOM = 10 ** (-0.5 / 20);
+export const MIX_TRUE_PEAK_CEIL = 10 ** (-0.1 / 20); // -0.1 dBTP
+
+/** Fast 4x Catmull-Rom inter-sample true-peak estimator with bound-skipping for quiet samples. */
+export function estimateTruePeak(channels) {
+  let peak = 0;
+  for (const ch of channels) {
+    const n = ch.length;
+    for (let i = 0; i < n; i++) {
+      const a = Math.abs(ch[i]);
+      if (a > peak) peak = a;
+    }
+  }
+  const thresh = peak / 1.25;
+  for (const ch of channels) {
+    const n = ch.length;
+    for (let i = 1; i < n - 2; i++) {
+      const p0 = ch[i - 1];
+      const p1 = ch[i];
+      const p2 = ch[i + 1];
+      const p3 = ch[i + 2];
+      // Cubic Catmull-Rom cannot exceed 1.25x the local 4-sample max magnitude.
+      if (Math.abs(p0) <= thresh && Math.abs(p1) <= thresh && Math.abs(p2) <= thresh && Math.abs(p3) <= thresh) continue;
+      const c0 = 2 * p1;
+      const c1 = -p0 + p2;
+      const c2 = 2 * p0 - 5 * p1 + 4 * p2 - p3;
+      const c3 = -p0 + 3 * p1 - 3 * p2 + p3;
+      // Evaluate t = 0.25, 0.5, 0.75
+      const v25 = Math.abs(0.5 * (c0 + c1 * 0.25 + c2 * 0.0625 + c3 * 0.015625));
+      if (v25 > peak) peak = v25;
+      const v50 = Math.abs(0.5 * (c0 + c1 * 0.5 + c2 * 0.25 + c3 * 0.125));
+      if (v50 > peak) peak = v50;
+      const v75 = Math.abs(0.5 * (c0 + c1 * 0.75 + c2 * 0.5625 + c3 * 0.421875));
+      if (v75 > peak) peak = v75;
+    }
+  }
+  return peak;
+}
 
 export function mp3ScaleForBitrate(bitrateKbps) {
   const br = Math.round(Number(bitrateKbps) || 320);
@@ -37,17 +74,13 @@ export function mixStems(stemList, format = 'wav_24') {
       }
     }
   }
-  let peak = 1;
   if (format !== 'wav_32') {
-    for (let c = 0; c < 2; c++) {
-      const ch = out[c];
-      for (let i = 0; i < len; i++) {
-        const a = Math.abs(ch[i]);
-        if (a > peak) peak = a;
-      }
+    const tp = estimateTruePeak(out);
+    if (tp > MIX_TRUE_PEAK_CEIL) {
+      return { channels: out, gain: MIX_TRUE_PEAK_CEIL / tp };
     }
   }
-  return { channels: out, gain: peak > 1 ? 1 / peak : 1 };
+  return { channels: out, gain: 1 };
 }
 
 export async function encodeStem(channels, sr, format, gain = 1) {

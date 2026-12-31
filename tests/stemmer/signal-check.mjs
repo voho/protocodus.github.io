@@ -6,7 +6,7 @@ import {
   BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
-import { effectiveGain, encodeStem, mixStems, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
+import { MIX_TRUE_PEAK_CEIL, effectiveGain, encodeStem, estimateTruePeak, mixStems, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
 import {
   bindDeviceLost, checkAdapterLimits, isStaleJobError, loadWeights, makeSepScratch, releaseSessions, requiredStorageBufferBytes, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
@@ -122,7 +122,7 @@ assert.ok(DOWNLOAD < 300e6);
 // MP3 exports compensate for master-codec's lameScale boost and keep lossy headroom; WAV/FLAC stay exact.
 assert.ok(Math.abs(mp3ScaleForBitrate(160) - 10 ** (-1 / 20)) < 1e-6, 'mp3_160 leaves -1.0 dB overshoot headroom');
 assert.equal(mp3ScaleForBitrate(192), 0.97);
-assert.ok(mp3ScaleForBitrate(320) < 0.98 && mp3ScaleForBitrate(320) > 0.97);
+assert.ok(Math.abs(mp3ScaleForBitrate(320) - 10 ** (-0.5 / 20)) < 1e-6, 'mp3_320 leaves -0.5 dB overshoot headroom');
 assert.equal(effectiveGain('wav_16', 1), 1);
 assert.equal(effectiveGain('wav_24', 0.8), 0.8);
 assert.equal(effectiveGain('wav_32', 1), 1);
@@ -144,7 +144,7 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
 
   const mp3320 = await encodeStem(input, sr, 'mp3_320', 1);
   const mp3320Uncomp = await encodeMp3(input, sr, 320, 1);
-  assert.ok(!Buffer.from(mp3320).equals(mp3320Uncomp), 'mp3_320 applies -0.2 dB headroom');
+  assert.ok(!Buffer.from(mp3320).equals(mp3320Uncomp), 'mp3_320 applies -0.5 dB headroom');
 
   const wav24 = await encodeStem([tone.slice(), tone.slice()], sr, 'wav_24', 1);
   assert.equal(Buffer.from(wav24.subarray(0, 4)).toString('latin1'), 'RIFF');
@@ -420,8 +420,15 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   const b = [Float32Array.of(0.6, -0.6, 0.2), Float32Array.of(0.4, -0.4, 0.1)];
   const pcmMix = mixStems([{ channels: a, gain: 1 }, { channels: b, gain: 1 }], 'wav_24');
   assert.ok(Math.abs(pcmMix.channels[0][0] - 1.3) < 1e-6);
-  assert.ok(Math.abs(pcmMix.gain - 1 / 1.3) < 1e-6, 'non-float mixdown normalizes peaks > 1.0');
-  assert.ok(Math.abs(pcmMix.channels[0][0] * pcmMix.gain - 1) < 1e-6, 'normalized peak stays at 0 dBFS');
+  assert.ok(Math.abs(pcmMix.gain - MIX_TRUE_PEAK_CEIL / 1.3) < 1e-6, 'non-float mixdown normalizes peaks to <= -0.1 dBTP');
+  assert.ok(estimateTruePeak([pcmMix.channels[0].map((v) => v * pcmMix.gain), pcmMix.channels[1].map((v) => v * pcmMix.gain)]) <= MIX_TRUE_PEAK_CEIL + 1e-6);
+
+  // Inter-sample peak (4x Catmull-Rom) overshoot is caught even when sample peak <= 1.0.
+  const ispTone = Float32Array.from({ length: 256 }, (_, i) => (0.95 / Math.SQRT1_2) * Math.sin(((i + 0.5) * Math.PI) / 2));
+  const ispMix = mixStems([{ channels: [ispTone, ispTone], gain: 1 }], 'wav_24');
+  assert.ok(ispMix.gain < 1, 'ISP overshoot triggers attenuation even when sample peaks <= 1.0');
+  const normIsp = estimateTruePeak([ispTone.map((v) => v * ispMix.gain), ispTone.map((v) => v * ispMix.gain)]);
+  assert.ok(normIsp <= MIX_TRUE_PEAK_CEIL + 1e-5, `ISP-limited mix stays <= -0.1 dBTP (got ${normIsp})`);
 
   const f32Mix = mixStems([{ channels: a, gain: 1 }, { channels: b, gain: 1 }], 'wav_32');
   assert.equal(f32Mix.gain, 1, 'wav_32 mixdown preserves float headroom');
