@@ -246,6 +246,12 @@ function showWork() {
   $('work-bar').firstElementChild.style.width = `${percent}%`;
   $('work-bar').setAttribute('aria-valuenow', Math.floor(percent));
   $('work-stage').textContent = count ? `Splitting part ${Math.min(count, done + 1)} of ${count}` : 'Listening to the first seconds';
+  // Announce stage transitions only (not every chunk) so screen readers stay calm.
+  const stageKey = count ? `splitting:${count}` : 'listening';
+  if (state.job.announced !== stageKey) {
+    state.job.announced = stageKey;
+    $('work-live').textContent = count ? `Splitting into ${count} parts.` : 'Listening to the first seconds.';
+  }
   $('work-meta').textContent = each ? `${Math.floor(percent)}% · about ${clock(Math.max(1, ((count - done - part) * each) / 1000))} left`
     : `${clock((now - startedAt) / 1000)} elapsed`;
 }
@@ -279,6 +285,7 @@ function endJob() {
   clearInterval(state.job.timer);
   state.job = null;
   $('work').hidden = true;
+  $('work-live').textContent = '';
   $('mixer').classList.remove('is-working');
 }
 
@@ -400,6 +407,7 @@ function showRows(list) {
         const button = el('button', { type: 'button', textContent: label });
         addIcon(button, what === 'muted' ? 'mute' : 'solo');
         button.setAttribute('aria-label', `${label} ${name}`);
+        button.title = what === 'muted' ? `Mute ${name} (Shift+${at + 1})` : `Solo ${name} (${at + 1})`;
         button.dataset.cta = `${label}-${name}`.toLowerCase();
         button.addEventListener('click', () => mixer.toggle(mixer.tracks[at], what));
         return button;
@@ -760,6 +768,9 @@ document.addEventListener('keydown', (event) => {
   } else if (event.key === ']') {
     event.preventDefault();
     mixer.setLoopOut();
+  } else if ((event.key === 'r' || event.key === 'R') && state.stems && mixer.hasChanges()) {
+    event.preventDefault();
+    mixer.reset();
   } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();
     const delta = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 1 : 5);
@@ -770,6 +781,14 @@ document.addEventListener('keydown', (event) => {
   } else if (event.key === 'End') {
     event.preventDefault();
     mixer.seek(mixer.duration);
+  } else if (state.stems) {
+    const codeDigit = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3 }[event.code];
+    const keyDigit = event.key >= '1' && event.key <= '4' ? Number(event.key) - 1 : undefined;
+    const stemIdx = codeDigit ?? keyDigit;
+    if (stemIdx !== undefined && mixer.tracks[stemIdx]) {
+      event.preventDefault();
+      mixer.toggle(mixer.tracks[stemIdx], event.shiftKey ? 'muted' : 'solo');
+    }
   }
 });
 $('model-load').addEventListener('click', () => {

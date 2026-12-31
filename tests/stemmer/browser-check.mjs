@@ -282,6 +282,15 @@ try {
   await checkPressedButtons(page);
   await page.click('#loop-clear');
   await page.waitForFunction(() => document.getElementById('loop-clear').hidden && document.getElementById('loop').getAttribute('aria-pressed') === 'false');
+  // Quick musician keyboard shortcuts: 1-4 Solo, Shift+1-4 Mute, R Reset, and calm #work-live region.
+  assert.equal(await page.getAttribute('#work-stage', 'role'), null, '#work-stage stays non-live');
+  assert.equal(await page.getAttribute('#work-live', 'role'), 'status', '#work-live announces stage transitions only');
+  await page.keyboard.press('1');
+  await page.waitForFunction(() => document.querySelectorAll('.row')[0].querySelector('[aria-label^="Solo"]').getAttribute('aria-pressed') === 'true');
+  await page.keyboard.press('Shift+Digit2');
+  await page.waitForFunction(() => document.querySelectorAll('.row')[1].querySelector('[aria-label^="Mute"]').getAttribute('aria-pressed') === 'true');
+  await page.keyboard.press('r');
+  await page.waitForFunction(() => document.getElementById('reset-mix').disabled);
   // Tiny (< 0.05 s) audio is rejected cleanly instead of hanging #work forever.
   const tiny = Buffer.alloc(44 + 400);
   tiny.write('RIFF', 0); tiny.writeUInt32LE(tiny.length - 8, 4); tiny.write('WAVEfmt ', 8);
