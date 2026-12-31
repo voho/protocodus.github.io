@@ -102,6 +102,7 @@
   animation: audio-flow 1.4s linear infinite;
 }
 .sample-row:is(.is-empty, .is-pending) .sample-head { width: 0; }
+.sample-paper.is-scrubbing { cursor: ew-resize; }
 /* Reserve the downloads' height so rows do not move while samples arrive (style.css hides with !important). */
 .sample-row .formats[hidden] { display: grid !important; visibility: hidden; }
 .sample-row .formats button { min-height: 3.75rem; }

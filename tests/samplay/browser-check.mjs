@@ -184,6 +184,14 @@ try {
   await page.locator('.sample-paper').first().click({ position: { x: 300, y: 20 } });
   await page.waitForFunction(() => document.querySelector('.sample-row').classList.contains('is-playing'));
   assert.ok(Number(await page.getAttribute('.sample-paper', 'aria-valuenow')) < 0.6, 'a waveform click starts at the beginning, not where it landed');
+  // Horizontal pointer drag > 8 px scrubs cleanly without triggering a click restart at 0.
+  const paperBox = await page.locator('.sample-paper').first().boundingBox();
+  await page.mouse.move(paperBox.x + paperBox.width * 0.2, paperBox.y + paperBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(paperBox.x + paperBox.width * 0.75, paperBox.y + paperBox.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const scrubbedPos = Number(await page.getAttribute('.sample-paper', 'aria-valuenow'));
+  assert.ok(scrubbedPos >= 1.2 && scrubbedPos <= 1.8, `horizontal drag scrubs playhead (got ${scrubbedPos})`);
   await page.screenshot({ path: resolve(outputDir, 'desktop.png'), fullPage: true });
   await page.locator('.sample-row .strip-play').first().click();
 
