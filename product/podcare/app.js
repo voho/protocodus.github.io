@@ -1072,7 +1072,13 @@ function clearEpisode() {
 }
 
 function renderProgress(job) {
-  $('progress-meta').textContent = t(`${job.percent}% · ${formatTime(((job.endedAt || performance.now()) - job.startedAt) / 1000)} elapsed`);
+  const elapsedS = ((job.endedAt || performance.now()) - job.startedAt) / 1000;
+  const showEta = !job.endedAt && job.percent >= 5 && job.percent < 100 && elapsedS >= 3;
+  const leftS = showEta ? Math.max(1, Math.ceil((elapsedS * (100 - job.percent)) / job.percent)) : 0;
+  $('progress-meta').textContent = showEta
+    ? t(`${job.percent}% · ${formatTime(elapsedS)} elapsed · ~${formatTime(leftS)} left`)
+    : t(`${job.percent}% · ${formatTime(elapsedS)} elapsed`);
+  $('process-cancel').hidden = Boolean(job.endedAt);
   $('progress-fill').style.width = `${job.percent}%`;
   $('progress-bar').setAttribute('aria-valuenow', String(job.percent));
 }
@@ -1686,6 +1692,7 @@ $('wizard-next').addEventListener('click', () => {
   else goToStep(state.step + 1);
 });
 $('wizard-start-over').addEventListener('click', startOver);
+$('process-cancel').addEventListener('click', cancelJob);
 window.addEventListener('beforeunload', (e) => {
   if (state.job) e.preventDefault();
 });

@@ -360,7 +360,9 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .progress { margin-top: 0.25rem; }
 .progress-track { height: 6px; background: var(--rule); }
 .progress-track i { display: block; height: 100%; background: linear-gradient(to right, var(--red), var(--blue)) 0 0 / 74rem 100%; }
-.progress p { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.35rem; }
+.progress p { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.25rem 1rem; margin-top: 0.35rem; }
+.progress-side { display: inline-flex; align-items: center; gap: 0.9rem; margin-left: auto; }
+#process-cancel { min-height: 2.75rem; min-width: 2.75rem; padding-inline: 0.35rem; }
 #process-summary { margin-bottom: 0.75rem; }
 
 .downloads { margin-top: 1rem; }

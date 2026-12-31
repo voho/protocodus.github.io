@@ -303,6 +303,7 @@ export default {
   'Cleanup progress': 'Průběh čištění',
   'Starting': 'Začínám',
   '#% · # elapsed': '# % · uplynulo #',
+  '#% · # elapsed · ~# left': '# % · uplynulo # · zbývá asi #',
   'Converting the finished audio to # kHz': 'Převádím hotový zvuk na # kHz',
   'Preparing the original for comparison': 'Připravuji originál k porovnání',
   'Loading DeepFilterNet3 neural model…': 'Načítám neuronovou síť…',

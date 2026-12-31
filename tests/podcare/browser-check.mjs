@@ -472,6 +472,13 @@ try {
   await page.locator('[data-key="original"] .strip-play').waitFor();
   check(await page.locator('#downloads').isHidden() && await page.locator('[data-stage="master"]').innerText() === 'After',
     'After waits at the end of the list, without a download');
+  check(await page.locator('#process-cancel').isVisible() && await page.locator('#process-cancel').evaluate(b => b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44),
+    'the cleanup cancel button is visible and at least 44px');
+  await page.locator('#process-cancel').click();
+  check(await page.locator('#wizard-step-2').isVisible() && await page.locator('#wizard-next').isEnabled(), 'cancelling returns to settings with recordings intact');
+  check(await page.locator('#step-tab-3').isDisabled(), 'a cancelled cleanup leaves no steps behind');
+  await page.locator('#wizard-next').click();
+  await page.locator('[data-key="original"] .strip-play').waitFor();
   await page.locator('#wizard-back').click();
   check(await page.locator('#wizard-step-2').isVisible() && await page.locator('#wizard-next').isEnabled(), 'going back cancels the cleanup, which can start again');
   check(await page.locator('#step-tab-3').isDisabled(), 'a cancelled cleanup leaves no steps behind');
@@ -484,6 +491,7 @@ try {
   await page.locator('#downloads').waitFor({ timeout: 120000 });
 
   current = 'result';
+  check(await page.locator('#process-cancel').isHidden(), 'the cleanup cancel button hides once processing finishes');
   check(await page.locator('[data-key="stage:dehum"].is-playing').count() === 1, 'the end of the cleanup does not interrupt listening');
   check(await page.locator('#ledger-list .strip').count() === 18, 'the list goes from Before through 16 steps to After, which the last step makes');
   check(await page.evaluate(inked, '#wizard-step-3 canvas'), 'every sound has a print');
@@ -612,15 +620,14 @@ try {
   }
   const events = (name) => sent.filter(([event]) => event === name).map(([, params]) => params);
   check(events('podcare_start').length === 1, 'one start per episode');
-  check(events('podcare_cleanup_start').length === 2, 'cancel and retry count as two attempts');
-  for (const name of ['podcare_cleanup', 'podcare_transcript']) {
-    check(events(name).map(p => p.result).join() === 'cancelled,complete', `${name} has exactly one outcome per attempt`);
-  }
+  check(events('podcare_cleanup_start').length === 3, 'both cancels and retry count as three attempts');
+  check(events('podcare_cleanup').map(p => p.result).join() === 'cancelled,cancelled,complete', 'podcare_cleanup has exactly one outcome per attempt');
+  check(events('podcare_transcript').map(p => p.result).join() === 'cancelled,complete', 'podcare_transcript has exactly one outcome per attempt');
   check(events('podcare_download').map(p => p.file_extension).join() === 'mp3,mp3,wav,wav,wav,flac', 'only finished audio exports count as downloads');
   check(events('podcare_transcript_export').map(p => p.file_extension).join() === 'txt,srt', 'transcript files have a separate event');
   check(!/Host.microphone|kitchen|leaves your|Welcome back/i.test(JSON.stringify(sent)), 'private text never enters the event payload');
   const controls = await checkControlsCounted(page);
-  for (const id of ['load_sample', 'play_final', 'diff_denoise', 'transcript_word', 'transcript_play', 'wizard_next', 'download_mp3_320', 'download_flac16', 'transcript_write']) {
+  for (const id of ['load_sample', 'play_final', 'diff_denoise', 'process_cancel', 'transcript_word', 'transcript_play', 'wizard_next', 'download_mp3_320', 'download_flac16', 'transcript_write']) {
     check(controls.includes(`podcare_${id}`), `${id} is not counted: ${[...new Set(controls)].join()}`);
   }
   const direct = await page.evaluate(() => window.dataLayer.filter(e => e[0] === 'event' && e[1].startsWith('podcare_')).map(e => e[1]));
