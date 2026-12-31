@@ -40,6 +40,7 @@
   align-content: center;
 }
 .field-duration { grid-column: 1 / -1; }
+.field-seed { grid-column: 1 / -1; }
 .field { display: grid; gap: 0.375rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .field label, .field-title { font-size: 0.875rem; font-weight: 600; color: var(--ink-2); }
 .field :is(select, input) { background-color: white; }
@@ -73,6 +74,24 @@
 .sample-meta { display: grid; gap: 0.15rem; }
 .sample-name { font-weight: 640; color: var(--ink-row); line-height: 1.2; }
 .sample-sub { font-size: 0.8125rem; color: var(--ink-2); line-height: 1.35; }
+.tool-studio button.sample-sub.seed-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  justify-content: flex-start;
+  text-align: start;
+  cursor: pointer;
+}
+.tool-studio button.sample-sub.seed-btn:enabled:hover {
+  background: none;
+  color: var(--blue);
+  border-color: transparent;
+  box-shadow: none;
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .tool-studio button.sample-sub.seed-btn { min-height: 2.75rem; align-items: center; }
+}
 .sample-row.is-empty .sample-paper {
   cursor: default;
   background: repeating-linear-gradient(-45deg, #f1f3ef, #f1f3ef 8px, #eaede8 8px, #eaede8 16px);
@@ -98,6 +117,7 @@
   .prompt-box textarea { min-height: 5rem; }
   .controls { border: none; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .field-duration { grid-column: span 2; }
+  .field-seed { grid-column: auto; }
 }
 @media (max-width: 55rem) {
   .sample-row { grid-template-columns: auto minmax(0, 1fr) auto; }
@@ -107,6 +127,7 @@
 }
 @media (max-width: 46rem) {
   .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+  .field-seed { grid-column: 1 / -1; }
   .duration-row { gap: 0.75rem; }
   .seg button { padding-inline: 0.375rem; }
   .prompt-settings { gap: 0.625rem; padding-top: 0.625rem; }

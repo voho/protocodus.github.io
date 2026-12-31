@@ -3,7 +3,7 @@
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from './engine/history.js';
 import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, NOTES, PRESETS, SR, composePrompt, pickRandomPrompt } from './engine/prompt.js';
 import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
-import { applyLoopPatch, makeSeamlessLoop, randomSeeds, trimLeadingSilence } from './engine/sampler.js';
+import { applyLoopPatch, makeSeamlessLoop, parseSeedInput, resolveSeeds, trimLeadingSilence } from './engine/sampler.js';
 import { shouldAutoLoadModel } from './engine/runtime.js';
 import { DOWNLOAD } from './engine/files.js';
 import { SamplePlayer } from './player.js';
@@ -99,7 +99,7 @@ function initControls() {
   $('ch-stereo').addEventListener('click', () => setChannelsMode('stereo'));
   $('ch-mono').addEventListener('click', () => setChannelsMode('mono'));
 
-  for (const id of ['prompt', 'seconds', 'bars', 'bpm', 'key', 'note']) {
+  for (const id of ['prompt', 'seconds', 'bars', 'bpm', 'key', 'note', 'seed']) {
     $(id).addEventListener('input', updateForm);
     $(id).addEventListener('change', updateForm);
   }
@@ -285,28 +285,37 @@ function readSpec() {
 
 function updateForm() {
   const spec = readSpec();
+  const seedSpec = parseSeedInput($('seed').value);
   const ready = state.model === 'ready';
   const busy = Boolean(state.job);
   const prompt = $('prompt').value.trim();
 
   $('prompt-summary').textContent = spec.error ? '' : spec.summary;
   const promptNote = $('prompt-note');
+  const durationDrifted = !spec.error && state.samples.some((s) => {
+    if (!s?.seconds) return false;
+    const diff = Math.abs(spec.seconds - s.seconds);
+    return diff > 1.5 || diff / s.seconds > 0.35;
+  });
   if (spec.likelyTruncated) {
     promptNote.textContent = spec.tagsText
       ? 'Long prompt — extra words may be trimmed, while tempo, key and note are kept.'
       : 'Long prompt — words at the end may be trimmed to fit the model limit.';
+    promptNote.hidden = false;
+  } else if (durationDrifted) {
+    promptNote.textContent = 'Duration changed from the current samples — Generate similar works best near the same length.';
     promptNote.hidden = false;
   } else {
     promptNote.textContent = '';
     promptNote.hidden = true;
   }
   showDuration(spec.seconds);
-  $('control-error').textContent = spec.error || '';
-  const blocked = !ready || busy || state.saving || !prompt || Boolean(spec.error);
+  $('control-error').textContent = spec.error || seedSpec.error || '';
+  const blocked = !ready || busy || state.saving || !prompt || Boolean(spec.error) || Boolean(seedSpec.error);
   $('generate').disabled = blocked;
   rows.forEach((row, i) => { row.similar.disabled = blocked || !state.samples[i]; });
 
-  for (const id of ['prompt', 'seconds', 'bars', 'bpm', 'key', 'note', 'mode-seconds', 'mode-bars', 'ch-stereo', 'ch-mono']) {
+  for (const id of ['prompt', 'seconds', 'bars', 'bpm', 'key', 'note', 'seed', 'mode-seconds', 'mode-bars', 'ch-stereo', 'ch-mono']) {
     $(id).disabled = busy;
   }
   $('random-prompt').disabled = busy;
@@ -404,6 +413,7 @@ const receive = {
       sizes: {},
       slug: state.job.slug,
       channelsMode: channels.length === 1 ? 'mono' : 'stereo',
+      seconds: state.job.seconds,
       sr,
     };
     state.samples[index] = sample;
@@ -461,7 +471,19 @@ function ensureRows() {
     playBtn.addEventListener('click', () => player.toggle(i));
 
     const name = el('span', { className: 'sample-name', textContent: `Sample ${i + 1}` });
-    const sub = el('span', { className: 'sample-sub num', textContent: '' });
+    const sub = el('button', { type: 'button', className: 'sample-sub num seed-btn', textContent: '', disabled: true });
+    sub.dataset.cta = 'copy_seed';
+    sub.title = 'Click to copy and reuse this seed';
+    sub.addEventListener('click', () => {
+      const sample = state.samples[i];
+      if (!sample) return;
+      const seedText = String(sample.seed);
+      $('seed').value = seedText;
+      navigator.clipboard?.writeText?.(seedText).catch(() => {});
+      updateForm();
+      $('gen-note').classList.remove('sr-only');
+      $('gen-note').textContent = `Copied seed #${seedText} into Seed.`;
+    });
     const meta = el('div', { className: 'sample-meta' }, name, sub);
 
     const canvas = el('canvas');
@@ -515,10 +537,14 @@ function renderRow(index) {
     const activeBuf = getActiveBuffer(sample);
     row.wave.setBuffer(activeBuf);
     row.sub.textContent = `${sample.channelsMode} · #${sample.seed}`;
+    row.sub.disabled = false;
+    row.sub.setAttribute('aria-label', `${sample.channelsMode}, seed ${sample.seed}. Copy seed into Seed field`);
     row.paper.setAttribute('aria-valuemax', activeBuf.duration.toFixed(1));
   } else {
     row.wave.setBuffer(null);
     row.sub.textContent = pending ? 'Generating…' : '';
+    row.sub.disabled = true;
+    row.sub.removeAttribute('aria-label');
     row.paper.setAttribute('aria-valuemax', '0');
   }
   updatePlayheads();
@@ -527,7 +553,8 @@ function renderRow(index) {
 /** Fills every row, or, given a sample to start from, keeps its row and fills the others with variations of it. */
 function generate(sourceIndex) {
   const spec = readSpec();
-  if (spec.error || !spec.text || state.saving || state.model !== 'ready' || state.job) return;
+  const seedSpec = parseSeedInput($('seed').value);
+  if (spec.error || seedSpec.error || !spec.text || state.saving || state.model !== 'ready' || state.job) return;
   showError('');
   player.stop();
   if (state.takeComplete) {
@@ -540,7 +567,7 @@ function generate(sourceIndex) {
   $('results').hidden = false;
 
   const slots = rows.map((row) => row.index).filter((i) => !state.samples[i]);
-  const seeds = randomSeeds(slots.length);
+  const seeds = resolveSeeds(slots.length, seedSpec.seed);
   state.job = {
     id: ++jobs,
     startedAt: performance.now(),

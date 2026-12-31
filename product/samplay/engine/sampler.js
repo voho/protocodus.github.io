@@ -30,8 +30,10 @@ export function randn(count, rng) {
   return out;
 }
 
+const MAX_SEED = 999999999;
+
 /**
- * Generates four fresh non-zero 32-bit random seeds.
+ * Generates fresh non-zero 32-bit random seeds.
  */
 export function randomSeeds(count = 4) {
   const arr = new Uint32Array(count);
@@ -40,7 +42,25 @@ export function randomSeeds(count = 4) {
   } else {
     for (let i = 0; i < count; i++) arr[i] = (Math.random() * 0xffffffff) >>> 0;
   }
-  return Array.from(arr, (n) => (n % 999999999) + 1);
+  return Array.from(arr, (n) => (n % MAX_SEED) + 1);
+}
+
+/** Validates an optional seed string (blank = random, integer 1..999999999). */
+export function parseSeedInput(raw) {
+  const cleaned = String(raw ?? '').trim().replace(/^#/, '');
+  if (!cleaned) return { seed: null, error: '' };
+  if (!/^\d+$/.test(cleaned)) return { seed: null, error: 'Seed must be a whole number (1–999999999).' };
+  const n = Number(cleaned);
+  if (!Number.isSafeInteger(n) || n < 1 || n > MAX_SEED) {
+    return { seed: null, error: 'Seed must be between 1 and 999999999.' };
+  }
+  return { seed: n, error: '' };
+}
+
+/** Returns deterministic consecutive seeds when `baseSeed` is set, else fresh random seeds. */
+export function resolveSeeds(count = 4, baseSeed = null) {
+  if (baseSeed === null || baseSeed === undefined) return randomSeeds(count);
+  return Array.from({ length: count }, (_, i) => ((baseSeed - 1 + i) % MAX_SEED) + 1);
 }
 
 /**

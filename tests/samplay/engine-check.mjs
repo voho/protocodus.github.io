@@ -20,11 +20,13 @@ import {
   findLeadingSilenceEnd,
   latentLengthForSeconds,
   makeSeamlessLoop,
+  parseSeedInput,
   pingpongSchedule,
   pingpongStep,
   postprocessAudio,
   postprocessWithLoop,
   randn,
+  resolveSeeds,
   resolveSimilarStep,
   sliceLatent,
   trimLeadingSilence,
@@ -729,6 +731,23 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   let widePeak = 0;
   for (const ch of wide) for (const v of ch) widePeak = Math.max(widePeak, Math.abs(v));
   assert.ok(widePeak <= 0.945, `widened stereo peak capped safely (${widePeak})`);
+}
+
+// 15. Seed input validation and deterministic seed resolution.
+{
+  assert.deepEqual(parseSeedInput(''), { seed: null, error: '' });
+  assert.deepEqual(parseSeedInput('  #42  '), { seed: 42, error: '' });
+  assert.deepEqual(parseSeedInput('999999999'), { seed: 999999999, error: '' });
+  assert.match(parseSeedInput('0').error, /1 and 999999999/);
+  assert.match(parseSeedInput('-5').error, /whole number/);
+  assert.match(parseSeedInput('abc').error, /whole number/);
+  assert.match(parseSeedInput('1000000000').error, /1 and 999999999/);
+
+  assert.deepEqual(resolveSeeds(4, 100), [100, 101, 102, 103]);
+  assert.deepEqual(resolveSeeds(3, 999999998), [999999998, 999999999, 1], 'wraps cleanly at MAX_SEED');
+  const rnd = resolveSeeds(4, null);
+  assert.equal(rnd.length, 4);
+  for (const s of rnd) assert.ok(s >= 1 && s <= 999999999);
 }
 
 console.log('Samplay engine checks passed.');
