@@ -52,7 +52,6 @@ body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding-bottom: env(safe-area-inset-bottom);
   background: var(--paper);
   color: var(--ink);
   font: 400 1rem/1.5 'Archivo', 'Helvetica Neue', Arial, sans-serif;
@@ -442,7 +441,7 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .transcript-text .is-spoken { background: var(--blue); color: #fff; }
 
 /* Footer and support ---------------------------------------------------- */
-.tool-bar { margin-top: var(--section); }
+.tool-bar { margin-top: var(--section); padding-bottom: env(safe-area-inset-bottom); }
 .support p { font-weight: 600; line-height: 1.3; }
 
 .site-footer { margin-top: auto; padding-top: var(--section); color: var(--ink-2); font-size: 0.9375rem; }
