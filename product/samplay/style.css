@@ -72,8 +72,19 @@
 .save-zip select { min-height: 2.75rem; background-color: #fff; }
 .save-zip button { min-height: 2.75rem; padding: 0.5rem 0.9rem; background: #fff; border: 1px solid var(--rule-strong); border-radius: 8px; font-weight: 580; }
 .sample-row { grid-template-columns: auto 8.75rem minmax(0, 1fr) 7rem; }
-.sample-meta { display: grid; gap: 0.15rem; }
+.sample-meta { display: grid; gap: 0.2rem; justify-items: start; }
 .sample-name { font-weight: 640; color: var(--ink-row); line-height: 1.2; }
+.tool-studio button.pin-btn {
+  min-height: 2.75rem;
+  padding: 0.25rem 0.6rem;
+  margin-top: 0.2rem;
+  background: #fff;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  font-size: 0.8125rem;
+  font-weight: 580;
+}
+.tool-studio .sample-row.is-pinned { border-color: var(--ink-row); box-shadow: inset 3px 0 0 var(--ink-row); }
 .sample-sub { font-size: 0.8125rem; color: var(--ink-2); line-height: 1.35; }
 .tool-studio button.sample-sub.seed-btn {
   padding: 0;

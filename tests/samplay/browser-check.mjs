@@ -322,6 +322,19 @@ try {
   const zipEvents = (await toolEvents(page, 'samplay')).filter(([name, p]) => name === 'samplay_download' && p.file_extension === 'zip');
   assert.equal(zipEvents.length, 1, 'ZIP download is tracked in analytics');
 
+  // Pinning a favorite keeps it across fresh re-rolls and refills only unpinned slots.
+  const subsBeforePin = await subs();
+  await page.locator('.sample-row .pin-btn').first().click();
+  assert.equal(await page.getAttribute('.sample-row .pin-btn >> nth=0', 'aria-pressed'), 'true');
+  assert.equal(await page.innerText('#generate'), 'Generate 3 samples');
+  await page.click('#generate');
+  await page.waitForSelector('#save-all .file-download:enabled');
+  const subsAfterPin = await subs();
+  assert.equal(subsAfterPin[0], subsBeforePin[0], 'pinned sample stays intact across re-roll');
+  assert.notEqual(subsAfterPin[1], subsBeforePin[1], 'unpinned sample gets a fresh variation');
+  await page.locator('.sample-row .pin-btn').first().click();
+  assert.equal(await page.innerText('#generate'), 'Generate 4 samples');
+
   // Responsive phone check.
   await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });

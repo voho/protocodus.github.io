@@ -45,6 +45,7 @@ const state = {
   width: 100, // stereo M/S width percentage (0..150, 100 = identity)
   job: null, // { id, startedAt, completed, slots, sample, step, steps, stage, slug, channelsMode, seconds, targetFrames, lastStepAt }
   samples: Array(SAMPLE_COUNT).fill(null), // { buffer, latent, seed, slug, channelsMode, sr }
+  pinned: Array(SAMPLE_COUNT).fill(false),
   history: [],
   takeComplete: false,
   saving: false,
@@ -366,9 +367,25 @@ function updateForm() {
   }
   showDuration(spec.seconds);
   $('control-error').textContent = spec.error || seedSpec.error || '';
+  const pinnedCount = state.samples.filter((s, i) => s && state.pinned[i]).length;
+  const freshCount = SAMPLE_COUNT - pinnedCount;
+  const allPinned = ready && freshCount === 0;
+  if (ready) {
+    $('generate-label').textContent = allPinned
+      ? 'All 4 samples pinned'
+      : `Generate ${freshCount} ${freshCount === 1 ? 'sample' : 'samples'}`;
+  }
   const blocked = !ready || busy || state.saving || !prompt || Boolean(spec.error) || Boolean(seedSpec.error);
-  $('generate').disabled = blocked;
-  rows.forEach((row, i) => { row.similar.disabled = blocked || !state.samples[i]; });
+  $('generate').disabled = blocked || allPinned;
+  rows.forEach((row, i) => {
+    row.similar.disabled = blocked || allPinned || !state.samples[i];
+    row.pin.disabled = busy || state.saving || !state.samples[i];
+    const isPinned = Boolean(state.samples[i] && state.pinned[i]);
+    row.pin.setAttribute('aria-pressed', String(isPinned));
+    row.pin.setAttribute('aria-label', `${isPinned ? 'Unpin' : 'Pin'} sample ${i + 1}`);
+    row.pinLabel.textContent = isPinned ? 'Pinned' : 'Pin';
+    row.node.classList.toggle('is-pinned', isPinned);
+  });
 
   for (const id of ['prompt', 'seconds', 'bars', 'bpm', 'key', 'note', 'seed', 'mode-seconds', 'mode-bars', 'ch-stereo', 'ch-mono']) {
     $(id).disabled = busy;
@@ -383,11 +400,12 @@ function updateForm() {
     chip.setAttribute('aria-pressed', String(hasModifier(prompt, MODIFIERS[i].phrase)));
   });
 
-  $('gen-note').classList.toggle('sr-only', Boolean(prompt) && ready);
+  $('gen-note').classList.toggle('sr-only', Boolean(prompt) && ready && !allPinned);
   $('gen-note').textContent = busy || state.model === 'failed' ? ''
     : !prompt ? 'Describe a sound or choose a sample prompt.'
     : state.model === 'waiting' ? 'Load the model to generate samples.'
-    : !ready ? 'Waiting for the model to generate samples.' : '';
+    : !ready ? 'Waiting for the model to generate samples.'
+    : allPinned ? 'Unpin a sample to generate a new one.' : '';
 }
 
 // ---------------------------------------------------------------------------
@@ -548,7 +566,18 @@ function ensureRows() {
       $('gen-note').classList.remove('sr-only');
       $('gen-note').textContent = `Copied seed #${seedText} into Seed.`;
     });
-    const meta = el('div', { className: 'sample-meta' }, name, sub);
+    const pinLabel = el('span', { textContent: 'Pin' });
+    const pin = el('button', { type: 'button', className: 'pin-btn', disabled: true }, pinLabel);
+    pin.dataset.cta = 'pin';
+    pin.setAttribute('aria-pressed', 'false');
+    pin.setAttribute('aria-label', `Pin sample ${i + 1}`);
+    pin.insertAdjacentHTML('afterbegin', '<svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>');
+    pin.addEventListener('click', () => {
+      if (!state.samples[i] || state.job || state.saving) return;
+      state.pinned[i] = !state.pinned[i];
+      updateForm();
+    });
+    const meta = el('div', { className: 'sample-meta' }, name, sub, pin);
 
     const canvas = el('canvas');
     const head = el('i', { className: 'sample-head' });
@@ -629,7 +658,7 @@ function ensureRows() {
     const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, downloads, similar);
     node.style.setProperty('--ink-row', color);
 
-    return { index: i, node, playBtn, sub, paper, head, time, downloads, similar, wave: new Wave(canvas, color) };
+    return { index: i, node, playBtn, sub, pin, pinLabel, paper, head, time, downloads, similar, wave: new Wave(canvas, color) };
   });
   $('rows').replaceChildren(...rows.map((r) => r.node));
 }
@@ -671,11 +700,15 @@ function generate(sourceIndex) {
   }
   state.takeComplete = false;
   const source = state.samples[sourceIndex];
-  state.samples = state.samples.map((sample) => (sample === source ? sample : null));
+  state.samples = state.samples.map((sample, i) => (sample && (sample === source || state.pinned[i]) ? sample : null));
   ensureRows();
   $('results').hidden = false;
 
   const slots = rows.map((row) => row.index).filter((i) => !state.samples[i]);
+  if (!slots.length) {
+    updateForm();
+    return;
+  }
   const seeds = resolveSeeds(slots.length, seedSpec.seed);
   state.job = {
     id: ++jobs,
@@ -783,6 +816,7 @@ function restorePreviousTake() {
   if (!take) return;
   state.history = history;
   state.takeComplete = true;
+  state.pinned.fill(false);
   player.stop();
   state.samples = take;
   ensureRows();
