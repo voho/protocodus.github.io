@@ -524,6 +524,45 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   }
   .coffee-btn { border: 1px solid ButtonText; }
 }
+@media print {
+  .site-header,
+  .tool-bar,
+  .tool-links,
+  .formats,
+  .dropzone,
+  .progress,
+  .tool-actions,
+  .tool-examples,
+  .coffee-btn,
+  .skip-link,
+  .save-all,
+  .tool-studio :is(.row-switches, .strip-play, .similar, .toggle-loop, #model-load) {
+    display: none !important;
+  }
+  .tool-panel,
+  .intro:not([hidden]) ~ .studio .file-panel {
+    --pad: 0;
+    background: #fff;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .tool-studio .rows > li {
+    background: #fff;
+    border-color: #999;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .tool-notes > div {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .tool-studio [role='slider'] {
+    background: #fff;
+    border: 1px solid #ccc;
+    print-color-adjust: exact;
+  }
+}
 
 /* The same file button for a single export and a batch. */
 .file-download {
