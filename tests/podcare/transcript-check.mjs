@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { LANGUAGES, MODELS, downloadBytes, recognizer, RUNTIME_SIZE } from '../../product/podcare/dsp/languages.js';
-import { openWhisperSessions, quietCut, recognitionWindow, transcribePiece, transcriptQueue } from '../../product/podcare/dsp/transcribe-worker.js';
+import { listen, omnilingual, openWhisperSessions, quietCut, recognitionWindow, transcribePiece, transcriptQueue } from '../../product/podcare/dsp/transcribe-worker.js';
 import { readCharacters, timedWords } from '../../product/podcare/dsp/timed-text.js';
-import { alignTokens, decodeWords, readVocabulary, whisperFeatures } from '../../product/podcare/dsp/whisper.js';
+import { alignTokens, decodeWords, readVocabulary, recognizeWhisper, whisperFeatures } from '../../product/podcare/dsp/whisper.js';
+import { ort } from '../../product/podcare/dsp/ort-session.js';
 import { searchable, subtitles } from '../../product/podcare/transcript.js';
 
 const asset = path => new URL('../../product/podcare/vendor/transcript/' + path, import.meta.url);
@@ -113,10 +114,144 @@ async function checkOfflineRetry() {
   }
 }
 
+async function checkTensorDisposal() {
+  const counts = new Map();
+  const track = (tensor, label) => {
+    if (!tensor || counts.has(tensor)) return tensor;
+    counts.set(tensor, { label, n: 0 });
+    const orig = tensor.dispose?.bind(tensor);
+    tensor.dispose = () => {
+      const entry = counts.get(tensor);
+      entry.n++;
+      assert.equal(entry.n, 1, `tensor ${label} disposed ${entry.n} times`);
+      orig?.();
+    };
+    return tensor;
+  };
+  const assertLive = (feed, ctx) => {
+    for (const [k, t] of Object.entries(feed)) {
+      track(t, `${ctx}:${k}`);
+      assert.equal(counts.get(t).n, 0, `tensor ${ctx}:${k} was already disposed before session.run`);
+    }
+  };
+  const assertAllDisposed = (ctx) => {
+    assert.ok(counts.size > 0, `${ctx}: expected tracked tensors`);
+    for (const { label, n } of counts.values()) {
+      assert.equal(n, 1, `${ctx}: tensor ${label} dispose count=${n}`);
+    }
+  };
+
+  // Parakeet listen() normal + error paths
+  for (const shouldThrow of [false, true]) {
+    counts.clear();
+    const tokens = ['a', '▁hi', '<blk>'];
+    const session = {
+      async run(feed) {
+        assertLive(feed, 'listen');
+        if (shouldThrow) throw new Error('boom');
+        const frames = Number(feed.length.data[0]);
+        const data = new Float32Array(frames * tokens.length);
+        data[1] = 1; // frame 0 emits '▁hi'
+        for (let f = 1; f < frames; f++) data[f * tokens.length + 2] = 1; // blank
+        return { logprobs: track(new ort.Tensor('float32', data, [1, tokens.length, frames]), 'listen:logprobs') };
+      },
+    };
+    if (shouldThrow) {
+      await assert.rejects(() => listen({ session, tokens }, new Float32Array(1600)), /boom/);
+    } else {
+      const words = await listen({ session, tokens }, new Float32Array(1600));
+      assert.deepEqual(words.map(w => w.text), ['hi']);
+    }
+    assertAllDisposed(shouldThrow ? 'listen:error' : 'listen');
+  }
+
+  // Omnilingual normal + error paths
+  for (const shouldThrow of [false, true]) {
+    counts.clear();
+    const tokens = ['', '', '', '', ' ', 'a'];
+    const session = {
+      async run(feed) {
+        assertLive(feed, 'omni');
+        if (shouldThrow) throw new Error('boom');
+        const data = new Float32Array(tokens.length * 2);
+        data[5] = 1;
+        return { logits: track(new ort.Tensor('float32', data, [1, 2, tokens.length]), 'omni:logits') };
+      },
+    };
+    if (shouldThrow) {
+      await assert.rejects(() => omnilingual({ session, tokens }, new Float32Array(800)), /boom/);
+    } else {
+      const words = await omnilingual({ session, tokens }, new Float32Array(800));
+      assert.deepEqual(words.map(w => w.text), ['a']);
+    }
+    assertAllDisposed(shouldThrow ? 'omni:error' : 'omni');
+  }
+
+  // Whisper encoder + cached decoder normal + mid-decode error paths
+  const vocabSize = 8;
+  const config = {
+    decoder_start_token_id: 0,
+    lang_to_id: { '<|en|>': 1 },
+    task_to_id: { transcribe: 2 },
+    no_timestamps_token_id: 3,
+    eos_token_id: 5,
+    max_length: 12,
+    alignment_heads: [[0, 0]],
+    suppress_tokens: [],
+    begin_suppress_tokens: [],
+  };
+  const whisperTokens = Array.from({ length: vocabSize }, (_, i) =>
+    new TextEncoder().encode(i === 4 ? ' ok' : ''));
+  for (const failAt of [0, 3]) {
+    counts.clear();
+    let step = 0;
+    const encoder = {
+      async run(feed) {
+        assertLive(feed, 'whisper:enc');
+        return {
+          last_hidden_state: track(new ort.Tensor('float32', new Float32Array(4), [1, 1, 4]), 'enc:hidden'),
+          unused_enc: track(new ort.Tensor('float32', new Float32Array(2), [1, 2]), 'enc:unused'),
+        };
+      },
+    };
+    const decoder = {
+      inputNames: ['input_ids', 'encoder_hidden_states', 'use_cache_branch', 'past_key_values.0.decoder.key', 'past_key_values.0.encoder.key'],
+      async run(feed) {
+        step++;
+        assertLive(feed, `whisper:dec:${step}`);
+        if (failAt && step === failAt) throw new Error('mid-decode boom');
+        const seqLen = feed.input_ids.dims[1];
+        const logits = new Float32Array(seqLen * vocabSize);
+        // Step 1: lang prompt; step 2: emit token 4 (' ok'); step 3+: emit EOS (5)
+        const emit = step === 2 ? 4 : 5;
+        logits[(seqLen - 1) * vocabSize + emit] = 10;
+        const ca = new Float32Array(1500);
+        ca[0] = 1;
+        return {
+          logits: track(new ort.Tensor('float32', logits, [1, seqLen, vocabSize]), `dec:${step}:logits`),
+          'cross_attentions.0': track(new ort.Tensor('float32', ca, [1, 1, 1, 1500]), `dec:${step}:ca`),
+          'present.0.decoder.key': track(new ort.Tensor('float32', new Float32Array(2), [1, 2]), `dec:${step}:dec_kv`),
+          'present.0.encoder.key': track(new ort.Tensor('float32', new Float32Array(2), [1, 2]), `dec:${step}:enc_kv`),
+        };
+      },
+    };
+    const model = { encoder, decoder, config, tokens: whisperTokens };
+    if (failAt) {
+      await assert.rejects(() => recognizeWhisper(model, new Float32Array(3200), 'en'), /mid-decode boom/);
+    } else {
+      const res = await recognizeWhisper(model, new Float32Array(3200), 'auto');
+      assert.equal(res.language, 'en');
+      assert.deepEqual(res.words.map(w => w.text), ['ok']);
+    }
+    assertAllDisposed(failAt ? 'whisper:error' : 'whisper');
+  }
+}
+
 export async function checkTranscript() {
   await checkModels();
   await checkPartialLoad();
   await checkOfflineRetry();
+  await checkTensorDisposal();
   // Invented words during long periods of quiet should never reach the decoder.
   const sr = 16000;
   for (const x of [new Float32Array(sr), Float32Array.from({ length: sr }, (_, i) => 0.1 * Math.sin(i / 10))]) {

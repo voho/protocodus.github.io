@@ -11,7 +11,9 @@ import * as masterCodec from '../../product/podcare/dsp/master-codec.js';
 import * as pipeline from '../../product/podcare/dsp/pipeline.js';
 import { StudioPlayer } from '../../product/podcare/player.js';
 import { FACTORY_PRESETS } from '../../product/podcare/presets.js';
-import { fourier960 } from '../../product/podcare/dsp/dpdfnet.js';
+import { estimateWithSession, fourier960 } from '../../product/podcare/dsp/dpdfnet.js';
+import { speechScoresWithSession } from '../../product/podcare/dsp/speech-guard.js';
+import { ort } from '../../product/podcare/dsp/ort-session.js';
 import { mixEstimates } from '../../product/podcare/dsp/denoise-mix.js';
 import { inspectRecording } from '../../product/podcare/dsp/recording.js';
 import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
@@ -2632,6 +2634,90 @@ await checkAsync('pipeline: end-to-end 10s 2-track runs cleanly (neural & spectr
   assert.ok(dnLog && /DeepFilterNet3/.test(dnLog.log) && !/fallback/i.test(dnLog.log), `expected neural DFN3 log, got: ${dnLog?.log}`);
   console.log(`      E2E spectral: ${specMs.toFixed(0)} ms, QC ${resSpec.qc.lufsDualMono.toFixed(1)} LUFS / ${resSpec.qc.truePeakDb.toFixed(1)} dBTP`);
   console.log(`      E2E neural:   ${neuralMs.toFixed(0)} ms, QC ${resNeural.qc.lufsDualMono.toFixed(1)} LUFS / ${resNeural.qc.truePeakDb.toFixed(1)} dBTP`);
+});
+
+await checkAsync('studio: ORT tensors are disposed exactly once on normal and error paths', async () => {
+  const counts = new Map();
+  const track = (tensor, label) => {
+    if (!tensor || counts.has(tensor)) return tensor;
+    counts.set(tensor, { label, n: 0 });
+    const orig = tensor.dispose?.bind(tensor);
+    tensor.dispose = () => {
+      const entry = counts.get(tensor);
+      entry.n++;
+      assert.equal(entry.n, 1, `tensor ${label} disposed ${entry.n} times`);
+      orig?.();
+    };
+    return tensor;
+  };
+  const assertLive = (feed, ctx) => {
+    for (const [k, t] of Object.entries(feed)) {
+      track(t, `${ctx}:${k}`);
+      assert.equal(counts.get(t).n, 0, `${ctx}:${k} disposed while still referenced`);
+    }
+  };
+  const assertAllDisposed = (ctx) => {
+    assert.ok(counts.size > 0, `${ctx}: expected tracked tensors`);
+    for (const { label, n } of counts.values()) {
+      assert.equal(n, 1, `${ctx}: tensor ${label} dispose count=${n}`);
+    }
+  };
+
+  // DPDFNet8 normal + mid-stream error paths (including state aliasing check)
+  const initial = new Float32Array(90228);
+  for (const mode of ['normal', 'alias', 'throw']) {
+    counts.clear();
+    let step = 0;
+    let hops = 0;
+    const session = {
+      async run(feed) {
+        step++;
+        assertLive(feed, `dpdf:${mode}:${step}`);
+        if (mode === 'throw' && step === 3) throw new Error('dpdf boom');
+        const nextState = mode === 'alias' && step === 2
+          ? feed.state_in
+          : track(new ort.Tensor('float32', new Float32Array(90228), [90228]), `dpdf:${step}:state_out`);
+        return {
+          spec_e: track(new ort.Tensor('float32', new Float32Array(962), [1, 1, 481, 2]), `dpdf:${step}:spec_e`),
+          state_out: nextState,
+          extra: track(new ort.Tensor('float32', new Float32Array(4), [4]), `dpdf:${step}:extra`),
+        };
+      },
+    };
+    const audio = new Float32Array(480 * 4);
+    if (mode === 'throw') {
+      await assert.rejects(() => estimateWithSession(audio, 1, () => { hops++; }, { session, initial }), /dpdf boom/);
+    } else {
+      await estimateWithSession(audio, 1, () => { hops++; }, { session, initial });
+      assert.ok(hops > 0);
+    }
+    assertAllDisposed(`dpdf:${mode}`);
+  }
+
+  // FireRedVAD normal + error paths
+  const means = new Float64Array(80);
+  const scales = new Float64Array(80).fill(1);
+  for (const shouldThrow of [false, true]) {
+    counts.clear();
+    const session = {
+      async run(feed) {
+        assertLive(feed, 'vad');
+        if (shouldThrow) throw new Error('vad boom');
+        const frames = feed.feat.dims[1];
+        const data = new Float32Array(frames).fill(0.5);
+        return { probs: track(new ort.Tensor('float32', data, [1, frames]), 'vad:probs') };
+      },
+    };
+    const audio = new Float32Array(16000);
+    if (shouldThrow) {
+      await assert.rejects(() => speechScoresWithSession(audio, 16000, [[0, 1]], { session, means, scales }), /vad boom/);
+    } else {
+      const scores = await speechScoresWithSession(audio, 16000, [[0, 1]], { session, means, scales });
+      assert.equal(scores.length, 100);
+      assert.ok(scores[50] === 0.5);
+    }
+    assertAllDisposed(shouldThrow ? 'vad:error' : 'vad');
+  }
 });
 
 await checkAsync('transcript: packaged languages, timing, silence, multilingual words, search and SRT', async () => {

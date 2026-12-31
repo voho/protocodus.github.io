@@ -3,7 +3,7 @@
 import { realTransform } from './core.js';
 import { melBands } from './speech-mel.js';
 import { timedWords } from './timed-text.js';
-import { ort } from './ort-session.js';
+import { disposeOutputs, disposeTensor, ort } from './ort-session.js';
 
 const FFT = 400;
 const FRAMES = 3000;
@@ -154,56 +154,92 @@ export async function recognizeWhisper(model, audio, requested) {
   const { encoder, decoder, config, tokens } = model;
   const frames = Math.min(STEPS, Math.ceil(audio.length / (HOP * 2)));
   const input = new ort.Tensor('float32', whisperFeatures(audio), [1, bands.length, FRAMES]);
-  const { last_hidden_state } = await encoder.run({ input_features: input });
+  let encOut;
+  try {
+    encOut = await encoder.run({ input_features: input });
+  } finally {
+    disposeTensor(input);
+  }
+  const { last_hidden_state } = encOut;
+  disposeOutputs(encOut, [last_hidden_state]);
   const feed = { encoder_hidden_states: last_hidden_state, use_cache_branch: new ort.Tensor('bool', Uint8Array.of(0), [1]) };
   const keys = decoder.inputNames.filter(k => k.startsWith('past_key_values.'));
-  for (const key of keys) feed[key] = new ort.Tensor('float32', new Float32Array(0), [1, 8, 0, 64]);
+  try {
+    for (const key of keys) feed[key] = new ort.Tensor('float32', new Float32Array(0), [1, 8, 0, 64]);
 
-  // On subsequent calls use the original encoder keys and update only
-  // the decoder cache. Each call then has just one new token to process.
-  async function next(sequence) {
-    feed.input_ids = new ort.Tensor('int64', BigInt64Array.from(sequence, BigInt), [1, sequence.length]);
-    const out = await decoder.run(feed);
-    for (const key of keys) {
-      if (!feed.use_cache_branch.data[0] || key.includes('.decoder.')) {
-        feed[key] = out[key.replace('past_key_values.', 'present.')];
+    // On subsequent calls use the original encoder keys and update only
+    // the decoder cache. Each call then has just one new token to process.
+    async function next(sequence) {
+      const inputIds = new ort.Tensor('int64', BigInt64Array.from(sequence, BigInt), [1, sequence.length]);
+      feed.input_ids = inputIds;
+      let out;
+      try {
+        out = await decoder.run(feed);
+      } finally {
+        delete feed.input_ids;
+        disposeTensor(inputIds);
       }
+      const isCached = Boolean(feed.use_cache_branch.data[0]);
+      const stale = new Set();
+      for (const key of keys) {
+        if (!isCached || key.includes('.decoder.')) {
+          const prev = feed[key];
+          const present = out[key.replace('past_key_values.', 'present.')];
+          feed[key] = present;
+          if (prev && prev !== present) stale.add(prev);
+        }
+      }
+      for (const live of Object.values(feed)) stale.delete(live);
+      for (const tensor of stale) disposeTensor(tensor);
+      feed.use_cache_branch.data[0] = 1;
+      return out;
     }
-    feed.use_cache_branch.data[0] = 1;
-    return out;
-  }
 
-  const first = (await next([config.decoder_start_token_id])).logits.data;
-  const languages = config.lang_to_id;
-  const languageId = requested === 'auto'
-    ? maximum(first, config.decoder_start_token_id + 1, config.decoder_start_token_id + 1 + Object.keys(languages).length)
-    : languages['<|' + requested + '|>'];
-  if (!languageId) throw new Error('Unknown language');
-  const language = Object.keys(languages).find(k => languages[k] === languageId).slice(2, -2);
-  const silence = Math.exp(logProbability(first, config.no_timestamps_token_id - 1));
-  let prompt = [languageId, config.task_to_id.transcribe, config.no_timestamps_token_id];
-  const ids = [], rows = [];
-  let confidence = 0;
-  const limit = Math.min(config.max_length - 5, Math.ceil(12 + audio.length / 800));
-  for (let i = 0; i <= limit; i++) {
-    const out = await next(prompt);
-    rows.push(attention(out, config.alignment_heads, frames));
-    const logits = out.logits.data.subarray((prompt.length - 1) * out.logits.dims[2], prompt.length * out.logits.dims[2])
-      .subarray(0, config.eos_token_id + 1);
-    for (const id of config.suppress_tokens) if (id < logits.length) logits[id] = -Infinity;
-    if (!i) for (const id of config.begin_suppress_tokens) logits[id] = -Infinity;
-    const token = maximum(logits, 0, logits.length);
-    if (token === config.eos_token_id || i === limit) break;
-    ids.push(token);
-    confidence += logProbability(logits, token);
-    const loop = loopSize(ids);
-    if (loop) {
-      ids.length -= loop;
-      rows.length = ids.length + 1;
-      break;
+    const firstOut = await next([config.decoder_start_token_id]);
+    let languageId, language, silence;
+    const languages = config.lang_to_id;
+    try {
+      const first = firstOut.logits.data;
+      languageId = requested === 'auto'
+        ? maximum(first, config.decoder_start_token_id + 1, config.decoder_start_token_id + 1 + Object.keys(languages).length)
+        : languages['<|' + requested + '|>'];
+      if (!languageId) throw new Error('Unknown language');
+      language = Object.keys(languages).find(k => languages[k] === languageId).slice(2, -2);
+      silence = Math.exp(logProbability(first, config.no_timestamps_token_id - 1));
+    } finally {
+      disposeOutputs(firstOut, Object.values(feed));
     }
-    prompt = [token];
+    let prompt = [languageId, config.task_to_id.transcribe, config.no_timestamps_token_id];
+    const ids = [], rows = [];
+    let confidence = 0;
+    const limit = Math.min(config.max_length - 5, Math.ceil(12 + audio.length / 800));
+    for (let i = 0; i <= limit; i++) {
+      const out = await next(prompt);
+      let token;
+      try {
+        rows.push(attention(out, config.alignment_heads, frames));
+        const logits = out.logits.data.subarray((prompt.length - 1) * out.logits.dims[2], prompt.length * out.logits.dims[2])
+          .subarray(0, config.eos_token_id + 1);
+        for (const id of config.suppress_tokens) if (id < logits.length) logits[id] = -Infinity;
+        if (!i) for (const id of config.begin_suppress_tokens) logits[id] = -Infinity;
+        token = maximum(logits, 0, logits.length);
+        if (token === config.eos_token_id || i === limit) break;
+        ids.push(token);
+        confidence += logProbability(logits, token);
+      } finally {
+        disposeOutputs(out, Object.values(feed));
+      }
+      const loop = loopSize(ids);
+      if (loop) {
+        ids.length -= loop;
+        rows.length = ids.length + 1;
+        break;
+      }
+      prompt = [token];
+    }
+    if (!ids.length || (silence > 0.6 && confidence / ids.length < -1)) return { language, words: [] };
+    return { language, words: decodeWords(tokens, ids, alignTokens(rows), language) };
+  } finally {
+    disposeOutputs(feed);
   }
-  if (!ids.length || (silence > 0.6 && confidence / ids.length < -1)) return { language, words: [] };
-  return { language, words: decodeWords(tokens, ids, alignTokens(rows), language) };
 }

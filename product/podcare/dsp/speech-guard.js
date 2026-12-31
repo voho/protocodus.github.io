@@ -1,7 +1,7 @@
 // FireRedVAD non-streaming model. Guides the Studio expander and can
 // veto a proposed pause cut. A missed word cannot create a new cut.
 import { resampleAudio, transformComplex } from './core.js';
-import { ort, speechSession } from './ort-session.js';
+import { disposeOutputs, disposeTensor, ort, speechSession } from './ort-session.js';
 import { modelAsset } from './model-assets.js';
 
 const RATE = 16000, HOP = 160, SIZE = 400, FFT = 512, BANDS = 80;
@@ -64,10 +64,7 @@ function features(audio, frames, { means, scales }) {
 
 /** One score per 10 ms. Process only the requested neighbourhoods,
  * with a second of context on each side and bounded memory on long shows. */
-export async function speechScores(audio, sr, pauses, ctx = {}) {
-  ctx.onStatus?.('Checking pauses for quiet words…');
-  engine ||= load().catch((err) => { engine = null; throw err; });
-  const network = await engine;
+export async function speechScoresWithSession(audio, sr, pauses, network, ctx = {}) {
   const total = Math.ceil(audio.length * 100 / sr);
   const result = new Float32Array(total);
   const batch = 2400;
@@ -84,14 +81,27 @@ export async function speechScores(audio, sr, pauses, ctx = {}) {
     const frames = 1 + Math.floor((samples.length - SIZE) / HOP);
     if (frames < 4) continue;
     const feat = new ort.Tensor('float32', features(samples, frames, network), [1, frames, BANDS]);
-    const { probs } = await network.session.run({ feat });
-    // The feature center is 12.5 ms after the frame start.
-    for (let f = 0; f < frames; f++) {
-      const b = lo + f + 1;
-      if (b >= pos && b < end) result[b] = probs.data[f];
+    let out;
+    try {
+      out = await network.session.run({ feat });
+      const data = out.probs.data;
+      // The feature center is 12.5 ms after the frame start.
+      for (let f = 0; f < frames; f++) {
+        const b = lo + f + 1;
+        if (b >= pos && b < end) result[b] = data[f];
+      }
+    } finally {
+      disposeTensor(feat);
+      disposeOutputs(out);
     }
     ctx.onProgress?.(0.9 * end / total);
   }
   ctx.onStatus?.('');
   return result;
+}
+
+export async function speechScores(audio, sr, pauses, ctx = {}) {
+  ctx.onStatus?.('Checking pauses for quiet words…');
+  engine ||= load().catch((err) => { engine = null; throw err; });
+  return speechScoresWithSession(audio, sr, pauses, await engine, ctx);
 }

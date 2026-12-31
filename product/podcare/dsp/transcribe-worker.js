@@ -1,6 +1,6 @@
 // Turns speech into timed words, on this computer. The page sends the sound piece by piece and
 // waits for each answer, so memory stays small and stopping means sending no more.
-import * as ort from '../vendor/transcript/ort.wasm.bundle.min.mjs';
+import { disposeOutputs, disposeTensor, ort } from './ort-session.js';
 import { rfft, resampleAudio } from './core.js';
 import { modelAsset } from './model-assets.js';
 
@@ -249,13 +249,19 @@ function holes(words, sound) {
   return found;
 }
 
-async function listen({ session, tokens }, audio) {
+export async function listen({ session, tokens }, audio) {
   const { data, frames } = features(audio);
-  const { logprobs } = await session.run({
-    audio_signal: new ort.Tensor('float32', data, [1, BANDS, frames]),
-    length: new ort.Tensor('int64', [BigInt(frames)], [1]),
-  });
-  return readWords(logprobs.data, tokens);
+  const audioSignal = new ort.Tensor('float32', data, [1, BANDS, frames]);
+  const length = new ort.Tensor('int64', [BigInt(frames)], [1]);
+  let out;
+  try {
+    out = await session.run({ audio_signal: audioSignal, length });
+    return readWords(out.logprobs.data, tokens);
+  } finally {
+    disposeTensor(audioSignal);
+    disposeTensor(length);
+    disposeOutputs(out);
+  }
 }
 
 /**
@@ -281,13 +287,20 @@ export async function transcribe(model, audio, sound = soundIn(audio)) {
 // Other languages
 // ---------------------------------------------------------------------------
 
-async function omnilingual({ session, tokens }, audio) {
+export async function omnilingual({ session, tokens }, audio) {
   // This recognizer expects zero-mean, variance-normalized 16 kHz PCM.
   const mean = audio.reduce((sum, v) => sum + v, 0) / audio.length;
   const std = Math.sqrt(audio.reduce((sum, v) => sum + (v - mean) ** 2, 0) / audio.length + 1e-5);
   const x = Float32Array.from(audio, v => (v - mean) / std);
-  const { logits } = await session.run({ x: new ort.Tensor('float32', x, [1, x.length]) });
-  return readCharacters(logits.data, tokens);
+  const input = new ort.Tensor('float32', x, [1, x.length]);
+  let out;
+  try {
+    out = await session.run({ x: input });
+    return readCharacters(out.logits.data, tokens);
+  } finally {
+    disposeTensor(input);
+    disposeOutputs(out);
+  }
 }
 
 export async function transcribePiece(model, audio, requested) {

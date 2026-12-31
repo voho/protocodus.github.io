@@ -1,6 +1,6 @@
 // Ceva DPDFNet8 HR. This module (including ONNX Runtime) loads only for
 // Studio on a track where the first pass found both speech and interference.
-import { ort, speechSession } from './ort-session.js';
+import { disposeOutputs, disposeTensor, ort, speechSession } from './ort-session.js';
 import { realTransform } from './core.js';
 import { modelAsset } from './model-assets.js';
 
@@ -30,12 +30,7 @@ export function fourier960() {
 /** Stream a centered Vorbis STFT through one continuous recurrent state per
  * track. Reflect at the head, feed zeros until every delayed sample is out,
  * and synthesize directly into the caller's short lookahead buffer. */
-export async function estimate(audio, gain, onHop, ctx = {}) {
-  ctx.checkAbort?.();
-  ctx.onStatus?.('Loading the second noise model…');
-  engine ||= load().catch((err) => { engine = null; throw err; });
-  const { session, initial } = await engine;
-  ctx.onStatus?.('Checking the voice with both models');
+export async function estimateWithSession(audio, gain, onHop, { session, initial }, ctx = {}) {
   const fft = fourier960();
   const frame = new Float32Array(N);
   const tail = new Float32Array(HOP);
@@ -44,27 +39,47 @@ export async function estimate(audio, gain, onHop, ctx = {}) {
   let state = new ort.Tensor('float32', new Float32Array(STATE), [STATE]);
   state.data.set(initial);
   const count = Math.ceil(audio.length / HOP) + DELAY + 1;
-  for (let f = 0; f < count; f++) {
-    if (f % 16 === 0) {
-      ctx.checkAbort?.();
-      ctx.onProgress?.(f / count);
+  try {
+    for (let f = 0; f < count; f++) {
+      if (f % 16 === 0) {
+        ctx.checkAbort?.();
+        ctx.onProgress?.(f / count);
+      }
+      for (let i = 0; i < N; i++) {
+        const pos = Math.abs((f - 1) * HOP + i);
+        frame[i] = pos < audio.length ? gain * audio[pos] * WINDOW[i] : 0;
+      }
+      fft.forward(frame, spec.data);
+      const out = await session.run({ spec, state_in: state });
+      const prevState = state;
+      state = out.state_out;
+      try {
+        fft.inverse(out.spec_e.data, frame);
+      } finally {
+        if (prevState !== state) disposeTensor(prevState);
+        disposeOutputs(out, [state]);
+      }
+      for (let i = 0; i < HOP; i++) {
+        samples[i] = (tail[i] + WINDOW[i] * frame[i]) / gain;
+        tail[i] = WINDOW[i + HOP] * frame[i + HOP];
+        if (!Number.isFinite(samples[i])) throw new Error('Invalid Studio model output');
+      }
+      const offset = (f - DELAY - 1) * HOP;
+      if (offset >= 0) onHop(offset, samples);
     }
-    for (let i = 0; i < N; i++) {
-      const pos = Math.abs((f - 1) * HOP + i);
-      frame[i] = pos < audio.length ? gain * audio[pos] * WINDOW[i] : 0;
-    }
-    fft.forward(frame, spec.data);
-    const out = await session.run({ spec, state_in: state });
-    state = out.state_out;
-    fft.inverse(out.spec_e.data, frame);
-    for (let i = 0; i < HOP; i++) {
-      samples[i] = (tail[i] + WINDOW[i] * frame[i]) / gain;
-      tail[i] = WINDOW[i + HOP] * frame[i + HOP];
-      if (!Number.isFinite(samples[i])) throw new Error('Invalid Studio model output');
-    }
-    const offset = (f - DELAY - 1) * HOP;
-    if (offset >= 0) onHop(offset, samples);
+  } finally {
+    disposeTensor(state);
+    disposeTensor(spec);
   }
   ctx.onProgress?.(1);
   ctx.onStatus?.('');
+}
+
+export async function estimate(audio, gain, onHop, ctx = {}) {
+  ctx.checkAbort?.();
+  ctx.onStatus?.('Loading the second noise model…');
+  engine ||= load().catch((err) => { engine = null; throw err; });
+  const loaded = await engine;
+  ctx.onStatus?.('Checking the voice with both models');
+  return estimateWithSession(audio, gain, onHop, loaded, ctx);
 }
