@@ -5,7 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { MAX_PROMPT_TOKENS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, pickRandomPrompt } from '../../product/samplay/engine/prompt.js';
 import { createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
-import { buildZip, crc32 } from '../../product/samplay/engine/zip.js';
+import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { bindDeviceLost, createDitSession, isOomError, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer } from '../../product/samplay/player.js';
 import {
@@ -594,16 +594,17 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(resolveShortcutAction(fakeEvent({ key: '2', metaKey: true }), { samples }), null, 'ignores modified shortcuts');
 }
 
-// 12. Pure-JS STORE ZIP archive builder and CRC-32 validation.
+// 12. Shared zero-copy STORE ZIP blob builder and CRC-32 validation.
 {
   const enc = new TextEncoder();
   assert.equal(crc32(enc.encode('123456789')), 0xcbf43926, 'CRC-32 matches standard test vector');
   const f1 = new Uint8Array([0, 1, 2, 3, 255, 128]);
   const f2 = enc.encode('RIFFsampledata');
-  const archive = buildZip([
-    { name: 'drum-1.wav', bytes: f1 },
-    { name: 'drum-2.wav', bytes: f2 },
+  const blob = createZipBlob([
+    { name: 'drum-1.wav', data: f1 },
+    { name: 'drum-2.wav', data: f2 },
   ], new Date('2026-12-31T12:00:00Z'));
+  const archive = new Uint8Array(await blob.arrayBuffer());
   const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
   // First local file header.
   assert.equal(view.getUint32(0, true), 0x04034b50, 'local file header magic');

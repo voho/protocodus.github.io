@@ -6,10 +6,9 @@ import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
 import { applyLoopPatch, randomSeeds } from './engine/sampler.js';
 import { shouldAutoLoadModel } from './engine/runtime.js';
 import { DOWNLOAD } from './engine/files.js';
-import { buildZip } from './engine/zip.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
-import { SAMPLE_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
+import { BATCH_DOWNLOAD_DELAY_MS, SAMPLE_FORMATS, createZipBlob, downloadGroup, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
 import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
 
 const SAMPLE_COUNT = 4;
@@ -696,19 +695,6 @@ function encodeSample(sample, format) {
   });
 }
 
-function triggerDownload(bytes, filename, mime) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-  const link = el('a', { href: url, download: filename, hidden: true });
-  link.setAttribute('data-analytics-ignore', '');
-  document.body.append(link);
-  try {
-    link.click();
-  } finally {
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-  }
-}
-
 async function saveZip(format) {
   const ready = state.samples.map((sample, index) => ({ sample, index }))
     .filter(({ sample }) => Boolean(sample));
@@ -722,10 +708,10 @@ async function saveZip(format) {
     for (const { sample, index } of ready) {
       const bytes = await encodeSample(sample, format);
       sample.sizes[format] = { bytes: bytes.byteLength };
-      entries.push({ name: `${sample.slug}-${index + 1}.${ext}`, bytes });
+      entries.push({ name: `${sample.slug}-${index + 1}.${ext}`, data: bytes });
     }
-    const zipBytes = buildZip(entries);
-    triggerDownload(zipBytes, `${ready[0].sample.slug}-samples.zip`, 'application/zip');
+    const zipBlob = createZipBlob(entries);
+    triggerDownload(zipBlob, `${ready[0].sample.slug}-samples.zip`, 'application/zip');
     track('samplay_download', { file_extension: 'zip', method });
   } catch (error) {
     showError(`Could not save ZIP: ${error.message}`);
@@ -750,7 +736,7 @@ async function saveSamples(format, onlyIndex) {
       sample.sizes[format] = { bytes: bytes.byteLength };
       triggerDownload(bytes, `${sample.slug}-${index + 1}.${ext}`, `audio/${ext}`);
       track('samplay_download', { file_extension: ext, method });
-      if (ready.length > 1) await new Promise(resolve => setTimeout(resolve, 400));
+      if (ready.length > 1) await new Promise(resolve => setTimeout(resolve, BATCH_DOWNLOAD_DELAY_MS));
     }
   } catch (error) {
     showError(`Could not save ${ext.toUpperCase()}: ${error.message}`);
