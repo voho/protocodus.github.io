@@ -342,9 +342,23 @@ try {
   await checkPressedButtons(page);
   await page.click('#mono');
   await page.waitForFunction(() => document.getElementById('mono').getAttribute('aria-pressed') === 'false');
-  await page.setViewportSize({ width: 320, height: 568 });
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'zero horizontal overflow at 320px with Mono button');
+  // Keyboard shortcuts legend dialog (>=44px button, ? hotkey, Escape close, focus restore, same row at 1280px).
   await page.setViewportSize({ width: 1280, height: 900 });
+  const scBtn = page.locator('#shortcuts-btn');
+  const [scBox, playBox] = await Promise.all([scBtn.boundingBox(), page.locator('#play').boundingBox()]);
+  assert.ok(scBox.width >= 44 && scBox.height >= 44, 'shortcuts button is >=44x44px');
+  assert.ok(Math.abs(scBox.y + scBox.height / 2 - (playBox.y + playBox.height / 2)) <= 8, 'shortcuts button sits on the same transport row at 1280px');
+  await page.keyboard.press('?');
+  await page.waitForSelector('#shortcuts-dialog[open]');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('shortcuts-dialog').open);
+  await scBtn.click();
+  await page.waitForSelector('#shortcuts-dialog[open]');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('shortcuts-dialog').open && document.activeElement?.id === 'shortcuts-btn');
+  await page.setViewportSize({ width: 320, height: 568 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'zero horizontal overflow at 320px with Mono and Shortcuts buttons');
+  await page.setViewportSize({ width: 390, height: 844 });
   // Tiny (< 0.05 s) audio is rejected cleanly instead of hanging #work forever.
   const tiny = Buffer.alloc(44 + 400);
   tiny.write('RIFF', 0); tiny.writeUInt32LE(tiny.length - 8, 4); tiny.write('WAVEfmt ', 8);

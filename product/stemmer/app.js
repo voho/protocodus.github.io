@@ -839,6 +839,28 @@ $('loop-clear').addEventListener('click', () => mixer.clearLoop());
 $('speed').addEventListener('change', () => mixer.setRate(Number($('speed').value)));
 $('mono').addEventListener('click', () => mixer.toggleMono());
 $('reset-mix').addEventListener('click', () => mixer.reset());
+const shortcutsDialog = $('shortcuts-dialog');
+let shortcutsReturnFocus = null;
+function openShortcuts(trigger = $('shortcuts-btn')) {
+  if (!shortcutsDialog) return;
+  if (shortcutsDialog.open) {
+    shortcutsDialog.close();
+    return;
+  }
+  shortcutsReturnFocus = trigger || document.activeElement;
+  if (typeof shortcutsDialog.showModal === 'function') shortcutsDialog.showModal();
+  else shortcutsDialog.setAttribute('open', '');
+}
+$('shortcuts-btn').addEventListener('click', () => openShortcuts($('shortcuts-btn')));
+$('shortcuts-close').addEventListener('click', () => shortcutsDialog.close());
+shortcutsDialog.addEventListener('click', (event) => {
+  if (event.target === shortcutsDialog) shortcutsDialog.close();
+});
+shortcutsDialog.addEventListener('close', () => {
+  const target = shortcutsReturnFocus;
+  shortcutsReturnFocus = null;
+  if (target && typeof target.focus === 'function' && target.isConnected) target.focus();
+});
 $('cancel-export').addEventListener('click', () => state.exportCancel?.());
 $('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
 for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {
@@ -846,7 +868,14 @@ for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {
 }
 document.addEventListener('keydown', (event) => {
   if ($('mixer').hidden || state.job || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.target?.closest?.('input, textarea, select, button, a, [contenteditable], [role="slider"]')) return;
+  if (event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (event.key === '?') {
+    event.preventDefault();
+    openShortcuts(document.activeElement?.isConnected ? document.activeElement : $('shortcuts-btn'));
+    return;
+  }
+  if (shortcutsDialog.open) return;
+  if (event.target?.closest?.('button, a, [role="slider"]')) return;
   if (event.key === ' ') {
     event.preventDefault();
     if (mixer.playing) mixer.pause();

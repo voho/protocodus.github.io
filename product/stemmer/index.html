@@ -142,7 +142,10 @@
             <option value="1.5">1.5×</option>
           </select>
           <button id="mono" type="button" class="toggle-loop" aria-pressed="false" aria-label="Mono audition check" title="Mono check (M)">Mono</button>
-          <button id="reset-mix" type="button" class="btn-text" title="Reset mix (R)" hidden disabled>Reset mix</button>
+          <div class="transport-end">
+            <button id="reset-mix" type="button" class="btn-text" title="Reset mix (R)" hidden disabled>Reset mix</button>
+            <button id="shortcuts-btn" type="button" class="toggle-loop shortcuts-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-haspopup="dialog" aria-controls="shortcuts-dialog">?</button>
+          </div>
         </div>
         <ul id="rows" class="rows"></ul>
         <div id="save-all" class="save-all" hidden>
@@ -175,6 +178,25 @@
         </div>
       </section>
     </div>
+    <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
+      <div class="shortcuts-head">
+        <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+        <button id="shortcuts-close" type="button" class="btn-text shortcuts-close" aria-label="Close shortcuts">Close</button>
+      </div>
+      <dl class="shortcuts-list">
+        <div><dt><kbd>Space</kbd></dt><dd>Play or pause</dd></div>
+        <div><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Solo stem</dd></div>
+        <div><dt><kbd>Shift</kbd> + <kbd>1</kbd>–<kbd>4</kbd></dt><dd>Mute stem</dd></div>
+        <div><dt><kbd>M</kbd></dt><dd>Mono audition check</dd></div>
+        <div><dt><kbd>L</kbd></dt><dd>Toggle loop</dd></div>
+        <div><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Set loop start A / end B</dd></div>
+        <div><dt><kbd>R</kbd></dt><dd>Reset mix</dd></div>
+        <div><dt><kbd>←</kbd> / <kbd>→</kbd></dt><dd>Seek 5 s (<kbd>Shift</kbd> for 1 s)</dd></div>
+        <div><dt><kbd>Home</kbd> / <kbd>0</kbd></dt><dd>Jump to start</dd></div>
+        <div><dt><kbd>End</kbd></dt><dd>Jump to end</dd></div>
+        <div><dt><kbd>?</kbd></dt><dd>Show or hide shortcuts</dd></div>
+      </dl>
+    </dialog>
   </main>
 
   <footer class="site-footer">

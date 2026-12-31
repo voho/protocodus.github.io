@@ -39,7 +39,66 @@
   font-size: 0.8125rem;
   color: var(--ink-2);
 }
-#reset-mix { margin-left: auto; }
+.transport-end {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.tool-studio .shortcuts-btn { min-width: 2.75rem; min-height: 2.75rem; padding-inline: 0.5rem; }
+.shortcuts-dialog {
+  box-sizing: border-box;
+  width: min(26rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 1.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 18px 48px #15181c2e;
+}
+.shortcuts-dialog::backdrop { background: #15181c66; }
+.shortcuts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.shortcuts-head h2 { margin: 0; font-size: 1.125rem; font-weight: 640; }
+.shortcuts-close { min-height: 2.75rem; min-width: 2.75rem; }
+.shortcuts-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.9rem 0 0;
+}
+.shortcuts-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.9375rem;
+}
+.shortcuts-list dt { flex: none; color: var(--ink); }
+.shortcuts-list dd { margin: 0; text-align: right; color: var(--ink-2); }
+.shortcuts-list kbd {
+  display: inline-block;
+  min-width: 1.5rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--rule-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 560;
+  text-align: center;
+}
+@media print {
+  #shortcuts-btn, #shortcuts-dialog { display: none !important; }
+}
 .mixer .transport {
   position: sticky;
   top: 0;
