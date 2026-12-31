@@ -42,6 +42,29 @@ function columns(text) {
   return width;
 }
 
+// Balance 2-line space-separated captions to avoid 1-word orphan bottom lines while keeping <=42 cols/line.
+function balanceTwoLines(cueWords, fallback) {
+  if (cueWords.length < 3) return fallback;
+  const widths = cueWords.map(columns);
+  const total = widths.reduce((sum, w) => sum + w, cueWords.length - 1);
+  let bestSplit = -1;
+  let bestDiff = Math.abs(columns(fallback[0]) - columns(fallback[1]));
+  let w1 = 0;
+  for (let i = 0; i < cueWords.length - 1; i++) {
+    w1 += (i > 0 ? 1 : 0) + widths[i];
+    const w2 = total - w1 - 1;
+    if (w1 > 42 || w2 > 42) continue;
+    const diff = Math.abs(w1 - w2);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestSplit = i + 1;
+    }
+  }
+  return bestSplit > 0
+    ? [cueWords.slice(0, bestSplit).join(' '), cueWords.slice(bestSplit).join(' ')]
+    : fallback;
+}
+
 // Build non-overlapping timed cues for SubRip and WebVTT. Never silently drop a cue when
 // rounded millisecond boundaries collide; keep cue times strictly increasing.
 export function subtitleCues(words, duration) {
@@ -55,6 +78,8 @@ export function subtitleCues(words, duration) {
     const rawStart = Math.round(firstStart * 1000);
     const start = Math.max(lastEnd, maxEnd > 0 ? Math.min(maxEnd - 1, rawStart) : rawStart);
     const lines = [''];
+    const cueWords = [];
+    let hasJoined = false;
     let end = firstStart;
     do {
       const { text, joined } = words[i];
@@ -68,6 +93,8 @@ export function subtitleCues(words, duration) {
         lines.push('');
       }
       lines[lines.length - 1] += (lines.at(-1) && !joined ? ' ' : '') + text;
+      cueWords.push(text);
+      if (joined) hasJoined = true;
       end = until;
       i++;
       if (SENTENCE.test(text)) break;
@@ -80,7 +107,8 @@ export function subtitleCues(words, duration) {
       ? nextLimit
       : Math.max(start + 1, Math.min(maxEnd, Math.max(start + 200, Math.round(end * 1000))));
     lastEnd = Math.max(start + 1, Math.min(limit, idealEnd));
-    cues.push({ startMs: start, endMs: lastEnd, text: lines.join('\n') });
+    const balanced = lines.length === 2 && !hasJoined ? balanceTwoLines(cueWords, lines) : lines;
+    cues.push({ startMs: start, endMs: lastEnd, text: balanced.join('\n') });
   }
   return cues;
 }

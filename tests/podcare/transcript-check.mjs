@@ -360,4 +360,16 @@ export async function checkTranscript() {
     { language: 'en', text: 'Bad', start: NaN, end: Infinity },
   ], 5);
   assert.ok(safeBad.startsWith('WEBVTT\n\n00:00:00.000 --> '), `negative/NaN stamps must clamp safely, got: ${safeBad}`);
+
+  // Space-separated 2-line captions balance line lengths instead of leaving a 1-word orphan line.
+  const orphan = 'We talked about how microphones capture a lot.';
+  const orphanWords = orphan.split(' ').map((text, i) => ({ language: 'en', text, start: i * 0.25, end: (i + 1) * 0.25 }));
+  const [balanced] = subtitleCues(orphanWords, 4);
+  const balancedLines = balanced.text.split('\n');
+  assert.equal(balancedLines.length, 2);
+  assert.equal(balancedLines.join(' '), orphan, 'balancing must preserve exact words');
+  assert.ok(balancedLines.every((line) => line.length <= 42), 'both balanced lines stay <=42 chars');
+  assert.ok(Math.abs(balancedLines[0].length - balancedLines[1].length) < 12,
+    `expected balanced 2-line caption, got: ${JSON.stringify(balancedLines)}`);
+  assert.deepEqual(balancedLines, ['We talked about how', 'microphones capture a lot.']);
 }
