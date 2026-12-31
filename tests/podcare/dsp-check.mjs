@@ -10,6 +10,7 @@ import * as polish from '../../product/podcare/dsp/stages-polish.js';
 import * as masterCodec from '../../product/podcare/dsp/master-codec.js';
 import * as pipeline from '../../product/podcare/dsp/pipeline.js';
 import { StudioPlayer } from '../../product/podcare/player.js';
+import { scrub } from '../../product/podcare/strips.js';
 import { FACTORY_PRESETS } from '../../product/podcare/presets.js';
 import { estimateWithSession, fourier960 } from '../../product/podcare/dsp/dpdfnet.js';
 import { speechScoresWithSession } from '../../product/podcare/dsp/speech-guard.js';
@@ -3099,6 +3100,102 @@ await checkAsync('studio: ORT tensors are disposed exactly once on normal and er
 await checkAsync('transcript: packaged languages, timing, silence, multilingual words, search and SRT', async () => {
   const { checkTranscript } = await import('./transcript-check.mjs');
   await checkTranscript();
+});
+
+check('strips: scrub handles mouse drag, touch tap, horizontal drag, vertical scroll yield, and pointercancel', () => {
+  const makePaper = (width = 200) => {
+    const handlers = new Map();
+    const captured = new Set();
+    return {
+      captured,
+      getBoundingClientRect: () => ({ left: 100, width }),
+      addEventListener: (type, fn) => handlers.set(type, fn),
+      setPointerCapture: (id) => captured.add(id),
+      releasePointerCapture: (id) => captured.delete(id),
+      hasPointerCapture: (id) => captured.has(id),
+      emit: (type, ev) => handlers.get(type)?.({ button: 0, pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 50, ...ev }),
+    };
+  };
+
+  // Mouse click + drag + release
+  const mp = makePaper();
+  const ms = [], mm = [];
+  scrub(mp, (x) => ms.push(x), (x) => mm.push(x));
+  mp.emit('pointerdown', { pointerType: 'mouse', clientX: 150 });
+  mp.emit('pointermove', { pointerType: 'mouse', clientX: 200 });
+  mp.emit('pointerup', { pointerType: 'mouse', clientX: 250 });
+  mp.emit('pointermove', { pointerType: 'mouse', clientX: 300 });
+  assert.deepEqual(ms, [0.25]);
+  assert.deepEqual(mm, [0.5]);
+  assert.equal(mp.captured.size, 0);
+
+  // Touch tap (no drag beyond slop)
+  const tp = makePaper();
+  const ts = [], tm = [];
+  scrub(tp, (x) => ts.push(x), (x) => tm.push(x));
+  tp.emit('pointerdown', { clientX: 140, clientY: 50 });
+  tp.emit('pointermove', { clientX: 144, clientY: 53 });
+  assert.equal(ts.length, 0, 'sub-slop move must not start playback');
+  tp.emit('pointerup', { clientX: 144, clientY: 53 });
+  assert.deepEqual(ts, [0.22]);
+  assert.deepEqual(tm, []);
+
+  // Touch horizontal drag (>=8 px slop) scrubs smoothly without duplicate start on pointerup
+  const dp = makePaper();
+  const ds = [], dm = [];
+  scrub(dp, (x) => ds.push(x), (x) => dm.push(x));
+  dp.emit('pointerdown', { clientX: 120, clientY: 50 });
+  dp.emit('pointermove', { clientX: 130, clientY: 52 });
+  assert.deepEqual(ds, [0.15]);
+  assert.equal(dp.captured.has(1), true);
+  dp.emit('pointermove', { clientX: 200, clientY: 54 });
+  dp.emit('pointerup', { clientX: 200, clientY: 54 });
+  assert.deepEqual(ds, [0.15]);
+  assert.deepEqual(dm, [0.5]);
+  assert.equal(dp.captured.size, 0);
+
+  // Touch vertical swipe yields to page scrolling
+  const vp = makePaper();
+  const vs = [], vm = [];
+  scrub(vp, (x) => vs.push(x), (x) => vm.push(x));
+  vp.emit('pointerdown', { clientX: 150, clientY: 50 });
+  vp.emit('pointermove', { clientX: 153, clientY: 62 });
+  vp.emit('pointermove', { clientX: 200, clientY: 80 });
+  vp.emit('pointerup', { clientX: 200, clientY: 80 });
+  assert.deepEqual(vs, []);
+  assert.deepEqual(vm, []);
+
+  // pointercancel releases capture and clears gesture without firing start
+  const cp = makePaper();
+  const cs = [], cm = [];
+  scrub(cp, (x) => cs.push(x), (x) => cm.push(x));
+  cp.emit('pointerdown', { clientX: 150, clientY: 50 });
+  cp.emit('pointermove', { clientX: 170, clientY: 50 });
+  cp.emit('pointercancel', { clientX: 170, clientY: 50 });
+  cp.emit('pointermove', { clientX: 220, clientY: 50 });
+  cp.emit('pointerup', { clientX: 220, clientY: 50 });
+  assert.deepEqual(cs, [0.35]);
+  assert.deepEqual(cm, []);
+  assert.equal(cp.captured.size, 0);
+
+  // lostpointercapture clears active touch drag cleanly
+  const lp = makePaper();
+  const ls = [], lm = [];
+  scrub(lp, (x) => ls.push(x), (x) => lm.push(x));
+  lp.emit('pointerdown', { clientX: 120, clientY: 50 });
+  lp.emit('pointermove', { clientX: 140, clientY: 50 });
+  lp.emit('lostpointercapture', { clientX: 140, clientY: 50 });
+  lp.emit('pointermove', { clientX: 200, clientY: 50 });
+  lp.emit('pointerup', { clientX: 200, clientY: 50 });
+  assert.deepEqual(ls, [0.2]);
+  assert.deepEqual(lm, []);
+
+  // Zero-width paper returns 0 safely instead of NaN
+  const zp = makePaper(0);
+  const zs = [];
+  scrub(zp, (x) => zs.push(x), () => {});
+  zp.emit('pointerdown', { pointerType: 'mouse', clientX: 150 });
+  assert.deepEqual(zs, [0]);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

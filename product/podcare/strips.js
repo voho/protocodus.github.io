@@ -6,23 +6,77 @@ import { t } from './i18n.js';
 
 const PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
 
-/** Calls `start` where the paper is pressed and `move` while a mouse drags, with 0..1 across it. */
+const DRAG_SLOP_PX = 8;
+
+/** Calls `start` where the paper is pressed and `move` while a mouse or horizontal touch drags, with 0..1 across it. */
 export function scrub(paper, start, move) {
   const at = (event) => {
     const box = paper.getBoundingClientRect();
+    if (!box.width) return 0;
     return Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
   };
+  const release = (id) => {
+    if (paper.hasPointerCapture?.(id)) paper.releasePointerCapture?.(id);
+  };
+  const capture = (id) => {
+    try { paper.setPointerCapture?.(id); } catch { /* synthetic or already-ended pointer */ }
+  };
+  let touch = null;
   paper.addEventListener('pointerdown', (event) => {
-    // Let a vertical swipe pass through the recording list without starting playback.
-    if (event.button || event.pointerType !== 'mouse') return;
-    paper.setPointerCapture(event.pointerId);
-    start(at(event));
-  });
-  paper.addEventListener('pointerup', (event) => {
-    if (!event.button && event.pointerType !== 'mouse') start(at(event));
+    if (event.button) return;
+    if (event.pointerType === 'mouse') {
+      capture(event.pointerId);
+      start(at(event));
+      return;
+    }
+    // Wait for a horizontal slop threshold before engaging so vertical scrolling passes through.
+    if (touch) return;
+    touch = { id: event.pointerId, startX: event.clientX, startY: event.clientY, active: false, cancelled: false };
   });
   paper.addEventListener('pointermove', (event) => {
-    if (paper.hasPointerCapture(event.pointerId)) move(at(event));
+    if (event.pointerType === 'mouse') {
+      if (paper.hasPointerCapture?.(event.pointerId)) move(at(event));
+      return;
+    }
+    if (!touch || event.pointerId !== touch.id || touch.cancelled) return;
+    if (!touch.active) {
+      const dx = Math.abs(event.clientX - touch.startX);
+      const dy = Math.abs(event.clientY - touch.startY);
+      if (dy >= DRAG_SLOP_PX && dy > dx) {
+        touch.cancelled = true;
+        return;
+      }
+      if (dx < DRAG_SLOP_PX) return;
+      touch.active = true;
+      capture(event.pointerId);
+      start(at(event));
+      return;
+    }
+    move(at(event));
+  });
+  paper.addEventListener('pointerup', (event) => {
+    if (event.pointerType === 'mouse') {
+      release(event.pointerId);
+      return;
+    }
+    if (!touch || event.pointerId !== touch.id) return;
+    const done = touch;
+    touch = null;
+    release(event.pointerId);
+    if (!done.cancelled && !done.active && !event.button) start(at(event));
+  });
+  paper.addEventListener('pointercancel', (event) => {
+    if (event.pointerType === 'mouse') {
+      release(event.pointerId);
+      return;
+    }
+    if (touch && event.pointerId === touch.id) {
+      touch = null;
+      release(event.pointerId);
+    }
+  });
+  paper.addEventListener('lostpointercapture', (event) => {
+    if (touch && event.pointerId === touch.id && touch.active) touch = null;
   });
 }
 
