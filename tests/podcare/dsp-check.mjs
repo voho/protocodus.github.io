@@ -3478,6 +3478,42 @@ await checkAsync('model-assets: streams directly into pre-sized buffer without a
   }
 });
 
+check('restore: selectiveDeclip stays active despite an isolated full-scale click/bump', () => {
+  const cfgNoHpf = core.normalizeConfig({ strength: 0.8, hpfHz: 0, declip: true });
+  const n = SR * 2;
+  const clean = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    clean[i] = 0.65 * Math.sin((2 * Math.PI * 180 * i) / SR) + 0.25 * Math.sin((2 * Math.PI * 360 * i) / SR);
+  }
+  const clipped = clean.map((v) => Math.max(-0.4, Math.min(0.4, v)));
+  // One isolated 2-sample click/mic-bump reaching 0.95 (would blind a global-max levelFloor = 0.475)
+  clipped[SR] = 0.95;
+  clipped[SR + 1] = 0.8;
+
+  const out = restore.repairTrack({ name: 'spiked-clip', audio: clipped }, cfgNoHpf);
+  assert.ok(allFinite(out.audio));
+  assert.ok(out.metrics.clipsRepaired >= 100, `expected clipped peaks repaired despite spike, got ${out.metrics.clipsRepaired}`);
+  assert.ok(out.metrics.clicksRepaired >= 1, 'isolated spike should also be repaired by declick');
+
+  // Measure reconstruction quality away from the spike
+  let errIn = 0;
+  let errOut = 0;
+  for (let i = 2000; i < n - 2000; i++) {
+    if (Math.abs(i - SR) < 2000) continue;
+    errIn += (clipped[i] - clean[i]) ** 2;
+    errOut += (out.audio[i] - clean[i]) ** 2;
+  }
+  const gainDb = -dbRatio(errOut, errIn);
+  assert.ok(gainDb > 10, `expected >10 dB declip error reduction despite spike, got ${gainDb.toFixed(1)} dB`);
+
+  // Clean signal with a single isolated spike must not trigger false declips
+  const cleanSpiked = new Float32Array(clean);
+  for (let i = 0; i < n; i++) cleanSpiked[i] *= 0.35;
+  cleanSpiked[SR] = 0.95;
+  const cleanOut = restore.repairTrack({ name: 'clean-spiked', audio: cleanSpiked }, cfgNoHpf);
+  assert.equal(cleanOut.metrics.clipsRepaired, 0, 'clean spiked signal must have 0 false declips');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

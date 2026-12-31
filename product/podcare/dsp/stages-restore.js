@@ -648,11 +648,32 @@ function selectiveDeclip(audio, sr, threshold, ctx = {}) {
   const peak = maxAbs(audio);
   if (peak < 1e-4) return { audio, count: 0, samples: 0 };
 
-  const clipEps = Math.max(2e-5, 5e-5 * peak);
+  // Anchor levelFloor and overshoot scaling to active program peaks rather than a
+  // single isolated click or mic bump (which would otherwise blind declipping).
+  let refPeak = peak;
+  const blockSize = Math.max(1, Math.round(0.05 * sr));
+  const nBlocks = Math.floor(n / blockSize);
+  if (nBlocks >= 8) {
+    const activePeaks = [];
+    for (let b = 0; b < nBlocks; b++) {
+      let bp = 0.0;
+      const base = b * blockSize;
+      for (let k = 0; k < blockSize; k++) {
+        const a = Math.abs(audio[base + k]);
+        if (a > bp) bp = a;
+      }
+      if (bp > 1e-4) activePeaks.push(bp);
+    }
+    if (activePeaks.length >= 4) {
+      refPeak = Math.max(1e-4, Math.min(peak, percentile(activePeaks, 95)));
+    }
+  }
+
+  const clipEps = Math.max(2e-5, 5e-5 * refPeak);
   const maxRun = Math.max(16, Math.round(0.02 * sr));
   // Strength 0 (14) -> 2.1% overshoot; strength 0.8 (7.6) -> 1.14%; strength 1.0 (6) -> 0.9%.
   const minOvFrac = threshold * 0.0015;
-  const levelFloor = 0.5 * peak;
+  const levelFloor = 0.5 * refPeak;
 
   const clips = [];
   let samples = 0;
@@ -683,7 +704,7 @@ function selectiveDeclip(audio, sr, threshold, ctx = {}) {
       const isExtremum = side * (v - audio[i - 1]) > clipEps && side * (v - audio[j]) > clipEps;
       // A parabola through the slopes on both sides tops the plateau by this much.
       const overshoot = (Math.max(rise, 0.0) + Math.max(fall, 0.0)) * (runLen + 1) / 8.0;
-      if (isExtremum && overshoot / peak >= minOvFrac) {
+      if (isExtremum && overshoot / refPeak >= minOvFrac) {
         clips.push([i, j, side]);
         samples += runLen;
       }
