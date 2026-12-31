@@ -1,6 +1,43 @@
 // Peak waveform outline for a generated mono or stereo sample.
 const COLUMNS = 1200;
 
+/**
+ * Computes per-column peak amplitudes across mono/stereo channel arrays without
+ * per-sample floating-point division or clamping in the inner loop.
+ */
+export function computeWavePeaks(channels, columns = COLUMNS) {
+  const cols = Math.max(1, Math.floor(columns));
+  const peaks = new Float32Array(cols);
+  if (!channels?.length) return peaks;
+  const len = channels[0]?.length || 0;
+  if (!len) return peaks;
+  const step = len / cols;
+  for (let c = 0; c < channels.length; c++) {
+    const data = channels[c];
+    const chLen = data?.length || 0;
+    if (!chLen) continue;
+    if (chLen < cols) {
+      for (let col = 0; col < cols; col++) {
+        const idx = Math.min(chLen - 1, Math.floor(col * step));
+        const abs = Math.abs(data[idx]);
+        if (abs > peaks[col]) peaks[col] = abs;
+      }
+      continue;
+    }
+    for (let col = 0; col < cols; col++) {
+      const start = Math.floor(col * step);
+      const end = col === cols - 1 ? chLen : Math.floor((col + 1) * step);
+      let max = peaks[col];
+      for (let i = start; i < end; i++) {
+        const abs = Math.abs(data[i]);
+        if (abs > max) max = abs;
+      }
+      peaks[col] = max;
+    }
+  }
+  return peaks;
+}
+
 export class Wave {
   constructor(canvas, color) {
     Object.assign(this, { canvas, color });
@@ -17,17 +54,8 @@ export class Wave {
       this.clear();
       return;
     }
-    const peaks = new Float32Array(COLUMNS);
-    const step = buffer.length / COLUMNS;
-    for (let c = 0; c < buffer.numberOfChannels; c++) {
-      const data = buffer.getChannelData(c);
-      for (let i = 0; i < data.length; i++) {
-        const col = Math.min(COLUMNS - 1, Math.floor(i / step));
-        const abs = Math.abs(data[i]);
-        if (abs > peaks[col]) peaks[col] = abs;
-      }
-    }
-    this.peaks = peaks;
+    const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+    this.peaks = computeWavePeaks(channels, COLUMNS);
     this.draw();
   }
 

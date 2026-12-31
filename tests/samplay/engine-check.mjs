@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, hasModifier, pickRandomPrompt, toggleModifier } from '../../product/samplay/engine/prompt.js';
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
-import { formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from '../../product/samplay/engine/history.js';
+import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from '../../product/samplay/engine/history.js';
+import { computeWavePeaks } from '../../product/samplay/wave.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
 import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
@@ -1409,6 +1410,89 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.deepEqual(resolveWaveformKey(keyEv({ key: 'Enter' }), 0.5, 4.0), { type: 'toggle' });
   assert.equal(resolveWaveformKey(keyEv({ key: 'ArrowRight', metaKey: true }), 1.0, 4.0), null);
   assert.equal(resolveWaveformKey(keyEv({ key: 'x' }), 1.0, 4.0), null);
+}
+
+// 25. History derived-cache eviction (RAM cap) and zero-division waveform peak extraction.
+{
+  const srcBuf = { kind: 'source' };
+  const derived = {
+    buffer: srcBuf,
+    loopPatch: { wrapHead: [] },
+    latent: new Float32Array(4),
+    loopBuffer: { kind: 'derived' },
+    trimmedBuffer: { kind: 'derived' },
+    trimmedLoopBuffer: { kind: 'derived' },
+    widthBuffer: { kind: 'derived' },
+    widthKey: 'shot:r:150',
+    widthCache: new Map([['shot:r:150', {}]]),
+  };
+  const compact = compactSampleSnapshot(derived);
+  assert.equal(compact.buffer, srcBuf, 'preserves source buffer');
+  assert.equal(compact.loopPatch, derived.loopPatch, 'preserves loopPatch');
+  assert.equal(compact.latent, derived.latent, 'preserves latent');
+  assert.equal(compact.loopBuffer, null, 'releases loopBuffer');
+  assert.equal(compact.trimmedBuffer, null, 'releases trimmedBuffer');
+  assert.equal(compact.trimmedLoopBuffer, null, 'releases trimmedLoopBuffer');
+  assert.equal(compact.widthBuffer, null, 'releases widthBuffer');
+  assert.equal(compact.widthKey, '', 'clears widthKey');
+  assert.equal('widthCache' in compact, false, 'drops legacy widthCache Map');
+  assert.ok(derived.loopBuffer !== null, 'does not mutate live sample object');
+
+  const hist = pushTake([], [derived, null, null, null], 2);
+  assert.equal(hist[0][0].loopBuffer, null, 'pushTake automatically evicts derived caches');
+  assert.equal(hist[0][0].buffer, srcBuf);
+
+  // computeWavePeaks matches naive reference bit-for-bit across mono, stereo, short, and empty inputs.
+  assert.equal(computeWavePeaks([], 16).length, 16);
+  assert.equal(computeWavePeaks([new Float32Array(0)], 16).every((v) => v === 0), true);
+  const stereoTest = [
+    Float32Array.from({ length: 12345 }, (_, i) => Math.sin(i * 0.03) * 0.7),
+    Float32Array.from({ length: 12345 }, (_, i) => Math.cos(i * 0.07) * 0.9),
+  ];
+  const fastPeaks = computeWavePeaks(stereoTest, 1200);
+  assert.equal(fastPeaks.length, 1200);
+  let maxErr = 0;
+  const step = stereoTest[0].length / 1200;
+  for (let col = 0; col < 1200; col++) {
+    const s = Math.floor(col * step);
+    const e = col === 1199 ? stereoTest[0].length : Math.floor((col + 1) * step);
+    let refMax = 0;
+    for (let i = s; i < e; i++) {
+      refMax = Math.max(refMax, Math.abs(stereoTest[0][i]), Math.abs(stereoTest[1][i]));
+    }
+    maxErr = Math.max(maxErr, Math.abs(fastPeaks[col] - refMax));
+  }
+  assert.equal(maxErr, 0, 'computeWavePeaks is bit-exact');
+  const shortPeaks = computeWavePeaks([new Float32Array([0.1, -0.8, 0.4])], 12);
+  assert.ok(Math.abs(shortPeaks[0] - 0.1) < 1e-6 && Math.abs(shortPeaks[4] - 0.8) < 1e-6 && Math.abs(shortPeaks[11] - 0.4) < 1e-6,
+    'computeWavePeaks handles signals shorter than column count');
+
+  // SamplePlayer invokes prepareBuffer lazily before play/toggle so stale inactive buffers are never played.
+  let prepared = -1;
+  const freshBuf = { duration: 2.0, tag: 'fresh' };
+  const lazyCtx = {
+    state: 'running',
+    currentTime: 0,
+    destination: {},
+    addEventListener() {},
+    removeEventListener() {},
+    async resume() {},
+    createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} }; },
+    createBufferSource() { return { buffer: null, loop: false, loopEnd: 0, playbackRate: { value: 1 }, connect() {}, start() {}, stop() {}, disconnect() {}, onended: null }; },
+  };
+  const lazyPlayer = new SamplePlayer(() => {}, {
+    createContext: () => lazyCtx,
+    document: { addEventListener() {}, removeEventListener() {} },
+    prepareBuffer: (idx) => {
+      prepared = idx;
+      lazyPlayer.buffers[idx] = freshBuf;
+    },
+  });
+  lazyPlayer.buffers[1] = { duration: 2.0, tag: 'stale' };
+  lazyPlayer.toggle(1);
+  assert.equal(prepared, 1, 'prepareBuffer called before toggle');
+  assert.equal(lazyPlayer.node.source.buffer, freshBuf, 'plays freshly synced buffer instead of stale buffer');
+  lazyPlayer.dispose();
 }
 
 console.log('Samplay engine checks passed.');

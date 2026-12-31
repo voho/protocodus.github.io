@@ -178,9 +178,6 @@
 @media (max-width: 46rem) {
   .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
   .field-seed { grid-column: 1 / -1; }
-.seed-row { display: flex; gap: 0.45rem; align-items: stretch; min-width: 0; }
-.seed-row input { flex: 1; min-width: 0; }
-.tool-studio button.seed-clear { min-height: 2.75rem; padding-inline: 0.65rem; font-size: 0.875rem; flex: none; }
   .duration-row { gap: 0.75rem; }
   .seg button { padding-inline: 0.375rem; }
   .prompt-settings { gap: 0.625rem; padding-top: 0.625rem; }

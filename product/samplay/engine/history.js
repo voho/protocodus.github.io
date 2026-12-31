@@ -9,10 +9,35 @@ export function maxHistoryLimit({ deviceMemory, userAgent = '' } = {}) {
   return 2;
 }
 
-/** Pushes a non-empty take snapshot onto the bounded history stack. */
+/** Drops derived AudioBuffer caches from a sample snapshot while keeping source buffer, loopPatch, and latent. */
+export function compactSampleSnapshot(sample) {
+  if (!sample || typeof sample !== 'object') return sample;
+  if (
+    !sample.loopBuffer
+    && !sample.trimmedBuffer
+    && !sample.trimmedLoopBuffer
+    && !sample.widthBuffer
+    && !sample.widthKey
+    && !sample.widthCache
+  ) {
+    return sample;
+  }
+  const { widthCache, ...rest } = sample;
+  return {
+    ...rest,
+    loopBuffer: null,
+    trimmedBuffer: null,
+    trimmedLoopBuffer: null,
+    widthBuffer: null,
+    widthKey: '',
+  };
+}
+
+/** Pushes a non-empty take snapshot onto the bounded history stack, releasing derived caches for GC. */
 export function pushTake(history, samples, limit = 2) {
   if (limit <= 0 || !Array.isArray(samples) || !samples.some(Boolean)) return history.slice(-Math.max(0, limit));
-  const next = [...history, samples.slice()];
+  const compacted = samples.map((sample) => compactSampleSnapshot(sample));
+  const next = [...history, compacted];
   return next.length > limit ? next.slice(next.length - limit) : next;
 }
 

@@ -148,9 +148,10 @@ function initControls() {
   $('pitch').addEventListener('input', () => setPitch(Number($('pitch').value)));
   $('pitch').addEventListener('dblclick', () => setPitch(0));
   $('pitch-reset').addEventListener('click', () => setPitch(0));
-  $('width').addEventListener('input', () => setWidth(Number($('width').value)));
-  $('width').addEventListener('dblclick', () => setWidth(100));
-  $('width-reset').addEventListener('click', () => setWidth(100));
+  $('width').addEventListener('input', () => setWidth(Number($('width').value), { commit: false }));
+  $('width').addEventListener('change', () => setWidth(Number($('width').value), { commit: true }));
+  $('width').addEventListener('dblclick', () => setWidth(100, { commit: true }));
+  $('width-reset').addEventListener('click', () => setWidth(100, { commit: true }));
 
   $('shortcuts-btn').addEventListener('click', () => openShortcutsDialog($('shortcuts-btn')));
   $('shortcuts-close').addEventListener('click', () => $('shortcuts-dialog').close());
@@ -313,36 +314,43 @@ function getRawLoopBuffer(sample) {
   return sample.loopBuffer;
 }
 
+function clearWidthCache(sample) {
+  if (!sample) return;
+  sample.widthBuffer = null;
+  sample.widthKey = '';
+}
+
 function getRenderedBuffer(sample, { forLoop = false } = {}) {
   if (!sample) return null;
   const base = forLoop ? getLoopBuffer(sample) : getActiveBuffer(sample);
-  if (!base || state.width === 100 || base.numberOfChannels !== 2) return base;
+  if (!base || state.width === 100 || base.numberOfChannels !== 2) {
+    if (state.width === 100) clearWidthCache(sample);
+    return base;
+  }
+  // Keep a single lazy width slot per sample instead of caching 4 full stereo AudioBuffers.
   const key = `${forLoop ? 'loop' : 'shot'}:${state.trimStart ? 't' : 'r'}:${state.width}`;
-  sample.widthCache ||= new Map();
-  if (!sample.widthCache.has(key)) {
+  if (sample.widthKey !== key || !sample.widthBuffer) {
     const chs = [base.getChannelData(0), base.getChannelData(1)];
     const widened = applyStereoWidth(chs, state.width / 100);
     const buf = new AudioBuffer({ numberOfChannels: 2, length: widened[0].length, sampleRate: sample.sr || SR });
     widened.forEach((ch, c) => buf.copyToChannel(ch, c));
-    if (sample.widthCache.size >= 4) sample.widthCache.delete(sample.widthCache.keys().next().value);
-    sample.widthCache.set(key, buf);
+    sample.widthKey = key;
+    sample.widthBuffer = buf;
   }
-  return sample.widthCache.get(key);
+  return sample.widthBuffer;
 }
 
-function setWidth(percent) {
-  const w = Number.isFinite(percent) ? Math.max(0, Math.min(150, Math.round(percent))) : 100;
-  state.width = w;
-  $('width').value = String(w);
-  $('width').setAttribute('aria-valuetext', formatWidthText(w));
-  $('width-reset').textContent = `${w}%`;
-  $('width-reset').setAttribute('aria-label', w === 100
-    ? 'Stereo width 100% (original stereo)'
-    : `Reset stereo width from ${formatWidthText(w)} to 100%`);
-  const hasStereo = state.samples.some((s) => s?.buffer?.numberOfChannels === 2);
-  $('width-reset').disabled = !hasStereo || w === 100;
+let widthRaf = 0;
+function syncStereoBuffers({ activeOnly = false } = {}) {
   state.samples.forEach((sample, i) => {
     if (!sample || sample.buffer.numberOfChannels !== 2) return;
+    if (activeOnly && player.activeIndex !== i) {
+      // Release stale widened AudioBuffer references on inactive rows; prepareBuffer rebuilds lazily on play.
+      clearWidthCache(sample);
+      player.buffers[i] = getActiveBuffer(sample);
+      player.loopBuffers[i] = null;
+      return;
+    }
     const shot = getRenderedBuffer(sample);
     const loop = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
     player.buffers[i] = shot;
@@ -353,12 +361,45 @@ function setWidth(percent) {
   });
 }
 
+function prepareSampleBuffer(index) {
+  const sample = state.samples[index];
+  if (!sample || sample.buffer.numberOfChannels !== 2) return;
+  player.buffers[index] = getRenderedBuffer(sample);
+  player.loopBuffers[index] = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
+}
+
+function setWidth(percent, { commit = true } = {}) {
+  const w = Number.isFinite(percent) ? Math.max(0, Math.min(150, Math.round(percent))) : 100;
+  state.width = w;
+  $('width').value = String(w);
+  $('width').setAttribute('aria-valuetext', formatWidthText(w));
+  $('width-reset').textContent = `${w}%`;
+  $('width-reset').setAttribute('aria-label', w === 100
+    ? 'Stereo width 100% (original stereo)'
+    : `Reset stereo width from ${formatWidthText(w)} to 100%`);
+  const hasStereo = state.samples.some((s) => s?.buffer?.numberOfChannels === 2);
+  $('width-reset').disabled = !hasStereo || w === 100;
+  if (widthRaf) {
+    cancelAnimationFrame(widthRaf);
+    widthRaf = 0;
+  }
+  if (commit) {
+    syncStereoBuffers({ activeOnly: false });
+  } else {
+    widthRaf = requestAnimationFrame(() => {
+      widthRaf = 0;
+      syncStereoBuffers({ activeOnly: true });
+    });
+  }
+}
+
 function setTrimStart(enabled) {
   state.trimStart = Boolean(enabled);
   $('trim-start').setAttribute('aria-pressed', String(state.trimStart));
   state.samples.forEach((sample, i) => {
     if (!sample) return;
     sample.sizes = {};
+    clearWidthCache(sample);
     player.setBuffer(i, getRenderedBuffer(sample), player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null);
     renderRow(i);
   });
@@ -926,7 +967,7 @@ function cancel() {
 // ---------------------------------------------------------------------------
 // Playback & UI sync
 // ---------------------------------------------------------------------------
-const player = new SamplePlayer(updatePlayheads);
+const player = new SamplePlayer(updatePlayheads, { prepareBuffer: prepareSampleBuffer });
 
 function updatePlayheads() {
   rows.forEach((row, i) => {

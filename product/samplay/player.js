@@ -175,6 +175,7 @@ export class SamplePlayer {
   }
 
   toggle(index) {
+    this.env.prepareBuffer?.(index);
     if (!this.buffers[index]) return;
     if (this.activeIndex === index && this.playing) {
       this.pause();
@@ -186,6 +187,7 @@ export class SamplePlayer {
   }
 
   play(index, from = 0) {
+    this.env.prepareBuffer?.(index);
     const buffer = this._bufferFor(index);
     if (!buffer) return;
     setPlaybackAudioSession(this.env.navigator ?? globalThis.navigator);
