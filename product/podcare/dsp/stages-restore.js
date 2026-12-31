@@ -1021,22 +1021,52 @@ export function repairTrack(track, cfg, ctx = {}) {
 // 4. LF de-thump / handling-noise gate
 // ---------------------------------------------------------------------------
 
-const LB_BLOCK_S = 0.01;
+const LB_BLOCK_S = 0.005;
 const LB_SUB_HZ = 50.0;
 const LB_SEGMENT_S = 10.0;
-const LB_MIN_SPEECH_BLOCKS = 50;
+const LB_MIN_SPEECH_BLOCKS = 100;
 const LB_SPEECH_FRAC = 0.01;
 const LB_AUDIBLE_FRAC = 1e-4;
 const LB_SUB_FLOOR = dbToLin(-24.0);
 const LB_UNVOICED_FRAC = 0.5;
-const LB_RELEASE_BLOCKS = 3.0;
+const LB_LOOKAHEAD_BLOCKS = 2; // 10 ms lookahead at 5 ms block hop
+const LB_ATTACK_BLOCKS = 1.0;  // ~5 ms smooth fast attack
+const LB_RELEASE_FAST_BLOCKS = 6.0;  // ~30 ms release for shallow/short taps
+const LB_RELEASE_SLOW_BLOCKS = 24.0; // ~120 ms release for deep blasts
+
+/** 10 ms lookahead + ~5 ms smooth attack + depth-adaptive release (zero block-step clicks). */
+function smoothLowGain(gains) {
+  const m = gains.length;
+  if (m === 0) return new Float32Array(0);
+  const aAtt = Math.exp(-1.0 / LB_ATTACK_BLOCKS);
+  const out = new Float32Array(m);
+  let prev = gains[0];
+  for (let i = 0; i < m; i++) {
+    let target = gains[i];
+    const end = Math.min(m, i + LB_LOOKAHEAD_BLOCKS + 1);
+    for (let j = i + 1; j < end; j++) {
+      if (gains[j] < target) target = gains[j];
+    }
+    if (target < prev) {
+      prev = aAtt * prev + (1.0 - aAtt) * target;
+    } else {
+      const depth = Math.max(0.0, Math.min(1.0, 1.0 - prev));
+      const relBlocks = LB_RELEASE_FAST_BLOCKS + (LB_RELEASE_SLOW_BLOCKS - LB_RELEASE_FAST_BLOCKS) * depth;
+      const aRel = Math.exp(-1.0 / relBlocks);
+      prev = aRel * prev + (1.0 - aRel) * target;
+    }
+    out[i] = prev;
+  }
+  return out;
+}
 
 /**
  * Turns down bursts of low sound: a knock on the desk, a bump on the stand, a popped P.
  * A burst is what lifts the low end far above the level it usually has nearby. Below 50 Hz
  * there is no voice, so that band shows a burst under any speaker and is brought back to its
- * usual level. From there to `lowHz` lies the pitch of a low voice: it is steadier, so half the margin
- * is enough, and it is turned down by `depthDb` at most, also whenever the band below is.
+ * usual level. From there to `lowHz` lies the pitch of a low voice: it is steadier and carries
+ * harmonic support in the upper speech band, so baritone chest fundamentals are protected while
+ * plosive air blasts and desk bumps are crushed with 10 ms lookahead and adaptive release.
  */
 function limitLowBursts(audio, sr, lowHz, marginDb, depthDb) {
   const n = audio.length;
@@ -1083,9 +1113,18 @@ function limitLowBursts(audio, sr, lowHz, marginDb, depthDb) {
     const limitSub = Math.max(marginSub * Math.max(usualSub, usual(eSub, from, to)), audible);
     const lowHere = Math.max(usualLow, usual(eLow, from, to));
     for (let i = from; i < to; i++) {
+      // Spectral/harmonic protection for deep baritone chest fundamentals: calm sub-50 Hz
+      // plus strong upper speech partials distinguish voice from air blasts and desk bumps.
+      const subCalm = eSub[i] <= limitSub;
+      const voiceHarmRatio = eRest[i] / (eLow[i] + 1e-20);
+      const subPurity = eLow[i] / (eSub[i] + eLow[i] + 1e-20);
+      const baritoneProtect = subCalm && voiceHarmRatio > 0.35 && subPurity > 0.78
+        ? Math.min(1.0, (voiceHarmRatio - 0.35) / 0.65) * Math.min(1.0, (subPurity - 0.78) / 0.15)
+        : 0.0;
+      const protectScale = 1.0 + 1.5 * baritoneProtect;
       // A low voice comes with sound above it: with little there, less of the low band can be voice.
       const voiced = Math.min(Math.max(usualShare * eRest[i], LB_UNVOICED_FRAC * lowHere), lowHere);
-      const limitLow = Math.max(marginLow * voiced, audible);
+      const limitLow = Math.max(marginLow * voiced * protectScale, audible);
       if (eSub[i] > limitSub) subGain[i] = Math.max(limitSub / eSub[i], LB_SUB_FLOOR);
       if (eLow[i] > limitLow) lowGain[i] = limitLow / eLow[i];
       lowGain[i] = Math.max(Math.min(lowGain[i], subGain[i]), duck);
@@ -1094,8 +1133,8 @@ function limitLowBursts(audio, sr, lowHz, marginDb, depthDb) {
   }
   if (blocks === 0) return { audio, blocks };
 
-  const gSub = smoothGain(subGain, 0.0, LB_RELEASE_BLOCKS);
-  const gLow = smoothGain(lowGain, 0.0, LB_RELEASE_BLOCKS);
+  const gSub = smoothLowGain(subGain);
+  const gLow = smoothLowGain(lowGain);
   for (let i = 0; i < n; i++) {
     const pos = Math.min(Math.max(i / hop - 0.5, 0.0), nBlocks - 1);
     const k = Math.min(Math.floor(pos), nBlocks - 2);
@@ -1134,18 +1173,20 @@ export function dethumpTrack(track, cfg, ctx = {}) {
     };
   }
   checkAbort(ctx);
-  const res = limitLowBursts(track.audio, c.sr, DT_LOW_HZ, dethumpMarginDb(c), depth);
+  const rawLow = c.stageOverrides?.dethump?.lowHz;
+  const lowHz = Math.min(c.sr * 0.4, Number.isFinite(rawLow) ? Math.max(80.0, Math.min(250.0, rawLow)) : DT_LOW_HZ);
+  const res = limitLowBursts(track.audio, c.sr, lowHz, dethumpMarginDb(c), depth);
   if (!res || res.blocks === 0) {
     return {
       audio: track.audio,
       log: `dethump: ${track.name} — none detected`,
-      metrics: { duckedBlocks: 0, depthDb: depth },
+      metrics: { duckedBlocks: 0, depthDb: depth, lowHz },
     };
   }
   return {
     audio: res.audio,
-    log: `dethump: ${track.name} — turned down ${res.blocks} block(s) of low bursts`,
-    metrics: { duckedBlocks: res.blocks, depthDb: depth },
+    log: `dethump: ${track.name} — turned down ${res.blocks} block(s) of low bursts (<= ${lowHz.toFixed(0)} Hz)`,
+    metrics: { duckedBlocks: res.blocks, depthDb: depth, lowHz },
   };
 }
 

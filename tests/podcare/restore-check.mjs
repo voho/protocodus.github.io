@@ -384,5 +384,87 @@ check('dehum: polar bridging handles drifting hum with masked speech gaps cleanl
   assert.ok(redDb > 10.5, `polar-bridged drifting hum reduction ${redDb.toFixed(2)} dB (expected > 10.5 dB)`);
 });
 
+// ---------------------------------------------------------------------------
+// 4. dethump (10 ms lookahead, adaptive release, baritone protection, lowHz)
+// ---------------------------------------------------------------------------
+
+check('dethump: strength=0 exact bypass and monotonic burst reduction', () => {
+  const n = SR * 4;
+  const x = voicedHarmonic(n, 140, 0.15, SR, 12);
+  const s = Math.round(1.5 * SR), len = Math.round(0.05 * SR);
+  for (let i = 0; i < len; i++) x[s + i] += 0.7 * Math.sin((Math.PI * i) / len) * Math.sin((2 * Math.PI * 75 * i) / SR);
+
+  const id = restore.dethumpTrack({ name: 'dt0', audio: x }, { strength: 0 });
+  assert.equal(id.audio, x, 'strength=0 must return exact input reference');
+
+  const r3 = restore.dethumpTrack({ name: 'dt3', audio: x }, { strength: 0.3 });
+  const r9 = restore.dethumpTrack({ name: 'dt9', audio: x }, { strength: 0.9 });
+  assert.ok(rms(r3.audio, s, s + len) >= rms(r9.audio, s, s + len), 'higher strength must reduce thump >= lower strength');
+  assert.ok(dbAmp(rms(r9.audio, s, s + len), rms(x, s, s + len)) < -4.0);
+});
+
+check('dethump: baritone chest voice protected while plosive P and desk bump are crushed', () => {
+  const n = SR * 5;
+  const rng = makeRng(505);
+  const x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = 0.002 * gauss(rng);
+  // Deep baritone vowel (f0 = 95 Hz with rich upper harmonics) from 0.5..2.0 s
+  const barStart = Math.round(0.5 * SR), barLen = Math.round(1.5 * SR);
+  const baritone = voicedHarmonic(barLen, 95, 0.25, SR, 20, 0.85);
+  for (let i = 0; i < barLen; i++) x[barStart + i] += baritone[i];
+  // Emphasized baritone chest swell (1.6x louder) at 1.2..1.4 s with full harmonics
+  for (let i = Math.round(0.7 * barLen); i < Math.round(0.85 * barLen); i++) x[barStart + i] += 0.35 * baritone[i];
+  // Plosive / desk bump at 3.2 s (60 Hz)
+  const bStart = Math.round(3.2 * SR), bLen = Math.round(0.06 * SR);
+  for (let i = 0; i < bLen; i++) x[bStart + i] += 0.75 * Math.sin((Math.PI * i) / bLen) * Math.sin((2 * Math.PI * 60 * i) / SR);
+
+  const res = restore.dethumpTrack({ name: 'bari', audio: x }, { strength: 0.9 });
+  assert.ok(allFinite(res.audio));
+  const barBefore = rms(x, barStart + 2400, barStart + barLen - 2400);
+  const barAfter = rms(res.audio, barStart + 2400, barStart + barLen - 2400);
+  const bumpBefore = rms(x, bStart, bStart + bLen);
+  const bumpAfter = rms(res.audio, bStart, bStart + bLen);
+  assert.ok(Math.abs(dbAmp(barAfter, barBefore)) < 0.8, `baritone voice altered by ${dbAmp(barAfter, barBefore).toFixed(2)} dB`);
+  assert.ok(dbAmp(bumpAfter, bumpBefore) < -5.0, `desk bump reduction only ${dbAmp(bumpAfter, bumpBefore).toFixed(2)} dB`);
+});
+
+check('dethump: lowHz override adjusts upper cutoff (80..250 Hz)', () => {
+  const n = SR * 4;
+  const rng = makeRng(606);
+  const x = voicedHarmonic(n, 240, 0.12, SR, 8);
+  for (let i = 0; i < n; i++) x[i] += 0.002 * gauss(rng);
+  const bStart = Math.round(1.5 * SR), bLen = Math.round(0.06 * SR);
+  // 180 Hz low-mid thump: above 80 Hz & 150 Hz, below 250 Hz
+  for (let i = 0; i < bLen; i++) x[bStart + i] += 0.65 * Math.sin((Math.PI * i) / bLen) * Math.sin((2 * Math.PI * 180 * i) / SR);
+
+  const low80 = restore.dethumpTrack({ name: 'l80', audio: x }, { strength: 0.95, stageOverrides: { dethump: { lowHz: 80 } } });
+  const high240 = restore.dethumpTrack({ name: 'l240', audio: x }, { strength: 0.95, stageOverrides: { dethump: { lowHz: 240 } } });
+  assert.equal(low80.metrics.lowHz, 80);
+  assert.equal(high240.metrics.lowHz, 240);
+  const e80 = rms(low80.audio, bStart, bStart + bLen);
+  const e240 = rms(high240.audio, bStart, bStart + bLen);
+  assert.ok(dbAmp(e240, e80) < -3.0, `lowHz=240 should attenuate 180 Hz burst more than lowHz=80: ${dbAmp(e240, e80).toFixed(2)} dB`);
+});
+
+check('dethump: CPU benchmark (10s @ 48 kHz)', () => {
+  const n = SR * 10;
+  const x = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let v = 0;
+    for (let h = 1; h <= 12; h++) v += (0.15 / h) * Math.sin((2 * Math.PI * 110 * h * i) / SR + h * 0.5);
+    x[i] = v * ((i % SR) < SR * 0.7 ? 1 : 0.05);
+  }
+  for (const t of [1.5, 4.5, 7.5]) {
+    const s = Math.round(t * SR), len = Math.round(0.05 * SR);
+    for (let i = 0; i < len; i++) x[s + i] += 0.7 * Math.sin((Math.PI * i) / len) * Math.sin((2 * Math.PI * 70 * i) / SR);
+  }
+  const t0 = performance.now();
+  const res = restore.dethumpTrack({ name: 'bench', audio: x }, { strength: 0.9 });
+  const dt = performance.now() - t0;
+  assert.ok(res.metrics.duckedBlocks > 0);
+  assert.ok(dt < 300, `dethump too slow: ${dt.toFixed(1)} ms`);
+  console.log(`      CPU dethump 10s (blocks=${res.metrics.duckedBlocks}): ${dt.toFixed(2)} ms`);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exitCode = 1;
