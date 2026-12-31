@@ -85,15 +85,15 @@ in the property. Account settings are separate from this repository.
 | `podcare_demo` | First play of each demo per page, with `method` set to `before` or `after` |
 | `podcare_start`, `podcare_import_error` | First successful import per episode, or one error per batch containing an unreadable file |
 | `podcare_cleanup_start`, `podcare_cleanup` | An attempt and its outcome. `method` is `quick` or `guided`. The outcome includes `result` and whole seconds spent processing in `duration_seconds` |
-| `podcare_transcript`, `podcare_transcript_export` | Transcript outcome (`result`) and separate text or subtitle downloads (`file_extension` is `txt` or `srt`) |
+| `podcare_transcript`, `podcare_transcript_export` | Transcript outcome (`result`) and separate text or subtitle downloads (`file_extension` is `txt`, `srt` or `vtt`) |
 | `podcare_download`, `podcare_export_error` | Started a finished audio download or failed to prepare one. Includes cleanup `method` and `file_extension` (`mp3`, `wav`, `flac`) |
 | `stemmer_model` | The model became ready or failed. Includes `result`, seconds in `duration_seconds`, and on failure `error_code`: `no_webgpu`, `graphics`, `network` or `other` |
 | `stemmer_start`, `stemmer_import_error` | A song was opened, or could not be read or was too long |
 | `stemmer_split_start`, `stemmer_split` | An attempt and its outcome: `result` is `complete`, `cancelled` or `error`, with `duration_seconds` and `error_code` |
-| `stemmer_download`, `stemmer_export_error` | One event for each stem saved, or one failure, with `file_extension` (`mp3`, `wav`, `flac`) |
+| `stemmer_download`, `stemmer_export_error` | One event for each stem saved, or one failure, with `file_extension` (`mp3`, `wav`, `flac`, `zip`) |
 | `samplay_model` | The model became ready or failed. Includes the same result, processing time and error categories as Stemmer |
 | `samplay_generate_start`, `samplay_generate` | One attempt and its outcome per batch, of new or similar samples. Includes mono or stereo, requested seconds at the start, processing seconds and result at the end |
-| `samplay_download`, `samplay_export_error` | One event per sample download or export failure, with the audio format and channel mode |
+| `samplay_download`, `samplay_export_error` | One event per sample download or export failure, with `file_extension` (`wav`, `flac`, `zip`) and channel mode (`mono`, `stereo`) |
 | `web_vital` | CLS, LCP, INP, FCP, TTFB from locally vendored official `web-vitals`; value and rating |
 | `exception` | Up to five same-origin runtime/resource errors and unhandled promise-rejection categories per page; no raw messages/stacks |
 
