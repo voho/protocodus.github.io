@@ -1508,13 +1508,21 @@ export function breathTrack(track, cfg, ctx = {}) {
 // 8. Mixdown
 // ---------------------------------------------------------------------------
 
-const MIX_HEADROOM = Math.pow(10.0, -1.0 / 20.0); // -1 dBFS
+const MIX_HEADROOM = Math.pow(10.0, -1.0 / 20.0); // -1 dBTP
 
-function applyHeadroom(mix, label) {
-  let peak = 0.0;
+function applyHeadroom(mix, label, sr = 48000) {
+  let samplePeak = 0.0;
   for (let i = 0; i < mix.length; i++) {
     const a = Math.abs(mix[i]);
-    if (a > peak) peak = a;
+    if (a > samplePeak) samplePeak = a;
+  }
+  // Measure 4x true peak whenever sample peak could realistically produce an inter-sample overshoot above -1 dBTP.
+  let peak = samplePeak;
+  if (samplePeak > MIX_HEADROOM * 0.5 && mix.length > 0 && sr > 0) {
+    const tp = measureLoudness(mix, sr, true);
+    if (tp.finite && Number.isFinite(tp.truePeakDb)) {
+      peak = Math.max(samplePeak, dbToLin(tp.truePeakDb));
+    }
   }
   if (peak > MIX_HEADROOM) {
     const scale = MIX_HEADROOM / peak;
@@ -1527,16 +1535,19 @@ function applyHeadroom(mix, label) {
     return {
       audio: out,
       peakDbfs: peakDb,
+      truePeakDb: peakDb + scaleDb,
       scaledDb: scaleDb,
-      log: `mixdown: ${label} peak ${peakDb.toFixed(2)} dBFS — scaling by ${scaleDb.toFixed(1)} dB`,
+      log: `mixdown: ${label} true peak ${peakDb.toFixed(2)} dBTP — scaling by ${scaleDb.toFixed(1)} dB`,
     };
   }
   const out = new Float32Array(mix);
+  const peakDb = linToDb(peak + 1e-12);
   return {
     audio: out,
-    peakDbfs: linToDb(peak + 1e-12),
+    peakDbfs: peakDb,
+    truePeakDb: peakDb,
     scaledDb: 0.0,
-    log: `mixdown: ${label} peak ${linToDb(peak + 1e-12).toFixed(2)} dBFS`,
+    log: `mixdown: ${label} true peak ${peakDb.toFixed(2)} dBTP`,
   };
 }
 
@@ -1721,7 +1732,8 @@ export function crosstalkGains(tracks, sr, depthDb) {
       for (let b = 0; b < nBins; b++) {
         let expected = 0.0;
         for (let k = 0; k < tracks.length; k++) {
-          if (bleed[t][k]) expected = Math.max(expected, bleed[t][k][b] * tail[k][b]);
+          // Uncorrelated voices add in power, fixing underestimated bleed in 3–4+ host rooms.
+          if (bleed[t][k]) expected += bleed[t][k][b] * tail[k][b];
         }
         overheard += expected;
         own += Math.max(0.0, power[t][b] - XT_OWN_FACTOR * expected);
@@ -1823,6 +1835,63 @@ export function sumTracksMono(tracks, hop = 0) {
   return out;
 }
 
+// Dugan-style constant-power gain sharing during simultaneous multi-talker overlaps:
+// scales all open mics by sqrt(maxP / sumP) so single talkers remain at 0 dB, relative
+// interjection balance is preserved, and 2–4 simultaneous voices never spike +3..+6 dB.
+const DUGAN_HOP_S = 0.01;
+const DUGAN_MAX_CUT_LIN = dbToLin(-6.0);
+
+function duganOverlapGain(tracks, sr, hop, nBlocks, amount) {
+  if (tracks.length < 2 || nBlocks < 2 || amount <= 0) return null;
+  const levels = tracks.map((t) => {
+    const r = blockRms(t.audio, hop);
+    const out = new Float32Array(nBlocks);
+    const g = t.gain ?? 1.0;
+    const env = t.envelope;
+    const nCopy = Math.min(nBlocks, r.length);
+    for (let i = 0; i < nCopy; i++) {
+      let e = g;
+      if (env && env.length > 0) {
+        const idx = Math.min(env.length - 1, Math.round((i * hop) / (t.envHop || hop)));
+        e *= env[idx];
+      }
+      out[i] = r[i] * e;
+    }
+    return out;
+  });
+
+  // Noise-floor guard: only count mics that are genuinely active relative to program level.
+  let maxTrack = 0.0;
+  for (const lv of levels) {
+    const p95 = percentile(lv, 95.0);
+    if (p95 > maxTrack) maxTrack = p95;
+  }
+  const activeGate = Math.max(1e-5, maxTrack * dbToLin(-30.0));
+  const target = new Float32Array(nBlocks).fill(1.0);
+  let touched = false;
+  for (let i = 0; i < nBlocks; i++) {
+    let maxP = 0.0;
+    let sumP = 0.0;
+    let activeCount = 0;
+    for (let t = 0; t < tracks.length; t++) {
+      const v = levels[t][i];
+      if (v < activeGate) continue;
+      const p = v * v;
+      sumP += p;
+      if (p > maxP) maxP = p;
+      activeCount++;
+    }
+    if (activeCount >= 2 && sumP > 0.0) {
+      const share = Math.max(DUGAN_MAX_CUT_LIN, Math.sqrt(maxP / sumP));
+      target[i] = 1.0 + amount * (share - 1.0);
+      if (target[i] < 0.995) touched = true;
+    }
+  }
+  if (!touched) return null;
+  const hopS = hop / sr;
+  return smoothGain(target, 0.015 / hopS, 0.120 / hopS);
+}
+
 export function mixdownSession(session, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   if (!session?.tracks || session.tracks.length === 0) {
@@ -1850,12 +1919,12 @@ export function mixdownSession(session, cfg, ctx = {}) {
         metrics: { inputTracks: 1, peakDbfs: linToDb(peak + 1e-12), scaledDb: 0, levelMatchDb },
       };
     }
-    const res = applyHeadroom(t.audio, t.name);
+    const res = applyHeadroom(t.audio, t.name, c.sr);
     ctx.onProgress?.(1);
     return {
       tracks: [{ name: t.name, audio: res.audio }],
       log: res.log + levelLog,
-      metrics: { inputTracks: 1, peakDbfs: res.peakDbfs, scaledDb: res.scaledDb, levelMatchDb },
+      metrics: { inputTracks: 1, peakDbfs: res.peakDbfs, truePeakDb: res.truePeakDb, scaledDb: res.scaledDb, levelMatchDb },
     };
   }
 
@@ -1866,14 +1935,34 @@ export function mixdownSession(session, cfg, ctx = {}) {
     for (const [i, gains] of crosstalk.gains.entries()) {
       const envelope = gains.map(dbToLin);
       tracks[i].envelope = envelope;
+      tracks[i].envHop = crosstalk.hop;
       closedShare.push(envelope.reduce((n, g) => n + (g < 0.9), 0) / envelope.length);
     }
   }
-  const mix = sumTracksMono(tracks, crosstalk?.hop);
+  const mixHop = crosstalk ? crosstalk.hop : Math.max(1, Math.round(DUGAN_HOP_S * c.sr));
+  const maxLen = tracks.reduce((n, t) => Math.max(n, t.audio.length), 0);
+  const nBlocks = Math.floor(maxLen / mixHop);
+  const duganEnv = match ? duganOverlapGain(tracks, c.sr, mixHop, nBlocks, amount) : null;
+  let duganMinDb = 0.0;
+  if (duganEnv) {
+    let minG = 1.0;
+    for (let i = 0; i < duganEnv.length; i++) if (duganEnv[i] < minG) minG = duganEnv[i];
+    duganMinDb = linToDb(minG);
+    for (const t of tracks) {
+      if (t.envelope) {
+        const len = Math.min(t.envelope.length, duganEnv.length);
+        for (let i = 0; i < len; i++) t.envelope[i] *= duganEnv[i];
+      } else {
+        t.envelope = duganEnv;
+      }
+    }
+  }
+  const mix = sumTracksMono(tracks, mixHop);
   const crosstalkLog = crosstalk
     ? `, idle microphones down by up to ${depthDb.toFixed(0)} dB (${tracks.map((t, i) => `${t.name} ${Math.round(100 * closedShare[i])}%`).join(', ')} of the time)`
     : '';
-  const crosstalkMetrics = { depthDb: crosstalk ? depthDb : 0, closedShare };
+  const duganLog = duganEnv ? `, overlap automix down to ${duganMinDb.toFixed(1)} dB` : '';
+  const crosstalkMetrics = { depthDb: crosstalk ? depthDb : 0, closedShare, duganMinDb };
 
   if (c.master) {
     let peak = 0.0;
@@ -1881,17 +1970,17 @@ export function mixdownSession(session, cfg, ctx = {}) {
     ctx.onProgress?.(1);
     return {
       tracks: [{ name: 'mix', audio: mix }],
-      log: `mixdown: summed ${tracks.length} tracks to mono${levelLog}${crosstalkLog}`,
+      log: `mixdown: summed ${tracks.length} tracks to mono${levelLog}${crosstalkLog}${duganLog}`,
       metrics: { inputTracks: tracks.length, peakDbfs: linToDb(peak + 1e-12), scaledDb: 0, crosstalk: crosstalkMetrics, levelMatchDb },
     };
   }
 
-  const res = applyHeadroom(mix, 'mix');
+  const res = applyHeadroom(mix, 'mix', c.sr);
   ctx.onProgress?.(1);
   return {
     tracks: [{ name: 'mix', audio: res.audio }],
-    log: `mixdown: summed ${tracks.length} tracks${levelLog}${crosstalkLog} — ${res.log}`,
-    metrics: { inputTracks: tracks.length, peakDbfs: res.peakDbfs, scaledDb: res.scaledDb, crosstalk: crosstalkMetrics, levelMatchDb },
+    log: `mixdown: summed ${tracks.length} tracks${levelLog}${crosstalkLog}${duganLog} — ${res.log}`,
+    metrics: { inputTracks: tracks.length, peakDbfs: res.peakDbfs, truePeakDb: res.truePeakDb, scaledDb: res.scaledDb, crosstalk: crosstalkMetrics, levelMatchDb },
   };
 }
 

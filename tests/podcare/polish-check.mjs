@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks';
 
 import * as core from '../../product/podcare/dsp/core.js';
 import * as polish from '../../product/podcare/dsp/stages-polish.js';
+import { measureLoudness } from '../../product/podcare/dsp/master-codec.js';
 
 const SR = 48000;
 
@@ -436,6 +437,72 @@ check('breath: strength 0 bypass, trims pre-sentence inhale, proportional duckin
   assert.ok(softDrop > loudDrop + 2.0, `proportional ducking: soft (${softDrop.toFixed(2)} dB) should be gentler than loud (${loudDrop.toFixed(2)} dB)`);
   assert.ok(Math.abs(whisperDrop) < 0.3, `whispered formant protected (${whisperDrop.toFixed(2)} dB)`);
   assert.ok(Math.abs(onsetDrop) < 0.3, `word onset untouched (${onsetDrop.toFixed(2)} dB)`);
+});
+
+// ---------------------------------------------------------------------------
+// 7. mixdown: 3-host bleed sum, Dugan overlap gain sharing, true-peak headroom
+// ---------------------------------------------------------------------------
+
+check('mixdown: Dugan automix prevents double-talk spikes while preserving single-talker loudness', () => {
+  const n = SR * 6;
+  const a = new Float32Array(n);
+  const b = new Float32Array(n);
+  // Single talk A [0.2..2.0s], overlap A+B [2.2..3.8s], single talk B [4.0..5.8s]
+  a.set(voicedHarmonic(Math.round(1.8 * SR), 130, 0.16), Math.round(0.2 * SR));
+  a.set(voicedHarmonic(Math.round(1.6 * SR), 130, 0.16), Math.round(2.2 * SR));
+  b.set(voicedHarmonic(Math.round(1.6 * SR), 205, 0.16), Math.round(2.2 * SR));
+  b.set(voicedHarmonic(Math.round(1.8 * SR), 205, 0.16), Math.round(4.0 * SR));
+
+  const res = polish.mixdownSession({ sr: SR, tracks: [{ name: 'a', audio: a }, { name: 'b', audio: b }] }, core.normalizeConfig({ strength: 0.9 }));
+  assert.ok(allFinite(res.tracks[0].audio));
+  const mix = res.tracks[0].audio;
+  const gMatch = core.dbToLin(res.metrics.levelMatchDb[0]);
+  const singleA = rms(mix, Math.round(0.6 * SR), Math.round(1.6 * SR)) / gMatch;
+  const overlapAB = rms(mix, Math.round(2.6 * SR), Math.round(3.4 * SR)) / gMatch;
+  const spikeDb = dbAmp(overlapAB, singleA);
+  // Without Dugan, two equal uncorrelated voices jump +3.0 dB; with Dugan, combined RMS stays ~0 dB.
+  assert.ok(spikeDb < 1.0, `double-talk spike not controlled: ${spikeDb.toFixed(2)} dB`);
+  assert.ok(res.metrics.crosstalk.duganMinDb < -2.0, `expected Dugan reduction during overlap: ${res.metrics.crosstalk.duganMinDb.toFixed(2)} dB`);
+
+  // strength=0 remains an exact plain sum.
+  const dry = polish.mixdownSession({ sr: SR, tracks: [{ name: 'a', audio: a }, { name: 'b', audio: b }] }, core.normalizeConfig({ strength: 0, master: true }));
+  const plain = polish.sumTracksMono([{ audio: a }, { audio: b }]);
+  assert.deepEqual(dry.tracks[0].audio, plain);
+});
+
+check('mixdown: 3-host crosstalkGains sums cumulative bleed power across active mics', () => {
+  const n = SR * 12;
+  const rng = makeRng(401);
+  const speak = (f0, turns) => {
+    const tone = voicedHarmonic(n, f0, 0.2);
+    const out = new Float32Array(n);
+    for (const [from, to] of turns) {
+      for (let i = Math.round(from * SR); i < Math.round(to * SR); i++) out[i] = tone[i];
+    }
+    return out;
+  };
+  const a = speak(125, [[0.5, 4.0], [8.5, 11.5]]);
+  const b = speak(193, [[4.2, 8.0], [8.5, 11.5]]);
+  const c = speak(263, []); // idle listener hearing both A and B bleed
+  const mic = (own, o1, o2) => Float32Array.from(own, (v, i) => v + 0.18 * (o1[i - 120] || 0) + 0.18 * (o2[i - 180] || 0) + 1e-4 * gauss(rng));
+  const tracks = [
+    { name: 'a', audio: mic(a, b, c) },
+    { name: 'b', audio: mic(b, a, c) },
+    { name: 'c', audio: mic(c, a, b) },
+  ];
+  const { gains, hop } = polish.crosstalkGains(tracks, SR, 14);
+  const ov = gains[2].subarray(Math.round((9.0 * SR) / hop), Math.round((11.0 * SR) / hop));
+  const maxIdle = Math.max(...ov);
+  assert.ok(maxIdle <= -12.0, `idle 3rd mic opened during A+B double-talk: max ${maxIdle.toFixed(1)} dB`);
+});
+
+check('mixdown: raw master=false headroom guards inter-sample true peak', () => {
+  // Fs/4 tone shifted by pi/4: sample peak = 0.707 (-3 dBFS), true peak = 1.0 (0 dBTP)!
+  const n = 4800;
+  const x = Float32Array.from({ length: n }, (_, i) => 0.96 * Math.sin(0.5 * Math.PI * i + 0.25 * Math.PI));
+  const res = polish.mixdownSession({ sr: SR, tracks: [{ name: 'tp', audio: x }] }, core.normalizeConfig({ master: false, strength: 0 }));
+  const tpAfter = measureLoudness(res.tracks[0].audio, SR, true).truePeakDb;
+  assert.ok(tpAfter <= -0.95, `raw mixdown true peak ${tpAfter.toFixed(2)} dBTP exceeds -1 dBTP`);
 });
 
 console.log(`\npolish-check: ${passed} passed, ${failures.length} failed`);
