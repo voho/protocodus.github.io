@@ -280,6 +280,7 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .fold-note { margin-left: 0.5rem; font-weight: 400; color: var(--ink-2); }
 .bookends { margin-block: 0.5rem 0.75rem; }
 .bookend { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 1rem; min-height: 2.75rem; }
+.bookend .btn-text { min-height: 2.75rem; }
 
 /* Settings ---------------------------------------------------------------- */
 /* Preset, Strength and the level of detail, each with its own line below. */

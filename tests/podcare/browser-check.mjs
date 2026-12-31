@@ -717,6 +717,17 @@ try {
   await checkLayout(narrow, 'small-1-opening');
   await loadSample(narrow);
   await checkOpeningActions(narrow, ['#wizard-next']);
+  const bookendSizes = await narrow.evaluate(() => {
+    const fold = document.querySelector('#bookends');
+    const wasOpen = fold.open;
+    fold.open = true;
+    const heights = ['#intro-pick', '#outro-pick'].map((sel) => Math.round(document.querySelector(sel).getBoundingClientRect().height));
+    const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
+    fold.open = wasOpen;
+    return { heights, overflow };
+  });
+  check(bookendSizes.heights.every((h) => h >= 44) && !bookendSizes.overflow,
+    `bookend pick buttons must be >=44px without 320px overflow (got ${JSON.stringify(bookendSizes)})`);
   const smallWav = await narrow.evaluate(async () => {
     const { encodeWav } = await import('./dsp/master-codec.js');
     const ctx = new OfflineAudioContext(1, 1, 48000);
