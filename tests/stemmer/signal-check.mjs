@@ -38,6 +38,18 @@ const plane = spectrum.length / 4;
 const masks = new Float32Array(16 * plane);
 for (let row = 0; row < 16; row++) masks.fill(0.05 * (row + 1) * (row % 3 ? 1 : -1), row * plane, (row + 1) * plane);
 compare('stems', Float32Array.from(applyMasks(masks, spectrum).flat().flatMap((channel) => [...channel.filter((_, i) => i % 7 === 0)])), 100);
+// Verify Uint16 binary16 mask fallback matches float32 applyMasks on an exact half-precision mask (0.25 = 0x3400).
+{
+  const f32Quarter = new Float32Array(16 * plane).fill(0.25);
+  const u16Quarter = new Uint16Array(16 * plane).fill(0x3400);
+  const a = applyMasks(f32Quarter, spectrum);
+  const b = applyMasks(u16Quarter, spectrum);
+  for (let s = 0; s < STEMS.length; s++) {
+    for (let c = 0; c < 2; c++) {
+      assert.deepEqual(b[s][c], a[s][c], `Uint16 mask path matches float32 exactly (stem ${s} ch ${c})`);
+    }
+  }
+}
 
 // Chunks that come back unchanged have to join into the same song, whatever its length.
 for (const length of [1, 1000, HOP, HOP + 1, CHUNK, 3 * HOP + 12345]) {

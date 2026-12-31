@@ -185,15 +185,8 @@ function makeFFT(n) {
     }
   }
 
-  // Unscaled inverse FFT (caller bakes 1/N into window multiplication)
-  function inverseUnscaled(re, im) {
-    for (let i = 0; i < n; i++) {
-      const j = bitrev[i];
-      if (j > i) {
-        let t = re[i]; re[i] = re[j]; re[j] = t;
-        t = im[i]; im[i] = im[j]; im[j] = t;
-      }
-    }
+  // Unscaled inverse FFT on input already in bit-reversed order (avoids a full swap pass).
+  function inverseFromBitrev(re, im) {
     for (let i = 0; i < n; i += 4) {
       const r0 = re[i], i0 = im[i];
       const r2 = re[i + 1], i2 = im[i + 1];
@@ -269,7 +262,19 @@ function makeFFT(n) {
     }
   }
 
-  return { forward, inverseUnscaled };
+  // Unscaled inverse FFT (caller bakes 1/N into window multiplication)
+  function inverseUnscaled(re, im) {
+    for (let i = 0; i < n; i++) {
+      const j = bitrev[i];
+      if (j > i) {
+        let t = re[i]; re[i] = re[j]; re[j] = t;
+        t = im[i]; im[i] = im[j]; im[j] = t;
+      }
+    }
+    inverseFromBitrev(re, im);
+  }
+
+  return { forward, inverseUnscaled, inverseFromBitrev, bitrev };
 }
 
 const earFFT = makeFFT(EAR_NFFT);
@@ -559,119 +564,153 @@ export function spectrogram([left, right], out) {
   return result;
 }
 
+const stftBitrev = stftFFT.bitrev;
+// Precompute paired bit-reversed destination indices for interior bins 1..HALF_NFFT-1.
+const stftBrK = new Uint16Array(HALF_NFFT);
+const stftBrN = new Uint16Array(HALF_NFFT);
+for (let k = 1; k < HALF_NFFT; k++) {
+  stftBrK[k] = stftBitrev[k];
+  stftBrN[k] = stftBitrev[NFFT - k];
+}
+const stftBrNyq = stftBitrev[HALF_NFFT];
+
+function applyMasksDirect(masks, spectrum, result, mrLBase, mrRBase, miLBase, miRBase, stem) {
+  sumL.fill(0);
+  sumR.fill(0);
+  for (let frame = 0; frame < FRAMES; frame++) {
+    const fOff = frame * BINS;
+    let mrLIdx = mrLBase + fOff;
+    let mrRIdx = mrRBase + fOff;
+    let miLIdx = miLBase + fOff;
+    let miRIdx = miRBase + fOff;
+    let xrLIdx = fOff;
+    let xiLIdx = PLANE + fOff;
+    let xrRIdx = 2 * PLANE + fOff;
+    let xiRIdx = 3 * PLANE + fOff;
+
+    // k = 0 (DC): imaginary parts of masked spectrum are forced to 0 (bitrev[0] === 0)
+    stftRe[0] = masks[mrLIdx] * spectrum[xrLIdx] - masks[miLIdx] * spectrum[xiLIdx];
+    stftIm[0] = masks[mrRIdx] * spectrum[xrRIdx] - masks[miRIdx] * spectrum[xiRIdx];
+    // k = BINS - 1 (Nyquist): imaginary parts of masked spectrum are forced to 0
+    stftRe[stftBrNyq] = masks[mrLIdx + HALF_NFFT] * spectrum[xrLIdx + HALF_NFFT] - masks[miLIdx + HALF_NFFT] * spectrum[xiLIdx + HALF_NFFT];
+    stftIm[stftBrNyq] = masks[mrRIdx + HALF_NFFT] * spectrum[xrRIdx + HALF_NFFT] - masks[miRIdx + HALF_NFFT] * spectrum[xiRIdx + HALF_NFFT];
+
+    mrLIdx++; mrRIdx++; miLIdx++; miRIdx++;
+    xrLIdx++; xiLIdx++; xrRIdx++; xiRIdx++;
+    for (let k = 1; k < HALF_NFFT; k++) {
+      const mrL = masks[mrLIdx++];
+      const miL = masks[miLIdx++];
+      const xrL = spectrum[xrLIdx++];
+      const xiL = spectrum[xiLIdx++];
+      const lr = mrL * xrL - miL * xiL;
+      const li = mrL * xiL + miL * xrL;
+
+      const mrR = masks[mrRIdx++];
+      const miR = masks[miRIdx++];
+      const xrR = spectrum[xrRIdx++];
+      const xiR = spectrum[xiRIdx++];
+      const rr = mrR * xrR - miR * xiR;
+      const ri = mrR * xiR + miR * xrR;
+
+      const brk = stftBrK[k];
+      const brn = stftBrN[k];
+      stftRe[brk] = lr - ri;
+      stftIm[brk] = li + rr;
+      stftRe[brn] = lr + ri;
+      stftIm[brn] = rr - li;
+    }
+
+    stftFFT.inverseFromBitrev(stftRe, stftIm);
+    const start = frame * STFT_HOP;
+    for (let i = 0; i < NFFT; i++) {
+      const w = STFT_WINDOW_INV_N[i];
+      sumL[start + i] += stftRe[i] * w;
+      sumR[start + i] += stftIm[i] * w;
+    }
+  }
+  const outL = result[stem][0];
+  const outR = result[stem][1];
+  for (let i = 0; i < CHUNK; i++) {
+    const inv = INV_ENVELOPE[i];
+    outL[i] = sumL[HALF_NFFT + i] * inv;
+    outR[i] = sumR[HALF_NFFT + i] * inv;
+  }
+}
+
+function applyMasksU16(masks, lut, spectrum, result, mrLBase, mrRBase, miLBase, miRBase, stem) {
+  sumL.fill(0);
+  sumR.fill(0);
+  for (let frame = 0; frame < FRAMES; frame++) {
+    const fOff = frame * BINS;
+    let mrLIdx = mrLBase + fOff;
+    let mrRIdx = mrRBase + fOff;
+    let miLIdx = miLBase + fOff;
+    let miRIdx = miRBase + fOff;
+    let xrLIdx = fOff;
+    let xiLIdx = PLANE + fOff;
+    let xrRIdx = 2 * PLANE + fOff;
+    let xiRIdx = 3 * PLANE + fOff;
+
+    stftRe[0] = lut[masks[mrLIdx]] * spectrum[xrLIdx] - lut[masks[miLIdx]] * spectrum[xiLIdx];
+    stftIm[0] = lut[masks[mrRIdx]] * spectrum[xrRIdx] - lut[masks[miRIdx]] * spectrum[xiRIdx];
+    stftRe[stftBrNyq] = lut[masks[mrLIdx + HALF_NFFT]] * spectrum[xrLIdx + HALF_NFFT] - lut[masks[miLIdx + HALF_NFFT]] * spectrum[xiLIdx + HALF_NFFT];
+    stftIm[stftBrNyq] = lut[masks[mrRIdx + HALF_NFFT]] * spectrum[xrRIdx + HALF_NFFT] - lut[masks[miRIdx + HALF_NFFT]] * spectrum[xiRIdx + HALF_NFFT];
+
+    mrLIdx++; mrRIdx++; miLIdx++; miRIdx++;
+    xrLIdx++; xiLIdx++; xrRIdx++; xiRIdx++;
+    for (let k = 1; k < HALF_NFFT; k++) {
+      const mrL = lut[masks[mrLIdx++]];
+      const miL = lut[masks[miLIdx++]];
+      const xrL = spectrum[xrLIdx++];
+      const xiL = spectrum[xiLIdx++];
+      const lr = mrL * xrL - miL * xiL;
+      const li = mrL * xiL + miL * xrL;
+
+      const mrR = lut[masks[mrRIdx++]];
+      const miR = lut[masks[miRIdx++]];
+      const xrR = spectrum[xrRIdx++];
+      const xiR = spectrum[xiRIdx++];
+      const rr = mrR * xrR - miR * xiR;
+      const ri = mrR * xiR + miR * xrR;
+
+      const brk = stftBrK[k];
+      const brn = stftBrN[k];
+      stftRe[brk] = lr - ri;
+      stftIm[brk] = li + rr;
+      stftRe[brn] = lr + ri;
+      stftIm[brn] = rr - li;
+    }
+
+    stftFFT.inverseFromBitrev(stftRe, stftIm);
+    const start = frame * STFT_HOP;
+    for (let i = 0; i < NFFT; i++) {
+      const w = STFT_WINDOW_INV_N[i];
+      sumL[start + i] += stftRe[i] * w;
+      sumR[start + i] += stftIm[i] * w;
+    }
+  }
+  const outL = result[stem][0];
+  const outR = result[stem][1];
+  for (let i = 0; i < CHUNK; i++) {
+    const inv = INV_ENVELOPE[i];
+    outL[i] = sumL[HALF_NFFT + i] * inv;
+    outR[i] = sumR[HALF_NFFT + i] * inv;
+  }
+}
+
 /** Applies the network's complex masks. Returns [left, right] for each of STEMS. */
 export function applyMasks(masks, spectrum, out) {
   const result = out || STEMS.map(() => [new Float32Array(CHUNK), new Float32Array(CHUNK)]);
-  const isU16 = masks instanceof Uint16Array;
-  const lut = isU16 ? getF16Table() : null;
-  for (let stem = 0; stem < STEMS.length; stem++) {
-    sumL.fill(0);
-    sumR.fill(0);
-    const s2 = stem << 1;
-    const mrLBase = s2 * PLANE;
-    const mrRBase = (s2 + 1) * PLANE;
-    const miLBase = (8 + s2) * PLANE;
-    const miRBase = (9 + s2) * PLANE;
-
-    for (let frame = 0; frame < FRAMES; frame++) {
-      const fOff = frame * BINS;
-      const mrLOff = mrLBase + fOff;
-      const mrROff = mrRBase + fOff;
-      const miLOff = miLBase + fOff;
-      const miROff = miRBase + fOff;
-      const xrLOff = fOff;
-      const xiLOff = PLANE + fOff;
-      const xrROff = 2 * PLANE + fOff;
-      const xiROff = 3 * PLANE + fOff;
-
-      if (isU16) {
-        {
-          const lr = lut[masks[mrLOff]] * spectrum[xrLOff] - lut[masks[miLOff]] * spectrum[xiLOff];
-          const rr = lut[masks[mrROff]] * spectrum[xrROff] - lut[masks[miROff]] * spectrum[xiROff];
-          stftRe[0] = lr;
-          stftIm[0] = rr;
-        }
-        {
-          const lr = lut[masks[mrLOff + HALF_NFFT]] * spectrum[xrLOff + HALF_NFFT] - lut[masks[miLOff + HALF_NFFT]] * spectrum[xiLOff + HALF_NFFT];
-          const rr = lut[masks[mrROff + HALF_NFFT]] * spectrum[xrROff + HALF_NFFT] - lut[masks[miROff + HALF_NFFT]] * spectrum[xiROff + HALF_NFFT];
-          stftRe[HALF_NFFT] = lr;
-          stftIm[HALF_NFFT] = rr;
-        }
-        for (let k = 1; k < HALF_NFFT; k++) {
-          const mrL = lut[masks[mrLOff + k]];
-          const miL = lut[masks[miLOff + k]];
-          const xrL = spectrum[xrLOff + k];
-          const xiL = spectrum[xiLOff + k];
-          const lr = mrL * xrL - miL * xiL;
-          const li = mrL * xiL + miL * xrL;
-
-          const mrR = lut[masks[mrROff + k]];
-          const miR = lut[masks[miROff + k]];
-          const xrR = spectrum[xrROff + k];
-          const xiR = spectrum[xiROff + k];
-          const rr = mrR * xrR - miR * xiR;
-          const ri = mrR * xiR + miR * xrR;
-
-          stftRe[k] = lr - ri;
-          stftIm[k] = li + rr;
-          const n = NFFT - k;
-          stftRe[n] = lr + ri;
-          stftIm[n] = rr - li;
-        }
-      } else {
-        // k = 0 (DC): imaginary parts of masked spectrum are forced to 0
-        {
-          const lr = masks[mrLOff] * spectrum[xrLOff] - masks[miLOff] * spectrum[xiLOff];
-          const rr = masks[mrROff] * spectrum[xrROff] - masks[miROff] * spectrum[xiROff];
-          stftRe[0] = lr;
-          stftIm[0] = rr;
-        }
-        // k = BINS - 1 (Nyquist): imaginary parts of masked spectrum are forced to 0
-        {
-          const lr = masks[mrLOff + HALF_NFFT] * spectrum[xrLOff + HALF_NFFT] - masks[miLOff + HALF_NFFT] * spectrum[xiLOff + HALF_NFFT];
-          const rr = masks[mrROff + HALF_NFFT] * spectrum[xrROff + HALF_NFFT] - masks[miROff + HALF_NFFT] * spectrum[xiROff + HALF_NFFT];
-          stftRe[HALF_NFFT] = lr;
-          stftIm[HALF_NFFT] = rr;
-        }
-        // Interior bins 1..HALF_NFFT-1
-        for (let k = 1; k < HALF_NFFT; k++) {
-          const mrL = masks[mrLOff + k];
-          const miL = masks[miLOff + k];
-          const xrL = spectrum[xrLOff + k];
-          const xiL = spectrum[xiLOff + k];
-          const lr = mrL * xrL - miL * xiL;
-          const li = mrL * xiL + miL * xrL;
-
-          const mrR = masks[mrROff + k];
-          const miR = masks[miROff + k];
-          const xrR = spectrum[xrROff + k];
-          const xiR = spectrum[xiROff + k];
-          const rr = mrR * xrR - miR * xiR;
-          const ri = mrR * xiR + miR * xrR;
-
-          stftRe[k] = lr - ri;
-          stftIm[k] = li + rr;
-          const n = NFFT - k;
-          stftRe[n] = lr + ri;
-          stftIm[n] = rr - li;
-        }
-      }
-
-      stftFFT.inverseUnscaled(stftRe, stftIm);
-      const start = frame * STFT_HOP;
-      for (let i = 0; i < NFFT; i++) {
-        const w = STFT_WINDOW_INV_N[i];
-        sumL[start + i] += stftRe[i] * w;
-        sumR[start + i] += stftIm[i] * w;
-      }
+  if (masks instanceof Uint16Array) {
+    const lut = getF16Table();
+    for (let stem = 0; stem < STEMS.length; stem++) {
+      const s2 = stem << 1;
+      applyMasksU16(masks, lut, spectrum, result, s2 * PLANE, (s2 + 1) * PLANE, (8 + s2) * PLANE, (9 + s2) * PLANE, stem);
     }
-
-    const outL = result[stem][0];
-    const outR = result[stem][1];
-    for (let i = 0; i < CHUNK; i++) {
-      const inv = INV_ENVELOPE[i];
-      outL[i] = sumL[HALF_NFFT + i] * inv;
-      outR[i] = sumR[HALF_NFFT + i] * inv;
+  } else {
+    for (let stem = 0; stem < STEMS.length; stem++) {
+      const s2 = stem << 1;
+      applyMasksDirect(masks, spectrum, result, s2 * PLANE, (s2 + 1) * PLANE, (8 + s2) * PLANE, (9 + s2) * PLANE, stem);
     }
   }
   return result;
