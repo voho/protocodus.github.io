@@ -106,14 +106,14 @@ for (const { path, parts = 1, size } of Object.values(FILES)) {
 assert.ok(DOWNLOAD < 300e6);
 
 // MP3 exports compensate for master-codec's lameScale boost and keep lossy headroom; WAV/FLAC stay exact.
-assert.equal(mp3ScaleForBitrate(160), 0.95);
+assert.ok(Math.abs(mp3ScaleForBitrate(160) - 10 ** (-1 / 20)) < 1e-6, 'mp3_160 leaves -1.0 dB overshoot headroom');
 assert.equal(mp3ScaleForBitrate(192), 0.97);
 assert.ok(mp3ScaleForBitrate(320) < 0.98 && mp3ScaleForBitrate(320) > 0.97);
 assert.equal(effectiveGain('wav_16', 1), 1);
 assert.equal(effectiveGain('wav_24', 0.8), 0.8);
 assert.equal(effectiveGain('wav_32', 1), 1);
 assert.equal(effectiveGain('flac_16', 0.75), 0.75);
-assert.equal(effectiveGain('mp3_160', 1), 0.95);
+assert.equal(effectiveGain('mp3_160', 1), mp3ScaleForBitrate(160));
 assert.equal(effectiveGain('mp3_192', 0.5), 0.5 * 0.97);
 assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
 {

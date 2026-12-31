@@ -3,12 +3,14 @@ import { encodeFlac16, encodeMp3, encodeWav } from '../../podcare/dsp/master-cod
 
 // Podcare's encodeMp3 divides gain by LAME's internal scale (0.95 <= 160 kbps, 0.97 <= 192 kbps)
 // assuming a -1 dBTP limiter already ran. Stemmer only normalizes stems to 0 dBFS, so undo that
-// boost at 160/192 kbps and keep -0.2 dB headroom at 320 kbps to prevent MP3 clipping.
+// boost and leave safe headroom (-1.0 dB at <=160 kbps for hot EDM transients, 0.97 at <=192 kbps,
+// -0.2 dB at 320 kbps) to prevent MP3 clipping.
+const MP3_160_HEADROOM = 10 ** (-1 / 20);
 const MP3_320_HEADROOM = 10 ** (-0.2 / 20);
 
 export function mp3ScaleForBitrate(bitrateKbps) {
   const br = Math.round(Number(bitrateKbps) || 320);
-  if (br <= 160) return 0.95;
+  if (br <= 160) return MP3_160_HEADROOM;
   if (br <= 192) return 0.97;
   return MP3_320_HEADROOM;
 }
