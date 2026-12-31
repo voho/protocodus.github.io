@@ -2257,6 +2257,46 @@ check('codec: encodeFlac16 valid magic, STREAMINFO, MD5, CRC-8/16, lossless roun
     maxErr = Math.max(maxErr, Math.abs(pcm[i] / 32768 - x[i]));
   }
   assert.ok(maxErr < 2.5e-4, `FLAC round-trip error ${maxErr}`);
+
+  // Verify streaming 64-byte MD5 across mono, stereo, 3-channel, and block/padding boundaries
+  // (28/29/31/32 samples mono hit 56/58/62/64 byte RFC 1321 padding edges).
+  for (const len of [0, 1, 14, 15, 16, 28, 29, 31, 32, 33, 4096, 4097]) {
+    const ch1 = new Float32Array(len);
+    const ch2 = new Float32Array(len);
+    const ch3 = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      ch1[i] = 0.5 * Math.sin(i * 0.07);
+      ch2[i] = 0.4 * Math.cos(i * 0.11);
+      ch3[i] = 0.3 * Math.sin(i * 0.17 + 0.5);
+    }
+    for (const input of [ch1, [ch1, ch2], [ch1, ch2, ch3]]) {
+      let refPcm = null;
+      const encoded = masterCodec.encodeFlac16(input, 48000, (...chans) => {
+        const buf = Buffer.allocUnsafe(len * 2 * chans.length);
+        for (let i = 0, at = 0; i < len; i++) {
+          for (let c = 0; c < chans.length; c++, at += 2) buf.writeInt16LE(chans[c][i], at);
+        }
+        refPcm = buf;
+      });
+      const expectedMd5 = createHash('md5').update(refPcm).digest('hex');
+      const chCount = Array.isArray(input) ? input.length : 1;
+      if (chCount === 1) {
+        const { streamInfo: si } = decodeAndVerifyFlac(encoded);
+        assert.equal(si.totalSamples, len, `FLAC totalSamples mismatch len=${len}`);
+        assert.equal(si.md5, expectedMd5, `FLAC MD5 mismatch len=${len} ch=1`);
+      } else {
+        assert.equal(String.fromCharCode(...encoded.subarray(0, 4)), 'fLaC');
+        const body = encoded.subarray(8, 42);
+        const channels = ((body[12] >> 1) & 0x07) + 1;
+        const totalSamples = ((body[13] & 0x0F) * 4294967296) +
+          (body[14] * 16777216) + (body[15] * 65536) + (body[16] * 256) + body[17];
+        const md5 = Buffer.from(body.subarray(18, 34)).toString('hex');
+        assert.equal(channels, chCount, `FLAC channel count mismatch len=${len} ch=${chCount}`);
+        assert.equal(totalSamples, len, `FLAC totalSamples mismatch len=${len} ch=${chCount}`);
+        assert.equal(md5, expectedMd5, `FLAC MD5 mismatch len=${len} ch=${chCount}`);
+      }
+    }
+  }
 });
 
 await checkAsync('restore: denoiseTrackNeural (DeepFilterNet3 WASM) reduces noise, aligns lag=0, honors strength=0', async () => {

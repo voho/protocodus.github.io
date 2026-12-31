@@ -937,31 +937,28 @@ for (let i = 0; i < 64; i++) {
   MD5_K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
 }
 
-function md5Digest(bytes) {
-  const len = bytes.length;
-  const bitLen = len * 8;
-  const paddedLen = (((len + 8) >>> 6) + 1) << 6;
-  const buf = new Uint8Array(paddedLen);
-  buf.set(bytes);
-  buf[len] = 0x80;
-  const dv = new DataView(buf.buffer);
-  dv.setUint32(paddedLen - 8, bitLen >>> 0, true);
-  dv.setUint32(paddedLen - 4, Math.floor(bitLen / 4294967296) >>> 0, true);
+class Md5Hasher {
+  constructor() {
+    this.a0 = 0x67452301;
+    this.b0 = 0xefcdab89;
+    this.c0 = 0x98badcfe;
+    this.d0 = 0x10325476;
+    this.block = new Uint8Array(64);
+    this.view = new DataView(this.block.buffer);
+    this.M = new Uint32Array(16);
+    this.pos = 0;
+    this.totalBytes = 0;
+  }
 
-  let a0 = 0x67452301;
-  let b0 = 0xefcdab89;
-  let c0 = 0x98badcfe;
-  let d0 = 0x10325476;
-  const M = new Uint32Array(16);
-
-  for (let off = 0; off < paddedLen; off += 64) {
+  _compress() {
+    const { view, M } = this;
     for (let j = 0; j < 16; j++) {
-      M[j] = dv.getUint32(off + j * 4, true);
+      M[j] = view.getUint32(j * 4, true);
     }
-    let A = a0;
-    let B = b0;
-    let C = c0;
-    let D = d0;
+    let A = this.a0;
+    let B = this.b0;
+    let C = this.c0;
+    let D = this.d0;
     for (let i = 0; i < 64; i++) {
       let F;
       let g;
@@ -986,19 +983,74 @@ function md5Digest(bytes) {
       C = B;
       B = nextB;
     }
-    a0 = (a0 + A) >>> 0;
-    b0 = (b0 + B) >>> 0;
-    c0 = (c0 + C) >>> 0;
-    d0 = (d0 + D) >>> 0;
+    this.a0 = (this.a0 + A) >>> 0;
+    this.b0 = (this.b0 + B) >>> 0;
+    this.c0 = (this.c0 + C) >>> 0;
+    this.d0 = (this.d0 + D) >>> 0;
   }
 
-  const out = new Uint8Array(16);
-  const ov = new DataView(out.buffer);
-  ov.setUint32(0, a0, true);
-  ov.setUint32(4, b0, true);
-  ov.setUint32(8, c0, true);
-  ov.setUint32(12, d0, true);
-  return out;
+  /** Stream interleaved little-endian signed 16-bit PCM using a fixed 64-byte block buffer. */
+  updatePcm16Interleaved(channels, nSamples) {
+    const { block } = this;
+    const chCount = channels.length;
+    let pos = this.pos;
+    if (chCount === 1) {
+      const pcm = channels[0];
+      for (let i = 0; i < nSamples; i++) {
+        const s = pcm[i];
+        block[pos++] = s & 0xff;
+        block[pos++] = (s >> 8) & 0xff;
+        if (pos === 64) {
+          this._compress();
+          pos = 0;
+        }
+      }
+    } else {
+      for (let i = 0; i < nSamples; i++) {
+        for (let c = 0; c < chCount; c++) {
+          const s = channels[c][i];
+          block[pos++] = s & 0xff;
+          block[pos++] = (s >> 8) & 0xff;
+          if (pos === 64) {
+            this._compress();
+            pos = 0;
+          }
+        }
+      }
+    }
+    this.pos = pos;
+    this.totalBytes += nSamples * 2 * chCount;
+  }
+
+  digest() {
+    const { block, view } = this;
+    const bitLen = this.totalBytes * 8;
+    let pos = this.pos;
+    block[pos++] = 0x80;
+    if (pos > 56) {
+      block.fill(0, pos, 64);
+      this._compress();
+      pos = 0;
+    }
+    block.fill(0, pos, 56);
+    view.setUint32(56, bitLen >>> 0, true);
+    view.setUint32(60, Math.floor(bitLen / 4294967296) >>> 0, true);
+    this._compress();
+
+    const out = new Uint8Array(16);
+    const ov = new DataView(out.buffer);
+    ov.setUint32(0, this.a0, true);
+    ov.setUint32(4, this.b0, true);
+    ov.setUint32(8, this.c0, true);
+    ov.setUint32(12, this.d0, true);
+    return out;
+  }
+}
+
+function flacMd5Digest(channels, nSamples) {
+  const hasher = new Md5Hasher();
+  hasher.updatePcm16Interleaved(channels, nSamples);
+  return hasher.digest();
 }
 
 // ---------------------------------------------------------------------------
@@ -1243,15 +1295,9 @@ export function encodeFlac16(audio, sr, inspectPcm) {
   const nSamples = channels[0].length;
   inspectPcm?.(...channels);
 
-  // Exact little-endian signed 16-bit PCM byte representation for FLAC MD5 signature
-  const pcmBytes = new Uint8Array(nSamples * 2 * channels.length);
-  channels.forEach((pcm, c) => {
-    for (let i = 0, at = 2 * c; i < nSamples; i++, at += 2 * channels.length) {
-      pcmBytes[at] = pcm[i] & 0xff;
-      pcmBytes[at + 1] = (pcm[i] >> 8) & 0xff;
-    }
-  });
-  const md5 = md5Digest(pcmBytes);
+  // Exact little-endian signed 16-bit PCM MD5 signature streamed in 64-byte blocks
+  // (avoids allocating 2x full-length PCM byte copies on long episodes).
+  const md5 = flacMd5Digest(channels, nSamples);
 
   const BLOCK_SIZE = 4096;
   const bw = new BitWriter(Math.max(256, nSamples * channels.length + 128));
