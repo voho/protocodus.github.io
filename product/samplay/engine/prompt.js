@@ -14,37 +14,76 @@ export const PRESETS = [
 ];
 
 export const MODIFIERS = [
-  { id: 'dry', label: 'Dry', phrase: 'dry close-miked' },
-  { id: 'wide', label: 'Wide stereo', phrase: 'wide stereo image' },
-  { id: 'warm', label: 'Warm analog', phrase: 'warm analog saturation' },
-  { id: 'tight', label: 'Tight tail', phrase: 'tight punchy decay' },
+  { id: 'dry', label: 'Dry', phrase: 'dry close-miked', words: ['dry', 'close-miked'] },
+  { id: 'wide', label: 'Wide stereo', phrase: 'wide stereo image', words: ['wide', 'stereo'], fallback: ['wide'] },
+  { id: 'warm', label: 'Warm analog', phrase: 'warm analog saturation', words: ['warm', 'analog', 'saturation'] },
+  { id: 'tight', label: 'Tight tail', phrase: 'tight punchy decay', words: ['tight', 'punchy', 'decay'] },
 ];
 
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Returns true if `phrase` is already present in `prompt` as a standalone descriptor. */
-export function hasModifier(prompt, phrase) {
-  if (!phrase) return false;
-  const re = new RegExp(`(?:^|[,;\\s])${escapeRegExp(phrase)}(?:$|[,;\\s])`, 'i');
-  return re.test(String(prompt || ''));
+function hasStandaloneWord(text, word) {
+  const re = new RegExp(`(?:^|[^a-z0-9-])${escapeRegExp(word)}(?:$|[^a-z0-9-])`, 'i');
+  return re.test(String(text || ''));
 }
 
-/** Toggles a production modifier phrase in `prompt` without duplicating or leaving orphan commas. */
+function stripPhrase(text, phrase) {
+  const re = new RegExp(`\\s*,?\\s*${escapeRegExp(phrase)}\\s*,?`, 'gi');
+  return String(text || '')
+    .replace(re, ', ')
+    .replace(/\s*,\s*(?:,\s*)+/g, ', ')
+    .replace(/^[,\s]+|[,\s]+$/g, '')
+    .replace(/\s{2,}/g, ' ');
+}
+
+function dedupePhrase(prompt, phrase) {
+  const mod = MODIFIERS.find((m) => m.phrase.toLowerCase() === String(phrase || '').toLowerCase());
+  if (!mod) return phrase;
+  const missing = mod.words.filter((word) => !hasStandaloneWord(prompt, word));
+  if (missing.length === mod.words.length) return mod.phrase;
+  if (missing.length === 0) return '';
+  if (mod.id === 'wide' && missing.length === 1 && missing[0] === 'wide') return 'wide';
+  return missing.join(' ');
+}
+
+/** Returns true if `phrase` (or all of its modifier descriptors) is already present in `prompt`. */
+export function hasModifier(prompt, phrase) {
+  if (!phrase) return false;
+  const s = String(prompt || '');
+  const re = new RegExp(`(?:^|[,;\\s])${escapeRegExp(phrase)}(?:$|[,;\\s])`, 'i');
+  if (re.test(s)) return true;
+  const mod = MODIFIERS.find((m) => m.phrase.toLowerCase() === String(phrase).toLowerCase());
+  return Boolean(mod && mod.words.every((w) => hasStandaloneWord(s, w)));
+}
+
+/** Toggles a production modifier phrase in `prompt` without duplicating keywords or leaving orphan commas. */
 export function toggleModifier(prompt, phrase) {
   const current = String(prompt || '').trim();
   if (!phrase) return current;
-  if (hasModifier(current, phrase)) {
-    const re = new RegExp(`\\s*,?\\s*${escapeRegExp(phrase)}\\s*,?`, 'gi');
-    return current
-      .replace(re, ', ')
-      .replace(/\s*,\s*(?:,\s*)+/g, ', ')
-      .replace(/^[,\s]+|[,\s]+$/g, '')
-      .replace(/\s{2,}/g, ' ');
+  const re = new RegExp(`(?:^|[,;\\s])${escapeRegExp(phrase)}(?:$|[,;\\s])`, 'i');
+  if (re.test(current)) {
+    return stripPhrase(current, phrase);
   }
+  const mod = MODIFIERS.find((m) => m.phrase.toLowerCase() === String(phrase).toLowerCase());
+  if (mod && mod.words.every((w) => hasStandaloneWord(current, w))) {
+    // Remove a trailing comma-appended deduped suffix cleanly without stripping user prose.
+    const candidates = [mod.phrase, ...mod.words.map((_, i) => mod.words.slice(i).join(' '))];
+    for (let i = 1; i < mod.words.length; i++) {
+      candidates.push(mod.words.filter((__, j) => j !== i).join(' '));
+    }
+    candidates.push('wide', 'dry', 'close-miked', 'punchy decay', 'warm analog', 'warm saturation', 'analog saturation');
+    for (const tail of candidates) {
+      const tailRe = new RegExp(`,\\s*${escapeRegExp(tail)}\\s*$`, 'i');
+      if (tailRe.test(current)) return current.replace(tailRe, '').trim();
+    }
+    return stripPhrase(current, mod.words[0]);
+  }
+  const addition = dedupePhrase(current, phrase);
+  if (!addition) return current;
   const clean = current.replace(/[,\s]+$/, '');
-  return clean ? `${clean}, ${phrase}` : phrase;
+  return clean ? `${clean}, ${addition}` : addition;
 }
 
 export const RANDOM_PROMPTS = [
@@ -121,21 +160,26 @@ export function slugify(text, limit = 36) {
     .replace(/-+$/, '') || 'sample';
 }
 
+function normalizeAccidentals(text) {
+  return String(text || '').replace(/\u266f/g, '#').replace(/\u266d/g, 'b');
+}
+
 function hasKey(raw, keyValue) {
   if (!keyValue) return false;
+  const norm = normalizeAccidentals(raw);
   const [root, mode] = keyValue.split(' ');
   const r = root.replace('#', '\\#');
   if (mode === 'minor') {
     const full = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*min(?:or)?(?:$|[^a-zA-Z])`, 'i');
-    if (full.test(raw)) return true;
+    if (full.test(norm)) return true;
     // Avoid matching the English verb "am" (e.g. "I am playing guitar") as A minor.
     const compact = root === 'A'
       ? new RegExp(`(?:(?:^|[^a-zA-Z#])Am|(?:\\bin\\s+)am)(?:$|[^a-zA-Z])`)
       : new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*m(?:$|[^a-zA-Z])`, 'i');
-    return compact.test(raw);
+    return compact.test(norm);
   }
   const re = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*maj(?:or)?(?:$|[^a-zA-Z])`, 'i');
-  return re.test(raw);
+  return re.test(norm);
 }
 
 const F1_AUTOMOTIVE_RE = /^(?:race|racing|car|cars|engine|engines|grand\s*prix|track|pit|sound|sfx)\b/i;
@@ -143,13 +187,14 @@ const NOTE_PREFIX_RE = /(?:note|pitch|pitched|tuned\s+to)\s*$/i;
 
 function hasNote(raw, noteValue) {
   if (!noteValue) return false;
+  const norm = normalizeAccidentals(raw);
   const n = noteValue.replace('#', '\\#');
   const re = new RegExp(`(?:^|[^a-zA-Z#])(${n})(?:$|[^a-zA-Z0-9])`, 'gi');
   let match;
-  while ((match = re.exec(raw)) !== null) {
+  while ((match = re.exec(norm)) !== null) {
     const tokenStart = match.index + match[0].indexOf(match[1]);
-    const before = raw.slice(0, tokenStart);
-    const after = raw.slice(tokenStart + match[1].length).trimStart();
+    const before = norm.slice(0, tokenStart);
+    const after = norm.slice(tokenStart + match[1].length).trimStart();
     if (noteValue === 'F1' && F1_AUTOMOTIVE_RE.test(after) && !NOTE_PREFIX_RE.test(before)) {
       continue;
     }
@@ -193,11 +238,12 @@ export function composePrompt({
   if (bpmNum !== null && (!Number.isFinite(bpmNum) || bpmNum < 40 || bpmNum > 240)) {
     return { error: 'Tempo must be between 40 and 240 BPM.' };
   }
+  const bpmInt = bpmNum !== null ? Math.round(bpmNum) : null;
 
   let effectiveSeconds;
   let barInfo = null;
   if (durationMode === 'bars') {
-    const tempo = bpmNum ?? DEFAULT_BPM;
+    const tempo = bpmInt ?? DEFAULT_BPM;
     const barCount = Number(bars);
     if (!Number.isFinite(barCount) || barCount <= 0) {
       return { error: 'Choose a valid bar length.' };
@@ -221,7 +267,7 @@ export function composePrompt({
   }
 
   const additions = [];
-  const tempoForTag = bpmNum ?? (durationMode === 'bars' ? DEFAULT_BPM : null);
+  const tempoForTag = bpmInt ?? (durationMode === 'bars' ? DEFAULT_BPM : null);
   if (tempoForTag !== null && !/\b\d+(?:\.\d+)?\s*bpm\b/i.test(raw)) {
     additions.push(`${Math.round(tempoForTag)} BPM`);
   }

@@ -824,6 +824,37 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(p, 'tight drum fill', 'removes trailing modifier without orphan comma');
   assert.equal(toggleModifier('', MODIFIERS[1].phrase), 'wide stereo image');
   assert.equal(toggleModifier('wide stereo image', MODIFIERS[1].phrase), '');
+
+  // Deduplication across all 18 RANDOM_PROMPTS x 4 MODIFIERS (0 duplicate descriptor words) + round-trip toggle.
+  const tracked = ['close-miked', 'stereo', 'analog', 'warm', 'tight', 'wide', 'dry', 'saturation', 'decay'];
+  for (const item of RANDOM_PROMPTS) {
+    for (const mod of MODIFIERS) {
+      const on = toggleModifier(item.prompt, mod.phrase);
+      assert.equal(hasModifier(on, mod.phrase), true, `${mod.label} active after toggle on "${item.prompt}"`);
+      const beforeCounts = {};
+      for (const w of (item.prompt.toLowerCase().match(/[a-z-]+/g) || [])) beforeCounts[w] = (beforeCounts[w] || 0) + 1;
+      const afterCounts = {};
+      for (const w of (on.toLowerCase().match(/[a-z-]+/g) || [])) afterCounts[w] = (afterCounts[w] || 0) + 1;
+      for (const w of tracked) {
+        if ((afterCounts[w] || 0) > 1) {
+          assert.equal(afterCounts[w], beforeCounts[w], `no duplicate "${w}" added for ${mod.label} on "${item.prompt}"`);
+        }
+      }
+      const off = toggleModifier(on, mod.phrase);
+      assert.equal(off, item.prompt, `round-trip toggle restores prompt for ${mod.label} on "${item.prompt}"`);
+    }
+  }
+
+  // Unicode sharp/flat normalization and integer BPM math parity.
+  const uniKey = composePrompt({ prompt: 'lush pad in F♯ minor', key: 'F# minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(uniKey.text, 'lush pad in F♯ minor', 'Unicode sharp recognized in hasKey');
+  const uniFlat = composePrompt({ prompt: 'horn stab in B♭ major', key: 'Bb major', durationMode: 'seconds', seconds: 2 });
+  assert.equal(uniFlat.text, 'horn stab in B♭ major', 'Unicode flat recognized in hasKey');
+  const uniNote = composePrompt({ prompt: '808 sub note E♭2', note: 'Eb2', durationMode: 'seconds', seconds: 2 });
+  assert.equal(uniNote.text, '808 sub note E♭2', 'Unicode flat recognized in hasNote');
+  const fracBpm = composePrompt({ prompt: 'kick loop', bpm: '120.6', durationMode: 'bars', bars: 1 });
+  assert.equal(fracBpm.bpm, 121);
+  assert.ok(Math.abs(fracBpm.seconds - durationForBars(1, 121)) < 1e-9, 'bar duration uses rounded integer BPM');
 }
 
 // 18. Adaptive loop crossfade scales cleanly from 8 ms (0.5 s) to 35 ms (4–11 s).
