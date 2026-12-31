@@ -51,6 +51,37 @@ export function bindDeviceLost(device, onLost) {
   return true;
 }
 
+const DEFAULT_RETRY_DELAYS = [500, 1500];
+
+/** Returns true for transient network/5xx/408/429/incomplete download errors; false for 4xx client errors. */
+export function isRetryableDownloadError(error) {
+  const msg = error?.message || String(error || '');
+  const http = msg.match(/\bHTTP\s+(\d{3})\b/i);
+  if (http) {
+    const code = Number(http[1]);
+    return code === 408 || code === 429 || code >= 500;
+  }
+  return true;
+}
+
+/**
+ * Retries transient model asset download failures with backoff without skipping 4xx errors.
+ * `fn` receives `(attempt)` where attempt is 0..delays.length.
+ */
+export async function loadWithRetry(fn, { delays = DEFAULT_RETRY_DELAYS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  let lastError;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      return await fn(attempt);
+    } catch (error) {
+      lastError = error;
+      if (attempt >= delays.length || !isRetryableDownloadError(error)) throw error;
+      await sleep(delays[attempt]);
+    }
+  }
+  throw lastError;
+}
+
 /**
  * Creates the DiT ORT session, falling back from FP16 (dit.onnx) to FP32 (dit.fp32.onnx)
  * if the GPU driver fails to compile or initialize the shader-f16 graph.

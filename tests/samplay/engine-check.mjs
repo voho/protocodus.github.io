@@ -6,7 +6,7 @@ import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationFo
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
-import { bindDeviceLost, createDitSession, isOomError, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
+import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
 import {
   LATENT_CHANNELS,
@@ -460,6 +460,33 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   await Promise.resolve();
   assert.equal(destroyedFired, false);
   assert.equal(bindDeviceLost(null, () => {}), false);
+
+  // loadWithRetry retries transient/5xx/408/429 errors with backoff and skips 4xx errors.
+  assert.equal(isRetryableDownloadError(new Error('HTTP 503')), true);
+  assert.equal(isRetryableDownloadError(new Error('HTTP 429')), true);
+  assert.equal(isRetryableDownloadError(new Error('HTTP 408')), true);
+  assert.equal(isRetryableDownloadError(new Error('Incomplete model file')), true);
+  assert.equal(isRetryableDownloadError(new Error('TypeError: Failed to fetch')), true);
+  assert.equal(isRetryableDownloadError(new Error('dit.data.gz.1: HTTP 404')), false);
+  assert.equal(isRetryableDownloadError(new Error('cond.onnx: HTTP 403')), false);
+
+  const slept = [];
+  let tries = 0;
+  const val = await loadWithRetry(async (attempt) => {
+    tries += 1;
+    if (attempt < 2) throw new Error('cond.data.gz.1: HTTP 503');
+    return 'ok';
+  }, { delays: [500, 1500], sleep: async (ms) => { slept.push(ms); } });
+  assert.equal(val, 'ok');
+  assert.equal(tries, 3);
+  assert.deepEqual(slept, [500, 1500]);
+
+  let notFoundTries = 0;
+  await assert.rejects(loadWithRetry(async () => {
+    notFoundTries += 1;
+    throw new Error('missing.onnx: HTTP 404');
+  }, { delays: [500, 1500], sleep: async () => { throw new Error('should not sleep on 404'); } }), /HTTP 404/);
+  assert.equal(notFoundTries, 1);
 }
 
 // 9. SamplePlayer iOS Safari audioSession, interruption recovery, NaN guards, and node disconnect.

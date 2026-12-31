@@ -4,7 +4,7 @@
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
 import { condCacheKey, createCondCache, createJobQueue } from './jobs.js';
-import { bindDeviceLost, createDitSession, isOomError, requestWebGpuAdapter, shouldBatchDit } from './runtime.js';
+import { bindDeviceLost, createDitSession, isOomError, loadWithRetry, requestWebGpuAdapter, shouldBatchDit } from './runtime.js';
 import {
   addNoise,
   LATENT_CHANNELS,
@@ -30,15 +30,31 @@ async function loadOrt(useJspi) {
     : '../../stemmer/vendor/ort.webgpu.bundle.min.mjs');
 }
 
+/** Wraps modelAsset with retry backoff, rolling back reported byte deltas on failed attempts. */
+function fetchAsset(url, onBytes, expectedSize) {
+  return loadWithRetry(async () => {
+    let attemptBytes = 0;
+    try {
+      return await modelAsset(url, (n) => {
+        attemptBytes += n;
+        onBytes?.(n);
+      }, expectedSize);
+    } catch (err) {
+      if (attemptBytes > 0) onBytes?.(-attemptBytes);
+      throw err;
+    }
+  });
+}
+
 async function load({ path, parts = 1, size }, onBytes) {
   const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
-  if (parts === 1) return modelAsset(url(0), onBytes, size);
+  if (parts === 1) return fetchAsset(url(0), onBytes, size);
   const bytes = new Uint8Array(size);
   let next = 0;
   const fetchParts = async () => {
     while (next < parts) {
       const part = next++;
-      bytes.set(await modelAsset(url(part), onBytes, Math.min(PART, size - part * PART)), part * PART);
+      bytes.set(await fetchAsset(url(part), onBytes, Math.min(PART, size - part * PART)), part * PART);
     }
   };
   await Promise.all([fetchParts(), fetchParts(), fetchParts()]);
@@ -67,7 +83,7 @@ async function loadWeights(meta, onBytes) {
   })();
 
   const prefetch = new Array(parts);
-  const startFetch = (p) => modelAsset(url(p), onBytes, Math.min(PART, size - p * PART));
+  const startFetch = (p) => fetchAsset(url(p), onBytes, Math.min(PART, size - p * PART));
   for (let p = 0; p < Math.min(3, parts); p++) prefetch[p] = startFetch(p);
   try {
     for (let p = 0; p < parts; p++) {
