@@ -1830,7 +1830,6 @@ function renderLanguage() {
     renderQc();
     renderDownloads();
   }
-  showError('');
   renderWizard();
   renderPlayback();
 }

@@ -68,7 +68,9 @@ function savedLanguage() {
 export function preferredLanguage() {
   const picked = savedLanguage();
   if (picked in DICTIONARIES) return picked;
-  const first = navigator.language.slice(0, 2);
+  const first = typeof navigator !== 'undefined' && typeof navigator.language === 'string'
+    ? navigator.language.slice(0, 2).toLowerCase()
+    : '';
   return first === 'cs' || first === 'sk' ? first : null;
 }
 

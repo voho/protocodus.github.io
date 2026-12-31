@@ -6,6 +6,7 @@ import sk from '../../product/podcare/lang/sk.js';
 import { STAGE_CATALOG } from '../../product/podcare/dsp/pipeline.js';
 import { normalizeConfig } from '../../product/podcare/dsp/core.js';
 import { FACTORY_PRESETS } from '../../product/podcare/presets.js';
+import { preferredLanguage } from '../../product/podcare/i18n.js';
 
 const read = (path) => readFileSync(new URL(`../../product/podcare/${path}`, import.meta.url), 'utf8');
 const missing = new Set();
@@ -47,4 +48,33 @@ for (const file of ['app.js', 'strips.js', 'transcript.js', 'presets.js']) {
 }
 for (const text of ['Saved custom preset.', 'Custom user preset.', 'No preset selected.', 'Transcript stopped']) missing.delete(text); // never shown
 assert.deepEqual([...missing], [], 'These texts have no translation');
+
+// Guard preferredLanguage() against missing, empty, or uppercase navigator.language values.
+const origLang = Object.getOwnPropertyDescriptor(globalThis.navigator, 'language');
+const origStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+try {
+  delete globalThis.localStorage;
+  for (const [value, expected] of [
+    [undefined, null],
+    ['', null],
+    ['CS-cz', 'cs'],
+    ['sk-SK', 'sk'],
+    ['de-DE', null],
+  ]) {
+    Object.defineProperty(globalThis.navigator, 'language', { configurable: true, value });
+    assert.equal(preferredLanguage(), expected, `preferredLanguage for ${String(value)}`);
+  }
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k) => (k === 'podcare_language_v1' ? 'en' : null) },
+  });
+  Object.defineProperty(globalThis.navigator, 'language', { configurable: true, value: 'cs-CZ' });
+  assert.equal(preferredLanguage(), 'en', 'saved user pick wins over browser locale');
+} finally {
+  if (origLang) Object.defineProperty(globalThis.navigator, 'language', origLang);
+  else delete globalThis.navigator.language;
+  if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
+  else delete globalThis.localStorage;
+}
+
 console.log(`PASS  podcare languages: ${Object.keys(cs).length} texts in Czech and Slovak`);
