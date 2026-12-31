@@ -26,11 +26,12 @@
   color: var(--ink);
   resize: vertical;
 }
-#presets > span { flex-basis: 100%; }
+.prompt-chips { display: grid; gap: 0.625rem; }
+#presets > span, #modifiers > span { flex-basis: 100%; }
 @container (max-width: 32rem) {
-  #presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #presets > span { display: none; }
-  #presets .chip { justify-content: flex-start; }
+  #presets, #modifiers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #presets > span, #modifiers > span { display: none; }
+  #presets .chip, #modifiers .chip { justify-content: flex-start; }
 }
 .controls {
   border-left: 1px solid var(--rule-soft);

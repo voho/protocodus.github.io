@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
-import { MAX_PROMPT_TOKENS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, pickRandomPrompt } from '../../product/samplay/engine/prompt.js';
+import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, hasModifier, pickRandomPrompt, toggleModifier } from '../../product/samplay/engine/prompt.js';
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
@@ -771,6 +771,24 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.deepEqual(lru.get('c'), { cross: 3 });
   lru.clear();
   assert.equal(lru.size, 0);
+}
+
+// 17. Production modifier chips toggle cleanly without duplication or orphan commas.
+{
+  assert.equal(MODIFIERS.length, 4);
+  let p = 'tight drum fill';
+  p = toggleModifier(p, MODIFIERS[0].phrase);
+  assert.equal(p, 'tight drum fill, dry close-miked');
+  assert.equal(hasModifier(p, MODIFIERS[0].phrase), true);
+  p = toggleModifier(p, MODIFIERS[2].phrase);
+  assert.equal(p, 'tight drum fill, dry close-miked, warm analog saturation');
+  p = toggleModifier(p, MODIFIERS[0].phrase);
+  assert.equal(p, 'tight drum fill, warm analog saturation', 'removes middle modifier cleanly');
+  assert.equal(hasModifier(p, MODIFIERS[0].phrase), false);
+  p = toggleModifier(p, MODIFIERS[2].phrase);
+  assert.equal(p, 'tight drum fill', 'removes trailing modifier without orphan comma');
+  assert.equal(toggleModifier('', MODIFIERS[1].phrase), 'wide stereo image');
+  assert.equal(toggleModifier('wide stereo image', MODIFIERS[1].phrase), '');
 }
 
 console.log('Samplay engine checks passed.');

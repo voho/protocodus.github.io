@@ -13,6 +13,40 @@ export const PRESETS = [
   { label: 'Sound effect', icon: 'wave', prompt: 'cinematic metallic whoosh impact sound effect with deep sub tail' },
 ];
 
+export const MODIFIERS = [
+  { id: 'dry', label: 'Dry', phrase: 'dry close-miked' },
+  { id: 'wide', label: 'Wide stereo', phrase: 'wide stereo image' },
+  { id: 'warm', label: 'Warm analog', phrase: 'warm analog saturation' },
+  { id: 'tight', label: 'Tight tail', phrase: 'tight punchy decay' },
+];
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Returns true if `phrase` is already present in `prompt` as a standalone descriptor. */
+export function hasModifier(prompt, phrase) {
+  if (!phrase) return false;
+  const re = new RegExp(`(?:^|[,;\\s])${escapeRegExp(phrase)}(?:$|[,;\\s])`, 'i');
+  return re.test(String(prompt || ''));
+}
+
+/** Toggles a production modifier phrase in `prompt` without duplicating or leaving orphan commas. */
+export function toggleModifier(prompt, phrase) {
+  const current = String(prompt || '').trim();
+  if (!phrase) return current;
+  if (hasModifier(current, phrase)) {
+    const re = new RegExp(`\\s*,?\\s*${escapeRegExp(phrase)}\\s*,?`, 'gi');
+    return current
+      .replace(re, ', ')
+      .replace(/\s*,\s*(?:,\s*)+/g, ', ')
+      .replace(/^[,\s]+|[,\s]+$/g, '')
+      .replace(/\s{2,}/g, ' ');
+  }
+  const clean = current.replace(/[,\s]+$/, '');
+  return clean ? `${clean}, ${phrase}` : phrase;
+}
+
 export const RANDOM_PROMPTS = [
   { prompt: 'tight acoustic drum fill with snappy snare and crisp hi-hat', durationMode: 'bars', bars: 1, bpm: 120, key: '', note: '', channels: 'stereo' },
   { prompt: 'expressive electric guitar solo with warm overdrive and subtle reverb', durationMode: 'bars', bars: 2, bpm: 120, key: 'G minor', note: '', channels: 'stereo' },

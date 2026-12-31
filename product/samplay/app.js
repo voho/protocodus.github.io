@@ -1,7 +1,7 @@
 // Samplay page. Loads Stable Audio Open Small while the visitor writes a prompt, then generates
 // four playable, downloadable 44.1 kHz WAV / FLAC variations locally in the browser.
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from './engine/history.js';
-import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, NOTES, PRESETS, SR, composePrompt, pickRandomPrompt } from './engine/prompt.js';
+import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, MODIFIERS, NOTES, PRESETS, SR, composePrompt, hasModifier, pickRandomPrompt, toggleModifier } from './engine/prompt.js';
 import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
 import { applyLoopPatch, makeSeamlessLoop, parseSeedInput, resolveSeeds, trimLeadingSilence } from './engine/sampler.js';
 import { shouldAutoLoadModel } from './engine/runtime.js';
@@ -80,6 +80,17 @@ function initControls() {
       updateForm();
     });
     $('presets').append(btn);
+  }
+  for (const mod of MODIFIERS) {
+    const btn = el('button', { type: 'button', className: 'chip', textContent: mod.label });
+    btn.dataset.cta = `mod_${mod.id}`;
+    btn.setAttribute('aria-pressed', 'false');
+    btn.addEventListener('click', () => {
+      $('prompt').value = toggleModifier($('prompt').value, mod.phrase);
+      $('prompt').focus();
+      updateForm();
+    });
+    $('modifiers').append(btn);
   }
   $('random-prompt').addEventListener('click', () => {
     applyPromptPreset(pickRandomPrompt($('prompt').value));
@@ -326,6 +337,10 @@ function updateForm() {
   $('presets').querySelectorAll('button').forEach((chip, i) => {
     chip.disabled = busy;
     chip.setAttribute('aria-pressed', String(prompt === PRESETS[i].prompt));
+  });
+  $('modifiers').querySelectorAll('button').forEach((chip, i) => {
+    chip.disabled = busy;
+    chip.setAttribute('aria-pressed', String(hasModifier(prompt, MODIFIERS[i].phrase)));
   });
 
   $('gen-note').classList.toggle('sr-only', Boolean(prompt) && ready);
