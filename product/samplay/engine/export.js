@@ -2,21 +2,25 @@
 import { encodeFlac16, encodeWav } from '../../podcare/dsp/master-codec.js';
 import { insertFlacVorbisComment } from './flac-meta.js';
 import { resamplePitch } from './sampler.js';
-import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi, shiftMidiNote } from './wav-meta.js';
+import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, midiToNoteName, noteToMidi, shiftMidiNote } from './wav-meta.js';
 
 onmessage = ({ data: { id, channels, sr, format, meta } }) => {
   try {
     const [type, detail] = format.split('_');
+    const loop = Boolean(meta?.loop);
     const semitones = Number.isFinite(meta?.semitones) ? Math.max(-12, Math.min(12, Math.round(meta.semitones))) : 0;
     const rate = semitones !== 0 ? 2 ** (semitones / 12) : 1;
-    const outChannels = semitones !== 0 ? resamplePitch(channels, semitones) : channels;
+    const outChannels = semitones !== 0 ? resamplePitch(channels, semitones, { loop }) : channels;
+    const frames = outChannels[0]?.length || 0;
+    const midiNote = shiftMidiNote(noteToMidi(meta?.note), semitones);
+    const displayNote = semitones !== 0 ? midiToNoteName(midiNote) : (meta?.note || '');
     const scaledBpm = Number.isFinite(meta?.bpm) && meta.bpm > 0 ? meta.bpm * rate : null;
     const validBpm = scaledBpm !== null && scaledBpm >= 40 && scaledBpm <= 240 ? scaledBpm : null;
     const comment = meta ? formatWavComment({
       seed: meta.seed,
-      bpm: validBpm ?? meta.bpm,
+      bpm: validBpm ?? (semitones === 0 ? meta.bpm : null),
       key: meta.key,
-      note: meta.note,
+      note: displayNote,
       semitones,
     }) : '';
 
@@ -28,14 +32,16 @@ onmessage = ({ data: { id, channels, sr, format, meta } }) => {
           title: meta.title || '',
           encoder: 'Protocodus Samplay',
           description: comment,
+          comment,
+          bpm: validBpm ?? (semitones === 0 ? meta.bpm : null),
+          key: meta.key || '',
+          loopStart: loop && frames > 0 ? 0 : null,
+          loopLength: loop && frames > 0 ? frames : null,
         });
       }
     } else {
       bytes = encodeWav(outChannels, sr, Number(detail));
       if (meta) {
-        const frames = outChannels[0]?.length || 0;
-        const midiNote = shiftMidiNote(noteToMidi(meta.note), semitones);
-        const loop = Boolean(meta.loop);
         const smpl = buildSmplChunk({ sr, frames, loop, midiNote });
         const acid = buildAcidChunk({
           bpm: validBpm,

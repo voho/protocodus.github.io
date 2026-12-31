@@ -8,7 +8,7 @@ import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimi
 import { computeWavePeaks } from '../../product/samplay/wave.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
-import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
+import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, midiToNoteName, noteToMidi, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
 import { encodeFlac16, encodeWav } from '../../product/podcare/dsp/master-codec.js';
 import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, prefetchConcurrency, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit, streamOrderedParts } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
@@ -1493,6 +1493,64 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(prepared, 1, 'prepareBuffer called before toggle');
   assert.equal(lazyPlayer.node.source.buffer, freshBuf, 'plays freshly synced buffer instead of stale buffer');
   lazyPlayer.dispose();
+}
+
+// 26. Circular pitch-loop wrap, midiToNoteName(), and DAW/DJ FLAC Vorbis comments.
+{
+  // Circular boundary wrap eliminates the ~0.5 ms edge dip on pitched seamless loops.
+  const sr = 44100;
+  const loopLen = 4410; // exact 22 cycles of 220 Hz
+  const cosLoop = [Float32Array.from({ length: loopLen }, (_, i) => 0.6 * Math.cos((2 * Math.PI * 220 * i) / sr))];
+  const zeroPadded = resamplePitch(cosLoop, 5, { loop: false });
+  const circular = resamplePitch(cosLoop, 5, { loop: true });
+  // At i = 0, cos(0) = +0.6: zero-padding drops onset (~0.507, -1.5 dB dip) while circular preserves full ~0.6.
+  assert.ok(Math.abs(circular[0][0] - 0.6) < 0.02, `circular wrap preserves onset peak (got ${circular[0][0].toFixed(4)})`);
+  assert.ok(zeroPadded[0][0] < 0.55, `zero-padded onset dips (got ${zeroPadded[0][0].toFixed(4)})`);
+  const cStep = Math.abs(circular[0][0] - circular[0][circular[0].length - 1]);
+  assert.ok(cStep < 0.06, `circular wrap keeps seam continuous (c=${cStep.toFixed(4)})`);
+
+  // midiToNoteName round-trips cleanly.
+  assert.equal(midiToNoteName(60), 'C4');
+  assert.equal(midiToNoteName(43), 'G2');
+  assert.equal(midiToNoteName(shiftMidiNote(noteToMidi('G2'), -2)), 'F2');
+  assert.equal(midiToNoteName(null), '');
+  assert.equal(midiToNoteName(128), '');
+
+  // Extended DAW/DJ FLAC tags: BPM, INITIALKEY, COMMENT, LOOPSTART, LOOPLENGTH.
+  const baseFlac = encodeFlac16([new Float32Array(2205)], sr);
+  const dawFlac = insertFlacVorbisComment(baseFlac, {
+    title: 'Acid bass loop',
+    encoder: 'Protocodus Samplay',
+    description: 'Seed #7 · 128 BPM · F minor · F2',
+    comment: 'Seed #7 · 128 BPM · F minor · F2',
+    bpm: 128,
+    key: 'F minor',
+    loopStart: 0,
+    loopLength: 2205,
+  });
+  const vcLen = (dawFlac[43] << 16) | (dawFlac[44] << 8) | dawFlac[45];
+  const dv = new DataView(dawFlac.buffer, dawFlac.byteOffset, dawFlac.byteLength);
+  let p = 46;
+  const vLen = dv.getUint32(p, true); p += 4 + vLen;
+  const nComments = dv.getUint32(p, true); p += 4;
+  const tags = {};
+  for (let i = 0; i < nComments; i++) {
+    const len = dv.getUint32(p, true); p += 4;
+    const str = Buffer.from(dawFlac.subarray(p, p + len)).toString('utf8'); p += len;
+    const eq = str.indexOf('=');
+    tags[str.slice(0, eq)] = str.slice(eq + 1);
+  }
+  assert.equal(p, 46 + vcLen);
+  assert.deepEqual(tags, {
+    TITLE: 'Acid bass loop',
+    ENCODER: 'Protocodus Samplay',
+    DESCRIPTION: 'Seed #7 · 128 BPM · F minor · F2',
+    COMMENT: 'Seed #7 · 128 BPM · F minor · F2',
+    BPM: '128',
+    INITIALKEY: 'F minor',
+    LOOPSTART: '0',
+    LOOPLENGTH: '2205',
+  });
 }
 
 console.log('Samplay engine checks passed.');

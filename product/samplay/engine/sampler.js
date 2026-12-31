@@ -389,7 +389,7 @@ export function applyStereoWidth(channels, width = 1) {
  * pitching up (preventing harsh aliasing), preserves stereo L/R balance, and
  * guards output peaks under -0.5 dBFS against sinc overshoot clipping.
  */
-export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK } = {}) {
+export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, loop = false } = {}) {
   if (!channels?.length || !channels[0]?.length) return channels;
   const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, semitones)) : 0;
   if (Math.abs(st) < 1e-6) return channels;
@@ -439,11 +439,19 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK }
         phase = 0;
       }
       const rowOff = phase * taps;
-      const kMin = Math.max(-halfSupport, -idx);
-      const kMax = Math.min(halfSupport, n - 1 - idx);
       let acc = 0;
-      for (let k = kMin; k <= kMax; k++) {
-        acc += input[idx + k] * table[rowOff + k + halfSupport];
+      if (loop) {
+        for (let k = -halfSupport; k <= halfSupport; k++) {
+          let sIdx = idx + k;
+          if (sIdx < 0 || sIdx >= n) sIdx = ((sIdx % n) + n) % n;
+          acc += input[sIdx] * table[rowOff + k + halfSupport];
+        }
+      } else {
+        const kMin = Math.max(-halfSupport, -idx);
+        const kMax = Math.min(halfSupport, n - 1 - idx);
+        for (let k = kMin; k <= kMax; k++) {
+          acc += input[idx + k] * table[rowOff + k + halfSupport];
+        }
       }
       out[i] = acc;
       const a = Math.abs(acc);

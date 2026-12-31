@@ -17,6 +17,14 @@ export function noteToMidi(note) {
   return midi >= 0 && midi <= 127 ? midi : null;
 }
 
+const MIDI_NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+/** Converts a MIDI note (0..127) to a note name (e.g. 60 -> "C4", 43 -> "G2"), or "" if invalid. */
+export function midiToNoteName(midiNote) {
+  if (!Number.isInteger(midiNote) || midiNote < 0 || midiNote > 127) return '';
+  return `${MIDI_NOTE_NAMES[midiNote % 12]}${Math.floor(midiNote / 12) - 1}`;
+}
+
 /** Shifts a MIDI note by `semitones`, returning null when missing or out of 0..127 range. */
 export function shiftMidiNote(midiNote, semitones = 0) {
   if (!Number.isInteger(midiNote) || midiNote < 0 || midiNote > 127) return null;
