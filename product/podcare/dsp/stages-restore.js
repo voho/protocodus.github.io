@@ -85,6 +85,8 @@ function maxAbs(audio) {
 }
 
 const AR_ITERATIONS = 3;
+const JANSSEN_MAX_ITERATIONS = 5;
+const LPC_MAX_REF = 0.99999;
 // Fade only the analysis window. A hard edge biases autocorrelation toward short lags
 // and flattens the peaks of a clipped vowel. Never window the observed samples in the solve.
 const DECLIP_TAPER = Float64Array.from({ length: 212 }, (_, i) => 0.5 - 0.5 * Math.cos(Math.PI * i / 212));
@@ -117,7 +119,7 @@ function lpcCoeffs(x, order, regRel = 0.0) {
       acc -= a[m] * r[k - m];
     }
     const ref = acc / e;
-    if (!Number.isFinite(ref) || Math.abs(ref) >= 1.0) break;
+    if (!Number.isFinite(ref) || Math.abs(ref) >= LPC_MAX_REF) break;
     newA[k] = ref;
     for (let m = 0; m < k; m++) {
       newA[m] = a[m] - ref * a[k - 1 - m];
@@ -355,7 +357,8 @@ function arInterpolate(s, idx, order, side = null) {
     bound[u] = s[idx[u]];
     if (!side) s[idx[u]] = 0.0;
   }
-  for (let iter = 0; iter < AR_ITERATIONS; iter++) {
+  const maxIter = side ? JANSSEN_MAX_ITERATIONS : AR_ITERATIONS;
+  for (let iter = 0; iter < maxIter; iter++) {
     if (side) {
       analysis.set(s);
       const fade = Math.min(DECLIP_TAPER.length, s.length >> 1);
@@ -407,6 +410,8 @@ function arInterpolate(s, idx, order, side = null) {
       for (let k = u + 1; k <= kHi; k++) acc -= chol[k * w + u - k + bw] * x[k];
       x[u] = acc / chol[u * w + bw];
     }
+    let stepSq = 0.0;
+    let valSq = 0.0;
     for (let u = 0; u < m; u++) {
       let v = x[u];
       if (!Number.isFinite(v)) v = bound[u];
@@ -415,8 +420,13 @@ function arInterpolate(s, idx, order, side = null) {
         const floor = Math.abs(bound[u]);
         v = side[u] * Math.min(3.5 * floor, Math.max(floor, side[u] * v));
       }
+      const prev = s[idx[u]];
+      const diff = v - prev;
+      stepSq += diff * diff;
+      valSq += v * v;
       s[idx[u]] = v;
     }
+    if (side && iter >= 2 && stepSq <= 1e-6 * (valSq + 1e-18)) break;
   }
 }
 
@@ -811,6 +821,90 @@ function selectiveDeclip(audio, sr, threshold, ctx = {}) {
       }
     }
     i = j;
+  }
+
+  // Soft-clip shoulder pass: catches tanh/cubic saturation peaks whose center is
+  // flattened relative to steep flanks (clean sines obey d2/d1 <= 3.0 strictly).
+  const softEps = Math.max(1e-4, 0.002 * refPeak);
+  const softFloor = 0.65 * refPeak;
+  const softRatioThr = 4.8 + (threshold - 6.0) * 0.55;
+  const softH = Math.max(4, Math.round(sr / 10000));
+  const softMinRun = Math.max(4, Math.round(0.0001 * sr));
+  const softCands = [];
+  let hardPtr = 0;
+  let si = 2 * softH + 2;
+  const siEnd = n - 2 * softH - 2;
+  while (si < siEnd) {
+    if ((si & 0xffff) === 0) checkAbort(ctx);
+    const v = audio[si];
+    if (Math.abs(v) < softFloor) {
+      si++;
+      continue;
+    }
+    while (hardPtr < clips.length && clips[hardPtr][1] <= si) hardPtr++;
+    if (hardPtr < clips.length && clips[hardPtr][0] <= si && si < clips[hardPtr][1]) {
+      si = clips[hardPtr][1];
+      continue;
+    }
+    let sj = si + 1;
+    let loV = v;
+    let hiV = v;
+    let pIdx = si;
+    const s = v > 0 ? 1 : -1;
+    while (sj < siEnd) {
+      const w = audio[sj];
+      if (Math.abs(w - v) > softEps && Math.max(hiV, w) - Math.min(loV, w) > softEps * 1.5) break;
+      if (w < loV) loV = w;
+      if (w > hiV) hiV = w;
+      if (s * w > s * audio[pIdx]) pIdx = sj;
+      sj++;
+    }
+    const runLen = sj - si;
+    if (runLen >= softMinRun && runLen <= maxRun) {
+      let overlapsHard = false;
+      for (let hp = hardPtr; hp < clips.length && clips[hp][0] < sj; hp++) {
+        if (clips[hp][1] > si) { overlapsHard = true; break; }
+      }
+      if (!overlapsHard) {
+        const pv = audio[pIdx];
+        const pL = Math.max(2 * softH, si - softH);
+        const pR = Math.min(n - 1 - 2 * softH, sj - 1 + softH);
+        const d1 = s * (pv - 0.5 * (audio[si - 1] + audio[sj]));
+        const d2 = s * (0.5 * (audio[si - 1] + audio[sj]) - 0.5 * (audio[pL] + audio[pR]));
+        const slopeL = s * (audio[si - 1] - audio[pL]) / Math.max(1, si - 1 - pL);
+        const slopeR = s * (audio[sj] - audio[pR]) / Math.max(1, pR - sj);
+        const ov = (Math.max(slopeL, 0.0) + Math.max(slopeR, 0.0)) * (runLen + 1) / 8.0;
+        if (s * (pv - audio[si - 1]) > 0.0 && s * (pv - audio[sj]) > 0.0 &&
+            d2 > 0.008 * refPeak && d2 / Math.max(d1, 1e-9 * refPeak) >= softRatioThr &&
+            ov / refPeak >= minOvFrac) {
+          softCands.push([si, sj, s, Math.abs(pv), runLen]);
+        }
+      }
+    }
+    si = sj;
+  }
+  if (softCands.length > 0) {
+    for (let cIdx = 0; cIdx < softCands.length; cIdx++) {
+      const [cs, ce, cSide, cPeak, cLen] = softCands[cIdx];
+      let repeats = false;
+      if (cLen >= 12) {
+        repeats = true;
+      } else {
+        for (let oIdx = 0; oIdx < softCands.length; oIdx++) {
+          if (oIdx === cIdx) continue;
+          const o = softCands[oIdx];
+          if (o[2] === cSide && Math.abs(o[3] - cPeak) <= 0.05 * refPeak) {
+            repeats = true;
+            break;
+          }
+        }
+      }
+      if (repeats) {
+        clips.push([cs, ce, cSide]);
+        samples += cLen;
+      }
+    }
+    clips.sort((a, b) => a[0] - b[0]);
   }
 
   if (clips.length === 0) return { audio, count: 0, samples: 0 };

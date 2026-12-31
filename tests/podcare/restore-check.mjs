@@ -223,5 +223,93 @@ check('dropouts: CPU benchmark (10s, 10x25ms voiced gaps)', () => {
   console.log(`      CPU dropouts 10s (8 filled): ${dt.toFixed(2)} ms`);
 });
 
+// ---------------------------------------------------------------------------
+// 2. repair (stabilized Janssen AR declipping + soft-clip + LPC declick + HPF)
+// ---------------------------------------------------------------------------
+
+check('repair: strength=0 exact bypass and monotonic mix scaling', () => {
+  const n = SR * 2;
+  const x = voicedHarmonic(n, 140, 0.35, SR, 16);
+  for (let i = 0; i < n; i++) x[i] += 0.25 * Math.sin((2 * Math.PI * 30 * i) / SR);
+  const id = restore.repairTrack({ name: 'r0', audio: x }, { strength: 0, hpfHz: 80, declip: true });
+  assert.equal(id.audio, x, 'strength=0 must return exact input reference');
+
+  const r20 = restore.repairTrack({ name: 'r20', audio: x }, { strength: 0.2, hpfHz: 80, declip: false });
+  const r60 = restore.repairTrack({ name: 'r60', audio: x }, { strength: 0.6, hpfHz: 80, declip: false });
+  const r100 = restore.repairTrack({ name: 'r100', audio: x }, { strength: 1.0, hpfHz: 80, declip: false });
+  assert.ok(r20.metrics.mix < r60.metrics.mix && r60.metrics.mix <= r100.metrics.mix);
+  assert.ok(rms(r20.audio, SR / 4, n - SR / 4) > rms(r60.audio, SR / 4, n - SR / 4));
+  assert.ok(rms(r60.audio, SR / 4, n - SR / 4) > rms(r100.audio, SR / 4, n - SR / 4));
+});
+
+check('repair: zero false declips on clean sines, noisy sine, and clean speech', () => {
+  const rng = makeRng(777);
+  const cfg = core.normalizeConfig({ strength: 0.9, hpfHz: 0, declip: true });
+  for (const f of [60, 120, 300, 1000]) {
+    const s = Float32Array.from({ length: SR }, (_, i) => 0.7 * Math.sin((2 * Math.PI * f * i) / SR + 0.31));
+    const out = restore.repairTrack({ name: `s${f}`, audio: s }, cfg);
+    assert.equal(out.metrics.clipsRepaired, 0, `false clip on clean ${f} Hz sine`);
+  }
+  const noisy = Float32Array.from({ length: SR * 2 }, (_, i) => 0.2 * Math.sin((2 * Math.PI * 440 * i) / SR) + 0.005 * gauss(rng));
+  const outN = restore.repairTrack({ name: 'ns', audio: noisy }, cfg);
+  assert.equal(outN.metrics.clipsRepaired, 0, 'false clip on clean noisy 440 Hz sine');
+  assert.ok(dbRatio(meanSq(outN.audio.map((v, i) => v - noisy[i])), meanSq(noisy)) < -90);
+
+  const cleanVoice = voicedHarmonic(SR * 2, 140, 0.3, SR, 20, 0.9);
+  const outV = restore.repairTrack({ name: 'cv', audio: cleanVoice }, cfg);
+  assert.equal(outV.metrics.clipsRepaired, 0, 'false clip on clean voice');
+});
+
+check('repair: soft-clip shoulder declipping recovers tanh/cubic-saturated voice peaks', () => {
+  const cfg = core.normalizeConfig({ strength: 0.9, hpfHz: 0, declip: true });
+  const rng = makeRng(101);
+  const clean = new Float32Array(SR);
+  for (let h = 1; h <= 30; h++) {
+    const f = 140 * h;
+    const g = 0.3 / h + 1 / (1 + ((f - 700) / 150) ** 2) + 0.5 / (1 + ((f - 1200) / 200) ** 2);
+    for (let i = 0; i < clean.length; i++) clean[i] += 0.1 * g * Math.sin((2 * Math.PI * f * i) / SR + h * h);
+  }
+  for (let i = 0; i < clean.length; i++) clean[i] += 0.001 * gauss(rng);
+  const peak = maxAbs(clean);
+  const tanhDrive = 4.0;
+  const soft = clean.map((v) => (peak * Math.tanh((tanhDrive * v) / peak)) / Math.tanh(tanhDrive));
+  const res = restore.repairTrack({ name: 'soft-tanh', audio: soft }, cfg);
+  assert.ok(allFinite(res.audio));
+  assert.ok(res.metrics.clipsRepaired > 20, `expected soft-clip detections, got ${res.metrics.clipsRepaired}`);
+  // Rebuilt peaks should be strictly taller/closer to unclipped peak than soft-clipped plateaus
+  assert.ok(maxAbs(res.audio) > maxAbs(soft) * 1.02, 'soft-clip peaks were not lifted outward');
+
+  const cubic = clean.map((v) => {
+    const u = Math.max(-1, Math.min(1, (1.4 * v) / peak));
+    return peak * (u - (u * u * u) / 3) * 1.5;
+  });
+  const resC = restore.repairTrack({ name: 'soft-cubic', audio: cubic }, cfg);
+  assert.ok(allFinite(resC.audio));
+  assert.ok(resC.metrics.clipsRepaired > 20, `expected cubic soft-clip detections, got ${resC.metrics.clipsRepaired}`);
+});
+
+check('repair: stabilized Janssen AR declipping + LPC declicking + CPU benchmark', () => {
+  const n = SR * 4;
+  const clean = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let v = 0;
+    for (let h = 1; h <= 20; h++) v += (0.2 / h) * Math.sin((2 * Math.PI * 140 * h * i) / SR + h * 0.7);
+    clean[i] = v;
+  }
+  const peak = maxAbs(clean);
+  const limit = peak * 0.6;
+  const damaged = clean.map((v) => Math.max(-limit, Math.min(limit, v)));
+  for (let c = 0; c < 3; c++) damaged[24000 + c * 50000] = 0.9;
+
+  const t0 = performance.now();
+  const res = restore.repairTrack({ name: 'bench', audio: damaged }, { strength: 0.8, hpfHz: 80, declip: true });
+  const dt = performance.now() - t0;
+  assert.ok(allFinite(res.audio));
+  assert.ok(res.metrics.clipsRepaired > 20, `expected hard clips repaired, got ${res.metrics.clipsRepaired}`);
+  assert.ok(res.metrics.clicksRepaired >= 3, `expected clicks repaired, got ${res.metrics.clicksRepaired}`);
+  assert.ok(dt < 3000, `repair too slow: ${dt.toFixed(1)} ms`);
+  console.log(`      CPU repair 4s (clips=${res.metrics.clipsRepaired}, clicks=${res.metrics.clicksRepaired}): ${dt.toFixed(2)} ms`);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exitCode = 1;
