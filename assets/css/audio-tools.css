@@ -15,7 +15,10 @@ svg.tool-icon, .btn svg.tool-icon {
 .tools-home {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.5rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   padding: 0.55rem 0.75rem;
   border-radius: var(--radius);
   font-size: 0.9rem;
@@ -183,7 +186,7 @@ svg.tool-icon, .btn svg.tool-icon {
 .tool-studio .model .progress-track { height: 1rem; border-radius: 0; background: #d7dfee; }
 .model[data-state='downloading'] .progress-track i { background: linear-gradient(90deg, var(--blue), #356ee0); }
 .model:is([data-state='waiting'], [data-state='failed']) { border-bottom: 1px solid var(--rule-soft); }
-.tool-studio #model-load { margin-left: auto; padding: 0.5rem 0.875rem; min-height: 2.625rem; background: var(--blue); color: white; }
+.tool-studio #model-load { margin-left: auto; padding: 0.5rem 0.875rem; min-height: 2.75rem; background: var(--blue); color: white; }
 .tool-studio #model-load:hover { background: var(--ink); }
 .tool-studio .progress-track { border-radius: 3px; overflow: hidden; }
 .tool-studio .progress-track i { width: 0; transition: width 0.3s linear; }
@@ -204,8 +207,11 @@ svg.tool-icon, .btn svg.tool-icon {
   gap: 0.4em;
   white-space: nowrap;
 }
+:is(.tool-studio button, .file-download, .tools-home, .coffee-btn, .tool-links a) {
+  touch-action: manipulation;
+}
 .tool-studio :is(.tool-examples button, .row-switches button, .toggle-loop, .similar) {
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0.35rem 0.65rem;
   background: var(--sheet);
   border: 1px solid var(--rule-strong);
@@ -215,7 +221,7 @@ svg.tool-icon, .btn svg.tool-icon {
 }
 .tool-studio .tool-examples button { border-radius: 2rem; padding-inline: 0.85rem; background: #fff; border-color: var(--rule); }
 .tool-studio .toggle-loop { min-height: 2.75rem; }
-.tool-studio .btn-text { border-radius: var(--radius); padding-inline: 0.55rem; }
+.tool-studio .btn-text { min-height: 2.75rem; border-radius: var(--radius); padding-inline: 0.55rem; }
 .tool-studio button:disabled { opacity: 0.5; }
 .tool-studio .btn-go:disabled { opacity: 1; background: #dce2f2; border-color: #b9c3dd; color: #42526f; }
 /* `button` matches the specificity of the resting styles above; without it a pressed Loop is white on white. */
@@ -273,6 +279,9 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   overflow: hidden;
   cursor: pointer;
   touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .tool-studio [role='slider']:hover { box-shadow: 0 0 0 2px var(--ink-row); }
 .tool-studio canvas { display: block; width: 100%; height: 100%; }
@@ -323,8 +332,8 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  min-height: 1.875rem;
-  padding-inline: 0.7rem;
+  min-height: 2.75rem;
+  padding-inline: 0.85rem;
   border-radius: 8px;
   background: var(--mint);
   color: #161c21;
@@ -390,7 +399,7 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   .tool-examples > span { flex-basis: 100%; }
   .tool-panel, .intro:not([hidden]) ~ .studio .file-panel { --pad: 1rem; }
   .model-status { min-height: 2.75rem; padding-block: 0.55rem; }
-  .tool-studio .tool-examples button { min-height: 2.5rem; padding-inline: 0.65rem; }
+  .tool-studio .tool-examples button { min-height: 2.75rem; padding-inline: 0.65rem; }
 }
 @media (max-width: 34rem) {
   #model-note { order: 1; flex-basis: 100%; }
