@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { MAX_PROMPT_TOKENS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, pickRandomPrompt } from '../../product/samplay/engine/prompt.js';
 import { createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
+import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
 import { createDitSession, isOomError, requestWebGpuAdapter, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer } from '../../product/samplay/player.js';
 import {
@@ -533,6 +534,40 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const bridged = makeSeamlessLoop(discontinuous, sr, { xfadeMs: 20 });
   assert.equal(bridged[0].length, 4000);
   assert.ok(Math.abs(bridged[0][3999] - bridged[0][0]) < 1e-4, 'fallback loop bridge closes wrap step');
+}
+
+// 11. Previous-take history cap and keyboard auditioning shortcuts.
+{
+  assert.equal(maxHistoryLimit({ deviceMemory: 16, userAgent: 'Mozilla/5.0 Macintosh' }), 2);
+  assert.equal(maxHistoryLimit({ deviceMemory: 4, userAgent: 'Mozilla/5.0 Linux' }), 1);
+  assert.equal(maxHistoryLimit({ deviceMemory: 8, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)' }), 1);
+
+  let hist = [];
+  const t1 = [{ id: 1 }, null, null, null];
+  const t2 = [{ id: 2 }, null, null, null];
+  const t3 = [{ id: 3 }, null, null, null];
+  hist = pushTake(hist, [null, null, null, null], 2);
+  assert.equal(hist.length, 0, 'empty take is not pushed');
+  hist = pushTake(hist, t1, 2);
+  hist = pushTake(hist, t2, 2);
+  hist = pushTake(hist, t3, 2);
+  assert.equal(hist.length, 2, 'history capped at 2 on desktop');
+  const first = popTake(hist);
+  assert.equal(first.take[0].id, 3);
+  const second = popTake(first.history);
+  assert.equal(second.take[0].id, 2);
+  assert.equal(popTake(second.history).take, null);
+
+  const samples = [null, { id: 'b' }, null, { id: 'd' }];
+  const fakeEvent = (props) => ({ metaKey: false, ctrlKey: false, altKey: false, isComposing: false, target: null, ...props });
+  assert.deepEqual(resolveShortcutAction(fakeEvent({ code: 'Space' }), { samples, activeIndex: -1 }), { type: 'toggle', index: 1 }, 'Space falls back to first available sample');
+  assert.deepEqual(resolveShortcutAction(fakeEvent({ code: 'Space' }), { samples, activeIndex: 3 }), { type: 'toggle', index: 3 }, 'Space toggles active sample');
+  assert.deepEqual(resolveShortcutAction(fakeEvent({ key: '4' }), { samples }), { type: 'toggle', index: 3 });
+  assert.equal(resolveShortcutAction(fakeEvent({ key: '1' }), { samples }), null, 'empty slot ignored');
+  assert.deepEqual(resolveShortcutAction(fakeEvent({ key: 'l' }), { samples, loopDisabled: false }), { type: 'loop' });
+  assert.equal(resolveShortcutAction(fakeEvent({ key: 'L' }), { samples, loopDisabled: true }), null);
+  assert.equal(resolveShortcutAction(fakeEvent({ key: '2', target: { closest: () => ({}) } }), { samples }), null, 'ignores shortcuts inside form controls');
+  assert.equal(resolveShortcutAction(fakeEvent({ key: '2', metaKey: true }), { samples }), null, 'ignores modified shortcuts');
 }
 
 console.log('Samplay engine checks passed.');

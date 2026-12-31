@@ -1,5 +1,6 @@
 // Samplay page. Loads Stable Audio Open Small while the visitor writes a prompt, then generates
 // four playable, downloadable 44.1 kHz WAV / FLAC variations locally in the browser.
+import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from './engine/history.js';
 import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, NOTES, PRESETS, SR, composePrompt, pickRandomPrompt } from './engine/prompt.js';
 import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
 import { applyLoopPatch, randomSeeds } from './engine/sampler.js';
@@ -27,6 +28,11 @@ const clock = (seconds) => {
 };
 const mb = (bytes) => Math.round(bytes / 1e6);
 
+const HISTORY_LIMIT = maxHistoryLimit({
+  deviceMemory: navigator.deviceMemory,
+  userAgent: navigator.userAgent,
+});
+
 const state = {
   model: 'waiting', // waiting, downloading, preparing, ready, failed
   percent: 0,
@@ -35,6 +41,8 @@ const state = {
   similarStrength: 'balanced', // subtle | balanced | loose
   job: null, // { id, startedAt, completed, slots, sample, step, steps, stage, slug, channelsMode, seconds, targetFrames, lastStepAt }
   samples: Array(SAMPLE_COUNT).fill(null), // { buffer, latent, seed, slug, channelsMode, sr }
+  history: [],
+  takeComplete: false,
   saving: false,
   modelStartedAt: 0,
 };
@@ -103,16 +111,21 @@ function initControls() {
   $('model-load').addEventListener('click', loadModel);
 
   $('loop').addEventListener('click', () => setLoopMode(!player.loop));
+  $('undo-take').addEventListener('click', restorePreviousTake);
   for (const strength of ['subtle', 'balanced', 'loose']) {
     $(`var-${strength}`).addEventListener('click', () => setSimilarStrength(strength));
   }
 
   document.addEventListener('keydown', (event) => {
-    if (event.code !== 'Space' || event.target.closest('input, textarea, select, button')) return;
-    if (player.activeIndex >= 0 && state.samples[player.activeIndex]) {
-      event.preventDefault();
-      player.toggle(player.activeIndex);
-    }
+    const action = resolveShortcutAction(event, {
+      samples: state.samples,
+      activeIndex: player.activeIndex,
+      loopDisabled: $('loop').disabled,
+    });
+    if (!action) return;
+    event.preventDefault();
+    if (action.type === 'toggle') player.toggle(action.index);
+    else if (action.type === 'loop') setLoopMode(!player.loop);
   });
 
   applyPromptPreset(pickRandomPrompt());
@@ -330,6 +343,7 @@ const receive = {
     const elapsed = (performance.now() - state.job.startedAt) / 1000;
     const method = state.job.channelsMode;
     endJob();
+    state.takeComplete = true;
     // The panel stays with the result: hiding it would pull the samples up from under the pointer.
     $('work').hidden = false;
     $('work').classList.add('is-done');
@@ -440,6 +454,10 @@ function generate(sourceIndex) {
   if (spec.error || !spec.text || state.saving || state.model !== 'ready' || state.job) return;
   showError('');
   player.stop();
+  if (state.takeComplete) {
+    state.history = pushTake(state.history, state.samples, HISTORY_LIMIT);
+  }
+  state.takeComplete = false;
   const source = state.samples[sourceIndex];
   state.samples = state.samples.map((sample) => (sample === source ? sample : null));
   ensureRows();
@@ -523,6 +541,23 @@ function endJob() {
   $('work').hidden = true;
 }
 
+function restorePreviousTake() {
+  if (state.job || state.saving || !state.history.length) return;
+  const { take, history } = popTake(state.history);
+  if (!take) return;
+  state.history = history;
+  state.takeComplete = true;
+  player.stop();
+  state.samples = take;
+  ensureRows();
+  for (let i = 0; i < SAMPLE_COUNT; i++) {
+    const sample = state.samples[i];
+    player.setBuffer(i, sample?.buffer || null, sample && player.loop ? getLoopBuffer(sample) : null);
+    renderRow(i);
+  }
+  updateActions();
+}
+
 function cancel() {
   if (!state.job) return;
   const elapsed = (performance.now() - state.job.startedAt) / 1000;
@@ -569,6 +604,8 @@ function updateActions() {
   updateForm();
   const ready = state.samples.filter(Boolean);
   $('loop').disabled = !ready.length;
+  $('undo-take').hidden = !state.history.length;
+  $('undo-take').disabled = Boolean(state.job) || state.saving;
   rows.forEach((row, i) => {
     const sample = state.samples[i];
     row.downloads.hidden = !sample;

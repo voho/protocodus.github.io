@@ -264,6 +264,19 @@ try {
   assert.equal(new Set([...before, ...after]).size, 7, 'three new samples beside the chosen one');
   assert.deepEqual(await rowTops(), topsSimilar, 'the samples do not move');
 
+  // Previous take restores the prior completed batch (skipping cancelled partial takes), and keyboard shortcuts toggle playback/loop.
+  await page.click('#undo-take');
+  assert.deepEqual(await subs(), before, 'Previous take restores prior batch');
+  await page.locator('h1').click();
+  const loopWas = await page.getAttribute('#loop', 'aria-pressed');
+  await page.keyboard.press('l');
+  assert.notEqual(await page.getAttribute('#loop', 'aria-pressed'), loopWas, 'L toggles loop');
+  await page.keyboard.press('l');
+  await page.keyboard.press('2');
+  await page.waitForFunction(() => document.querySelectorAll('.sample-row')[1].classList.contains('is-playing'));
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => !document.querySelectorAll('.sample-row')[1].classList.contains('is-playing'));
+
   const counted = await toolEvents(page, 'samplay');
   const clicks = counted.filter(([name]) => name === 'ui_action').map(([, p]) => p.cta_id);
   for (const id of ['preset', 'random_prompt', 'bpm', 'generate', 'cancel', 'play', 'loop', 'seek', 'similar', 'download_wav_24', 'download_flac_16']) {
