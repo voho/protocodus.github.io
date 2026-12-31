@@ -75,30 +75,88 @@ function foregroundThreshold(rms, capDb = -19) {
 // 1. Tonal-balance EQ
 // ---------------------------------------------------------------------------
 
+// Fast power-of-2 real FFT via a single N/2-point complex transform + Hermitian unpack.
+// (~2x faster than transformComplex(N) on real frames; avoids Bluestein overhead for 2^k sizes.)
+const packedRfftPlans = new Map();
+function getPackedRfft(n) {
+  let plan = packedRfftPlans.get(n);
+  if (plan) return plan;
+  const half = n >> 1;
+  const re = new Float64Array(half);
+  const im = new Float64Array(half);
+  const cos = new Float64Array(half >> 1);
+  const sin = new Float64Array(half >> 1);
+  for (let k = 1; k < (half >> 1); k++) {
+    const a = (-2.0 * Math.PI * k) / n;
+    cos[k] = Math.cos(a);
+    sin[k] = Math.sin(a);
+  }
+  plan = { n, half, re, im, cos, sin };
+  packedRfftPlans.set(n, plan);
+  return plan;
+}
+
+function packedRfftPower(plan, frame, power, weight) {
+  const { half, re, im, cos, sin } = plan;
+  for (let i = 0; i < half; i++) {
+    re[i] = frame[i * 2];
+    im[i] = frame[i * 2 + 1];
+  }
+  transformComplex(re, im);
+  // DC (k=0) and Nyquist (k=half)
+  const dc = re[0] + im[0];
+  const nyq = re[0] - im[0];
+  power[0] += weight * dc * dc;
+  power[half] += weight * nyq * nyq;
+  // Quarter-Nyquist (k=half/2)
+  const q = half >> 1;
+  power[q] += weight * (re[q] * re[q] + im[q] * im[q]);
+  // Conjugate-symmetric pairs k and half-k
+  for (let k = 1; k < q; k++) {
+    const mk = half - k;
+    const xr = 0.5 * (re[k] + re[mk]);
+    const xi = 0.5 * (im[k] - im[mk]);
+    const yr = 0.5 * (im[k] + im[mk]);
+    const yi = -0.5 * (re[k] - re[mk]);
+    const c = cos[k];
+    const s = sin[k];
+    const wr = c * yr - s * yi;
+    const wi = c * yi + s * yr;
+    const ar = xr + wr;
+    const ai = xi + wi;
+    const br = xr - wr;
+    const bi = -(xi - wi);
+    power[k] += weight * (ar * ar + ai * ai);
+    power[mk] += weight * (br * br + bi * bi);
+  }
+}
+
 const TB_GRID = new Float64Array([
   100, 125, 160, 200, 250, 315, 400, 500, 630, 800,
   1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000,
   10000, 12500,
 ]);
 
-const TB_ANCHOR_LO_HZ = 400.0;
-const TB_ANCHOR_HI_HZ = 1500.0;
+// Anchor on the 500–1600 Hz median so boxy low-mid room buildup cannot skew the reference.
+const TB_ANCHOR_LO_HZ = 500.0;
+const TB_ANCHOR_HI_HZ = 1600.0;
 
 // Voices differ from each other by more than most recordings are off, so a
-// band is corrected only when its level (dB against 400 to 1500 Hz) leaves
+// band is corrected only when its level (dB against the 500–1600 Hz median) leaves
 // the range that natural close-mic voices cover: name, filter, f0, Q, band
-// edges, lowest and highest natural level.
+// edges, lowest and highest natural level, max boost dB.
 const TB_BANDS = [
-  ['body', 'lowshelf', 250.0, null, 100.0, 320.0, -4.5, 13.5],
-  ['presence', 'peak', 3000.0, 0.9, 2200.0, 4500.0, -20.5, -5.5],
-  ['air', 'highshelf', 7000.0, null, 6000.0, 13000.0, -29.0, -12.5],
+  ['body', 'lowshelf', 250.0, null, 100.0, 320.0, -4.5, 13.5, 1.5],
+  ['mud', 'peak', 420.0, 1.3, 300.0, 550.0, -Infinity, 8.0, 0.0],
+  ['presence', 'peak', 3000.0, 0.9, 2200.0, 4500.0, -20.5, -5.5, 3.0],
+  ['air', 'highshelf', 7000.0, null, 6000.0, 13000.0, -29.0, -12.5, 3.0],
 ];
 
-const TB_MAX_BOOST_DB = 3.0;
 const TB_MAX_CUT_DB = 6.0;
 const TB_MIN_APPLY_DB = 0.3;
 const TB_MIN_SPEECH_S = 1.0;
 const TB_DEAD_BAND_DB = 35.0;
+const TB_TRIM_LIMIT_DB = 6.0;
 
 function tbBandMean(arr, lo, hi, last) {
   let sum = 0.0;
@@ -112,33 +170,61 @@ function tbBandMean(arr, lo, hi, last) {
   return count ? sum / count : null;
 }
 
-function tbTonalCorrection(measDb, fraction, background) {
-  const anchor = tbBandMean(measDb, TB_ANCHOR_LO_HZ, TB_ANCHOR_HI_HZ, TB_GRID.length - 1);
+function tbBandMedian(arr, lo, hi, last) {
+  const vals = [];
+  for (let i = 0; i <= last; i++) {
+    if (TB_GRID[i] >= lo && TB_GRID[i] <= hi) vals.push(arr[i]);
+  }
+  return vals.length ? percentile(vals, 50.0) : null;
+}
+
+function tbReadTrim(cfg, key) {
+  const v = cfg?.stageOverrides?.tonebalance?.[key];
+  return Number.isFinite(v) ? clamp(Number(v), -TB_TRIM_LIMIT_DB, TB_TRIM_LIMIT_DB) : 0.0;
+}
+
+function tbTonalCorrection(measDb, fraction, background, trims = {}) {
+  const anchor = tbBandMedian(measDb, TB_ANCHOR_LO_HZ, TB_ANCHOR_HI_HZ, TB_GRID.length - 1);
   // A band above the source's bandwidth (a phone call, a low-rate codec) holds nothing to correct.
   let lastLive = -1;
   for (let i = 0; i < TB_GRID.length; i++) {
     if (measDb[i] - anchor > -TB_DEAD_BAND_DB) lastLive = i;
   }
+  const sibMean = tbBandMean(measDb, 5000.0, 8000.0, lastLive);
+  const sibLevel = sibMean !== null ? sibMean - anchor : -99.0;
+  const trimMap = {
+    body: trims.warmthDb || 0.0,
+    presence: trims.presenceDb || 0.0,
+    air: trims.airDb || 0.0,
+  };
   const specs = [];
-  for (const [name, kind, f0, q, lo, hi, natLo, natHi] of TB_BANDS) {
+  for (const [name, kind, f0, q, lo, hi, natLo, natHi, maxBoost] of TB_BANDS) {
+    const trim = trimMap[name] || 0.0;
     const mean = tbBandMean(measDb, lo, hi, lastLive);
-    if (mean === null) continue;
-    const level = mean - anchor;
-    const off = level < natLo ? natLo - level : level > natHi ? natHi - level : 0.0;
-    let g = clamp(off * fraction, -TB_MAX_CUT_DB, name === 'body' ? 1.5 : TB_MAX_BOOST_DB);
-    if (g > 0 && background) {
-      // Boost detail only if it rises with the voice. A thin phone recording
-      // can contain plenty of treble in the form of stationary hiss.
-      const gap = tbBandMean(background, lo, hi, lastLive);
-      if (gap !== null) g *= clamp((mean - gap - 4) / 8, 0, 1);
+    let g = 0.0;
+    if (mean !== null) {
+      const level = mean - anchor;
+      const off = level < natLo ? natLo - level : level > natHi ? natHi - level : 0.0;
+      g = clamp(off * fraction, -TB_MAX_CUT_DB, maxBoost);
+      if (g > 0 && background) {
+        // Boost detail only if it rises with the voice. A thin phone recording
+        // can contain plenty of treble in the form of stationary hiss.
+        const gap = tbBandMean(background, lo, hi, lastLive);
+        if (gap !== null) g *= clamp((mean - gap - 4) / 8, 0, 1);
+      }
+      if (g > 0 && name === 'air' && sibLevel > -15.0) {
+        // Sibilance-safe air: taper auto air boost when 5–8 kHz is already hot.
+        g *= clamp((-10.0 - sibLevel) / 5.0, 0.0, 1.0);
+      }
     }
-    specs.push({ name, kind, f0, q, gainDb: g });
+    const finalDb = clamp(g + trim, -TB_MAX_CUT_DB - TB_TRIM_LIMIT_DB, 3.0 + TB_TRIM_LIMIT_DB);
+    specs.push({ name, kind, f0, q, gainDb: finalDb });
   }
   return specs;
 }
 
 // Average power spectrum of the stretches with speech, or null when there is too little.
-function speechLtas(audio, sr, ctx, minSpeechS) {
+function speechLtas(audio, sr, ctx, minSpeechS, collectThirds = false) {
   const vadHop = Math.max(1, Math.trunc(0.02 * sr));
   const rms = blockRms(audio, vadHop);
   const thresh = foregroundThreshold(rms);
@@ -171,9 +257,12 @@ function speechLtas(audio, sr, ctx, minSpeechS) {
 
   const win = hannWindow(nperseg);
   const nBins = (nperseg >> 1) + 1;
-  const re = new Float64Array(nperseg), im = new Float64Array(nperseg);
+  const frame = new Float64Array(nperseg);
+  const rfftPlan = getPackedRfft(nperseg);
   const cap = 2 * percentile(rms.filter(v => v >= thresh), 95);
-  function average(indices, maxFrames, report) {
+  const thirdPowers = collectThirds ? [new Float64Array(nBins), new Float64Array(nBins), new Float64Array(nBins)] : null;
+  const thirdWeights = collectThirds ? new Float64Array(3) : null;
+  function average(indices, maxFrames, report, splitThirds = false) {
     const power = new Float64Array(nBins);
     // Sample the whole episode uniformly. Winsorize unusually loud events
     // so a few bumps or shouts cannot set the EQ for the whole recording.
@@ -186,20 +275,39 @@ function speechLtas(audio, sr, ctx, minSpeechS) {
       const start = indices[Math.floor((k + 0.5) * indices.length / count)] * fftHop;
       let sum = 0;
       for (let i = 0; i < nperseg; i++) {
-        re[i] = audio[start + i] * win[i];
-        sum += re[i] * re[i];
+        frame[i] = audio[start + i] * win[i];
+        sum += frame[i] * frame[i];
       }
-      const weight = Math.min(1, (cap * cap * nperseg * 0.375) / (sum + 1e-24)) / count;
-      im.fill(0);
-      transformComplex(re, im);
-      for (let b = 0; b < nBins; b++) power[b] += weight * (re[b] * re[b] + im[b] * im[b]);
+      const wRaw = Math.min(1, (cap * cap * nperseg * 0.375) / (sum + 1e-24));
+      const weight = wRaw / count;
+      if (splitThirds) {
+        const seg = Math.min(2, Math.floor((k * 3) / count));
+        const segBuf = thirdPowers[seg];
+        packedRfftPower(rfftPlan, frame, segBuf, wRaw);
+        thirdWeights[seg] += wRaw;
+      } else {
+        packedRfftPower(rfftPlan, frame, power, weight);
+      }
+    }
+    if (splitThirds) {
+      let totalW = 0;
+      for (let s = 0; s < 3; s++) totalW += thirdWeights[s];
+      const invTotal = totalW > 0 ? 1.0 / totalW : 0.0;
+      for (let s = 0; s < 3; s++) {
+        const sp = thirdPowers[s];
+        const invSeg = thirdWeights[s] > 0 ? 1.0 / thirdWeights[s] : 0.0;
+        for (let b = 0; b < nBins; b++) {
+          power[b] += sp[b] * invTotal;
+          sp[b] *= invSeg;
+        }
+      }
     }
     return power;
   }
-  const power = average(activeIndices, 8192, true);
+  const power = average(activeIndices, 8192, true, collectThirds);
   const background = minSpeechS === TB_MIN_SPEECH_S && quietIndices.length >= 5
-    ? average(quietIndices, 512, false) : null;
-  return { power, background, binHz: sr / nperseg };
+    ? average(quietIndices, 512, false, false) : null;
+  return { power, background, thirdPowers, binHz: sr / nperseg };
 }
 
 // Third-octave band levels: single bins would follow the pitch harmonics.
@@ -222,8 +330,25 @@ function tbBandLevels({ power, binHz }) {
 export function tonebalanceTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const sr = c.sr;
+  if (stageStrength(c, 'tonebalance') <= 0.0) {
+    ctx.onProgress?.(1);
+    return {
+      audio: track.audio,
+      log: `tonebalance: ${track.name} — strength 0, leaving as-is`,
+      metrics: { applied: [], frac: 0 },
+    };
+  }
   const frac = eqCorrection(c);
-  if (frac <= 0.0) {
+  const trims = {
+    warmthDb: tbReadTrim(c, 'warmthDb'),
+    presenceDb: tbReadTrim(c, 'presenceDb'),
+    airDb: tbReadTrim(c, 'airDb'),
+  };
+  const hasTrims =
+    Math.abs(trims.warmthDb) >= TB_MIN_APPLY_DB ||
+    Math.abs(trims.presenceDb) >= TB_MIN_APPLY_DB ||
+    Math.abs(trims.airDb) >= TB_MIN_APPLY_DB;
+  if (frac <= 0.0 && !hasTrims) {
     ctx.onProgress?.(1);
     return {
       audio: track.audio,
@@ -233,17 +358,27 @@ export function tonebalanceTrack(track, cfg, ctx = {}) {
   }
 
   const ltas = speechLtas(track.audio, sr, ctx, TB_MIN_SPEECH_S);
+  let specs;
   if (ltas === null) {
-    ctx.onProgress?.(1);
-    return {
-      audio: track.audio,
-      log: `tonebalance: ${track.name} — not enough speech to measure, leaving as-is`,
-      metrics: { applied: [], frac },
-    };
+    if (!hasTrims) {
+      ctx.onProgress?.(1);
+      return {
+        audio: track.audio,
+        log: `tonebalance: ${track.name} — not enough speech to measure, leaving as-is`,
+        metrics: { applied: [], frac },
+      };
+    }
+    specs = TB_BANDS.map(([name, kind, f0, q]) => ({
+      name,
+      kind,
+      f0,
+      q,
+      gainDb: name === 'body' ? trims.warmthDb : name === 'presence' ? trims.presenceDb : name === 'air' ? trims.airDb : 0.0,
+    }));
+  } else {
+    const background = ltas.background && tbBandLevels({ power: ltas.background, binHz: ltas.binHz });
+    specs = tbTonalCorrection(tbBandLevels(ltas), frac, background, trims);
   }
-
-  const background = ltas.background && tbBandLevels({ power: ltas.background, binHz: ltas.binHz });
-  const specs = tbTonalCorrection(tbBandLevels(ltas), frac, background);
   const active = specs.filter(
     (s) => Math.abs(s.gainDb) >= TB_MIN_APPLY_DB && s.f0 < sr * 0.49
   );
@@ -690,23 +825,22 @@ export function deessTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Dynamic resonance / harshness suppression
+// 4. Dynamic resonance / harshness suppression (Soothe-style adaptive notches)
 // ---------------------------------------------------------------------------
 
-const RES_LO_HZ = 800.0;
+const RES_LO_HZ = 250.0;
 const RES_HI_HZ = 9000.0;
+const RES_LOW_GUARD_HZ = 600.0;
+const RES_LOW_EXTRA_MARGIN_DB = 4.5;
 const RES_MAX_NOTCHES = 4;
 const RES_MIN_Q = 4.0;
 const RES_MAX_Q = 30.0;
 const RES_KEEP_DB = 3.0;
+const RES_DYN_HOP = 128;
 // In a few seconds of speech the words themselves leave narrow peaks.
 const RES_MIN_SPEECH_S = 6.0;
 
-// A resonance of the room or the microphone is always there, so it shows in
-// the average spectrum as a narrow peak (1/48 octave) above its surroundings
-// (the median over an octave). Voices have such peaks too, up to about 8 dB
-// in a short recording, so the cut grows from nothing at the margin.
-function resFindPeaks({ power, binHz }, margin, maxCut) {
+function resFineDb(power) {
   const n = power.length;
   const cum = new Float64Array(n + 1);
   for (let b = 0; b < n; b++) cum[b + 1] = cum[b] + power[b];
@@ -717,32 +851,78 @@ function resFindPeaks({ power, binHz }, margin, maxCut) {
     const b1 = Math.min(n, Math.ceil(b * narrow) + 1);
     fineDb[b] = 10.0 * Math.log10((cum[b1] - cum[b0]) / (b1 - b0) + 1e-20);
   }
+  return fineDb;
+}
 
-  const bLo = Math.ceil(RES_LO_HZ / binHz);
-  const bHi = Math.min(n - 1, Math.floor(RES_HI_HZ / binHz));
+function resOctaveExcess(fineDb, bLo, bHi) {
+  const n = fineDb.length;
   const excess = new Float64Array(n);
   for (let b = bLo; b <= bHi; b++) {
     const around = fineDb.subarray(Math.floor(b / Math.SQRT2), Math.min(n, Math.ceil(b * Math.SQRT2) + 1));
     excess[b] = fineDb[b] - percentile(around, 50.0);
   }
+  return excess;
+}
+
+// A resonance of the room or the microphone is always there, so it shows in
+// the average spectrum as a narrow peak (1/48 octave) above its surroundings
+// (the median over an octave). Below 600 Hz require higher margin AND
+// persistence across all three thirds of the recording so pitch fundamentals
+// and shifting vowels are never notched.
+function resFindPeaks({ power, thirdPowers, binHz }, margin, maxCut) {
+  const n = power.length;
+  const fineDb = resFineDb(power);
+  const bLo = Math.ceil(RES_LO_HZ / binHz);
+  const bHi = Math.min(n - 1, Math.floor(RES_HI_HZ / binHz));
+  const bLowGuard = Math.min(bHi, Math.ceil(RES_LOW_GUARD_HZ / binHz));
+  const excess = resOctaveExcess(fineDb, bLo, bHi);
+
+  // Per-third excess only needed for low-frequency persistence guard (< 600 Hz).
+  const thirdExcess = thirdPowers && thirdPowers.length === 3
+    ? thirdPowers.map((tp) => resOctaveExcess(resFineDb(tp), bLo, bLowGuard))
+    : null;
+
+  const reqMargin = (b) => {
+    const hz = b * binHz;
+    if (hz >= RES_LOW_GUARD_HZ + 100.0) return margin;
+    const t = clamp((RES_LOW_GUARD_HZ + 100.0 - hz) / 200.0, 0.0, 1.0);
+    return margin + RES_LOW_EXTRA_MARGIN_DB * t;
+  };
 
   const peaks = [];
   while (peaks.length < RES_MAX_NOTCHES) {
     let best = -1;
+    let bestScore = -Infinity;
     for (let b = bLo; b <= bHi; b++) {
-      if (excess[b] > margin && (best < 0 || excess[b] > excess[best])) best = b;
+      const m = reqMargin(b);
+      if (excess[b] <= m) continue;
+      if (b <= bLowGuard && thirdExcess) {
+        // Must ring steadily in all 3 thirds of the recording (rejects shifting pitch/vowels).
+        const minThird = Math.min(thirdExcess[0][b], thirdExcess[1][b], thirdExcess[2][b]);
+        if (minThird < margin * 0.65) continue;
+      }
+      const score = excess[b] - m;
+      if (score > bestScore) {
+        bestScore = score;
+        best = b;
+      }
     }
     if (best < 0) break;
     const top = excess[best];
+    const mBest = reqMargin(best);
     let lo = best;
     let hi = best;
     while (lo > bLo && excess[lo - 1] > 0.5 * top) lo--;
     while (hi < bHi && excess[hi + 1] > 0.5 * top) hi++;
-    peaks.push({
-      hz: 0.5 * (lo + hi) * binHz,
-      q: clamp((lo + hi) / (2.0 * (hi - lo + 1)), RES_MIN_Q, RES_MAX_Q),
-      cutDb: Math.min(maxCut, top - RES_KEEP_DB, 2.0 * (top - margin)),
-    });
+    const hz = 0.5 * (lo + hi) * binHz;
+    const cutDb = Math.min(maxCut, top - RES_KEEP_DB, 2.0 * (top - mBest));
+    if (cutDb >= 0.25) {
+      peaks.push({
+        hz,
+        q: clamp((lo + hi) / (2.0 * (hi - lo + 1)), RES_MIN_Q, RES_MAX_Q),
+        cutDb,
+      });
+    }
     // One notch per peak: its skirts are not peaks of their own.
     for (let b = Math.floor(lo / 1.1); b <= Math.min(bHi, Math.ceil(hi * 1.1)); b++) excess[b] = 0.0;
   }
@@ -751,26 +931,80 @@ function resFindPeaks({ power, binHz }, margin, maxCut) {
 
 export function resonanceTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
+  const sr = c.sr;
+  const audio = track.audio;
+  if (stageStrength(c, 'resonance') <= 0.0) {
+    ctx.onProgress?.(1);
+    return {
+      audio,
+      log: `resonance: ${track.name} — strength 0, leaving as-is`,
+      metrics: { notches: [], dynamic: true },
+    };
+  }
   const margin = resonanceMarginDb(c);
   const maxCut = resonanceMaxCutDb(c);
-  const ltas = maxCut > 0.0 ? speechLtas(track.audio, c.sr, ctx, RES_MIN_SPEECH_S) : null;
+  const ltas = maxCut > 0.0 ? speechLtas(audio, sr, ctx, RES_MIN_SPEECH_S, true) : null;
   const peaks = ltas ? resFindPeaks(ltas, margin, maxCut) : [];
-  ctx.onProgress?.(1);
   if (peaks.length === 0) {
+    ctx.onProgress?.(1);
     return {
-      audio: track.audio,
+      audio,
       log: `resonance: ${track.name} — no ringing found`,
-      metrics: { notches: [] },
+      metrics: { notches: [], dynamic: true },
     };
   }
 
   ctx.checkAbort?.();
-  const sos = peaks.map((p) => rbjPeaking(p.hz, p.q, -0.5 * p.cutDb, c.sr));
+  // Dynamic Soothe-style adaptive-depth notches: each narrowband O(N) sidechain tracks
+  // when that resonance is actually excited, leaving unexcited passages untouched.
+  const fullRms = blockRms(audio, RES_DYN_HOP);
+  const nyq = sr * 0.5;
+  const hopS = RES_DYN_HOP / sr;
+  const attBlocks = Math.max(0.5, 0.005 / hopS);
+  const relBlocks = Math.max(1.0, 0.060 / hopS);
+  let y = audio;
+  for (const p of peaks) {
+    const bw = Math.max(30.0, p.hz / p.q);
+    const fLo = Math.max(20.0, p.hz - 0.5 * bw);
+    const fHi = Math.min(nyq * 0.96, p.hz + 0.5 * bw);
+    const scEnergy = filteredEnergy(butterworthSos(2, [fLo, fHi], 'bandpass', sr), y, RES_DYN_HOP);
+    const nBlocks = Math.min(scEnergy.length, fullRms.length);
+    const ratios = new Float32Array(nBlocks);
+    const activeRatios = [];
+    const floor = Math.max(1e-10, percentile(scEnergy, 10.0) / RES_DYN_HOP);
+    for (let i = 0; i < nBlocks; i++) {
+      const e = scEnergy[i] / RES_DYN_HOP;
+      ratios[i] = Math.sqrt(e + 1e-20) / Math.max(1e-8, fullRms[i]);
+      if (e > floor * 4.0) activeRatios.push(ratios[i]);
+    }
+    const refRatio = activeRatios.length ? percentile(activeRatios, 50.0) : percentile(ratios, 75.0);
+    const refRatioDb = linToDb(Math.max(1e-8, refRatio));
+    const depth = new Float32Array(nBlocks);
+    for (let i = 0; i < nBlocks; i++) {
+      const e = scEnergy[i] / RES_DYN_HOP;
+      if (e <= floor * 2.0) continue;
+      // Full notch whenever the resonance rings within 3 dB of its active median;
+      // relaxes smoothly to 0 dB when 12+ dB weaker (Soothe-style adaptive depth).
+      const relDb = linToDb(Math.max(1e-8, ratios[i])) - refRatioDb;
+      depth[i] = clamp((relDb + 12.0) / 9.0, 0.0, 1.0);
+    }
+    // smoothGain applies attack when value decreases and release when it increases;
+    // because `depth` rises 0 -> 1 to cut deeper, pass (relBlocks, attBlocks) for fast 5 ms engage / 60 ms release.
+    const smoothed = smoothGain(depth, relBlocks, attBlocks);
+    const env = gainToSamples(smoothed, RES_DYN_HOP, y.length);
+    const notched = sosfiltfilt([rbjPeaking(p.hz, p.q, -0.5 * p.cutDb, sr)], y, Math.round(sr * 0.04));
+    const next = new Float32Array(y.length);
+    for (let i = 0; i < y.length; i++) next[i] = y[i] + env[i] * (notched[i] - y[i]);
+    y = next;
+    ctx.checkAbort?.();
+  }
+
   const summary = peaks.map((p) => `${Math.round(p.hz)} Hz -${p.cutDb.toFixed(1)} dB`).join(', ');
+  ctx.onProgress?.(1);
   return {
-    audio: sosfiltfilt(sos, track.audio, Math.round(c.sr * 0.04)),
+    audio: y,
     log: `resonance: ${track.name} — ${summary}`,
-    metrics: { notches: peaks.map((p) => ({ hz: p.hz, cutDb: p.cutDb })) },
+    metrics: { notches: peaks.map((p) => ({ hz: p.hz, q: p.q, cutDb: p.cutDb })), dynamic: true },
   };
 }
 

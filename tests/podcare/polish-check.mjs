@@ -237,5 +237,120 @@ check('deess: program-dependent release recovers faster after short spike than s
   assert.ok(tailDrop1 > tailDrop2 + 0.5, `short spike should recover faster than sustained S (${tailDrop1.toFixed(2)} vs ${tailDrop2.toFixed(2)} dB)`);
 });
 
+// ---------------------------------------------------------------------------
+// 3. tonebalance: packed real FFT, 500–1600 Hz median anchor, mud band, trims
+// ---------------------------------------------------------------------------
+
+check('tonebalance: strength 0 exact bypass even with manual trims, trims apply when enabled', () => {
+  const rng = makeRng(201);
+  const n = SR * 3;
+  const x = new Float32Array(n);
+  let y = 0;
+  for (let i = Math.round(0.3 * SR); i < Math.round(2.7 * SR); i++) {
+    y = 0.96 * y + 0.04 * gauss(rng);
+    x[i] = y * 1.5;
+  }
+  const overrides = { tonebalance: { warmthDb: 3, presenceDb: -2, airDb: 4 } };
+  const b0 = polish.tonebalanceTrack({ name: 'tb', audio: x }, core.normalizeConfig({ strength: 0, stageOverrides: overrides }));
+  assert.equal(b0.audio, x, 'strength 0 must bypass even when manual trims are set');
+
+  const trimmed = polish.tonebalanceTrack({ name: 'tb', audio: x }, core.normalizeConfig({ strength: 0.8, stageOverrides: overrides }));
+  assert.ok(allFinite(trimmed.audio));
+  const airDelta = dbAmp(bandRms(trimmed.audio, 8000, 12000), bandRms(x, 8000, 12000));
+  const presDelta = dbAmp(bandRms(trimmed.audio, 2500, 3600), bandRms(x, 2500, 3600));
+  const bodyDelta = dbAmp(bandRms(trimmed.audio, 100, 220), bandRms(x, 100, 220));
+  assert.ok(airDelta > 2.0, `airDb +4 trim only changed air by ${airDelta.toFixed(2)} dB`);
+  assert.ok(presDelta < -1.0, `presenceDb -2 trim only changed presence by ${presDelta.toFixed(2)} dB`);
+  assert.ok(bodyDelta > 1.5, `warmthDb +3 trim only changed body by ${bodyDelta.toFixed(2)} dB`);
+});
+
+check('tonebalance: cuts boxy 420 Hz mud and protects sibilance from excessive auto air boost', () => {
+  const rng = makeRng(202);
+  const n = SR * 3;
+  const base = new Float32Array(n);
+  let y = 0;
+  for (let i = Math.round(0.3 * SR); i < Math.round(2.7 * SR); i++) {
+    y = 0.96 * y + 0.04 * gauss(rng);
+    base[i] = y * 1.5;
+  }
+  const boxy = core.sosfilt([core.rbjPeaking(420, 1.5, 10, SR)], base);
+  const res = polish.tonebalanceTrack({ name: 'boxy', audio: boxy }, core.normalizeConfig({ strength: 1.0 }));
+  assert.ok(res.metrics.applied.some((s) => s.name === 'mud' && s.gainDb < -1.5), res.log);
+  const mudDrop = dbAmp(bandRms(res.audio, 340, 500), bandRms(boxy, 340, 500));
+  assert.ok(mudDrop < -1.5, `mud cut insufficient: ${mudDrop.toFixed(2)} dB`);
+
+  // Hot 6.5 kHz sibilance with weak >8 kHz air should prevent auto air boost from sharpening S.
+  const dullAir = core.sosfilt([core.rbjShelf(7500, -18, SR, true)], base);
+  const sib = new Float32Array(dullAir);
+  const sAt = Math.round(1.0 * SR);
+  for (let i = 0; i < Math.round(0.4 * SR); i++) sib[sAt + i] += 0.25 * Math.sin((2 * Math.PI * 6500 * i) / SR);
+  const sibRes = polish.tonebalanceTrack({ name: 'sib', audio: sib }, core.normalizeConfig({ strength: 1.0 }));
+  const airEntry = sibRes.metrics.applied.find((s) => s.name === 'air');
+  assert.ok(!airEntry || airEntry.gainDb <= 0.5, `auto air boosted despite hot sibilance: ${sibRes.log}`);
+});
+
+// ---------------------------------------------------------------------------
+// 4. resonance: 250–600 Hz low honk + persistence guard + dynamic Soothe notch
+// ---------------------------------------------------------------------------
+
+check('resonance: strength 0 exact bypass, catches steady 380 Hz room honk, ignores gliding fundamental', () => {
+  const rng = makeRng(203);
+  const n = SR * 9;
+  const voice = new Float32Array(n);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    phase += (2 * Math.PI * (150 + 45 * Math.sin(2 * Math.PI * 0.6 * t))) / SR;
+    voice[i] = 0.0005 * gauss(rng);
+    if (t < 1 || t > 8) continue;
+    voice[i] += 0.02 * gauss(rng);
+    for (let h = 1; h <= 20; h++) voice[i] += (0.2 / h) * Math.sin(h * phase);
+  }
+  const honk = core.sosfilt([core.rbjPeaking(380, 14, 18, SR)], voice);
+
+  const b0 = polish.resonanceTrack({ name: 'r', audio: honk }, core.normalizeConfig({ strength: 0 }));
+  assert.equal(b0.audio, honk, 'strength 0 must return exact same reference');
+  assert.equal(b0.metrics.notches.length, 0);
+
+  // Clean gliding voice (fundamental ~105..195 Hz, 2nd harmonic 210..390 Hz) must not be notched.
+  const cleanRes = polish.resonanceTrack({ name: 'clean', audio: voice }, core.normalizeConfig({ strength: 0.9 }));
+  assert.equal(cleanRes.metrics.notches.length, 0, cleanRes.log);
+
+  // Steady 380 Hz small-room honk must be caught and attenuated.
+  const honkRes = polish.resonanceTrack({ name: 'honk', audio: honk }, core.normalizeConfig({ strength: 0.9 }));
+  assert.ok(honkRes.metrics.notches.some((p) => Math.abs(p.hz - 380) < 35), honkRes.log);
+  const drop = dbAmp(bandRms(honkRes.audio, 355, 405), bandRms(honk, 355, 405));
+  assert.ok(drop < -3.0, `380 Hz honk drop only ${drop.toFixed(2)} dB`);
+});
+
+check('resonance: dynamic notch cuts harder when ringing is excited than when absent', () => {
+  const rng = makeRng(204);
+  const n = SR * 9;
+  const x = new Float32Array(n);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    phase += (2 * Math.PI * (150 + 40 * Math.sin(2 * Math.PI * 0.7 * t))) / SR;
+    x[i] = 0.0005 * gauss(rng);
+    if (t < 1 || t > 8) continue;
+    x[i] += 0.02 * gauss(rng);
+    for (let h = 1; h <= 20; h++) x[i] += (0.2 / h) * Math.sin(h * phase);
+    // Steady ringing across thirds [1..3s, 3.5..5.5s, 6..8s], but weaker in [4.5..5.5s] test window.
+    if (t >= 1.2 && t < 3.0 || t >= 3.5 && t < 4.3 || t >= 6.0 && t < 7.8) {
+      x[i] += 0.08 * Math.sin(2 * Math.PI * 2400 * t);
+    } else if (t >= 4.6 && t < 5.4) {
+      x[i] += 0.005 * Math.sin(2 * Math.PI * 2400 * t);
+    }
+  }
+  const res = polish.resonanceTrack({ name: 'dyn', audio: x }, core.normalizeConfig({ strength: 0.9 }));
+  assert.ok(res.metrics.notches.some((p) => Math.abs(p.hz - 2400) < 40), res.log);
+  const hotCut = dbAmp(bandRms(res.audio, 2360, 2440, Math.round(1.6 * SR), Math.round(2.4 * SR)), bandRms(x, 2360, 2440, Math.round(1.6 * SR), Math.round(2.4 * SR)));
+  const mildCut = dbAmp(bandRms(res.audio, 2360, 2440, Math.round(4.7 * SR), Math.round(5.3 * SR)), bandRms(x, 2360, 2440, Math.round(4.7 * SR), Math.round(5.3 * SR)));
+  assert.ok(hotCut < mildCut - 1.5, `expected dynamic depth: excited ${hotCut.toFixed(2)} dB vs unexcited ${mildCut.toFixed(2)} dB`);
+  // Fast attack (~5 ms) engages deeper right after 1.2 s onset than 15 ms into the release at 4.3 s.
+  const onsetCut = dbAmp(bandRms(res.audio, 2360, 2440, Math.round(1.205 * SR), Math.round(1.225 * SR)), bandRms(x, 2360, 2440, Math.round(1.205 * SR), Math.round(1.225 * SR)));
+  assert.ok(onsetCut < -2.0, `dynamic notch attack too slow at +5..25 ms: ${onsetCut.toFixed(2)} dB`);
+});
+
 console.log(`\npolish-check: ${passed} passed, ${failures.length} failed`);
 if (failures.length > 0) process.exit(1);
