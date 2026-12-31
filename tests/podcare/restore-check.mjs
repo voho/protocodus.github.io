@@ -311,5 +311,78 @@ check('repair: stabilized Janssen AR declipping + LPC declicking + CPU benchmark
   console.log(`      CPU repair 4s (clips=${res.metrics.clipsRepaired}, clicks=${res.metrics.clicksRepaired}): ${dt.toFixed(2)} ms`);
 });
 
+// ---------------------------------------------------------------------------
+// 3. dehum (golden-section sub-bin fitSteady, polar bridging, MAX_HZ=1800, mainsHz)
+// ---------------------------------------------------------------------------
+
+check('dehum: strength=0 exact bypass and monotonic attenuation', () => {
+  const n = SR * 4;
+  const x = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    for (let k = 1; k <= 6; k++) x[i] += (0.06 / Math.sqrt(k)) * Math.sin((2 * Math.PI * 50 * k * i) / SR + k);
+  }
+  const id = restore.dehumTrack({ name: 'h0', audio: x }, { strength: 0 });
+  assert.equal(id.audio, x, 'strength=0 must return exact input reference');
+
+  const r3 = restore.dehumTrack({ name: 'h3', audio: x }, { strength: 0.3 });
+  const r9 = restore.dehumTrack({ name: 'h9', audio: x }, { strength: 0.9 });
+  assert.ok(rms(r3.audio) > rms(r9.audio), `expected monotonic reduction: s=0.3 rms=${rms(r3.audio)} vs s=0.9 rms=${rms(r9.audio)}`);
+});
+
+check('dehum: mainsHz override locks 50/60 Hz detection and auto=0 detects either', () => {
+  const n = SR * 4;
+  const hum60 = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    for (let k = 1; k <= 6; k++) hum60[i] += (0.05 / Math.sqrt(k)) * Math.sin((2 * Math.PI * 60 * k * i) / SR + k * 0.3);
+  }
+  const locked50 = restore.dehumTrack({ name: 'l50', audio: hum60 }, { strength: 0.9, stageOverrides: { dehum: { mainsHz: 50 } } });
+  assert.equal(locked50.metrics.f0, null, 'mainsHz=50 must ignore pure 60 Hz hum');
+  const locked60 = restore.dehumTrack({ name: 'l60', audio: hum60 }, { strength: 0.9, stageOverrides: { dehum: { mainsHz: 60 } } });
+  assert.ok(Math.abs(locked60.metrics.f0 - 60) < 0.2, `mainsHz=60 should lock ~60 Hz, got ${locked60.metrics.f0}`);
+  const auto = restore.dehumTrack({ name: 'auto', audio: hum60 }, { strength: 0.9, stageOverrides: { dehum: { mainsHz: 0 } } });
+  assert.ok(Math.abs(auto.metrics.f0 - 60) < 0.2, `mainsHz=0 should auto-detect 60 Hz, got ${auto.metrics.f0}`);
+});
+
+check('dehum: 30s off-bin 50.03 Hz hum reaches 20 harmonics / 1800 Hz with golden-section sub-bin lock', () => {
+  const n = SR * 30;
+  const hum = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    for (let k = 1; k <= 20; k++) {
+      hum[i] += (0.04 / Math.sqrt(k)) * Math.sin((2 * Math.PI * 50.03 * k * i) / SR + k * 0.4);
+    }
+  }
+  const t0 = performance.now();
+  const res = restore.dehumTrack({ name: 'offbin30s', audio: hum }, { strength: 1.0, stageOverrides: { dehum: { maxHarmonics: 20 } } });
+  const dt = performance.now() - t0;
+  assert.ok(allFinite(res.audio));
+  assert.equal(res.metrics.harmonics.length, 20, `expected 20 harmonics tracked, got ${res.metrics.harmonics.length}`);
+  const redDb = dbRatio(meanSq(hum), meanSq(res.audio));
+  assert.ok(redDb > 22, `expected > 22 dB sub-bin reduction over 30 s, got ${redDb.toFixed(2)} dB`);
+  assert.ok(dt < 2000, `dehum 30s too slow: ${dt.toFixed(1)} ms`);
+  console.log(`      CPU dehum 30s 50.03Hz (20h): ${dt.toFixed(2)} ms, reduction ${redDb.toFixed(2)} dB`);
+});
+
+check('dehum: polar bridging handles drifting hum with masked speech gaps cleanly', () => {
+  const rng = makeRng(404);
+  const n = SR * 12;
+  const speech = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const on = (i % SR) < SR * 0.45 ? 1 : 0;
+    speech[i] = 0.001 * gauss(rng) + on * 0.18 * Math.sin((2 * Math.PI * (165 + 35 * Math.sin(3 * i / SR)) * i) / SR);
+  }
+  const mix = speech.slice();
+  let ph = 0;
+  for (let i = 0; i < n; i++) {
+    ph += (2 * Math.PI * (50.0 + 0.12 * Math.sin((2 * Math.PI * i) / (n * 0.8)))) / SR;
+    for (let k = 1; k <= 8; k++) mix[i] += (0.025 / Math.sqrt(k)) * Math.sin(ph * k);
+  }
+  const res = restore.dehumTrack({ name: 'polar', audio: mix }, { strength: 0.9 });
+  assert.ok(allFinite(res.audio));
+  const errIn = meanSq(mix.map((v, i) => v - speech[i]));
+  const errOut = meanSq(res.audio.map((v, i) => v - speech[i]));
+  const redDb = dbRatio(errIn, errOut);
+  assert.ok(redDb > 10.5, `polar-bridged drifting hum reduction ${redDb.toFixed(2)} dB (expected > 10.5 dB)`);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exitCode = 1;
