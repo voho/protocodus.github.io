@@ -49,14 +49,23 @@
 html { -webkit-text-size-adjust: 100%; scroll-padding-block: 8rem 1rem; }
 body {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom);
   background: var(--paper);
   color: var(--ink);
   font: 400 1rem/1.5 'Archivo', 'Helvetica Neue', Arial, sans-serif;
   accent-color: var(--blue);
 }
-.wrap { width: 100%; max-width: 78rem; margin-inline: auto; padding-inline: var(--gutter); }
+.wrap {
+  width: 100%;
+  max-width: 78rem;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+  padding-left: max(var(--gutter), env(safe-area-inset-left));
+  padding-right: max(var(--gutter), env(safe-area-inset-right));
+}
 
 h1, h2 { font-stretch: 118%; font-weight: 640; letter-spacing: -0.022em; text-wrap: balance; }
 h1 { font-size: clamp(1.7rem, min(3.9vw, 5.4vh), 2.9rem); line-height: 1.06; }
@@ -333,7 +342,7 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .choices:disabled { opacity: 0.5; }
 
 /* The list scrolls on its own, so that a step's settings stay beside it. */
-.rack { max-height: max(15rem, calc(100vh - 36rem)); overflow-y: auto; scrollbar-width: thin; }
+.rack { max-height: max(15rem, calc(100vh - 36rem)); max-height: max(15rem, calc(100dvh - 36rem)); overflow-y: auto; scrollbar-width: thin; }
 .rack-zone { padding-block: 0.4rem 0.2rem; color: var(--ink-2); font-size: 0.875rem; }
 .stage { display: grid; grid-template-columns: 1rem 1.15rem minmax(0, 1fr); align-items: center; gap: 0.7rem; padding-inline: 0.4rem; border-radius: var(--radius); }
 .stage.is-target { box-shadow: inset 0 0 0 2px var(--blue); }
@@ -346,7 +355,7 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .stage-desc { color: var(--ink-2); font-size: 0.875rem; }
 .stage.is-off strong { font-weight: 400; color: var(--ink-2); }
 .stage-move { display: flex; gap: 1rem; }
-.stage-params { max-height: max(15rem, calc(100vh - 36rem)); overflow-y: auto; scrollbar-width: thin; }
+.stage-params { max-height: max(15rem, calc(100vh - 36rem)); max-height: max(15rem, calc(100dvh - 36rem)); overflow-y: auto; scrollbar-width: thin; }
 .stage-params > .hint { padding-block: 0.6rem; }
 .param { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr) 5rem; align-items: center; gap: 0 1rem; padding-block: 0.6rem; }
 .param > label { font-weight: 600; }
@@ -422,8 +431,8 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .transcript-search .btn { min-height: 2.5rem; padding: 0.25rem 0.8rem; font-size: 0.9375rem; }
 .transcript-search input { width: 15rem; min-height: 2.5rem; padding-block: 0.25rem; }
 .transcript-search output { color: var(--ink-2); font-size: 0.9375rem; }
-.transcript-text { position: relative; max-height: max(15rem, calc(100vh - 21rem)); overflow-y: auto; scrollbar-width: thin; margin-top: 0.35rem; }
-.transcript.is-busy .transcript-text { min-height: max(15rem, calc(100vh - 21rem)); }
+.transcript-text { position: relative; max-height: max(15rem, calc(100vh - 21rem)); max-height: max(15rem, calc(100dvh - 21rem)); overflow-y: auto; scrollbar-width: thin; margin-top: 0.35rem; }
+.transcript.is-busy .transcript-text { min-height: max(15rem, calc(100vh - 21rem)); min-height: max(15rem, calc(100dvh - 21rem)); }
 .transcript-text p { display: grid; grid-template-columns: 4rem minmax(0, 44rem); padding-block: 0.35rem; line-height: 1.65; }
 .transcript-text time { color: var(--ink-2); font-size: 0.875rem; line-height: 1.885; font-variant-numeric: tabular-nums; }
 .transcript-text [data-word] { cursor: pointer; border-radius: 2px; overflow-wrap: anywhere; }
@@ -568,5 +577,5 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 3s !important; transition: none !important; }
+  *, *::before, *::after { animation-name: none !important; animation-iteration-count: 1 !important; transition: none !important; }
 }

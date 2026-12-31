@@ -317,6 +317,19 @@ try {
   check(await page.locator('footer .support').getByText('Free, with no account.').isVisible(), 'the footer states that Podcare is free');
   check(await page.locator('footer #coffee').getAttribute('target') === '_blank', 'the coffee link must not replace the page, which would lose the audio');
   await page.waitForFunction(inked, '#demo-before canvas, #demo-after canvas');
+  const viewportMeta = await page.locator('meta[name="viewport"]').getAttribute('content');
+  check(/viewport-fit=cover/.test(viewportMeta || ''), 'viewport meta includes viewport-fit=cover for notched phones');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const stoppedAnim = await page.evaluate(() => {
+    const play = document.querySelector('#demo-before .strip-play');
+    const host = document.querySelector('#demo-before');
+    host.classList.add('is-loading');
+    const name = getComputedStyle(play).animationName;
+    host.classList.remove('is-loading');
+    return name;
+  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  check(stoppedAnim === 'none', `prefers-reduced-motion disables animations (got ${stoppedAnim})`);
   await checkOpeningActions(page);
   await checkLayout(page, 'desktop-1-opening');
   await checkFits(page);
