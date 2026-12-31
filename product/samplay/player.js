@@ -16,6 +16,7 @@ export class SamplePlayer {
     this.onChange = onChange;
     this.env = env;
     this.buffers = [];
+    this.loopBuffers = [];
     this.activeIndex = -1;
     this.playing = false;
     this.position = 0;
@@ -106,18 +107,31 @@ export class SamplePlayer {
     this.onChange();
   }
 
-  setBuffer(index, buffer) {
+  setBuffer(index, buffer, loopBuffer = null) {
     this.buffers[index] = buffer;
+    this.loopBuffers[index] = loopBuffer;
     if (this.activeIndex === index && this.playing) this.stop();
     this.onChange();
   }
 
+  _bufferFor(index) {
+    if (this.loop && this.loopBuffers[index]) return this.loopBuffers[index];
+    return this.buffers[index];
+  }
+
   setLoop(value) {
-    this.loop = Boolean(value);
+    const next = Boolean(value);
+    if (this.loop === next) return;
+    this.loop = next;
     if (this.node) {
+      const target = this._bufferFor(this.activeIndex);
+      if (target && this.node.source.buffer !== target && this.playing) {
+        this.play(this.activeIndex, this.timeOf(this.activeIndex));
+        return;
+      }
       this.node.source.loop = this.loop;
-      if (this.loop && this.buffers[this.activeIndex]) {
-        this.node.source.loopEnd = this.buffers[this.activeIndex].duration;
+      if (this.loop && target) {
+        this.node.source.loopEnd = target.duration;
       }
     }
     this.onChange();
@@ -145,7 +159,7 @@ export class SamplePlayer {
   }
 
   play(index, from = 0) {
-    const buffer = this.buffers[index];
+    const buffer = this._bufferFor(index);
     if (!buffer) return;
     setPlaybackAudioSession(this.env.navigator ?? globalThis.navigator);
     const { context } = this;

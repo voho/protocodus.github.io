@@ -163,6 +163,14 @@
       <section id="results" class="results" aria-labelledby="results-heading" hidden>
         <div class="results-bar">
           <h2 id="results-heading">Samples</h2>
+          <div class="variation-control">
+            <span class="field-title" id="variation-label">Variation</span>
+            <div class="seg" role="group" aria-labelledby="variation-label">
+              <button id="var-subtle" type="button" aria-pressed="false" data-strength="subtle">Subtle</button>
+              <button id="var-balanced" type="button" aria-pressed="true" data-strength="balanced">Balanced</button>
+              <button id="var-loose" type="button" aria-pressed="false" data-strength="loose">Loose</button>
+            </div>
+          </div>
           <button id="loop" type="button" class="toggle-loop" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#loop"/></svg>Loop</button>
         </div>
         <ul id="rows" class="rows"></ul>

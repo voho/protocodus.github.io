@@ -14,17 +14,14 @@ import {
   latentLengthForSeconds,
   pingpongSchedule,
   pingpongStep,
-  postprocessAudio,
+  postprocessWithLoop,
   randn,
+  resolveSimilarStep,
   sliceLatent,
 } from './sampler.js';
 import { createTokenizer } from './tokenizer.js';
 
 const STEPS = 8;
-// Similar samples start from 25% sample and 75% noise, and take the last three steps. The schedule spends most
-// steps near full noise, so 40% noise returns almost the same sample (0.97-0.99 spectrogram correlation with the
-// source on four prompts, 0.89-0.95 here), and one step earlier can lose it (0.58 on a drum fill).
-const SIMILAR_STEP = 5;
 const LATENT_SIZE = LATENT_CHANNELS * LATENT_STEPS;
 
 async function loadOrt(useJspi) {
@@ -214,12 +211,12 @@ async function getConditioning({ ort, cond, tokenize }, promptText, seconds, bas
 }
 
 /** With `from`, a sample's latent, generates variations of it instead of starting from noise alone. */
-async function generateSamples({ id, promptText, baseText, tagsText, seconds, targetFrames, channelsMode, seeds, from }) {
+async function generateSamples({ id, promptText, baseText, tagsText, seconds, targetFrames, channelsMode, seeds, from, similarStrength = 'balanced' }) {
   const ctx = await loading();
   if (activeJob !== id) return;
   const { ort, dit, dec, batched } = ctx;
   const tt = pingpongSchedule(STEPS);
-  const firstStep = from ? SIMILAR_STEP : 0;
+  const firstStep = from ? resolveSimilarStep(similarStrength) : 0;
   const totalSteps = STEPS - firstStep;
   const initial = (rng) => {
     const noise = randn(LATENT_SIZE, rng);
@@ -345,9 +342,10 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
     const zTensor = new ort.Tensor('float32', zSliced, [1, LATENT_CHANNELS, latlen]);
     let decOut;
     let channels;
+    let loopPatch = null;
     try {
       decOut = await dec.run({ z: zTensor });
-      channels = postprocessAudio(decOut.audio.data, targetFrames, channelsMode, SR);
+      ({ channels, loopPatch } = postprocessWithLoop(decOut.audio.data, targetFrames, channelsMode, SR));
     } finally {
       zTensor.dispose();
       decOut?.audio?.dispose();
@@ -356,9 +354,13 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
     if (activeJob !== id) return;
     const latent = latents[sampleIdx].slice();
     latents[sampleIdx] = null;
+    const transfer = [latent.buffer, ...channels.map((ch) => ch.buffer)];
+    if (loopPatch) {
+      transfer.push(...loopPatch.wrapHead.map((ch) => ch.buffer), ...loopPatch.unFadedEnd.map((ch) => ch.buffer));
+    }
     postMessage(
-      { type: 'sample', id, index: sampleIdx, seed: seeds[sampleIdx], channels, sr: SR, latent },
-      [latent.buffer, ...channels.map((ch) => ch.buffer)],
+      { type: 'sample', id, index: sampleIdx, seed: seeds[sampleIdx], channels, loopPatch, sr: SR, latent },
+      transfer,
     );
     await new Promise((resolve) => { setTimeout(resolve, 0); });
   }

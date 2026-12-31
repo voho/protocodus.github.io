@@ -135,6 +135,109 @@ const QUIET_PEAK = 0.5;
 const SILENCE_FLOOR = 1e-4;
 const MAX_BOOST_GAIN = 8.0; // +18.06 dB cap prevents blowing up near-silent hiss
 
+/** Variation starting steps for "Generate similar" (default: balanced = 5, 3 steps). */
+export const SIMILAR_STRENGTHS = {
+  subtle: 6,   // 2 steps (~51% noise) — closest to source
+  balanced: 5, // 3 steps (~75% noise) — default
+  loose: 4,    // 4 steps (~89% noise) — more variation
+};
+
+export function resolveSimilarStep(strength) {
+  return SIMILAR_STRENGTHS[strength] ?? SIMILAR_STRENGTHS.balanced;
+}
+
+/**
+ * Applies an equal-power loop wrap crossfade preserving exact frame count `N`.
+ * When `extraTail` (length >= xfade) is provided, blends post-bar tail over the start
+ * (cos² + sin² = 1, zero downbeat shift, continuous across both wrap and crossfade end).
+ * Otherwise applies a smooth cosine seam bridge across the final `xfade` frames.
+ */
+export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs = 30 } = {}) {
+  if (!channels?.length || !channels[0]?.length) {
+    return channels.map((ch) => new Float32Array(ch.length));
+  }
+  const n = channels[0].length;
+  const xfade = Math.max(2, Math.min(Math.round((xfadeMs / 1000) * sr), Math.floor(n / 4)));
+  const hasTail = extraTail && extraTail.length === channels.length && extraTail.every((t) => t.length >= xfade);
+
+  return channels.map((ch, c) => {
+    const out = ch.slice();
+    if (hasTail) {
+      const tail = extraTail[c];
+      for (let i = 0; i < xfade; i++) {
+        const theta = (Math.PI * 0.5 * i) / xfade;
+        out[i] = tail[i] * Math.cos(theta) + ch[i] * Math.sin(theta);
+      }
+    } else {
+      const gap = out[n - 1] - out[0];
+      for (let i = 0; i < xfade; i++) {
+        const w = 0.5 - 0.5 * Math.cos((Math.PI * (i + 1)) / xfade);
+        out[n - xfade + i] -= gap * w;
+      }
+    }
+    return out;
+  });
+}
+
+/** Computes exact-length processed audio plus a tiny optional loop crossfade patch (~12 KB). */
+export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR, xfadeMs = 30) {
+  const channels = postprocessAudio(rawStereo, targetFrames, channelsMode, sr);
+  if (targetFrames <= 0) return { channels, loopPatch: null };
+  const decodedLen = Math.floor(rawStereo.length / 2);
+  const xfade = Math.max(2, Math.min(Math.round((xfadeMs / 1000) * sr), Math.floor(targetFrames / 4)));
+  if (decodedLen < targetFrames + xfade) return { channels, loopPatch: null };
+
+  // Process targetFrames + xfade together so DC/gain/mono phase match seamlessly across the wrap.
+  const fadeOut = Math.min(Math.round(0.005 * sr), Math.floor(targetFrames / 4));
+  const extended = postprocessAudio(rawStereo, targetFrames + xfade, channelsMode, sr);
+  const extTail = extended.map((ch) => ch.subarray(targetFrames, targetFrames + xfade));
+  // Measure simple ratio to align extended tail gain to the trimmed channel's level.
+  let refRms = 0;
+  let extRms = 0;
+  const cmpStart = Math.max(0, targetFrames - fadeOut * 4);
+  const cmpEnd = Math.max(cmpStart, targetFrames - fadeOut);
+  for (let c = 0; c < channels.length; c++) {
+    for (let i = cmpStart; i < cmpEnd; i++) {
+      refRms += channels[c][i] * channels[c][i];
+      extRms += extended[c][i] * extended[c][i];
+    }
+  }
+  const scale = extRms > 1e-12 && refRms > 1e-12 ? Math.sqrt(refRms / extRms) : 1;
+  const scaledTail = extTail.map((t) => {
+    const out = new Float32Array(t.length);
+    for (let i = 0; i < t.length; i++) out[i] = t[i] * scale;
+    return out;
+  });
+  const unFadedEnd = extended.map((ch) => {
+    const end = new Float32Array(fadeOut);
+    for (let i = 0; i < fadeOut; i++) end[i] = ch[targetFrames - fadeOut + i] * scale;
+    return end;
+  });
+  const wrapHead = channels.map((ch, c) => {
+    const head = new Float32Array(xfade);
+    const tail = scaledTail[c];
+    for (let i = 0; i < xfade; i++) {
+      const theta = (Math.PI * 0.5 * i) / xfade;
+      head[i] = tail[i] * Math.cos(theta) + ch[i] * Math.sin(theta);
+    }
+    return head;
+  });
+  return { channels, loopPatch: { wrapHead, unFadedEnd } };
+}
+
+/** Splices a compact loopPatch onto a one-shot channel array, keeping exact frame count `N`. */
+export function applyLoopPatch(channels, loopPatch) {
+  if (!loopPatch?.wrapHead || !loopPatch?.unFadedEnd) return makeSeamlessLoop(channels);
+  return channels.map((ch, c) => {
+    const out = ch.slice();
+    const head = loopPatch.wrapHead[c];
+    const end = loopPatch.unFadedEnd[c];
+    if (head && head.length <= out.length) out.set(head, 0);
+    if (end && end.length <= out.length) out.set(end, out.length - end.length);
+    return out;
+  });
+}
+
 /**
  * Trims/pads decoded stereo `[1, 2, decodedLen]` to exact `targetFrames`,
  * removes DC offset & sub-20 Hz wander without start-sample impulse ringing,

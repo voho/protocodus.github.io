@@ -2,7 +2,7 @@
 // four playable, downloadable 44.1 kHz WAV / FLAC variations locally in the browser.
 import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, NOTES, PRESETS, SR, composePrompt, pickRandomPrompt } from './engine/prompt.js';
 import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
-import { randomSeeds } from './engine/sampler.js';
+import { applyLoopPatch, randomSeeds } from './engine/sampler.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
 import { SAMPLE_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
@@ -32,6 +32,7 @@ const state = {
   percent: 0,
   durationMode: 'seconds', // seconds | bars
   channelsMode: 'stereo', // stereo | mono
+  similarStrength: 'balanced', // subtle | balanced | loose
   job: null, // { id, startedAt, completed, slots, sample, step, steps, stage, slug, channelsMode, seconds, targetFrames, lastStepAt }
   samples: Array(SAMPLE_COUNT).fill(null), // { buffer, latent, seed, slug, channelsMode, sr }
   saving: false,
@@ -101,10 +102,10 @@ function initControls() {
   $('cancel').addEventListener('click', cancel);
   $('model-load').addEventListener('click', loadModel);
 
-  $('loop').addEventListener('click', () => {
-    player.setLoop(!player.loop);
-    $('loop').setAttribute('aria-pressed', String(player.loop));
-  });
+  $('loop').addEventListener('click', () => setLoopMode(!player.loop));
+  for (const strength of ['subtle', 'balanced', 'loose']) {
+    $(`var-${strength}`).addEventListener('click', () => setSimilarStrength(strength));
+  }
 
   document.addEventListener('keydown', (event) => {
     if (event.code !== 'Space' || event.target.closest('input, textarea, select, button')) return;
@@ -157,6 +158,35 @@ function setChannelsMode(mode) {
   $('ch-stereo').setAttribute('aria-pressed', String(mode === 'stereo'));
   $('ch-mono').setAttribute('aria-pressed', String(mode === 'mono'));
   updateForm();
+}
+
+function setSimilarStrength(strength) {
+  state.similarStrength = strength;
+  for (const key of ['subtle', 'balanced', 'loose']) {
+    $(`var-${key}`).setAttribute('aria-pressed', String(key === strength));
+  }
+}
+
+function getLoopBuffer(sample) {
+  if (!sample) return null;
+  if (!sample.loopBuffer) {
+    const base = Array.from({ length: sample.buffer.numberOfChannels }, (_, c) => sample.buffer.getChannelData(c));
+    const seamless = applyLoopPatch(base, sample.loopPatch);
+    const buf = new AudioBuffer({ numberOfChannels: seamless.length, length: seamless[0].length, sampleRate: sample.sr || SR });
+    seamless.forEach((ch, c) => buf.copyToChannel(ch, c));
+    sample.loopBuffer = buf;
+  }
+  return sample.loopBuffer;
+}
+
+function setLoopMode(enabled) {
+  if (enabled) {
+    state.samples.forEach((sample, i) => {
+      if (sample) player.loopBuffers[i] = getLoopBuffer(sample);
+    });
+  }
+  player.setLoop(enabled);
+  $('loop').setAttribute('aria-pressed', String(player.loop));
 }
 
 function readSpec() {
@@ -273,12 +303,14 @@ const receive = {
   },
   sample(data) {
     if (data.id !== state.job?.id) return;
-    const { seed, channels, sr, latent } = data;
+    const { seed, channels, loopPatch, sr, latent } = data;
     const index = state.job.slots[data.index];
     const buffer = new AudioBuffer({ numberOfChannels: channels.length, length: channels[0].length, sampleRate: sr });
     channels.forEach((ch, c) => buffer.copyToChannel(ch, c));
-    state.samples[index] = {
+    const sample = {
       buffer,
+      loopPatch: loopPatch || null,
+      loopBuffer: null,
       latent,
       seed,
       sizes: {},
@@ -286,8 +318,9 @@ const receive = {
       channelsMode: channels.length === 1 ? 'mono' : 'stereo',
       sr,
     };
+    state.samples[index] = sample;
     state.job.completed += 1;
-    player.setBuffer(index, buffer);
+    player.setBuffer(index, buffer, player.loop ? getLoopBuffer(sample) : null);
     renderRow(index);
     showWork();
     updateActions();
@@ -447,6 +480,7 @@ function generate(sourceIndex) {
     channelsMode: spec.channelsMode,
     seeds,
     from: source?.latent,
+    similarStrength: state.similarStrength,
   });
 }
 
@@ -575,7 +609,8 @@ function encodeSample(sample, format) {
   })();
 
   const id = ++exportSeq;
-  const channels = Array.from({ length: sample.buffer.numberOfChannels }, (_, c) => sample.buffer.getChannelData(c).slice());
+  const sourceBuffer = player.loop ? getLoopBuffer(sample) : sample.buffer;
+  const channels = Array.from({ length: sourceBuffer.numberOfChannels }, (_, c) => sourceBuffer.getChannelData(c).slice());
   return new Promise((resolve, reject) => {
     pendingExports.set(id, { resolve, reject });
     try {

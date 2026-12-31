@@ -9,14 +9,19 @@ import { SamplePlayer } from '../../product/samplay/player.js';
 import {
   LATENT_CHANNELS,
   LATENT_STEPS,
+  SIMILAR_STRENGTHS,
   addNoise,
+  applyLoopPatch,
   createRng,
   estimateTruePeak,
   latentLengthForSeconds,
+  makeSeamlessLoop,
   pingpongSchedule,
   pingpongStep,
   postprocessAudio,
+  postprocessWithLoop,
   randn,
+  resolveSimilarStep,
   sliceLatent,
 } from '../../product/samplay/engine/sampler.js';
 import { createTokenizer } from '../../product/samplay/engine/tokenizer.js';
@@ -487,6 +492,47 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   player.dispose();
   assert.equal(listeners.size, 0, 'dispose removes visibility listener');
   assert.equal(ctxListeners.size, 0, 'dispose removes statechange listener');
+}
+
+// 10. Variation strength mapping and seamless equal-power loop crossfade.
+{
+  assert.equal(resolveSimilarStep('subtle'), 6);
+  assert.equal(resolveSimilarStep('balanced'), 5);
+  assert.equal(resolveSimilarStep('loose'), 4);
+  assert.equal(resolveSimilarStep('unknown'), 5, 'unknown strength defaults to balanced (step 5)');
+  assert.equal(resolveSimilarStep(undefined), 5);
+  assert.deepEqual(SIMILAR_STRENGTHS, { subtle: 6, balanced: 5, loose: 4 });
+
+  // Equal-power crossfade with real post-bar tail preserves exact frame count and wrap continuity.
+  const sr = 44100;
+  const barLen = 22050; // 0.5 s
+  const xfade = Math.round(0.03 * sr);
+  const fullLen = barLen + xfade + 512;
+  const freq = 100; // exact integer cycles per 0.5 s -> seamless phase at wrap
+  const rawBar = new Float32Array(2 * fullLen);
+  for (let i = 0; i < fullLen; i++) {
+    const s = 0.6 * Math.sin((2 * Math.PI * freq * i) / sr);
+    rawBar[i] = s;
+    rawBar[fullLen + i] = s * 0.9;
+  }
+  const { channels, loopPatch } = postprocessWithLoop(rawBar, barLen, 'stereo', sr, 30);
+  assert.equal(channels[0].length, barLen);
+  assert.ok(loopPatch, 'returns compact loopPatch when extra tail exists');
+  assert.equal(loopPatch.wrapHead[0].length, xfade);
+
+  const looped = applyLoopPatch(channels, loopPatch);
+  assert.equal(looped[0].length, barLen, 'seamless loop preserves exact frame count');
+  const rawWrapStep = Math.abs(channels[0][barLen - 1] - channels[0][0]);
+  const loopWrapStep = Math.abs(looped[0][barLen - 1] - looped[0][0]);
+  const expectedStep = 0.6 * (2 * Math.PI * freq) / sr;
+  assert.ok(loopWrapStep < expectedStep * 1.5, `wrap boundary is sample-continuous (${loopWrapStep} vs raw ${rawWrapStep})`);
+
+  // Fallback equal-power seam bridge (no extra tail) also preserves exact frame count and closes step.
+  const discontinuous = [new Float32Array(4000).fill(0.5)];
+  discontinuous[0][3999] = -0.5;
+  const bridged = makeSeamlessLoop(discontinuous, sr, { xfadeMs: 20 });
+  assert.equal(bridged[0].length, 4000);
+  assert.ok(Math.abs(bridged[0][3999] - bridged[0][0]) < 1e-4, 'fallback loop bridge closes wrap step');
 }
 
 console.log('Samplay engine checks passed.');

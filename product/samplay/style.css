@@ -54,12 +54,15 @@
   font-size: 0.875rem;
   font-weight: 580;
 }
-.seg button + button { border-left: none; border-radius: 0 var(--radius) var(--radius) 0; }
+.seg button + button { border-left: none; border-radius: 0; }
+.seg button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .seg button:is(:hover, :focus-visible) { z-index: 1; }
 #control-error { font-weight: 600; color: var(--red); }
 #prompt-note { font-size: 0.875rem; color: #8a5200; }
 #gen-note:not(:empty) { margin-top: 0.2rem; }
 .results-bar h2 { font-size: 1.25rem; margin-right: auto; }
+.variation-control { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.variation-control .seg button { min-height: 2.75rem; padding-inline: 0.7rem; }
 .sample-row { grid-template-columns: auto 8.75rem minmax(0, 1fr) 7rem; }
 .sample-meta { display: grid; gap: 0.15rem; }
 .sample-name { font-weight: 640; color: var(--ink-row); line-height: 1.2; }

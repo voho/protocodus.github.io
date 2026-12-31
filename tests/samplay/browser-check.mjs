@@ -240,6 +240,12 @@ try {
   assert.equal(flacChannelsMinus1, 0, 'mono FLAC STREAMINFO reports 1 channel');
 
   // Generate similar: the chosen sample stays, also after a cancel, and only the other rows are filled again.
+  assert.equal(await page.getAttribute('#var-balanced', 'aria-pressed'), 'true', 'Balanced is default variation');
+  await page.click('#var-subtle');
+  assert.equal(await page.getAttribute('#var-subtle', 'aria-pressed'), 'true');
+  await page.click('#var-loose');
+  assert.equal(await page.getAttribute('#var-loose', 'aria-pressed'), 'true');
+  await page.click('#var-balanced');
   const similar = page.locator('.sample-row .similar');
   const subs = () => page.locator('.sample-row .sample-sub').allTextContents();
   const before = await subs();
