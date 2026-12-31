@@ -526,28 +526,41 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
   }
 }
 
-function analyzeChunk(channels) {
+export function analyzeChunk(channels) {
   let peak = 0;
   let sumSq = 0;
-  let count = 0;
+  let total = 0;
+  let nonFinite = 0;
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
     const len = ch.length;
-    count += len;
+    total += len;
     for (let i = 0; i < len; i++) {
       const v = ch[i];
+      if (!Number.isFinite(v)) { nonFinite++; continue; }
       const a = Math.abs(v);
       if (a > peak) peak = a;
       sumSq += v * v;
     }
   }
-  if (peak < 1e-7) return { silent: true, scale: 1 };
-  const rms = Math.sqrt(sumSq / count);
+  const count = total - nonFinite;
+  const dirty = nonFinite > 0;
+  if (!count || peak < 1e-7) return { silent: true, scale: 1, dirty };
+  const rms = Number.isFinite(sumSq) ? Math.sqrt(sumSq / count) : peak;
   // Keep chunks in the encoder's healthy range (avoids log-mel 1e-5 floor collapse on quiet audio
   // and bounds peak to avoid FP16 overflow on hot audio).
   const raw = Math.max(rms / 0.1, peak / 0.8);
-  const scale = Math.abs(raw - 1) > 0.05 ? Math.max(raw, 1e-3) : 1;
-  return { silent: false, scale };
+  const scale = Number.isFinite(raw) && Math.abs(raw - 1) > 0.05 ? Math.max(raw, 1e-3) : 1;
+  return { silent: false, scale, dirty };
+}
+
+function sanitizeChannels(channels) {
+  for (let c = 0; c < channels.length; c++) {
+    const ch = channels[c];
+    for (let i = 0; i < ch.length; i++) {
+      if (!Number.isFinite(ch[i])) ch[i] = 0;
+    }
+  }
 }
 
 function scaleChannels(channels, factor) {
@@ -652,7 +665,8 @@ if (typeof postMessage === 'function') {
         const slot = slots[index & 1];
         const readTargets = mono ? [slot.chunk[0]] : slot.chunk;
         readChunk(channels, index, readTargets);
-        const { silent, scale } = analyzeChunk(readTargets);
+        const { silent, scale, dirty } = analyzeChunk(readTargets);
+        if (dirty) sanitizeChannels(readTargets);
         if (!silent) {
           if (scale !== 1) scaleChannels(readTargets, 1 / scale);
           if (mono) slot.chunk[1].set(slot.chunk[0]);

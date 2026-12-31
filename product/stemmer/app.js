@@ -513,7 +513,7 @@ function headroom() {
       const data = buffer.getChannelData(c);
       for (let i = 0; i < data.length; i++) {
         const v = Math.abs(data[i]);
-        if (v > peak) peak = v;
+        if (Number.isFinite(v) && v > peak) peak = v;
       }
     }
   }

@@ -8,7 +8,7 @@ import {
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
 import { MIX_TRUE_PEAK_CEIL, effectiveGain, encodeStem, estimateTruePeak, mixStems, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
 import {
-  bindDeviceLost, checkAdapterLimits, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
+  analyzeChunk, bindDeviceLost, checkAdapterLimits, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
 import { Mixer } from '../../product/stemmer/mixer.js';
 import { WAVE_COLUMNS, scanPeaksInto } from '../../product/stemmer/wave.js';
@@ -325,6 +325,25 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
     throw new Error('part: HTTP 503');
   }, { signal: ac.signal, delays: [100, 100] }), /cancelled|HTTP 503/);
   assert.equal(abortAttempts, 1, 'aborted signal stops retrying immediately');
+
+  // analyzeChunk() ignores NaN/Infinity samples so a bad sample never collapses scale to Infinity/0.
+  const dirtyChunk = [Float32Array.of(NaN, Infinity, -Infinity, 0.8), Float32Array.of(0.0, 0.0, 0.0, 0.0)];
+  const dirtyInfo = analyzeChunk(dirtyChunk);
+  assert.equal(dirtyInfo.silent, false);
+  assert.equal(dirtyInfo.dirty, true);
+  assert.ok(Number.isFinite(dirtyInfo.scale) && dirtyInfo.scale > 0 && dirtyInfo.scale < 10, `expected finite scale, got ${dirtyInfo.scale}`);
+  assert.ok(Math.abs(dirtyInfo.scale - Math.sqrt((0.8 * 0.8) / 5) / 0.1) < 1e-6, 'dirty chunk matches finite-only RMS scale');
+
+  const allNonFinite = analyzeChunk([Float32Array.of(NaN, Infinity, -Infinity)]);
+  assert.deepEqual(allNonFinite, { silent: true, scale: 1, dirty: true });
+
+  const cleanQuiet = analyzeChunk([Float32Array.of(0, 0, 0)]);
+  assert.deepEqual(cleanQuiet, { silent: true, scale: 1, dirty: false });
+
+  const extremeFinite = analyzeChunk([Float32Array.of(1e20, -1e20)]);
+  assert.equal(extremeFinite.silent, false);
+  assert.equal(extremeFinite.dirty, false);
+  assert.ok(Number.isFinite(extremeFinite.scale) && extremeFinite.scale > 0, 'overflowing sumSq stays finite via peak fallback');
 }
 
 // Mixer iOS Safari recovery: statechange sync, resume rejection, NaN guards, explicit node disconnect.
