@@ -1,6 +1,7 @@
 // Samplay page. Loads Stable Audio Open Small while the visitor writes a prompt, then generates
 // four playable, downloadable 44.1 kHz WAV / FLAC variations locally in the browser.
 import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, NOTES, PRESETS, SR, composePrompt, pickRandomPrompt } from './engine/prompt.js';
+import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
 import { randomSeeds } from './engine/sampler.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
@@ -230,7 +231,7 @@ function loadModel() {
   worker.onmessage = ({ data }) => receive[data.type]?.(data);
   worker.onerror = (event) => {
     event.preventDefault();
-    receive.error({ loading: !state.job, message: event.message || 'the model could not start' });
+    receive.error({ loading: !state.job, id: state.job?.id, message: event.message || 'the model could not start' });
   };
 }
 
@@ -296,7 +297,8 @@ const receive = {
     track('samplay_generate', { result: 'complete', duration_seconds: elapsed, method });
     updateActions();
   },
-  error({ loading, message }) {
+  error({ loading, id, message }) {
+    if (isStaleJobError({ loading, id }, state.job?.id ?? 0)) return;
     console.error(message);
     const code = errorCode(message);
     if (loading) {
@@ -533,6 +535,13 @@ function updateActions() {
 // ---------------------------------------------------------------------------
 // WAV / FLAC export
 // ---------------------------------------------------------------------------
+function failExporter(message) {
+  const broken = exporter;
+  exporter = null;
+  broken?.terminate();
+  rejectPendingMap(pendingExports, new Error(message || 'the export worker stopped'));
+}
+
 function encodeSample(sample, format) {
   exporter ||= (() => {
     const w = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
@@ -543,6 +552,13 @@ function encodeSample(sample, format) {
       if (data.error) entry.reject(new Error(data.error));
       else entry.resolve(data.bytes);
     };
+    w.onerror = (event) => {
+      event.preventDefault();
+      failExporter(event.message || 'the export worker could not start');
+    };
+    w.onmessageerror = () => {
+      failExporter('could not read encoded audio from the export worker');
+    };
     return w;
   })();
 
@@ -550,7 +566,12 @@ function encodeSample(sample, format) {
   const channels = Array.from({ length: sample.buffer.numberOfChannels }, (_, c) => sample.buffer.getChannelData(c).slice());
   return new Promise((resolve, reject) => {
     pendingExports.set(id, { resolve, reject });
-    exporter.postMessage({ id, channels, sr: sample.sr || SR, format }, channels.map((c) => c.buffer));
+    try {
+      exporter.postMessage({ id, channels, sr: sample.sr || SR, format }, channels.map((c) => c.buffer));
+    } catch (error) {
+      pendingExports.delete(id);
+      reject(error);
+    }
   });
 }
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { RANDOM_PROMPTS, composePrompt, durationForBars, pickRandomPrompt } from '../../product/samplay/engine/prompt.js';
+import { createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import {
   LATENT_CHANNELS,
   LATENT_STEPS,
@@ -193,6 +194,46 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
       `attention mask mismatch for ${JSON.stringify(sample.text)}`,
     );
   }
+}
+
+// 7. Job serialization, stale error filtering, and pending export failure recovery.
+{
+  const queue = createJobQueue();
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const order = [];
+
+  const runJob = (id, fail = false) => queue.enqueue(async () => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    order.push(`start:${id}`);
+    await new Promise((resolve) => setTimeout(resolve, id === 1 ? 20 : 5));
+    order.push(`end:${id}`);
+    inFlight -= 1;
+    if (fail) throw new Error(`boom:${id}`);
+  });
+
+  const p1 = runJob(1, true);
+  const p2 = runJob(2, false);
+  await assert.rejects(p1, /boom:1/);
+  await p2;
+  assert.equal(maxInFlight, 1, 'queued jobs never overlap');
+  assert.deepEqual(order, ['start:1', 'end:1', 'start:2', 'end:2'], 'a failing job never stalls the queue');
+
+  // Stale error filtering.
+  assert.equal(isStaleJobError({ loading: false, id: 1 }, 2), true, 'error from older job is ignored');
+  assert.equal(isStaleJobError({ loading: false, id: 1 }, 0), true, 'error from cancelled job is ignored');
+  assert.equal(isStaleJobError({ loading: false, id: 2 }, 2), false, 'error from active job is handled');
+  assert.equal(isStaleJobError({ loading: true, id: 1 }, 0), false, 'model load error is always handled');
+  assert.equal(isStaleJobError({ loading: false }, 2), false, 'unscoped worker error is handled');
+
+  // Pending export rejection clears map and rejects every waiter.
+  const pending = new Map();
+  const waiters = [1, 2].map((id) => new Promise((resolve, reject) => pending.set(id, { resolve, reject })));
+  const count = rejectPendingMap(pending, new Error('export crashed'));
+  assert.equal(count, 2);
+  assert.equal(pending.size, 0);
+  for (const w of waiters) await assert.rejects(w, /export crashed/);
 }
 
 console.log('Samplay engine checks passed.');

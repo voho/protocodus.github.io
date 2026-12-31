@@ -3,6 +3,7 @@
 // decodes each finished sample progressively with the high-precision FP32-compute INT8 decoder.
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
+import { createJobQueue } from './jobs.js';
 import {
   addNoise,
   LATENT_CHANNELS,
@@ -147,9 +148,12 @@ async function start() {
 
 let activeJob = 0;
 let engine;
+let modelReady = false;
 let condCache = { key: '', cross: null, global: null };
+const jobQueue = createJobQueue();
 
 const loading = () => (engine ||= start().then((sessions) => {
+  modelReady = true;
   postMessage({ type: 'ready' });
   return sessions;
 }));
@@ -186,6 +190,7 @@ async function getConditioning({ ort, cond, tokenize }, promptText, seconds) {
 /** With `from`, a sample's latent, generates variations of it instead of starting from noise alone. */
 async function generateSamples({ id, promptText, seconds, targetFrames, channelsMode, seeds, from }) {
   const ctx = await loading();
+  if (activeJob !== id) return;
   const { ort, dit, dec, batched } = ctx;
   const tt = pingpongSchedule(STEPS);
   const firstStep = from ? SIMILAR_STEP : 0;
@@ -315,18 +320,24 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
   if (activeJob === id) postMessage({ type: 'done', id });
 }
 
-onmessage = async ({ data }) => {
+onmessage = ({ data }) => {
   if (data.type === 'cancel') {
     if (!data.id || activeJob === data.id) activeJob = 0;
     return;
   }
   if (data.type !== 'generate') return;
-  activeJob = data.id;
-  try {
-    await generateSamples(data);
-  } catch (error) {
-    postMessage({ type: 'error', message: error?.message || String(error) });
-  }
+  const { id } = data;
+  activeJob = id;
+  jobQueue.enqueue(async () => {
+    if (activeJob !== id) return;
+    try {
+      await generateSamples(data);
+    } catch (error) {
+      if (activeJob === id || !modelReady) {
+        postMessage({ type: 'error', id, loading: !modelReady, message: error?.message || String(error) });
+      }
+    }
+  });
 };
 
 loading().catch((error) => postMessage({ type: 'error', loading: true, message: error?.message || String(error) }));
