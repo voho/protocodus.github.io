@@ -1,24 +1,47 @@
 // Plays the stems of a song together. All start on the same tick of the audio clock, and each has a
 // fader of its own, so that mute and solo never move them apart.
 const FADE_S = 0.012;
+const clampTime = (value, max) => (Number.isFinite(value) ? Math.max(0, Math.min(max, value)) : 0);
 
 export class Mixer {
-  constructor(onChange) {
+  constructor(onChange, AudioContextCtor) {
     this.onChange = onChange;
+    this.AudioContextCtor = AudioContextCtor || null;
     this.tracks = []; // { buffer, gain, muted, solo }
     this.playing = false;
     this.position = 0;
+    this.startedAt = 0;
+    this.nodes = null;
+    this._onStateChange = () => this._handleStateChange();
   }
 
   /** Browsers allow sound only from a click, so the context is made here and resumed in play(). */
   get context() {
-    this.ctx ||= new AudioContext();
+    if (!this.ctx) {
+      const Ctor = this.AudioContextCtor || globalThis.AudioContext || globalThis.webkitAudioContext;
+      this.ctx = new Ctor();
+      this.ctx.addEventListener?.('statechange', this._onStateChange);
+    }
     return this.ctx;
+  }
+
+  _handleStateChange() {
+    if (!this.playing) return;
+    const state = this.ctx?.state;
+    if (state === 'interrupted' || state === 'suspended') {
+      // Snapshot position while this.playing is still true before stopping.
+      this.position = this.time();
+      this.playing = false;
+      this._stop(true);
+      this.onChange();
+    }
   }
 
   load(buffers) {
     this.pause();
-    for (const { gain } of this.tracks) gain.disconnect();
+    for (const { gain } of this.tracks) {
+      try { gain.disconnect(); } catch {}
+    }
     this.tracks = buffers.map((buffer) => {
       const gain = this.context.createGain();
       gain.connect(this.context.destination);
@@ -33,7 +56,7 @@ export class Mixer {
   }
 
   time() {
-    if (!this.playing) return this.position;
+    if (!this.playing) return clampTime(this.position, this.duration);
     return Math.min(this.duration, this.position + Math.max(0, this.context.currentTime - this.startedAt));
   }
 
@@ -48,12 +71,16 @@ export class Mixer {
   }
 
   play(from = this.position) {
+    if (!this.tracks.length) return;
+    try {
+      if (globalThis.navigator?.audioSession) globalThis.navigator.audioSession.type = 'playback';
+    } catch { /* Read-only or unsupported audioSession must not block playback. */ }
     const { context } = this;
-    context.resume();
     this._stop();
-    this.position = from >= this.duration - 0.05 ? 0 : Math.max(0, from);
+    const target = Number.isFinite(from) ? from : clampTime(this.position, this.duration);
+    this.position = this.duration > 0 && target >= this.duration - 0.05 ? 0 : clampTime(target, this.duration);
     this.startedAt = context.currentTime + 0.03;
-    this.nodes = this.tracks.map(({ buffer, gain }) => {
+    const nodes = this.tracks.map(({ buffer, gain }) => {
       const fade = context.createGain();
       fade.gain.setValueAtTime(0, this.startedAt);
       fade.gain.linearRampToValueAtTime(1, this.startedAt + FADE_S);
@@ -64,15 +91,32 @@ export class Mixer {
       source.start(this.startedAt, this.position);
       return { source, fade };
     });
-    const { nodes } = this;
+    this.nodes = nodes;
     nodes[0].source.onended = () => {
       if (this.nodes !== nodes) return;
       this.nodes = null;
+      this._disconnectNodes(nodes);
       this.playing = false;
       this.position = 0;
       this.onChange();
     };
     this.playing = true;
+    try {
+      const resumed = context.resume?.();
+      if (resumed && typeof resumed.catch === 'function') {
+        resumed.catch(() => {
+          if (this.nodes !== nodes) return;
+          this.playing = false;
+          this._stop(true);
+          this.onChange();
+        });
+      }
+    } catch {
+      this.playing = false;
+      this._stop(true);
+      this.onChange();
+      return;
+    }
     this.onChange();
   }
 
@@ -85,21 +129,53 @@ export class Mixer {
   }
 
   seek(to) {
+    if (!Number.isFinite(to)) return;
     if (this.playing) this.play(to);
     else {
-      this.position = Math.max(0, Math.min(this.duration, to));
+      this.position = clampTime(to, this.duration);
       this.onChange();
     }
   }
 
-  _stop() {
+  dispose() {
+    this.pause();
+    for (const { gain } of this.tracks) {
+      try { gain.disconnect(); } catch {}
+    }
+    this.tracks = [];
+    this.ctx?.removeEventListener?.('statechange', this._onStateChange);
+  }
+
+  _disconnectNodes(nodes) {
+    for (const { source, fade } of nodes) {
+      source.onended = null;
+      try { source.disconnect(); } catch {}
+      try { fade.disconnect(); } catch {}
+    }
+  }
+
+  _stop(immediate = false) {
     if (!this.nodes) return;
-    const now = this.context.currentTime;
-    for (const { source, fade } of this.nodes) {
+    const nodes = this.nodes;
+    this.nodes = null;
+    const ctx = this.ctx;
+    if (immediate || !ctx || (ctx.state && ctx.state !== 'running')) {
+      for (const { source } of nodes) {
+        source.onended = null;
+        try { source.stop(0); } catch {}
+      }
+      this._disconnectNodes(nodes);
+      return;
+    }
+    const now = ctx.currentTime;
+    const stopAt = now + 2 * FADE_S;
+    for (const { source, fade } of nodes) {
+      source.onended = null;
       fade.gain.cancelScheduledValues(now);
       fade.gain.setTargetAtTime(0, now, FADE_S / 3);
-      source.stop(now + 2 * FADE_S);
+      try { source.stop(stopAt); } catch {}
     }
-    this.nodes = null;
+    const timer = setTimeout(() => this._disconnectNodes(nodes), Math.ceil(2.5 * FADE_S * 1000));
+    timer?.unref?.();
   }
 }

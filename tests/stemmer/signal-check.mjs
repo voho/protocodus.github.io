@@ -8,6 +8,7 @@ import {
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
 import { effectiveGain, encodeStem, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
 import { bindDeviceLost, isStaleJobError, loadWeights, makeSepScratch, runPipeline } from '../../product/stemmer/engine/worker.js';
+import { Mixer } from '../../product/stemmer/mixer.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
 
 // Every tensor is compared at 40 evenly spaced places with what PyTorch gives for the same signal and
@@ -251,5 +252,90 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   bindDeviceLost({}, (msg) => lostMessages.push(msg));
   await Promise.resolve();
   assert.deepEqual(lostMessages, ['GPU device lost: driver reset'], 'device.lost surfaces resets and ignores intentional destroy');
+}
+
+// Mixer iOS Safari recovery: statechange sync, resume rejection, NaN guards, explicit node disconnect.
+{
+  let latestCtx;
+  let resumeBehavior = () => Promise.resolve();
+  let disconnects = 0;
+  class MockAudioContext {
+    constructor() {
+      this.currentTime = 1.0;
+      this.state = 'running';
+      this.destination = {};
+      this.listeners = new Map();
+      this.sources = [];
+      latestCtx = this;
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    removeEventListener(type, fn) {
+      this.listeners.set(type, (this.listeners.get(type) || []).filter((f) => f !== fn));
+    }
+    emit(type) {
+      for (const fn of this.listeners.get(type) || []) fn();
+    }
+    resume() { return resumeBehavior(); }
+    createGain() {
+      return {
+        gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+        connect() {},
+        disconnect() { disconnects++; },
+      };
+    }
+    createBufferSource() {
+      const src = { buffer: null, onended: null, connect() {}, start() {}, stop() {}, disconnect() { disconnects++; } };
+      this.sources.push(src);
+      return src;
+    }
+  }
+  const origSession = Object.getOwnPropertyDescriptor(globalThis.navigator ?? {}, 'audioSession');
+  let changes = 0;
+  const mixer = new Mixer(() => { changes++; }, MockAudioContext);
+  mixer.play(); // 0 tracks: safe no-op
+  assert.equal(mixer.playing, false);
+  mixer.load([{ duration: 10 }, { duration: 10 }]);
+  mixer.seek(NaN);
+  assert.equal(mixer.position, 0, 'NaN seek is ignored');
+  mixer.seek(-5);
+  assert.equal(mixer.position, 0, 'negative seek clamps to 0');
+  mixer.seek(25);
+  assert.equal(mixer.position, 10, 'overshoot seek clamps to duration');
+
+  mixer.play(NaN);
+  assert.equal(mixer.playing, true);
+  assert.equal(mixer.position, 0, 'NaN play wraps safely to 0');
+  latestCtx.currentTime = 3.03; // 2.0 s elapsed after 0.03 s start offset
+  latestCtx.state = 'interrupted';
+  latestCtx.emit('statechange');
+  assert.equal(mixer.playing, false, 'interrupted state pauses mixer');
+  assert.ok(Math.abs(mixer.position - 2.0) < 1e-6, 'interrupted state snapshots exact playhead position');
+  assert.ok(disconnects >= 4, 'interrupted state disconnects both source and fade nodes immediately');
+
+  // resume() rejection pauses cleanly without losing playhead.
+  const beforeReject = disconnects;
+  latestCtx.state = 'running';
+  resumeBehavior = () => Promise.reject(new Error('blocked'));
+  mixer.play(4.5);
+  await Promise.resolve();
+  assert.equal(mixer.playing, false, 'rejected resume pauses cleanly');
+  assert.equal(mixer.position, 4.5, 'rejected resume keeps requested position');
+  assert.ok(disconnects >= beforeReject + 4, 'rejected resume disconnects nodes');
+
+  // Normal onended disconnects nodes and resets position to 0.
+  const beforeEnd = disconnects;
+  resumeBehavior = () => Promise.resolve();
+  mixer.play(1.0);
+  const activeSrc = latestCtx.sources.at(-2);
+  activeSrc.onended();
+  assert.equal(mixer.playing, false);
+  assert.equal(mixer.position, 0);
+  assert.ok(disconnects >= beforeEnd + 4, 'onended disconnects source and fade nodes');
+  mixer.dispose();
+  assert.ok(changes >= 4);
+  if (origSession) Object.defineProperty(globalThis.navigator, 'audioSession', origSession);
 }
 console.log('Stemmer signal and model file checks passed.');
