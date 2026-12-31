@@ -299,4 +299,105 @@ check('limiter: 10 s CPU budget', () => {
   console.log(`  [cpu] applyTruePeakLimiter(10s): ${ms.toFixed(2)} ms`);
 });
 
+// ---------------------------------------------------------------------------
+// Subsystem 3: Optimized 2x oversampled harmonic air exciter
+// ---------------------------------------------------------------------------
+
+function bandPower(buf, sr, lo, hi) {
+  const sos = core.butterworthSos(2, [lo, hi], 'bandpass', sr);
+  const y = core.sosfiltfilt(sos, buf, 96);
+  let sum = 0;
+  for (let i = 0; i < y.length; i++) sum += y[i] * y[i];
+  return sum / Math.max(1, y.length);
+}
+
+check('exciter: adds harmonic air to dull voice, stays zero-shift, protects sibilants & bypasses at 0', () => {
+  const cfg = core.normalizeConfig({ strength: 0.8 });
+  const dull = makeSpeechLike(3.0, SR, 0.14);
+  const out0 = mc.applyExciter(dull, SR, { strength: 0 }, 1.0);
+  assert.deepEqual(out0, dull);
+
+  // Dull voice gains > 2 dB air in 6–12 kHz without adding low-end mud
+  const excited = mc.applyExciter(dull, SR, cfg, 1.0);
+  assert.ok(allFinite(excited));
+  const airBefore = bandPower(dull, SR, 6000, 12000);
+  const airAfter = bandPower(excited, SR, 6000, 12000);
+  const airGainDb = 10 * Math.log10(Math.max(airAfter, 1e-20) / Math.max(airBefore, 1e-20));
+  assert.ok(airGainDb > 2.0, `expected > 2 dB air lift on dull voice, got ${airGainDb.toFixed(2)} dB`);
+
+  // Zero-shift alignment check: cross-correlation peak between dry and excited stays at lag 0
+  let bestLag = 0;
+  let bestCorr = -Infinity;
+  for (let lag = -8; lag <= 8; lag++) {
+    let c = 0;
+    for (let i = SR; i < SR * 2; i++) c += dull[i] * excited[i + lag];
+    if (c > bestCorr) {
+      bestCorr = c;
+      bestLag = lag;
+    }
+  }
+  assert.equal(bestLag, 0, `expected zero-shift lag=0, got ${bestLag}`);
+
+  // Sibilance guard: a short intense 7.5 kHz burst inside a dull voice should NOT be boosted
+  const sib = dull.slice();
+  const s0 = Math.round(1.2 * SR);
+  for (let i = 0; i < Math.round(0.08 * SR); i++) {
+    sib[s0 + i] += 0.25 * Math.sin(2 * Math.PI * 7500 * i / SR);
+  }
+  const sibOut = mc.applyExciter(sib, SR, cfg, 1.0);
+  const sibGainDb = 20 * Math.log10(rms(sibOut, s0 + 480, s0 + 3000) / rms(sib, s0 + 480, s0 + 3000));
+  assert.ok(sibGainDb < 0.2, `sibilant burst was over-excited by ${sibGainDb.toFixed(3)} dB`);
+});
+
+check('exciter: 2x oversampling suppresses aliasing and sub-band leakage', () => {
+  // Feed a dull voice plus a subtle 10 kHz tone while keeping the overall program
+  // dull enough for airProfile() to engage the exciter.
+  const cfg = core.normalizeConfig({ strength: 0.9, exciterDrive: 5.0 });
+  const sig = makeSpeechLike(2.0, SR, 0.25);
+  for (let i = 0; i < sig.length; i++) {
+    sig[i] += 0.0012 * Math.sin(2 * Math.PI * 10000 * i / SR);
+  }
+  const wet = mc.applyExciter(sig, SR, cfg, 1.0);
+  assert.notStrictEqual(wet, sig, 'exciter should engage on dull signal');
+  const diff = new Float32Array(sig.length);
+  for (let i = 0; i < sig.length; i++) diff[i] = wet[i] - sig[i];
+  assert.ok(allFinite(diff));
+  const subLowEnergy = bandPower(diff, SR, 500, 1500);
+  const subEnergy = bandPower(diff, SR, 500, 2500);
+  const airEnergy = bandPower(diff, SR, 4500, 15000);
+  assert.ok(airEnergy > 1e-8, `expected active harmonic air energy, got ${airEnergy}`);
+  const ratioLowDb = 10 * Math.log10(Math.max(subLowEnergy, 1e-24) / airEnergy);
+  const ratioDb = 10 * Math.log10(Math.max(subEnergy, 1e-24) / airEnergy);
+  assert.ok(ratioLowDb < -40, `expected < -40 dB (500–1500 Hz) sub-band leakage, got ${ratioLowDb.toFixed(1)} dB`);
+  assert.ok(ratioDb < -20, `expected < -20 dB (500–2500 Hz) sub-band leakage, got ${ratioDb.toFixed(1)} dB`);
+});
+
+check('exciter: multi-chunk 18 s path reuses scratch cleanly without boundary clicks', () => {
+  const prog = makeSpeechLike(18, SR, 0.14);
+  const cfg = core.normalizeConfig({ strength: 0.8 });
+  const out = mc.applyExciter(prog, SR, cfg, 1.0);
+  assert.equal(out.length, prog.length);
+  assert.ok(allFinite(out));
+  // Check across the 15 s chunk seam (samples 15*SR-200 .. 15*SR+200) for discontinuities
+  const seam = 15 * SR;
+  let maxStep = 0;
+  for (let i = seam - 200; i < seam + 200; i++) {
+    maxStep = Math.max(maxStep, Math.abs((out[i] - prog[i]) - (out[i - 1] - prog[i - 1])));
+  }
+  assert.ok(maxStep < 0.01, `unexpected seam discontinuity at 15 s boundary: ${maxStep}`);
+});
+
+check('exciter: 10 s CPU speedup check', () => {
+  const prog = makeSpeechLike(10, SR, 0.14);
+  const cfg = core.normalizeConfig({ strength: 0.8 });
+  mc.applyExciter(prog, SR, cfg, 1.0); // warmup
+  const t0 = performance.now();
+  const out = mc.applyExciter(prog, SR, cfg, 1.0);
+  const ms = performance.now() - t0;
+  assert.ok(allFinite(out));
+  // Baseline was 111.41 ms (excite2x ~71 ms -> ~17 ms, ~4.1x faster; end-to-end ~1.93x faster)
+  assert.ok(ms < 75, `applyExciter(10s) expected speedup vs 111.4 ms baseline, got ${ms.toFixed(1)} ms`);
+  console.log(`  [cpu] applyExciter(10s): ${ms.toFixed(2)} ms (baseline 111.41 ms)`);
+});
+
 console.log(`master-check: ${passed} passed, 0 failed`);

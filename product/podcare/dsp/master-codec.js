@@ -509,27 +509,143 @@ function airProfile(audio, sr) {
 // Half-band interpolation and matched decimation around the nonlinearity.
 // The even input phase is exact, so only the odd phase needs convolution.
 // The two midpoint offsets cancel. No time shift against the dry signal.
-function excite2x(hp, drive, level) {
+// Optimizations: symmetric tap folding (halves multiplies), skipping
+// zero-envelope / near-silent blocks, and reusable scratch buffers.
+function excite2x(hp, drive, level, envelope, envOffset, hop, scratch) {
   const weights = TP_FILTER.phases[2];
+  const lastTap = TP_TAPS_PER_PHASE - 1;
   const n = hp.length;
-  const odd = new Float32Array(n);
-  const shape = (v) => {
-    const x = v / level;
-    return level * (Math.tanh(drive * x) + 0.25 * x * x / (Math.abs(x) + 0.08));
-  };
-  for (let i = 0; i < n; i++) {
-    const from = i - TP_HALF + 1;
-    let v = 0;
-    const end = Math.min(weights.length, n - from);
-    for (let j = Math.max(0, -from); j < end; j++) v += weights[j] * hp[from + j];
-    odd[i] = shape(v);
+  if (!n) return hp;
+
+  const odd = scratch.odd.length >= n ? scratch.odd.subarray(0, n) : (scratch.odd = new Float32Array(n));
+  const BLOCK = 128;
+  const nBlocks = Math.ceil(n / BLOCK);
+  const active = scratch.active.length >= nBlocks ? scratch.active.subarray(0, nBlocks) : (scratch.active = new Uint8Array(nBlocks));
+  const invLevel = 1 / level;
+  const silentThresh = 1e-6 * level;
+  const hasEnv = Boolean(envelope && envelope.length);
+  const envLast = hasEnv ? envelope.length - 1 : 0;
+  const envGuard = Math.max(hop * 2, 160);
+
+  let anyActive = false;
+  for (let blk = 0; blk < nBlocks; blk++) {
+    const s = blk * BLOCK;
+    const e = Math.min(n, s + BLOCK);
+    let envOk = !hasEnv;
+    if (hasEnv) {
+      const k0 = Math.max(0, Math.min(envLast, Math.floor((envOffset + s - envGuard) / hop)));
+      const k1 = Math.max(0, Math.min(envLast, Math.ceil((envOffset + e + envGuard) / hop)));
+      for (let k = k0; k <= k1; k++) {
+        if (envelope[k] > 1e-4) {
+          envOk = true;
+          break;
+        }
+      }
+    }
+    if (!envOk) {
+      active[blk] = 0;
+      continue;
+    }
+    let sigOk = false;
+    const p0 = Math.max(0, s - TP_HALF);
+    const p1 = Math.min(n, e + TP_HALF);
+    for (let i = p0; i < p1; i++) {
+      const v = hp[i];
+      if (v > silentThresh || v < -silentThresh) {
+        sigOk = true;
+        break;
+      }
+    }
+    active[blk] = sigOk ? 1 : 0;
+    if (sigOk) anyActive = true;
   }
-  for (let i = 0; i < n; i++) {
-    const from = i - TP_HALF;
-    let v = 0;
-    const end = Math.min(weights.length, n - from);
-    for (let j = Math.max(0, -from); j < end; j++) v += weights[j] * odd[from + j];
-    hp[i] = 0.5 * (shape(hp[i]) + v);
+
+  if (!anyActive) {
+    hp.fill(0);
+    return hp;
+  }
+
+  const interiorStart = TP_HALF - 1;
+  const interiorEnd = n - TP_HALF;
+
+  // Pass 1: half-band odd-phase interpolation + nonlinearity
+  for (let blk = 0; blk < nBlocks; blk++) {
+    const s = blk * BLOCK;
+    const e = Math.min(n, s + BLOCK);
+    if (!active[blk]) {
+      odd.fill(0, s, e);
+      continue;
+    }
+    if (s >= interiorStart && e <= interiorEnd) {
+      for (let i = s; i < e; i++) {
+        const from = i - TP_HALF + 1;
+        let v = 0;
+        for (let j = 0; j < TP_HALF; j++) {
+          v += weights[j] * (hp[from + j] + hp[from + lastTap - j]);
+        }
+        const x = v * invLevel;
+        const ax = x < 0 ? -x : x;
+        odd[i] = level * (Math.tanh(drive * x) + 0.25 * x * x / (ax + 0.08));
+      }
+    } else {
+      for (let i = s; i < e; i++) {
+        const from = i - TP_HALF + 1;
+        let v = 0;
+        if (i >= interiorStart && i < interiorEnd) {
+          for (let j = 0; j < TP_HALF; j++) {
+            v += weights[j] * (hp[from + j] + hp[from + lastTap - j]);
+          }
+        } else {
+          const end = Math.min(TP_TAPS_PER_PHASE, n - from);
+          for (let j = Math.max(0, -from); j < end; j++) v += weights[j] * hp[from + j];
+        }
+        const x = v * invLevel;
+        const ax = x < 0 ? -x : x;
+        odd[i] = level * (Math.tanh(drive * x) + 0.25 * x * x / (ax + 0.08));
+      }
+    }
+  }
+
+  // Pass 2: matched half-band decimation + even-phase nonlinearity (zero shift)
+  const decStart = TP_HALF;
+  const decEnd = n - TP_HALF;
+  for (let blk = 0; blk < nBlocks; blk++) {
+    const s = blk * BLOCK;
+    const e = Math.min(n, s + BLOCK);
+    if (!active[blk]) {
+      hp.fill(0, s, e);
+      continue;
+    }
+    if (s >= decStart && e <= decEnd) {
+      for (let i = s; i < e; i++) {
+        const from = i - TP_HALF;
+        let v = 0;
+        for (let j = 0; j < TP_HALF; j++) {
+          v += weights[j] * (odd[from + j] + odd[from + lastTap - j]);
+        }
+        const x = hp[i] * invLevel;
+        const ax = x < 0 ? -x : x;
+        const shapedEven = level * (Math.tanh(drive * x) + 0.25 * x * x / (ax + 0.08));
+        hp[i] = 0.5 * (shapedEven + v);
+      }
+    } else {
+      for (let i = s; i < e; i++) {
+        const from = i - TP_HALF;
+        let v = 0;
+        if (i >= decStart && i <= decEnd) {
+          for (let j = 0; j < TP_HALF; j++) {
+            v += weights[j] * (odd[from + j] + odd[from + lastTap - j]);
+          }
+        } else {
+          const end = Math.min(TP_TAPS_PER_PHASE, n - from);
+          for (let j = Math.max(0, -from); j < end; j++) v += weights[j] * odd[from + j];
+        }
+        const x = hp[i] * invLevel;
+        const ax = x < 0 ? -x : x;
+        const shapedEven = level * (Math.tanh(drive * x) + 0.25 * x * x / (ax + 0.08));
+        hp[i] = 0.5 * (shapedEven + v);
+      }
+    }
   }
   return hp;
 }
@@ -542,11 +658,26 @@ export function applyExciter(audio, sr, cfg, level = 1.0) {
   const hp = butterworthSos(2, 4000, 'highpass', sr);
   const bp = butterworthSos(2, [4000, Math.min(16000, sr * 0.46)], 'bandpass', sr);
   const wetGain = 0.14 * effExciterAmount(c) * profile.amount;
-  const out = processChunked(audio, sr, (chunk) => {
-    const treble = sosfiltfilt(hp, chunk, 96);
-    return sosfiltfilt(bp, excite2x(treble, c.exciterDrive, Math.max(level, 1e-8)), 96);
-  }, { chunkS: 15, overlapS: 0.05 });
+  const safeLevel = Math.max(level, 1e-8);
   const { envelope, hop } = profile;
+  const chunkS = 15;
+  const chunkLen = Math.max(1, Math.trunc(chunkS * sr));
+  const scratch = { odd: new Float32Array(0), active: new Uint8Array(0) };
+  let chunkOffset = 0;
+  const out = processChunked(audio, sr, (chunk) => {
+    const offset = chunkOffset;
+    chunkOffset += chunkLen;
+    const treble = sosfiltfilt(hp, chunk, 96);
+    excite2x(treble, c.exciterDrive, safeLevel, envelope, offset, hop, scratch);
+    let anyNz = false;
+    for (let i = 0; i < treble.length; i++) {
+      if (treble[i] !== 0) {
+        anyNz = true;
+        break;
+      }
+    }
+    return anyNz ? sosfiltfilt(bp, treble, 96) : treble;
+  }, { chunkS, overlapS: 0.05 });
   for (let i = 0; i < out.length; i++) {
     const pos = Math.min(envelope.length - 1, Math.max(0, i / hop - 0.5));
     const k = Math.floor(pos);
