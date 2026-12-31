@@ -349,4 +349,15 @@ export async function checkTranscript() {
   ], 2);
   assert.ok(vtt.startsWith('WEBVTT\n\n00:00:00.000 --> '));
   assert.ok(vtt.includes('A &amp; &lt;B&gt; &gt; C'));
+
+  // Long recordings (>=24 h) must not wrap back to 00:00:00, and non-finite/negative times stay safe.
+  const longSrt = subtitles([{ language: 'en', text: 'Marathon', start: 86400, end: 86401.25 }], 90000);
+  assert.ok(longSrt.includes('24:00:00,000 --> 24:00:01,400'), `expected >=24h SRT stamp, got: ${longSrt}`);
+  const longVtt = webvtt([{ language: 'en', text: 'Day2', start: 90001.25, end: 90002 }], 90005);
+  assert.ok(longVtt.includes('25:00:01.250 --> 25:00:02.150'), `expected >=25h VTT stamp, got: ${longVtt}`);
+  const safeBad = webvtt([
+    { language: 'en', text: 'Neg', start: -5, end: -1 },
+    { language: 'en', text: 'Bad', start: NaN, end: Infinity },
+  ], 5);
+  assert.ok(safeBad.startsWith('WEBVTT\n\n00:00:00.000 --> '), `negative/NaN stamps must clamp safely, got: ${safeBad}`);
 }

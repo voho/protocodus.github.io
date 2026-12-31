@@ -46,16 +46,20 @@ function columns(text) {
 // rounded millisecond boundaries collide; keep cue times strictly increasing.
 export function subtitleCues(words, duration) {
   if (!words?.length) return [];
-  const maxEnd = Math.max(0, Math.round((Number.isFinite(duration) ? duration : 0) * 1000));
+  const durS = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const maxEnd = Math.round(durS * 1000);
   const cues = [];
   let lastEnd = 0;
   for (let i = 0; i < words.length;) {
-    const rawStart = Math.round(words[i].start * 1000);
+    const firstStart = Number.isFinite(words[i].start) ? Math.max(0, words[i].start) : lastEnd / 1000;
+    const rawStart = Math.round(firstStart * 1000);
     const start = Math.max(lastEnd, maxEnd > 0 ? Math.min(maxEnd - 1, rawStart) : rawStart);
     const lines = [''];
-    let end = words[i].end;
+    let end = firstStart;
     do {
-      const { text, joined, start: at, end: until } = words[i];
+      const { text, joined } = words[i];
+      const at = Number.isFinite(words[i].start) ? Math.max(0, words[i].start) : end;
+      const until = Number.isFinite(words[i].end) ? Math.max(at, words[i].end) : at;
       // Start a new cue when automatic detection switches languages.
       // Mixed left-to-right and right-to-left passages need separate cues.
       if (lines[0] && (words[i].language !== words[i - 1].language || at - end > 0.65 || until * 1000 - start > 6000)) break;
@@ -69,7 +73,8 @@ export function subtitleCues(words, duration) {
       if (SENTENCE.test(text)) break;
     } while (i < words.length);
     // Leave a short reading tail without overlapping the next cue or running past the file.
-    const nextLimit = Math.round(Math.min(words[i]?.start ?? duration, duration) * 1000);
+    const nextStart = Number.isFinite(words[i]?.start) ? Math.max(0, words[i].start) : durS;
+    const nextLimit = Math.round(Math.min(nextStart, durS) * 1000);
     const idealEnd = Math.max(start + 800, Math.round(end * 1000) + 150);
     const limit = nextLimit > start
       ? nextLimit
@@ -80,7 +85,14 @@ export function subtitleCues(words, duration) {
   return cues;
 }
 
-const formatStamp = (ms, sep) => new Date(ms).toISOString().slice(11, 23).replace('.', sep);
+function formatStamp(ms, sep) {
+  const total = Number.isFinite(ms) ? Math.max(0, Math.round(ms)) : 0;
+  const millis = total % 1000;
+  const secs = Math.floor(total / 1000) % 60;
+  const mins = Math.floor(total / 60000) % 60;
+  const hours = Math.floor(total / 3600000);
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}${sep}${String(millis).padStart(3, '0')}`;
+}
 
 // SubRip uses milliseconds and a comma decimal separator. Use the timestamps of the cleaned
 // episode (including any intro) and break at a pause, a sentence or two lines of dialogue.
