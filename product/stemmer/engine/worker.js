@@ -20,7 +20,56 @@ async function loadOrt(useJspi) {
   return import(useJspi ? '../vendor/ort.jspi.bundle.min.mjs' : '../vendor/ort.webgpu.bundle.min.mjs');
 }
 
-async function loadAsset(url, onBytes, expectedSize, signal) {
+const DOWNLOAD_RETRIES = 2;
+const RETRY_DELAYS_MS = [500, 1500];
+
+export function isRetryableDownloadError(error) {
+  if (!error || error.name === 'AbortError') return false;
+  const msg = String(error.message || error);
+  const http = msg.match(/HTTP\s+(\d{3})/i);
+  if (http) {
+    const code = Number(http[1]);
+    return code >= 500 || code === 408 || code === 429;
+  }
+  return /fetch|network|incomplete|timeout|reset|econn/i.test(msg);
+}
+
+function abortableSleep(ms, signal) {
+  if (!ms || ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason || new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason || new DOMException('Aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    timer?.unref?.();
+  });
+}
+
+export async function retryDownload(fn, { onBytes, signal, retries = DOWNLOAD_RETRIES, delays = RETRY_DELAYS_MS } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    let seen = 0;
+    const count = onBytes ? (delta) => { seen += delta; onBytes(delta); } : undefined;
+    try {
+      return await fn(count);
+    } catch (error) {
+      // Roll back partial progress from failed attempts so the loading bar never inflates past total.
+      if (seen > 0 && onBytes) onBytes(-seen);
+      if (signal?.aborted || attempt >= retries || !isRetryableDownloadError(error)) throw error;
+      await abortableSleep(delays[Math.min(attempt, delays.length - 1)] ?? 500, signal);
+    }
+  }
+}
+
+async function fetchAssetOnce(url, onBytes, expectedSize, signal) {
   if (!signal) return modelAsset(url, onBytes, expectedSize);
   signal.throwIfAborted?.();
   const valid = (bytes) => bytes.length > 0 && (!expectedSize || bytes.length === expectedSize);
@@ -54,6 +103,10 @@ async function loadAsset(url, onBytes, expectedSize, signal) {
   if (!valid(bytes)) throw new Error('Incomplete model file');
   await cache?.put(url.href, new Response(bytes)).catch(() => {});
   return bytes;
+}
+
+async function loadAsset(url, onBytes, expectedSize, signal) {
+  return retryDownload((count) => fetchAssetOnce(url, count, expectedSize, signal), { onBytes, signal });
 }
 
 async function load({ path, parts = 1, size }, onBytes, signal) {

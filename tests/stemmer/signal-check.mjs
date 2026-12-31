@@ -8,7 +8,7 @@ import {
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
 import { MIX_TRUE_PEAK_CEIL, effectiveGain, encodeStem, estimateTruePeak, mixStems, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
 import {
-  bindDeviceLost, checkAdapterLimits, isStaleJobError, loadWeights, makeSepScratch, releaseSessions, requiredStorageBufferBytes, runPipeline,
+  bindDeviceLost, checkAdapterLimits, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
 import { Mixer } from '../../product/stemmer/mixer.js';
 import { WAVE_COLUMNS, scanPeaksInto } from '../../product/stemmer/wave.js';
@@ -283,6 +283,48 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
     { release: async () => { released.push('sep0'); } },
   );
   assert.deepEqual(released, ['enc', 'sep0'], 'releaseSessions releases all valid sessions ignoring failures');
+
+  // Exponential-backoff download retry: retries 5xx/network, skips 4xx/AbortError, rolls back partial bytes.
+  assert.equal(isRetryableDownloadError(new Error('part: HTTP 503')), true);
+  assert.equal(isRetryableDownloadError(new Error('part: HTTP 429')), true);
+  assert.equal(isRetryableDownloadError(new Error('part: HTTP 408')), true);
+  assert.equal(isRetryableDownloadError(new TypeError('Failed to fetch')), true);
+  assert.equal(isRetryableDownloadError(new Error('Incomplete model file')), true);
+  assert.equal(isRetryableDownloadError(new Error('part: HTTP 404')), false);
+  assert.equal(isRetryableDownloadError(new Error('part: HTTP 403')), false);
+  assert.equal(isRetryableDownloadError(new DOMException('Aborted', 'AbortError')), false);
+
+  let totalBytes = 0;
+  let attempts = 0;
+  const result = await retryDownload(async (count) => {
+    attempts++;
+    count(40);
+    if (attempts === 1) throw new Error('encoder.data.z.1: HTTP 503');
+    if (attempts === 2) {
+      count(60);
+      return 'ok';
+    }
+    throw new Error('should not retry past success');
+  }, { onBytes: (d) => { totalBytes += d; }, delays: [0, 0] });
+  assert.equal(result, 'ok');
+  assert.equal(attempts, 2);
+  assert.equal(totalBytes, 100, 'failed attempt bytes rolled back so total stays exact');
+
+  let badAttempts = 0;
+  await assert.rejects(() => retryDownload(async () => {
+    badAttempts++;
+    throw new Error('missing.onnx: HTTP 404');
+  }, { delays: [0, 0] }), /HTTP 404/);
+  assert.equal(badAttempts, 1, '404 fails immediately without retry');
+
+  const ac = new AbortController();
+  let abortAttempts = 0;
+  await assert.rejects(() => retryDownload(async () => {
+    abortAttempts++;
+    ac.abort(new Error('cancelled'));
+    throw new Error('part: HTTP 503');
+  }, { signal: ac.signal, delays: [100, 100] }), /cancelled|HTTP 503/);
+  assert.equal(abortAttempts, 1, 'aborted signal stops retrying immediately');
 }
 
 // Mixer iOS Safari recovery: statechange sync, resume rejection, NaN guards, explicit node disconnect.
