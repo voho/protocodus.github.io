@@ -323,29 +323,94 @@ export function compress(audio, sr, cfg, level = 1.0) {
   const c = normalizeConfig(cfg);
   const ratio = compRatio(c);
   if (!audio?.length || ratio <= 1.001) return new Float32Array(audio || 0);
+  const manual = c.stageOverrides?.master || {};
+  const attackMs = Number.isFinite(manual.compAttackMs)
+    ? Math.max(1, Math.min(50, manual.compAttackMs))
+    : 9;
+  const knee = Number.isFinite(manual.compKneeDb)
+    ? Math.max(0, Math.min(18, manual.compKneeDb))
+    : 6;
+  const relOverride = Number.isFinite(manual.compReleaseMs) && manual.compReleaseMs > 0
+    ? Math.max(30, Math.min(600, manual.compReleaseMs))
+    : null;
+  // Auto dual-stage opto/broadcast release: fast ~60 ms transient recovery +
+  // slow ~220 ms sustained leveling. Manual compReleaseMs scales both around
+  // the same ratio (matching 60 / 220 ms at 125 ms nominal).
+  const fastRelMs = relOverride === null ? 60 : Math.max(15, Math.min(600, relOverride * 0.48));
+  const slowRelMs = relOverride === null ? 220 : Math.max(30, Math.min(1200, relOverride * 1.76));
+  const slowChargeMs = Math.max(40, Math.min(400, slowRelMs * 0.8));
+
   const threshold = Math.max(1e-8, compThreshold(c) * level);
   const hop = Math.max(1, Math.round(0.0025 * sr));
   const energy = filteredEnergy(kWeighting(sr), audio, hop, true);
   const n = energy.length;
   for (let i = 1; i < n; i++) energy[i] += energy[i - 1];
+  const blockPeak = new Float32Array(n);
+  for (let b = 0; b < n; b++) {
+    const start = b * hop;
+    const end = Math.min(audio.length, start + hop);
+    let pk = 0;
+    for (let k = start; k < end; k++) {
+      const a = Math.abs(audio[k]);
+      if (a > pk) pk = a;
+    }
+    blockPeak[b] = pk;
+  }
   function rmsAround(i, radius) {
     const start = Math.max(0, i - radius);
     const end = Math.min(n, i + radius + 1);
     const samples = Math.min(audio.length, end * hop) - start * hop;
     return Math.sqrt((energy[end - 1] - (start ? energy[start - 1] : 0)) / samples);
   }
-  const knee = 6;
   const slope = 1 / ratio - 1;
-  const reduction = new Float32Array(n);
+  const halfKnee = knee * 0.5;
+  const aAtt = Math.exp(-hop / Math.max(1e-6, (attackMs * 0.001) * sr));
+  const aFastRel = Math.exp(-hop / Math.max(1e-6, (fastRelMs * 0.001) * sr));
+  const aSlowCharge = Math.exp(-hop / Math.max(1e-6, (slowChargeMs * 0.001) * sr));
+  const aSlowRel = Math.exp(-hop / Math.max(1e-6, (slowRelMs * 0.001) * sr));
+
+  const gains = new Float32Array(n);
+  let fastGr = 0;
+  let slowGr = 0;
   for (let i = 0; i < n; i++) {
     const j = Math.min(n - 1, i + 4); // 10 ms preview, with no delay in the audio path
-    const v = Math.max(0.65 * rmsAround(j, 1), rmsAround(j, 4));
+    const vFast = rmsAround(j, 1);
+    const vSlow = rmsAround(j, 4);
+    const v = Math.max(0.65 * vFast, vSlow);
     const diff = linToDb(v / threshold);
-    if (diff <= -knee / 2) continue;
-    reduction[i] = slope * (diff < knee / 2 ? (diff + knee / 2) ** 2 / (2 * knee) : diff);
+    let target = 0;
+    if (knee > 0) {
+      if (diff > -halfKnee) {
+        target = slope * (diff < halfKnee ? (diff + halfKnee) ** 2 / (2 * knee) : diff);
+      }
+    } else if (diff > 0) {
+      target = slope * diff;
+    }
+
+    // Scale-invariant local crest factor over the same 22.5 ms window as vSlow:
+    // high-crest isolated transients limit slow opto cell charging so recovery
+    // stays snappy without pumping.
+    let pSlow = vFast;
+    const pStart = Math.max(0, j - 4);
+    const pEnd = Math.min(n, j + 5);
+    for (let k = pStart; k < pEnd; k++) {
+      if (blockPeak[k] > pSlow) pSlow = blockPeak[k];
+    }
+    const crest = pSlow / Math.max(vSlow, 1e-12);
+    const crestMix = Math.max(0, Math.min(1, (crest - 2.5) / 3.5));
+    const slowTarget = target * (1 - 0.85 * crestMix);
+
+    if (i === 0) {
+      fastGr = target;
+      slowGr = 0;
+    } else {
+      const cFast = target < fastGr ? aAtt : aFastRel;
+      fastGr = cFast * fastGr + (1 - cFast) * target;
+      const cSlow = slowTarget < slowGr ? aSlowCharge : aSlowRel;
+      slowGr = cSlow * slowGr + (1 - cSlow) * slowTarget;
+    }
+    gains[i] = dbToLin(Math.min(fastGr, slowGr));
   }
-  const gains = smoothGain(reduction, 0.009 * sr / hop, 0.125 * sr / hop);
-  for (let i = 0; i < n; i++) gains[i] = dbToLin(gains[i]);
   const out = gainToSamples(gains, hop, audio.length);
   for (let i = 0; i < out.length; i++) out[i] *= audio[i];
   return out;
@@ -600,7 +665,12 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
   const enabled = stageStrength(c, 'master') > 0;
   const manual = c.stageOverrides.master || {};
   const automatic = track.clear && !Number.isFinite(manual.strength);
-  const keepDynamics = automatic && !Number.isFinite(manual.compRatio) && !Number.isFinite(manual.compThreshold);
+  const keepDynamics = automatic &&
+    !Number.isFinite(manual.compRatio) &&
+    !Number.isFinite(manual.compThreshold) &&
+    !Number.isFinite(manual.compAttackMs) &&
+    !Number.isFinite(manual.compReleaseMs) &&
+    !Number.isFinite(manual.compKneeDb);
   const keepTone = automatic && !Number.isFinite(manual.exciterAmount) && c.exciterAmount === null &&
     c.exciterDrive === DEFAULT_CONFIG.exciterDrive;
   if (keepDynamics && keepTone) logs.push('clean recording, kept the original dynamics and tone');
