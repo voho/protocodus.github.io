@@ -1503,6 +1503,23 @@ check('restore: dereverb does not mistake a held note for a long echo', () => {
   const res = restore.dereverbTrack({ name: 'dry', audio }, core.normalizeConfig({ strength: 0.8 }));
   assert.equal(res.metrics.t60, 0);
   assert.equal(res.audio, audio, 'a recording without room echo must come back untouched');
+
+  // Per-stage override strength=0 must skip dereverbTrack directly even when global strength > 0.
+  const overridden = restore.dereverbTrack(
+    { name: 'note', audio },
+    core.normalizeConfig({ strength: 0.8, stageOverrides: { dereverb: { strength: 0 } } }),
+  );
+  assert.equal(overridden.audio, audio);
+  assert.equal(overridden.metrics.taps, 0);
+  assert.match(overridden.log, /strength=0/);
+
+  // Adaptive coarse decimation preserves 2000 Hz up to ~262 s and caps nfft <= 1,048,576 at 300/600 s.
+  assert.equal(restore.alignCoarseFactor(60 * SR, SR), 24);
+  assert.equal(restore.alignCoarseFactor(262 * SR, SR), 24);
+  const q300 = restore.alignCoarseFactor(300 * SR, SR);
+  const q600 = restore.alignCoarseFactor(600 * SR, SR);
+  assert.ok(q300 > 24 && Math.floor(300 * SR / q300) * 2 <= (1 << 20), `unexpected q300=${q300}`);
+  assert.ok(q600 > q300 && Math.floor(600 * SR / q600) * 2 <= (1 << 20), `unexpected q600=${q600}`);
 });
 
 check('restore: dehum finds harmonics that speech hides in the average spectrum', () => {

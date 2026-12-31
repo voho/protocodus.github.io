@@ -21,6 +21,7 @@ export { estimateT60 };
 
 import {
   normalizeConfig,
+  stageStrength,
   repairMix,
   dbToLin,
   repairDeclickThreshold,
@@ -941,6 +942,7 @@ export { dehumTrack } from './hum.js';
 // ---------------------------------------------------------------------------
 
 const AL_COARSE_SR = 2000;
+const AL_MAX_COARSE_SAMPLES = 1 << 19; // cap coarse FFT at nfft <= 1,048,576 (~40 MB peak)
 const AL_BLOCK_SR = 8000;
 // Two recorders' clocks differ by up to a few hundred ppm, which smears the peak of a long
 // window over this many coarse samples; a short block's peak stays narrow.
@@ -951,24 +953,31 @@ const AL_MIN_DRIFT_BLOCKS = 8;
 const AL_MIN_DRIFT_S = 0.001;
 const AL_MAX_DRIFT_PPM = 300;
 
+/** Adaptive coarse decimation factor keeping GCC-PHAT FFT at <= 1M points even at alignWindowS=600. */
+export function alignCoarseFactor(windowSamples, sr) {
+  const baseQ = Math.max(1, Math.round(sr / AL_COARSE_SR));
+  const minQ = Math.ceil(Math.max(0, windowSamples) / AL_MAX_COARSE_SAMPLES);
+  return Math.max(baseQ, minQ);
+}
+
 /** Lag of b behind a, in samples: the strongest peak of the whitened cross-correlation, summed over each of `smears` lags. */
 function gccPhat(a, b, smears) {
   if (Math.min(a.length, b.length) < 2) return { lag: 0, z: 0.0 };
 
   const n = a.length + b.length;
   const nfft = 1 << Math.ceil(Math.log2(n));
-  const aPad = new Float64Array(nfft);
-  const bPad = new Float64Array(nfft);
-  for (let i = 0; i < a.length; i++) aPad[i] = a[i];
-  for (let i = 0; i < b.length; i++) bPad[i] = b[i];
-
-  const fa = rfft(aPad, nfft);
-  const fb = rfft(bPad, nfft);
+  const pad = new Float64Array(nfft);
+  for (let i = 0; i < a.length; i++) pad[i] = a[i];
+  const fa = rfft(pad, nfft);
+  pad.fill(0);
+  for (let i = 0; i < b.length; i++) pad[i] = b[i];
+  const fb = rfft(pad, nfft);
   const nBins = fa.re.length;
-  const rRe = new Float64Array(nBins);
-  const rIm = new Float64Array(nBins);
+  // Write cross-spectrum in-place into fa to avoid two extra full-FFT arrays.
+  const rRe = fa.re;
+  const rIm = fa.im;
   for (let k = 0; k < nBins; k++) {
-    const ar = fa.re[k], ai = fa.im[k];
+    const ar = rRe[k], ai = rIm[k];
     const br = fb.re[k], bi = fb.im[k];
     const rr = ar * br + ai * bi;
     const ri = ai * br - ar * bi;
@@ -1202,8 +1211,9 @@ export function alignSession(session, cfg, ctx = {}) {
   checkAbort(ctx);
 
   const sr = session.sr || c.sr;
-  const q = Math.max(1, Math.round(sr / AL_COARSE_SR));
-  const windowSamples = Math.floor(c.alignWindowS * sr);
+  const maxTrackSamples = Math.max(...tracks.map((tr) => tr.audio.length));
+  const windowSamples = Math.min(Math.floor(c.alignWindowS * sr), maxTrackSamples);
+  const q = alignCoarseFactor(windowSamples, sr);
 
   const ref = tracks[0];
   const refWin = ref.audio.subarray(0, Math.min(windowSamples, ref.audio.length));
@@ -1883,7 +1893,7 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
 
 export function dereverbTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
-  if (c.s <= 0.0) {
+  if (stageStrength(c, 'dereverb') <= 0.0) {
     return {
       audio: track.audio,
       log: `dereverb: ${track.name} — skipped (strength=0)`,
