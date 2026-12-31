@@ -278,6 +278,76 @@ export function dehumMaxHarmonics(cfg) {
   return Math.max(1, Math.round(lerp(0.0, 12.0, s)));
 }
 
+export function dehumMainsHz(cfg) {
+  if (!stageStrength(cfg, 'dehum')) return 0;
+  const o = getOverride(cfg, 'dehum', 'mainsHz');
+  return o === 50 || o === 60 ? o : 0;
+}
+
+export function dethumpLowHz(cfg) {
+  if (!stageStrength(cfg, 'dethump')) return 150;
+  const o = getOverride(cfg, 'dethump', 'lowHz');
+  if (o !== undefined) return clamp(o, 80, 250);
+  return 150;
+}
+
+export function toneWarmthDb(cfg) {
+  if (!stageStrength(cfg, 'tonebalance')) return 0;
+  const o = getOverride(cfg, 'tonebalance', 'warmthDb');
+  if (o !== undefined) return clamp(o, -6, 6);
+  return 0;
+}
+
+export function tonePresenceDb(cfg) {
+  if (!stageStrength(cfg, 'tonebalance')) return 0;
+  const o = getOverride(cfg, 'tonebalance', 'presenceDb');
+  if (o !== undefined) return clamp(o, -6, 6);
+  return 0;
+}
+
+export function toneAirDb(cfg) {
+  if (!stageStrength(cfg, 'tonebalance')) return 0;
+  const o = getOverride(cfg, 'tonebalance', 'airDb');
+  if (o !== undefined) return clamp(o, -6, 6);
+  return 0;
+}
+
+export function gateHoldMs(cfg) {
+  if (!stageStrength(cfg, 'gate')) return 120;
+  const o = getOverride(cfg, 'gate', 'holdMs');
+  if (o !== undefined) return clamp(o, 0, 400);
+  return 120;
+}
+
+export function levelerWindowS(cfg) {
+  if (!stageStrength(cfg, 'leveler')) return 3.0;
+  const o = getOverride(cfg, 'leveler', 'windowS');
+  if (o !== undefined) return clamp(o, 1.0, 6.0);
+  return 3.0;
+}
+
+export function compAttackMs(cfg) {
+  if (!stageStrength(cfg, 'master')) return 9;
+  const o = getOverride(cfg, 'master', 'compAttackMs');
+  if (o !== undefined) return clamp(o, 1, 50);
+  return 9;
+}
+
+export function compReleaseMs(cfg) {
+  // 125 ms matches the auto dual-stage program-dependent release curve (60/220 ms).
+  if (!stageStrength(cfg, 'master')) return 125;
+  const o = getOverride(cfg, 'master', 'compReleaseMs');
+  if (o !== undefined) return clamp(o, 30, 600);
+  return 125;
+}
+
+export function compKneeDb(cfg) {
+  if (!stageStrength(cfg, 'master')) return 6;
+  const o = getOverride(cfg, 'master', 'compKneeDb');
+  if (o !== undefined) return clamp(o, 0, 18);
+  return 6;
+}
+
 export function dehumMarginDb(cfg) {
   const s = stageStrength(cfg, 'dehum');
   if (!s) return 20.0;
