@@ -2,7 +2,7 @@
 import { encodeFlac16, encodeWav } from '../../podcare/dsp/master-codec.js';
 import { insertFlacVorbisComment } from './flac-meta.js';
 import { resamplePitch } from './sampler.js';
-import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, midiToNoteName, noteToMidi, shiftMidiNote } from './wav-meta.js';
+import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, midiToNoteName, noteToMidi, shiftKeyName, shiftMidiNote } from './wav-meta.js';
 
 onmessage = ({ data: { id, channels, sr, format, meta } }) => {
   try {
@@ -14,12 +14,13 @@ onmessage = ({ data: { id, channels, sr, format, meta } }) => {
     const frames = outChannels[0]?.length || 0;
     const midiNote = shiftMidiNote(noteToMidi(meta?.note), semitones);
     const displayNote = semitones !== 0 ? midiToNoteName(midiNote) : (meta?.note || '');
+    const displayKey = shiftKeyName(meta?.key || '', semitones);
     const scaledBpm = Number.isFinite(meta?.bpm) && meta.bpm > 0 ? meta.bpm * rate : null;
     const validBpm = scaledBpm !== null && scaledBpm >= 40 && scaledBpm <= 240 ? scaledBpm : null;
     const comment = meta ? formatWavComment({
       seed: meta.seed,
       bpm: validBpm ?? (semitones === 0 ? meta.bpm : null),
-      key: meta.key,
+      key: displayKey,
       note: displayNote,
       semitones,
     }) : '';
@@ -34,7 +35,7 @@ onmessage = ({ data: { id, channels, sr, format, meta } }) => {
           description: comment,
           comment,
           bpm: validBpm ?? (semitones === 0 ? meta.bpm : null),
-          key: meta.key || '',
+          key: displayKey,
           loopStart: loop && frames > 0 ? 0 : null,
           loopLength: loop && frames > 0 ? frames : null,
         });

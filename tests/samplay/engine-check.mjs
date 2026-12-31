@@ -8,7 +8,7 @@ import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimi
 import { computeWavePeaks } from '../../product/samplay/wave.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
-import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, midiToNoteName, noteToMidi, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
+import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, midiToNoteName, noteToMidi, shiftKeyName, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
 import { encodeFlac16, encodeWav } from '../../product/podcare/dsp/master-codec.js';
 import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, prefetchConcurrency, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit, streamOrderedParts } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
@@ -1551,6 +1551,16 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
     LOOPSTART: '0',
     LOOPLENGTH: '2205',
   });
+
+  // Key transposition & iPadOS 13+ desktop-UA memory guards.
+  assert.equal(shiftKeyName('G minor', 0), 'G minor');
+  assert.equal(shiftKeyName('G minor', -2), 'F minor');
+  assert.equal(shiftKeyName('A major', 3), 'C major');
+  assert.equal(shiftKeyName('B♭ min', 2), 'C minor');
+  assert.equal(shiftKeyName('', 5), '');
+  assert.equal(shouldBatchDit({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }), false, 'iPadOS 13+ uses sequential batch=1');
+  assert.equal(shouldBatchDit({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 0 }), true, 'desktop Mac keeps batching');
+  assert.equal(maxHistoryLimit({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }), 1, 'iPadOS 13+ caps history at 1');
 }
 
 console.log('Samplay engine checks passed.');

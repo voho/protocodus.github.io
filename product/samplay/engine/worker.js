@@ -24,8 +24,9 @@ import {
 import { createTokenizer } from './tokenizer.js';
 
 const STEPS = 8;
-// The page asks for this after a crash or a graphics error: one sample at a time, decoded in smaller pieces.
+// The page asks for 'light' after a crash or graphics error, and 'ipad' for iPadOS 13+ (desktop UA, no maxTouchPoints in workers).
 const LIGHT = self.name === 'light';
+const IPAD = self.name === 'ipad';
 const LATENT_SIZE = LATENT_CHANNELS * LATENT_STEPS;
 
 async function loadOrt(useJspi) {
@@ -122,6 +123,7 @@ async function start() {
     deviceMemory: navigator.deviceMemory,
     maxBufferSize: adapter.limits?.maxBufferSize,
     userAgent: navigator.userAgent,
+    maxTouchPoints: IPAD ? 5 : 0,
   });
   const useBatched = !LIGHT && batched;
   const concurrency = prefetchConcurrency({ batched: useBatched, light: LIGHT });

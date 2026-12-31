@@ -42,6 +42,7 @@ const mb = (bytes) => Math.round(bytes / 1e6);
 const HISTORY_LIMIT = maxHistoryLimit({
   deviceMemory: navigator.deviceMemory,
   userAgent: navigator.userAgent,
+  maxTouchPoints: navigator.maxTouchPoints,
 });
 
 const state = {
@@ -539,7 +540,9 @@ function loadModel() {
   showError('');
   state.modelStartedAt = performance.now();
   setModel('downloading', 'Loading the model', '', 0);
-  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: state.light ? 'light' : '' });
+  const isIpad = (navigator.maxTouchPoints || 0) > 1 && /Macintosh/i.test(navigator.userAgent);
+  const workerName = state.light ? 'light' : isIpad ? 'ipad' : '';
+  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: workerName });
   worker.onmessage = ({ data }) => receive[data.type]?.(data);
   worker.onerror = (event) => {
     event.preventDefault();

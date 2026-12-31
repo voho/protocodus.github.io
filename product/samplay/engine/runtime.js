@@ -20,11 +20,17 @@ export async function requestWebGpuAdapter(gpu) {
   }
 }
 
-/** Chooses sequential batch=1 DiT on low-RAM/mobile GPUs to avoid multiplying activations 4x. */
-export function shouldBatchDit({ deviceMemory, maxBufferSize, userAgent = '' } = {}) {
+/** Returns true for mobile/tablet browsers including iPadOS 13+ desktop-spoofed Macintosh UAs. */
+function isMobileOrIpad(userAgent = '', maxTouchPoints = 0) {
+  const ua = String(userAgent);
+  return MOBILE_RE.test(ua) || (Number(maxTouchPoints) > 1 && /Macintosh/i.test(ua));
+}
+
+/** Chooses sequential batch=1 DiT on low-RAM/mobile/iPadOS GPUs to avoid multiplying activations 4x. */
+export function shouldBatchDit({ deviceMemory, maxBufferSize, userAgent = '', maxTouchPoints = 0 } = {}) {
   if (Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 4) return false;
   if (Number.isFinite(maxBufferSize) && maxBufferSize > 0 && maxBufferSize < MIN_BATCH_BUFFER_BYTES) return false;
-  if (MOBILE_RE.test(String(userAgent))) return false;
+  if (isMobileOrIpad(userAgent, maxTouchPoints)) return false;
   return true;
 }
 

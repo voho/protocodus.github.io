@@ -33,6 +33,21 @@ export function shiftMidiNote(midiNote, semitones = 0) {
   return shifted >= 0 && shifted <= 127 ? shifted : null;
 }
 
+/** Transposes a key string (e.g. "G minor" + -2 -> "F minor") cleanly modulo 12 semitones. */
+export function shiftKeyName(key, semitones = 0) {
+  const s = String(key || '').trim().replace(/\u266f/g, '#').replace(/\u266d/g, 'b');
+  if (!s) return '';
+  const st = Number.isFinite(semitones) ? Math.round(semitones) : 0;
+  if (st === 0) return s;
+  const m = s.match(/^([A-Ga-g])([#b]?)\s*(major|minor|maj|min)$/i);
+  if (!m) return s;
+  const root = m[1].toUpperCase() + m[2];
+  if (!(root in NOTE_SEMITONES)) return s;
+  const nextRoot = MIDI_NOTE_NAMES[((NOTE_SEMITONES[root] + st) % 12 + 12) % 12];
+  const mode = m[3].toLowerCase().startsWith('min') ? 'minor' : 'major';
+  return `${nextRoot} ${mode}`;
+}
+
 /**
  * Builds a standard MMA RIFF `smpl` chunk (68 bytes with 1 forward loop, 44 bytes root-note only).
  * Returns null when neither `loop` nor a valid `midiNote` is provided.

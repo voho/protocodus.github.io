@@ -2,10 +2,11 @@
 
 const MOBILE_RE = /iPhone|iPad|iPod|Android|Mobile/i;
 
-/** Keeps 1 previous take on mobile/low-RAM devices and 2 on desktop to bound AudioBuffer RAM. */
-export function maxHistoryLimit({ deviceMemory, userAgent = '' } = {}) {
+/** Keeps 1 previous take on mobile/iPadOS/low-RAM devices and 2 on desktop to bound AudioBuffer RAM. */
+export function maxHistoryLimit({ deviceMemory, userAgent = '', maxTouchPoints = 0 } = {}) {
   if (Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 4) return 1;
-  if (MOBILE_RE.test(String(userAgent))) return 1;
+  const ua = String(userAgent);
+  if (MOBILE_RE.test(ua) || (Number(maxTouchPoints) > 1 && /Macintosh/i.test(ua))) return 1;
   return 2;
 }
 
