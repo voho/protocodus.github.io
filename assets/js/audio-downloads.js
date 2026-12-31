@@ -90,6 +90,38 @@ export function audioButton(button, format, size, action, translate = text => te
 export const SAMPLE_FORMATS = ['wav_16', 'wav_24', 'wav_32', 'flac_16'];
 export const STEM_FORMATS = [...SAMPLE_FORMATS, 'mp3_320', 'mp3_160'];
 
+// iOS Safari drops sequential Blob downloads triggered less than ~300–400 ms apart
+// and can fail large reads with WebkitBlobResource error 1 if revoked too early.
+export const BATCH_DOWNLOAD_DELAY_MS = 400;
+const MIN_REVOKE_MS = 60_000;
+const MAX_REVOKE_MS = 300_000;
+const REVOKE_BYTES_PER_MS = 4000; // ~4 MB/s worst-case mobile storage drain
+
+export function revokeDelayForBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return MIN_REVOKE_MS;
+  return Math.min(MAX_REVOKE_MS, Math.max(MIN_REVOKE_MS, Math.ceil(bytes / REVOKE_BYTES_PER_MS)));
+}
+
+export function triggerDownload(data, filename, type = 'application/octet-stream') {
+  const blob = data instanceof Blob ? data : new Blob([data], { type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.hidden = true;
+  // Keep private download names out of document-level analytics click handlers.
+  link.setAttribute('data-analytics-ignore', '');
+  const host = document.body || document.documentElement;
+  host.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    const delay = revokeDelayForBytes(blob.size);
+    setTimeout(() => URL.revokeObjectURL(url), delay);
+  }
+}
+
 // Keep the same buttons when a download finishes so keyboard focus stays put.
 export function downloadGroup(formats, label, cta, save) {
   const group = document.createElement('div');
