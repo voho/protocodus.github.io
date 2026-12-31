@@ -5,6 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { RANDOM_PROMPTS, composePrompt, durationForBars, pickRandomPrompt } from '../../product/samplay/engine/prompt.js';
 import { createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { createDitSession, isOomError, requestWebGpuAdapter, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
+import { SamplePlayer } from '../../product/samplay/player.js';
 import {
   LATENT_CHANNELS,
   LATENT_STEPS,
@@ -349,6 +350,103 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(result.session, fakeSession);
   assert.equal(result.wide, true);
   assert.deepEqual(loaded, ['dit.onnx', 'dit.fp32.onnx']);
+}
+
+// 9. SamplePlayer iOS Safari audioSession, interruption recovery, NaN guards, and node disconnect.
+{
+  const listeners = new Map();
+  const doc = {
+    visibilityState: 'visible',
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
+  };
+  const nav = { audioSession: { type: 'ambient' } };
+  let disconnected = 0;
+  let resumeBehavior = 'resolve';
+  let ctxListeners = new Map();
+  const fakeCtx = {
+    state: 'suspended',
+    currentTime: 0,
+    destination: {},
+    addEventListener(type, fn) { ctxListeners.set(type, fn); },
+    removeEventListener(type, fn) { if (ctxListeners.get(type) === fn) ctxListeners.delete(type); },
+    async resume() {
+      if (resumeBehavior === 'reject') throw new Error('gesture required');
+      this.state = 'running';
+      ctxListeners.get('statechange')?.();
+    },
+    createGain() {
+      return {
+        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+        connect() {},
+        disconnect() { disconnected += 1; },
+      };
+    },
+    createBufferSource() {
+      return {
+        buffer: null,
+        loop: false,
+        loopEnd: 0,
+        connect() {},
+        start() {},
+        stop() {},
+        disconnect() { disconnected += 1; },
+        onended: null,
+      };
+    },
+  };
+
+  let changes = 0;
+  const player = new SamplePlayer(() => { changes += 1; }, {
+    createContext: () => fakeCtx,
+    document: doc,
+    navigator: nav,
+  });
+  player.setBuffer(0, { duration: 4.0 });
+  player.play(0, NaN);
+  assert.equal(nav.audioSession.type, 'playback', 'sets iOS audioSession to playback inside gesture');
+  assert.equal(player.position, 0, 'NaN play position clamps to 0');
+  assert.equal(player.playing, true);
+
+  // Advance clock and trigger iOS interruption.
+  fakeCtx.currentTime = 1.515;
+  assert.ok(Math.abs(player.timeOf(0) - 1.5) < 1e-6);
+  fakeCtx.state = 'interrupted';
+  ctxListeners.get('statechange')?.();
+  assert.ok(Math.abs(player.position - 1.5) < 1e-6, 'interruption snapshots playhead');
+  fakeCtx.currentTime = 99;
+  assert.ok(Math.abs(player.timeOf(0) - 1.5) < 1e-6, 'interrupted context freezes playhead');
+
+  // Resuming from interruption re-anchors startedAt without double-counting elapsed time.
+  fakeCtx.state = 'running';
+  ctxListeners.get('statechange')?.();
+  assert.ok(Math.abs(player.timeOf(0) - 1.5) < 1e-6, 'resume does not double-count elapsed time');
+  fakeCtx.currentTime = 99.5;
+  assert.ok(Math.abs(player.timeOf(0) - 2.0) < 1e-6, 'playhead advances smoothly after resume');
+
+  // Re-interrupt at 2.0s and test rejected visibility resume.
+  fakeCtx.state = 'interrupted';
+  ctxListeners.get('statechange')?.();
+  resumeBehavior = 'reject';
+  await listeners.get('visibilitychange')();
+  assert.equal(player.playing, false, 'failed resume resets playing=false');
+  assert.ok(Math.abs(player.position - 2.0) < 1e-6, 'failed resume preserves playhead');
+
+  // Seeking NaN clamps to 0.
+  player.seek(0, NaN);
+  assert.equal(player.position, 0);
+
+  // Successful resume on return keeps state consistent and disconnects nodes on end.
+  resumeBehavior = 'resolve';
+  player.play(0, 0.5);
+  const src = player.node.source;
+  src.onended();
+  assert.equal(disconnected, 2, 'source and gain nodes disconnect on end');
+  assert.equal(player.playing, false);
+  assert.ok(changes > 0);
+  player.dispose();
+  assert.equal(listeners.size, 0, 'dispose removes visibility listener');
+  assert.equal(ctxListeners.size, 0, 'dispose removes statechange listener');
 }
 
 console.log('Samplay engine checks passed.');

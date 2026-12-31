@@ -577,8 +577,15 @@ function encodeSample(sample, format) {
 
 function triggerDownload(bytes, filename, mime) {
   const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-  el('a', { href: url, download: filename }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  const link = el('a', { href: url, download: filename, hidden: true });
+  link.setAttribute('data-analytics-ignore', '');
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
 }
 
 async function saveSamples(format, onlyIndex) {
@@ -595,7 +602,7 @@ async function saveSamples(format, onlyIndex) {
       sample.sizes[format] = { bytes: bytes.byteLength };
       triggerDownload(bytes, `${sample.slug}-${index + 1}.${ext}`, `audio/${ext}`);
       track('samplay_download', { file_extension: ext, method });
-      if (ready.length > 1) await new Promise(resolve => setTimeout(resolve, 120));
+      if (ready.length > 1) await new Promise(resolve => setTimeout(resolve, 400));
     }
   } catch (error) {
     showError(`Could not save ${ext.toUpperCase()}: ${error.message}`);
