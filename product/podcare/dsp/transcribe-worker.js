@@ -4,9 +4,10 @@ import * as ort from '../vendor/transcript/ort.wasm.bundle.min.mjs';
 import { rfft, resampleAudio } from './core.js';
 import { modelAsset } from './model-assets.js';
 
-import { MODELS, downloadBytes, recognizer, RUNTIME_SIZE } from './languages.js';
+import { MODELS, downloadBytes, recognizer, RUNTIME_SIZE, usesLongPieces } from './languages.js';
 import { melBands } from './speech-mel.js';
 import { readCharacters } from './timed-text.js';
+import { openTinyasr } from './tinyasr.js';
 import { readVocabulary, recognizeWhisper } from './whisper.js';
 
 const SR = 16000;
@@ -81,6 +82,14 @@ export async function start(language, onProgress) {
   const files = MODELS[type];
   const text = async file => new TextDecoder().decode(await asset(file, onBytes));
   const open = async file => ort.InferenceSession.create(await asset(file, onBytes), { executionProviders: ['wasm'] });
+  if (files.runtime) {
+    // Relaxed SIMD is much faster with the same words, but Safari lacks it.
+    const relaxed = await load('tinyasr/tinyasr-relaxed.wasm');
+    const wasm = WebAssembly.validate(relaxed) ? relaxed : await load(files.runtime.path);
+    onBytes(files.runtime.size);
+    const [vad, model] = [await asset(files.vad, onBytes), await asset(files.model, onBytes)];
+    return { type, session: { listen: openTinyasr(await WebAssembly.compile(wasm), model, vad), release() {} } };
+  }
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.wasmBinary = await load('ort-wasm-simd-threaded.wasm', onBytes, RUNTIME_SIZE);
   if (type === 'whisper') {
@@ -167,7 +176,7 @@ export function recognitionWindow(audio, type, language, isLast, remaining) {
     gapStart = i + 1;
     if (language !== 'auto') break;
   }
-  const end = isLast ? audio.length : quietCut(audio, type === 'whisper' ? 19 : MIN_CUT_S, remaining);
+  const end = isLast ? audio.length : quietCut(audio, usesLongPieces(type) ? 19 : MIN_CUT_S, remaining);
   return { end, skip: false };
 }
 
@@ -249,7 +258,8 @@ function holes(words, sound) {
   return found;
 }
 
-async function listen({ session, tokens }, audio) {
+async function listen({ session, tokens }, audio, language, beam) {
+  if (session.listen) return session.listen(audio, language, beam);
   const { data, frames } = features(audio);
   const { logprobs } = await session.run({
     audio_signal: new ort.Tensor('float32', data, [1, BANDS, frames]),
@@ -261,14 +271,16 @@ async function listen({ session, tokens }, audio) {
 /**
  * The words of one piece. `audio` is at 16 kHz. The model sometimes skips a whole sentence when
  * the speaker changes, so what it left out is played to it again on its own.
+ * TinyASR's wider search is what loses clear speech, so its second try is greedy
+ * (github.com/dkaraush/tinyasr/issues/91).
  */
-export async function transcribe(model, audio, sound = soundIn(audio)) {
+export async function transcribe(model, audio, sound = soundIn(audio), language = 'en') {
   if (!sound.includes(true)) return [];
-  const words = await listen(model, audio);
+  const words = await listen(model, audio, language, 4);
   moveToSound(words, sound);
   for (const { start, end } of holes(words, sound)) {
     const from = Math.round(start * SR);
-    for (const word of await listen(model, audio.subarray(from, Math.round(end * SR)))) {
+    for (const word of await listen(model, audio.subarray(from, Math.round(end * SR)), language, 1)) {
       words.push({ ...word, start: word.start + start, end: word.end + start });
     }
   }
@@ -295,6 +307,8 @@ export async function transcribePiece(model, audio, requested) {
   if (sound.filter(Boolean).length < 5) return { words: [] };
   const result = model.type === 'english'
     ? { language: 'en', words: await transcribe(model, audio, sound) }
+    : MODELS[model.type].runtime
+    ? { language: requested, words: await transcribe(model, audio, sound, requested) }
     : model.type === 'omni'
     ? { language: requested === 'omni' ? undefined : requested, words: await omnilingual(model, audio) }
     : await recognizeWhisper(model, audio, requested);

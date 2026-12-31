@@ -7,8 +7,14 @@ export const LANGUAGES = (
 ).split(' ');
 
 // Only the selected recognizer is fetched and run. The same runtime is
-// used (and cached) by Studio. Sizes in bytes, from the packaging scripts.
+// used (and cached) by Studio, except for TinyASR, which brings its own.
+// Sizes in bytes, from the packaging scripts.
 export const RUNTIME_SIZE = 14848852;
+const tinyasr = (pack, packed, size) => ({
+  runtime: { path: 'tinyasr/tinyasr.wasm', size: 885977 },
+  vad: { path: 'tinyasr/vad', packed: 1936861, size: 2204103 },
+  model: { path: 'tinyasr/' + pack, packed, size },
+});
 export const MODELS = {
   english: {
     tokens: { path: 'tokens.txt', size: 9953 },
@@ -26,19 +32,34 @@ export const MODELS = {
     tokens: { path: 'omni-v2/tokens.txt', size: 90630 },
     model: { path: 'omni-v2/model', packed: 240463218, size: 328094351 },
   },
+  'pl-cs-sk': tinyasr('pl-cs-sk', 31813790, 39697123),
+  'fr-de': tinyasr('fr-de', 32274593, 37013290),
+  'en-es-it-pt': tinyasr('en-es-it-pt', 32201841, 36923569),
+  'en-ru-uk': tinyasr('en-ru-uk', 33400935, 38257705),
+};
+
+// Languages where TinyASR made far fewer mistakes than the recognizers
+// below on the same recordings. English stays with Parakeet, which made fewer.
+const TINYASR = {
+  cs: 'pl-cs-sk', pl: 'pl-cs-sk', sk: 'pl-cs-sk', de: 'fr-de', fr: 'fr-de', es: 'en-es-it-pt', uk: 'en-ru-uk',
 };
 
 // On these FLEURS samples the compact model often lost words, switched
 // scripts or transliterated speech. Selecting the language opts into the
 // broader recognizer. Never switch to a larger download during a job.
-const EXTENDED = new Set(['cs', 'cy', 'fr', 'hi', 'mr', 'pl', 'sk', 'sw', 'yo']);
+const EXTENDED = new Set(['cy', 'hi', 'mr', 'sw', 'yo']);
 
 export function recognizer(language) {
   if (language === 'en') return 'english';
+  if (TINYASR[language]) return TINYASR[language];
   if (language === 'omni' || EXTENDED.has(language)) return 'omni';
   return 'whisper';
 }
 
+// Whisper always listens to 30 seconds, and TinyASR writes better with context.
+export const usesLongPieces = type => type === 'whisper' || Boolean(MODELS[type].runtime);
+
 export function downloadBytes(language) {
-  return Object.values(MODELS[recognizer(language)]).reduce((n, file) => n + (file.packed || file.size), RUNTIME_SIZE);
+  const files = MODELS[recognizer(language)];
+  return Object.values(files).reduce((n, file) => n + (file.packed || file.size), files.runtime ? 0 : RUNTIME_SIZE);
 }

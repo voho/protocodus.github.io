@@ -673,7 +673,7 @@ try {
   const transcriptFiles = [];
   narrow.context().on('request', (r) => { if (r.url().includes('dpdfnet8-')) secondModel.push(r.url()); });
   narrow.context().on('request', r => {
-    if (/\/transcript\/(whisper|omni|model\.gz)/.test(r.url())) transcriptFiles.push(r.url());
+    if (/\/transcript\/(whisper|omni|tinyasr|model\.gz)/.test(r.url())) transcriptFiles.push(r.url());
   });
   await narrow.goto(origin + '/product/podcare/', { waitUntil: 'load' });
   await narrow.evaluate(() => document.fonts.ready);
@@ -776,8 +776,18 @@ try {
   await narrow.locator('#transcript-query').clear();
   await checkLayout(narrow, 'small-4-transcript');
   await picker.selectOption('cs');
-  check((await narrow.locator('#transcript-note').innerText()).includes('256 MB'), 'the suggested language model also discloses the larger download');
-  await picker.selectOption('de');
+  check((await narrow.locator('#transcript-note').innerText()).includes('35 MB'), 'a named language discloses its smaller download');
+  // The clip is English, so only the run itself can be checked here.
+  await picker.selectOption('es');
+  transcriptFiles.length = 0;
+  await narrow.locator('#transcript-write').click();
+  await narrow.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 90000 });
+  check(await narrow.locator('#transcript-error').isHidden() && await narrow.locator('#transcript-txt').isVisible(), 'TinyASR runs locally');
+  check(transcriptFiles.length > 0 && transcriptFiles.every(url => url.includes('/tinyasr/')), 'TinyASR loads nothing else');
+  await picker.selectOption('auto');
+  await narrow.locator('#transcript-write').click();
+  await narrow.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 90000 });
+  await picker.selectOption('nl');
   await narrow.locator('#transcript-write').click();
   await narrow.locator('#transcript-cancel').click();
   check(await narrow.locator('#transcript-text').innerText() === text, 'cancelling a language change restores the last transcript');
@@ -798,7 +808,7 @@ try {
   await interrupted;
   await narrow.context().setOffline(true);
   await narrow.waitForFunction(() => !navigator.onLine);
-  await picker.selectOption('de');
+  await picker.selectOption('nl');
   await narrow.locator('#transcript-write').click();
   await narrow.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 90000 });
   check(await narrow.locator('#transcript-error').isHidden() && await narrow.locator('#transcript-txt').isVisible(),

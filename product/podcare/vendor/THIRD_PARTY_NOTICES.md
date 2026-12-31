@@ -54,6 +54,23 @@ in a directory and run `node scripts/podcare-languages.mjs DIR` with Node
 26.13.1. The script checks each upstream SHA-256 digest before packaging.
 The loader uses the compressed and uncompressed sizes in `dsp/languages.js`.
 
+### Czech, Slovak, Polish, German, French, Spanish and Ukrainian (`transcript/tinyasr/`)
+
+- [TinyASR](https://github.com/dkaraush/tinyasr), revision `c2e03f26442ab2e4b9e14c3919a85eede2f86d84`.
+  WebAssembly and models, [Apache License 2.0](LICENSE-Apache-2.0.txt). The authors trained the models
+  primarily on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (CC BY 3.0).
+- `vad.gz.1` is [Silero VAD](https://github.com/snakers4/silero-vad),
+  copyright (c) 2020-present Silero Team, [MIT License](LICENSE-Silero-VAD.txt).
+- Changes: the gzipped models are only split by `node scripts/podcare-tinyasr.mjs CLONE`, which prints
+  the sizes used in `dsp/languages.js` and these SHA-256 digests of the upstream files:
+  - `pl-cs-sk.tzf.gz` `571550b959e5214de3d8426db75cf108eda63bb532795200c32f0838fbb91849`
+  - `fr-de.tzf.gz` `bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226`
+  - `en-es-it-pt.tzf.gz` `7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20`
+  - `en-ru-uk.tzf.gz` `5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53`
+  - `silero_vad.onnx.gz` `4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13`
+  - `tinyasr.wasm` `feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7`
+  - `tinyasr-relaxed.wasm` `02f5b68c069a71596817992adfdfeb1657e979b39fdb9463c48ecbef7acf1e1d`
+
 ## 4. ONNX Runtime Web (`transcript/ort.wasm.bundle.min.mjs`, `transcript/ort-wasm-simd-threaded.wasm`)
 
 - **Source package**: [`onnxruntime-web`](https://github.com/microsoft/onnxruntime) v1.31.1 (`dist/`), unchanged

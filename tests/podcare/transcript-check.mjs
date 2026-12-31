@@ -15,8 +15,8 @@ async function checkModels() {
   const part = 20 * 1024 * 1024 - 1;
   const bytes = async path => (await stat(asset(path))).size;
   assert.equal(await bytes('ort-wasm-simd-threaded.wasm'), RUNTIME_SIZE);
-  for (const language of ['auto', 'en', 'omni', 'cs', 'hi']) {
-    let count = RUNTIME_SIZE;
+  for (const language of ['auto', 'en', 'omni', 'hi', 'cs', 'de', 'es', 'uk']) {
+    let count = MODELS[recognizer(language)].runtime ? 0 : RUNTIME_SIZE;
     for (const { path, size, packed } of Object.values(MODELS[recognizer(language)])) {
       if (!packed) {
         assert.equal(await bytes(path), size);
@@ -34,7 +34,11 @@ async function checkModels() {
   }
   assert.equal(recognizer('auto'), 'whisper');
   assert.equal(recognizer('en'), 'english');
-  for (const language of ['hi', 'mr', 'cs', 'sk', 'pl', 'sw', 'cy', 'yo', 'fr']) assert.equal(recognizer(language), 'omni');
+  for (const language of ['hi', 'mr', 'sw', 'cy', 'yo']) assert.equal(recognizer(language), 'omni');
+  for (const language of ['cs', 'sk', 'pl']) assert.equal(recognizer(language), 'pl-cs-sk');
+  for (const language of ['de', 'fr']) assert.equal(recognizer(language), 'fr-de');
+  assert.equal(recognizer('es'), 'en-es-it-pt');
+  assert.equal(recognizer('uk'), 'en-ru-uk');
   assert.equal(recognizer('ur'), 'whisper');
   assert.equal(recognizer('omni'), 'omni');
   assert.equal(new Set(LANGUAGES).size, 99);
@@ -88,7 +92,7 @@ async function checkPartialLoad() {
 }
 
 async function checkOfflineRetry() {
-  for (const language of ['de', 'en']) {
+  for (const language of ['nl', 'en']) {
     const calls = [], replies = [];
     let finish;
     const send = transcriptQueue(reply => replies.push(reply), async (choice, progress) => {
@@ -120,7 +124,7 @@ export async function checkTranscript() {
   // Invented words during long periods of quiet should never reach the decoder.
   const sr = 16000;
   for (const x of [new Float32Array(sr), Float32Array.from({ length: sr }, (_, i) => 0.1 * Math.sin(i / 10))]) {
-    for (const type of ['english', 'omni', 'whisper']) {
+    for (const type of ['english', 'omni', 'whisper', 'pl-cs-sk']) {
       assert.deepEqual((await transcribePiece({ type }, x, 'auto')).words, []);
     }
   }
@@ -130,6 +134,18 @@ export async function checkTranscript() {
   const end = quietCut(signal, 19, 28.1) / sr;
   assert.ok(end > 22 && end < 23, 'avoid orphaning the last word');
   assert.ok(quietCut(signal, 19) > 27 * sr);
+
+  // A sentence the first pass lost is played again on its own, greedily.
+  const spoken = Float32Array.from({ length: 8 * sr }, (_, i) => (i % sr < sr * 0.8 ? 0.1 : 0) * Math.sin(i / 10));
+  const passes = [];
+  const listen = (audio, language, beam) => {
+    passes.push([language, beam]);
+    return beam === 1 ? [{ text: 'znovu', start: 0.5, end: 1 }] : [{ text: 'První', start: 0, end: 2 }, { text: 'konec', start: 6, end: 8 }];
+  };
+  const recovered = await transcribePiece({ type: 'pl-cs-sk', session: { listen } }, spoken, 'cs');
+  assert.deepEqual(passes, [['cs', 4], ['cs', 1]]);
+  assert.equal(recovered.language, 'cs');
+  assert.deepEqual(recovered.words.map(w => w.text), ['První', 'znovu', 'konec']);
 
   // Two speakers, two languages, one final window. Keep the next speaker
   // intact after a long gap, with times on the original timeline.
