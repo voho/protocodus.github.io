@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { stat, readFile } from 'node:fs/promises';
 import {
-  BINS, CHUNK, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
+  BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
 import { effectiveGain, encodeStem, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
@@ -55,6 +55,38 @@ for (const length of [1, 1000, HOP, HOP + 1, CHUNK, 3 * HOP + 12345]) {
   joined.forEach((channel, c) => channel.forEach((v, i) => {
     if (!(Math.abs(v - song[c][i]) < 1e-5)) assert.fail(`sample ${i} of ${length} is ${v}, not ${song[c][i]}`);
   }));
+}
+
+// Raised-cosine Hann fade satisfies exact COLA symmetry and C¹ boundary smoothness.
+{
+  const n = FADE_WINDOW.length;
+  assert.equal(n, CHUNK / 10);
+  assert.equal(FADE_WINDOW[0], 0);
+  assert.equal(FADE_WINDOW[n - 1], 1);
+  let maxColaErr = 0;
+  for (let i = 0; i < n; i++) {
+    maxColaErr = Math.max(maxColaErr, Math.abs(FADE_WINDOW[i] + FADE_WINDOW[n - 1 - i] - 1));
+  }
+  assert.ok(maxColaErr < 1e-14, `COLA symmetry error ${maxColaErr} too large`);
+  const startSlope = Math.abs(FADE_WINDOW[1] - FADE_WINDOW[0]) * (n - 1);
+  const endSlope = Math.abs(FADE_WINDOW[n - 1] - FADE_WINDOW[n - 2]) * (n - 1);
+  assert.ok(startSlope < 1e-3 && endSlope < 1e-3, `boundary slope (${startSlope}, ${endSlope}) must be C¹ smooth`);
+
+  // Differing adjacent chunk predictions transition smoothly with zero jump at seam endpoints.
+  const len = 3 * HOP;
+  const joiner = new Joiner(len);
+  const joined = new Float32Array(len);
+  for (let idx = 0; idx < joiner.count; idx++) {
+    const val = idx === 1 ? 0 : 1;
+    const chunk = [new Float32Array(CHUNK).fill(val), new Float32Array(CHUNK).fill(val)];
+    const { from, stems } = joiner.add(STEMS.map(() => chunk));
+    joined.set(stems[0][0], from);
+  }
+  const seamStart = HOP;
+  const seamSlopeStart = Math.abs(joined[seamStart + 1] - joined[seamStart]) * (n - 1);
+  const seamSlopeEnd = Math.abs(joined[seamStart + n - 1] - joined[seamStart + n - 2]) * (n - 1);
+  assert.ok(seamSlopeStart < 1e-3 && seamSlopeEnd < 1e-3, `step seam normalized slopes (${seamSlopeStart}, ${seamSlopeEnd}) must be C¹ smooth`);
+  assert.ok(Math.abs(joined[seamStart] - 0) < 1e-5 && Math.abs(joined[seamStart + n - 1] - 0.5) < 1e-5, 'seam blend endpoints stay accurate');
 }
 
 // Cloudflare refuses files over 25 MiB, and a wrong size would stop the loading bar short.

@@ -16,6 +16,14 @@ const NFFT = 2048;
 const STFT_HOP = 441;
 const HALF_NFFT = NFFT >> 1;
 const FADE = CHUNK / 10;
+// C¹ raised-cosine (Hann) ramp: satisfies exact COLA w[i] + w[FADE - 1 - i] === 1
+// with zero slope at both crossfade endpoints.
+export const FADE_WINDOW = (() => {
+  const w = new Float64Array(FADE);
+  const scale = Math.PI / (FADE - 1);
+  for (let i = 0; i < FADE; i++) w[i] = 0.5 * (1 - Math.cos(i * scale));
+  return w;
+})();
 
 const EAR_SR = 24000; // the encoder's rate
 const EAR_NFFT = 1024;
@@ -687,15 +695,14 @@ export class Joiner {
     const validEnd = short ? Math.min(CHUNK, this.length - start) : CHUNK;
     const fadeStart = first ? 0 : Math.min(FADE, validEnd);
     const fadeEnd = last ? validEnd : Math.max(fadeStart, CHUNK - FADE);
-    const invFade = 1 / (FADE - 1);
     const weight = this.weight;
 
     if (!first) {
-      for (let i = 0; i < fadeStart; i++) weight[i] += i * invFade;
+      for (let i = 0; i < fadeStart; i++) weight[i] += FADE_WINDOW[i];
     }
     for (let i = fadeStart; i < fadeEnd; i++) weight[i] += 1;
     if (!last) {
-      for (let i = fadeEnd; i < CHUNK; i++) weight[i] += (CHUNK - 1 - i) * invFade;
+      for (let i = fadeEnd; i < CHUNK; i++) weight[i] += FADE_WINDOW[CHUNK - 1 - i];
     }
 
     for (let s = 0; s < STEMS.length; s++) {
@@ -705,11 +712,11 @@ export class Joiner {
         const dst = stemSum[c];
         const src = stemIn[c];
         if (!first) {
-          for (let i = 0; i < fadeStart; i++) dst[i] += (i * invFade) * src[i];
+          for (let i = 0; i < fadeStart; i++) dst[i] += FADE_WINDOW[i] * src[i];
         }
         for (let i = fadeStart; i < fadeEnd; i++) dst[i] += src[i];
         if (!last) {
-          for (let i = fadeEnd; i < CHUNK; i++) dst[i] += ((CHUNK - 1 - i) * invFade) * src[i];
+          for (let i = fadeEnd; i < CHUNK; i++) dst[i] += FADE_WINDOW[CHUNK - 1 - i] * src[i];
         }
       }
     }
