@@ -6,6 +6,8 @@ import {
   CHUNK, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
+import { effectiveGain, encodeStem, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
+import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
 
 // Every tensor is compared at 40 evenly spaced places with what PyTorch gives for the same signal and
 // masks. reference.py beside this file writes reference.json.
@@ -67,4 +69,41 @@ for (const { path, parts = 1, size } of Object.values(FILES)) {
   assert.equal(total, size, `${path} has the listed size`);
 }
 assert.ok(DOWNLOAD < 300e6);
+
+// MP3 exports compensate for master-codec's lameScale boost and keep lossy headroom; WAV/FLAC stay exact.
+assert.equal(mp3ScaleForBitrate(160), 0.95);
+assert.equal(mp3ScaleForBitrate(192), 0.97);
+assert.ok(mp3ScaleForBitrate(320) < 0.98 && mp3ScaleForBitrate(320) > 0.97);
+assert.equal(effectiveGain('wav_16', 1), 1);
+assert.equal(effectiveGain('wav_24', 0.8), 0.8);
+assert.equal(effectiveGain('wav_32', 1), 1);
+assert.equal(effectiveGain('flac_16', 0.75), 0.75);
+assert.equal(effectiveGain('mp3_160', 1), 0.95);
+assert.equal(effectiveGain('mp3_192', 0.5), 0.5 * 0.97);
+assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
+{
+  const sr = 44100;
+  const n = 4410;
+  const tone = Float32Array.from({ length: n }, (_, i) => Math.sin((2 * Math.PI * 1000 * i) / sr));
+  const input = [tone.slice(), tone.slice()];
+  const mp3160 = await encodeStem(input, sr, 'mp3_160', 1);
+  const mp3160Uncomp = await encodeMp3(input, sr, 160, 1);
+  assert.equal(mp3160[0], 0xff);
+  assert.equal(mp3160[1] & 0xe0, 0xe0);
+  assert.ok(!Buffer.from(mp3160).equals(mp3160Uncomp), 'mp3_160 applies lameScale headroom compensation');
+  assert.deepEqual(input[0], tone, 'MP3 export does not mutate caller channel buffers');
+
+  const mp3320 = await encodeStem(input, sr, 'mp3_320', 1);
+  const mp3320Uncomp = await encodeMp3(input, sr, 320, 1);
+  assert.ok(!Buffer.from(mp3320).equals(mp3320Uncomp), 'mp3_320 applies -0.2 dB headroom');
+
+  const wav24 = await encodeStem([tone.slice(), tone.slice()], sr, 'wav_24', 1);
+  assert.equal(Buffer.from(wav24.subarray(0, 4)).toString('latin1'), 'RIFF');
+  let wavPeak = 0;
+  for (let off = 44; off < wav24.length; off += 3) {
+    const val = wav24[off] | (wav24[off + 1] << 8) | ((wav24[off + 2] << 24) >> 8);
+    if (Math.abs(val) > wavPeak) wavPeak = Math.abs(val);
+  }
+  assert.ok(wavPeak / 8388607 > 0.999, 'WAV 24-bit export stays unattenuated');
+}
 console.log('Stemmer signal and model file checks passed.');

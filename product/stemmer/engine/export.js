@@ -1,14 +1,38 @@
 // Writes one stem as a file. Podcare's encoders, off the page's thread.
 import { encodeFlac16, encodeMp3, encodeWav } from '../../podcare/dsp/master-codec.js';
 
-onmessage = async ({ data: { channels, sr, format, gain } }) => {
-  try {
-    const [type, detail] = format.split('_');
-    if (gain !== 1) for (const channel of channels) for (let i = 0; i < channel.length; i++) channel[i] *= gain;
-    const bytes = type === 'mp3' ? await encodeMp3(channels, sr, Number(detail))
-      : type === 'flac' ? encodeFlac16(channels, sr) : encodeWav(channels, sr, Number(detail));
-    postMessage({ bytes }, [bytes.buffer]);
-  } catch (error) {
-    postMessage({ error: error?.message || String(error) });
-  }
-};
+// Podcare's encodeMp3 divides gain by LAME's internal scale (0.95 <= 160 kbps, 0.97 <= 192 kbps)
+// assuming a -1 dBTP limiter already ran. Stemmer only normalizes stems to 0 dBFS, so undo that
+// boost at 160/192 kbps and keep -0.2 dB headroom at 320 kbps to prevent MP3 clipping.
+const MP3_320_HEADROOM = 10 ** (-0.2 / 20);
+
+export function mp3ScaleForBitrate(bitrateKbps) {
+  const br = Math.round(Number(bitrateKbps) || 320);
+  if (br <= 160) return 0.95;
+  if (br <= 192) return 0.97;
+  return MP3_320_HEADROOM;
+}
+
+export function effectiveGain(format, gain = 1) {
+  const [type, detail] = format.split('_');
+  return type === 'mp3' ? gain * mp3ScaleForBitrate(detail) : gain;
+}
+
+export async function encodeStem(channels, sr, format, gain = 1) {
+  const [type, detail] = format.split('_');
+  const scaled = effectiveGain(format, gain);
+  if (type === 'mp3') return encodeMp3(channels, sr, Number(detail), scaled);
+  if (scaled !== 1) for (const channel of channels) for (let i = 0; i < channel.length; i++) channel[i] *= scaled;
+  return type === 'flac' ? encodeFlac16(channels, sr) : encodeWav(channels, sr, Number(detail));
+}
+
+if (typeof postMessage === 'function') {
+  onmessage = async ({ data: { channels, sr, format, gain } }) => {
+    try {
+      const bytes = await encodeStem(channels, sr, format, gain);
+      postMessage({ bytes }, [bytes.buffer]);
+    } catch (error) {
+      postMessage({ error: error?.message || String(error) });
+    }
+  };
+}
