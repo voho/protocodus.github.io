@@ -19,7 +19,7 @@ import { mixEstimates } from '../../product/podcare/dsp/denoise-mix.js';
 import { inspectRecording } from '../../product/podcare/dsp/recording.js';
 import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
 import { mp3Info, readMp3 } from '../../product/podcare/dsp/mp3-input.js';
-import { appendWavInfo, encodeFormat, loadMp3Decoder } from '../../product/podcare/dsp/delivery.js';
+import { appendWavInfo, encodeFormat, loadMp3Decoder, prependId3v2 } from '../../product/podcare/dsp/delivery.js';
 import { compactPlaybackAudio, createHelperPool, shouldUseHelpers } from '../../product/podcare/dsp/worker.js';
 
 const SR = 48000;
@@ -2290,6 +2290,39 @@ await checkAsync('delivery: appendWavInfo writes even-aligned RIFF LIST/INFO wit
   assert.ok(withMeta.bytes.byteLength > noMeta.bytes.byteLength);
   assert.equal(withMeta.qc.durationS, noMeta.qc.durationS, 'QC measures PCM before LIST/INFO');
   assert.equal(withMeta.bytes.byteLength % 2, 0);
+});
+
+await checkAsync('delivery: prependId3v2 writes UTF-8 ID3v2.4 TIT2/TSSE parsed cleanly by mp3Info', async () => {
+  const readSynchsafe = (b, o) => ((b[o] & 0x7f) << 21) | ((b[o + 1] & 0x7f) << 14) | ((b[o + 2] & 0x7f) << 7) | (b[o + 3] & 0x7f);
+  const tone = sine(48000, 440, 0.3, 48000);
+  const raw = await encodeFormat(tone, 48000, 'mp3_160', { master: false });
+  assert.notEqual(String.fromCharCode(...raw.bytes.subarray(0, 3)), 'ID3', 'no-metadata MP3 omits ID3v2');
+  const tagged = await encodeFormat(tone, 48000, 'mp3_160', { master: false }, { title: 'Epizoda č. 1\n— Živé vysílání' });
+  const b = tagged.bytes;
+  assert.equal(String.fromCharCode(...b.subarray(0, 3)), 'ID3');
+  assert.equal(b[3], 4, 'ID3v2.4 major version');
+  assert.equal(b[4], 0);
+  const tagSize = readSynchsafe(b, 6);
+  assert.deepEqual(b.subarray(10 + tagSize), raw.bytes, 'MP3 audio frames remain byte-identical');
+  // Parse TIT2 & TSSE frames and verify synchsafe sizes and UTF-8 text.
+  const frames = {};
+  let off = 10;
+  while (off < 10 + tagSize) {
+    const id = String.fromCharCode(...b.subarray(off, off + 4));
+    const len = readSynchsafe(b, off + 4);
+    assert.equal(b[off + 10], 0x03, `${id} must use UTF-8 encoding`);
+    frames[id] = Buffer.from(b.subarray(off + 11, off + 10 + len)).toString('utf8');
+    off += 10 + len;
+  }
+  assert.equal(off, 10 + tagSize);
+  assert.equal(frames.TIT2, 'Epizoda č. 1 — Živé vysílání');
+  assert.equal(frames.TSSE, 'Protocodus Podcare');
+  // Own mp3Info() skips ID3v2.4 tag and reports identical bitrate.
+  const rawInfo = mp3Info(raw.bytes);
+  const tagInfo = mp3Info(tagged.bytes);
+  assert.equal(tagInfo.bitrate, rawInfo.bitrate);
+  assert.equal(tagInfo.frames, rawInfo.frames);
+  assert.equal(prependId3v2(raw.bytes, null), raw.bytes);
 });
 
 check('codec: encodeFlac16 valid magic, STREAMINFO, MD5, CRC-8/16, lossless round-trip', () => {

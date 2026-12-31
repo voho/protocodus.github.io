@@ -142,11 +142,59 @@ export function appendWavInfo(wavBytes, info) {
   return out;
 }
 
+function writeSynchsafe(out, offset, value) {
+  out[offset] = (value >>> 21) & 0x7f;
+  out[offset + 1] = (value >>> 14) & 0x7f;
+  out[offset + 2] = (value >>> 7) & 0x7f;
+  out[offset + 3] = value & 0x7f;
+}
+
+/** Prepend a minimal UTF-8 ID3v2.4 tag (TIT2/TSSE) with synchsafe sizes before raw MP3 frames. */
+export function prependId3v2(mp3Bytes, info) {
+  if (!info || typeof info !== 'object') return mp3Bytes;
+  const frames = [];
+  const entries = [
+    ['TIT2', info.title],
+    ['TSSE', info.software ?? 'Protocodus Podcare'],
+  ];
+  let framesSize = 0;
+  for (const [id, raw] of entries) {
+    const text = cleanInfoText(raw);
+    if (!text.length) continue;
+    const bodyLen = 1 + text.length; // 0x03 UTF-8 encoding byte + text
+    const frame = new Uint8Array(10 + bodyLen);
+    for (let i = 0; i < 4; i++) frame[i] = id.charCodeAt(i);
+    writeSynchsafe(frame, 4, bodyLen);
+    frame[10] = 0x03; // UTF-8
+    frame.set(text, 11);
+    frames.push(frame);
+    framesSize += frame.length;
+  }
+  if (!frames.length) return mp3Bytes;
+
+  const out = new Uint8Array(10 + framesSize + mp3Bytes.byteLength);
+  out[0] = 0x49; // 'I'
+  out[1] = 0x44; // 'D'
+  out[2] = 0x33; // '3'
+  out[3] = 0x04; // ID3v2.4
+  out[4] = 0x00;
+  out[5] = 0x00;
+  writeSynchsafe(out, 6, framesSize);
+  let off = 10;
+  for (const frame of frames) {
+    out.set(frame, off);
+    off += frame.length;
+  }
+  out.set(mp3Bytes, off);
+  return out;
+}
+
 export async function encodeFormat(audio, sr, outFormat, config, metadata = null) {
   const fmt = String(outFormat || 'wav16').trim().toLowerCase().replace(/[-_]/g, '');
   const cfg = normalizeConfig(config);
   if (['mp3160', 'mp3320', 'mp3'].includes(fmt)) {
-    return deliverMp3(audio, sr, fmt === 'mp3160' ? 160 : 320, cfg);
+    const result = await deliverMp3(audio, sr, fmt === 'mp3160' ? 160 : 320, cfg);
+    return metadata ? { ...result, bytes: prependId3v2(result.bytes, metadata) } : result;
   }
   const verify = (chunks) => ({ ...verifyChunks(chunks, sr, cfg, audio.length), verified: true });
   if (fmt === 'flac16' || fmt === 'flac') {
