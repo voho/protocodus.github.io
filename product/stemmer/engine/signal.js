@@ -449,46 +449,71 @@ function toEarRateMono(left, right) {
   return earAudio;
 }
 
-/** Slaney's mel scale, each band with the same area. */
-const bands = (() => {
+/** Slaney's mel scale, each band with the same area, flattened into contiguous typed arrays. */
+const { bandFirst, bandOffset, bandWeights } = (() => {
   const step = Math.log(6.4) / 27;
   const top = 15 + Math.log(EAR_SR / 2000) / step;
   const edges = Array.from({ length: MELS + 2 }, (_, i) => {
     const mel = (top * i) / (MELS + 1);
     return mel < 15 ? (mel * 200) / 3 : 1000 * Math.exp(step * (mel - 15));
   });
-  return Array.from({ length: MELS }, (_, b) => {
+  const firsts = new Uint16Array(MELS);
+  const offsets = new Uint32Array(MELS + 1);
+  const flat = [];
+  for (let b = 0; b < MELS; b++) {
     const [low, mid, high] = edges.slice(b, b + 3);
     const first = Math.ceil((low * EAR_NFFT) / EAR_SR);
-    const weights = [];
+    firsts[b] = first;
+    offsets[b] = flat.length;
     for (let k = first; (k * EAR_SR) / EAR_NFFT < high; k++) {
       const hz = (k * EAR_SR) / EAR_NFFT;
-      weights.push((Math.min((hz - low) / (mid - low), (high - hz) / (high - mid)) * 2) / (high - low));
+      flat.push((Math.min((hz - low) / (mid - low), (high - hz) / (high - mid)) * 2) / (high - low));
     }
-    return { first, weights: Float64Array.from(weights) };
-  });
+  }
+  offsets[MELS] = flat.length;
+  return { bandFirst: firsts, bandOffset: offsets, bandWeights: Float64Array.from(flat) };
 })();
 
 const MEL_BIAS = 4.089994845986366;
 const MEL_INV_SCALE = 1 / 2.0242277159094813;
+const earBitrev = earFFT.bitrev;
 
-function fillEarFrame(dst, audio, frame) {
+function fillEarFrameBitrev(dst, audio, frame) {
   const pad = (EAR_NFFT - EAR_HOP) >> 1;
   const start = frame * EAR_HOP - pad;
   const end = start + EAR_NFFT;
   if (start >= 0 && end <= EAR_LENGTH) {
-    for (let i = 0; i < EAR_NFFT; i++) dst[i] = audio[start + i] * EAR_WINDOW[i];
+    for (let i = 0; i < EAR_NFFT; i++) dst[earBitrev[i]] = audio[start + i] * EAR_WINDOW[i];
   } else {
-    for (let i = 0; i < EAR_NFFT; i++) dst[i] = audio[mirror(start + i, EAR_LENGTH)] * EAR_WINDOW[i];
+    for (let i = 0; i < EAR_NFFT; i++) dst[earBitrev[i]] = audio[mirror(start + i, EAR_LENGTH)] * EAR_WINDOW[i];
+  }
+}
+
+function fillEarPairBitrev(audio, frame) {
+  const pad = (EAR_NFFT - EAR_HOP) >> 1;
+  const startA = frame * EAR_HOP - pad;
+  const startB = startA + EAR_HOP;
+  if (startA >= 0 && startB + EAR_NFFT <= EAR_LENGTH) {
+    for (let i = 0; i < EAR_NFFT; i++) {
+      const w = EAR_WINDOW[i];
+      const j = earBitrev[i];
+      earRe[j] = audio[startA + i] * w;
+      earIm[j] = audio[startB + i] * w;
+    }
+  } else {
+    fillEarFrameBitrev(earRe, audio, frame);
+    fillEarFrameBitrev(earIm, audio, frame + 1);
   }
 }
 
 function writeMelFrame(out, frame, mag) {
   const outBase = frame * MELS;
   for (let b = 0; b < MELS; b++) {
-    const { first, weights } = bands[b];
+    let mi = bandFirst[b];
+    const w0 = bandOffset[b];
+    const w1 = bandOffset[b + 1];
     let sum = 0;
-    for (let i = 0; i < weights.length; i++) sum += weights[i] * mag[first + i];
+    for (let w = w0; w < w1; w++) sum += bandWeights[w] * mag[mi++];
     out[outBase + b] = (Math.log(sum > 1e-5 ? sum : 1e-5) + MEL_BIAS) * MEL_INV_SCALE;
   }
 }
@@ -499,9 +524,8 @@ export function melSpectrogram([left, right], out) {
   const result = out || new Float32Array(MEL_FRAMES * MELS);
   // Pack two consecutive real frames into one complex FFT (400 transforms instead of 800).
   for (let frame = 0; frame < MEL_FRAMES; frame += 2) {
-    fillEarFrame(earRe, audio, frame);
-    fillEarFrame(earIm, audio, frame + 1);
-    earFFT.forward(earRe, earIm);
+    fillEarPairBitrev(audio, frame);
+    earFFT.forwardFromBitrev(earRe, earIm);
     earMagA[0] = Math.sqrt(earRe[0] * earRe[0] + 1e-9);
     earMagB[0] = Math.sqrt(earIm[0] * earIm[0] + 1e-9);
     earMagA[EAR_HALF_NFFT] = Math.sqrt(earRe[EAR_HALF_NFFT] * earRe[EAR_HALF_NFFT] + 1e-9);
