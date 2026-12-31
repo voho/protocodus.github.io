@@ -1,6 +1,6 @@
 // Samplay page. Loads Stable Audio Open Small while the visitor writes a prompt, then generates
 // four playable, downloadable 44.1 kHz WAV / FLAC variations locally in the browser.
-import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from './engine/history.js';
+import { formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from './engine/history.js';
 import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, MODIFIERS, NOTES, PRESETS, SR, composePrompt, hasModifier, pickRandomPrompt, toggleModifier } from './engine/prompt.js';
 import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
 import { applyLoopPatch, applyStereoWidth, makeSeamlessLoop, parseSeedInput, resolveSeeds, trimLeadingSilence } from './engine/sampler.js';
@@ -136,6 +136,11 @@ function initControls() {
   $('generate').addEventListener('click', () => generate());
   $('cancel').addEventListener('click', cancel);
   $('model-load').addEventListener('click', loadModel);
+  $('seed-clear').addEventListener('click', () => {
+    $('seed').value = '';
+    $('seed').focus();
+    updateForm();
+  });
 
   $('loop').addEventListener('click', () => setLoopMode(!player.loop));
   $('trim-start').addEventListener('click', () => setTrimStart(!state.trimStart));
@@ -188,6 +193,11 @@ function initControls() {
     else if (action.type === 'help') openShortcutsDialog(document.activeElement);
   });
 
+  $('pitch').setAttribute('aria-valuetext', formatPitchText(0));
+  $('pitch-reset').setAttribute('aria-label', 'Pitch 0 semitones (original)');
+  $('width').setAttribute('aria-valuetext', formatWidthText(100));
+  $('width-reset').setAttribute('aria-label', 'Stereo width 100% (original stereo)');
+
   applyPromptPreset(pickRandomPrompt());
 }
 
@@ -237,7 +247,11 @@ function setPitch(semitones) {
   const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, Math.round(semitones))) : 0;
   const changed = st !== player.semitones;
   $('pitch').value = String(st);
+  $('pitch').setAttribute('aria-valuetext', formatPitchText(st));
   $('pitch-reset').textContent = `${st > 0 ? '+' : ''}${st} st`;
+  $('pitch-reset').setAttribute('aria-label', st === 0
+    ? 'Pitch 0 semitones (original)'
+    : `Reset pitch from ${formatPitchText(st)} to 0 semitones`);
   player.setPitch(st);
   $('pitch-reset').disabled = !state.samples.some(Boolean) || st === 0;
   if (changed) {
@@ -320,7 +334,11 @@ function setWidth(percent) {
   const w = Number.isFinite(percent) ? Math.max(0, Math.min(150, Math.round(percent))) : 100;
   state.width = w;
   $('width').value = String(w);
+  $('width').setAttribute('aria-valuetext', formatWidthText(w));
   $('width-reset').textContent = `${w}%`;
+  $('width-reset').setAttribute('aria-label', w === 100
+    ? 'Stereo width 100% (original stereo)'
+    : `Reset stereo width from ${formatWidthText(w)} to 100%`);
   const hasStereo = state.samples.some((s) => s?.buffer?.numberOfChannels === 2);
   $('width-reset').disabled = !hasStereo || w === 100;
   state.samples.forEach((sample, i) => {
@@ -421,6 +439,8 @@ function updateForm() {
   for (const id of ['prompt', 'seconds', 'bars', 'bpm', 'key', 'note', 'seed', 'mode-seconds', 'mode-bars', 'ch-stereo', 'ch-mono']) {
     $(id).disabled = busy;
   }
+  $('seed-clear').hidden = !$('seed').value.trim();
+  $('seed-clear').disabled = busy;
   $('random-prompt').disabled = busy;
   $('presets').querySelectorAll('button').forEach((chip, i) => {
     chip.disabled = busy;
@@ -611,10 +631,17 @@ function ensureRows() {
       if (!sample) return;
       const seedText = String(sample.seed);
       $('seed').value = seedText;
-      navigator.clipboard?.writeText?.(seedText).catch(() => {});
       updateForm();
+      const lockedMsg = `Seed #${seedText} locked in Seed.`;
       $('gen-note').classList.remove('sr-only');
-      $('gen-note').textContent = `Copied seed #${seedText} into Seed.`;
+      $('gen-note').textContent = lockedMsg;
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(seedText).then(() => {
+          if ($('seed').value === seedText && $('gen-note').textContent === lockedMsg) {
+            $('gen-note').textContent = `Seed #${seedText} copied and locked in Seed.`;
+          }
+        }).catch(() => {});
+      }
     });
     const pinLabel = el('span', { textContent: 'Pin' });
     const pin = el('button', { type: 'button', className: 'pin-btn', disabled: true }, pinLabel);
@@ -690,10 +717,10 @@ function ensureRows() {
     paper.addEventListener('keydown', (event) => {
       const sample = state.samples[i];
       if (!sample) return;
-      const step = { ArrowLeft: -0.5, ArrowDown: -0.5, ArrowRight: 0.5, ArrowUp: 0.5 }[event.key];
-      if (!step && event.key !== 'Enter') return;
+      const action = resolveWaveformKey(event, player.timeOf(i), getActiveBuffer(sample).duration);
+      if (!action) return;
       event.preventDefault();
-      if (step) player.seek(i, player.timeOf(i) + step);
+      if (action.type === 'seek') player.seek(i, action.time);
       else player.toggle(i);
     });
 

@@ -149,7 +149,10 @@
 
             <div class="field field-seed">
               <label for="seed">Seed</label>
-              <input id="seed" type="text" inputmode="numeric" maxlength="10" placeholder="Random" autocomplete="off" spellcheck="false">
+              <div class="seed-row">
+                <input id="seed" type="text" inputmode="numeric" maxlength="10" placeholder="Random" autocomplete="off" spellcheck="false">
+                <button id="seed-clear" type="button" class="toggle-loop seed-clear" aria-label="Clear seed to use random seeds" title="Clear seed" hidden>Clear</button>
+              </div>
             </div>
           </div>
         </div>
@@ -177,7 +180,7 @@
           <div class="pitch-control">
             <label class="field-title" for="pitch">Pitch</label>
             <input id="pitch" type="range" min="-12" max="12" step="1" value="0" aria-label="Audition pitch in semitones">
-            <button id="pitch-reset" type="button" class="toggle-loop num" title="Reset audition pitch to 0 semitones">0 st</button>
+            <button id="pitch-reset" type="button" class="toggle-loop num" title="Reset pitch to 0 semitones (applied to playback and export)">0 st</button>
           </div>
           <div class="pitch-control">
             <label class="field-title" for="width">Width</label>
@@ -236,7 +239,8 @@
       <div><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Play or pause sample 1 to 4</dd></div>
       <div><dt><kbd>L</kbd></dt><dd>Toggle seamless loop</dd></div>
       <div><dt><kbd>Esc</kbd></dt><dd>Pause playback</dd></div>
-      <div><dt><kbd>←</kbd> / <kbd>→</kbd></dt><dd>Seek ±0.5 s on focused waveform</dd></div>
+      <div><dt><kbd>←</kbd> / <kbd>→</kbd></dt><dd>Seek ±0.5 s on focused waveform (<kbd>Shift</kbd> for ±2 s)</dd></div>
+      <div><dt><kbd>Home</kbd> / <kbd>End</kbd></dt><dd>Jump to start or end of focused waveform</dd></div>
       <div><dt>Drag</dt><dd>Scrub waveform horizontally</dd></div>
       <div><dt><kbd>Enter</kbd></dt><dd>Generate from prompt box</dd></div>
       <div><dt><kbd>?</kbd></dt><dd>Show or hide this list</dd></div>

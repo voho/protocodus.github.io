@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, hasModifier, pickRandomPrompt, toggleModifier } from '../../product/samplay/engine/prompt.js';
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
-import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
+import { formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from '../../product/samplay/engine/history.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
 import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
@@ -1380,8 +1380,35 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
     files: { dit: { name: 'dit.onnx' }, ditWide: { name: 'dit.fp32.onnx' } },
   });
   assert.equal(preloadResult.session, preloadSession);
-  assert.equal(preloadResult.wide, false);
+  assert.deepEqual(preloadResult.wide, false);
   assert.deepEqual(fallbackLoads, [], 'reuses preloaded graph with zero redundant fetch');
+}
+
+// 24. Accessibility valuetext formatters and ARIA waveform slider keyboard navigation.
+{
+  assert.equal(formatPitchText(0), '0 semitones (original)');
+  assert.equal(formatPitchText(1), '+1 semitone');
+  assert.equal(formatPitchText(-1), '-1 semitone');
+  assert.equal(formatPitchText(5), '+5 semitones');
+  assert.equal(formatPitchText(-12), '-12 semitones');
+  assert.equal(formatPitchText(99), '+12 semitones');
+
+  assert.equal(formatWidthText(0), '0% (mono)');
+  assert.equal(formatWidthText(60), '60% (narrow stereo)');
+  assert.equal(formatWidthText(100), '100% (original stereo)');
+  assert.equal(formatWidthText(150), '150% (wide stereo)');
+  assert.equal(formatWidthText(NaN), '100% (original stereo)');
+
+  const keyEv = (props) => ({ shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, isComposing: false, ...props });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'ArrowRight' }), 1.0, 4.0), { type: 'seek', time: 1.5 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'ArrowLeft' }), 1.0, 4.0), { type: 'seek', time: 0.5 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'ArrowRight', shiftKey: true }), 1.0, 4.0), { type: 'seek', time: 3.0 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'ArrowLeft', shiftKey: true }), 1.0, 4.0), { type: 'seek', time: 0 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'Home' }), 2.5, 4.0), { type: 'seek', time: 0 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'End' }), 0.5, 4.0), { type: 'seek', time: 4.0 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'Enter' }), 0.5, 4.0), { type: 'toggle' });
+  assert.equal(resolveWaveformKey(keyEv({ key: 'ArrowRight', metaKey: true }), 1.0, 4.0), null);
+  assert.equal(resolveWaveformKey(keyEv({ key: 'x' }), 1.0, 4.0), null);
 }
 
 console.log('Samplay engine checks passed.');
