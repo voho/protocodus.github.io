@@ -42,16 +42,18 @@ function columns(text) {
   return width;
 }
 
-// SubRip uses milliseconds and a comma decimal separator. Use the timestamps of the cleaned
-// episode (including any intro) and break at a pause, a sentence or two lines of dialogue.
-export function subtitles(words, duration) {
-  const stamp = ms => new Date(ms).toISOString().slice(11, 23).replace('.', ',');
-  const blocks = [];
+// Build non-overlapping timed cues for SubRip and WebVTT. Never silently drop a cue when
+// rounded millisecond boundaries collide; keep cue times strictly increasing.
+export function subtitleCues(words, duration) {
+  if (!words?.length) return [];
+  const maxEnd = Math.max(0, Math.round((Number.isFinite(duration) ? duration : 0) * 1000));
+  const cues = [];
   let lastEnd = 0;
   for (let i = 0; i < words.length;) {
-    const start = Math.max(lastEnd, Math.round(words[i].start * 1000));
+    const rawStart = Math.round(words[i].start * 1000);
+    const start = Math.max(lastEnd, maxEnd > 0 ? Math.min(maxEnd - 1, rawStart) : rawStart);
     const lines = [''];
-    let end;
+    let end = words[i].end;
     do {
       const { text, joined, start: at, end: until } = words[i];
       // Start a new cue when automatic detection switches languages.
@@ -67,11 +69,35 @@ export function subtitles(words, duration) {
       if (SENTENCE.test(text)) break;
     } while (i < words.length);
     // Leave a short reading tail without overlapping the next cue or running past the file.
-    const limit = Math.round(Math.min(words[i]?.start ?? duration, duration) * 1000);
-    lastEnd = Math.min(limit, Math.max(start + 800, Math.round(end * 1000) + 150));
-    if (lastEnd > start) blocks.push(`${blocks.length + 1}\n${stamp(start)} --> ${stamp(lastEnd)}\n${lines.join('\n')}`);
+    const nextLimit = Math.round(Math.min(words[i]?.start ?? duration, duration) * 1000);
+    const idealEnd = Math.max(start + 800, Math.round(end * 1000) + 150);
+    const limit = nextLimit > start
+      ? nextLimit
+      : Math.max(start + 1, Math.min(maxEnd, Math.max(start + 200, Math.round(end * 1000))));
+    lastEnd = Math.max(start + 1, Math.min(limit, idealEnd));
+    cues.push({ startMs: start, endMs: lastEnd, text: lines.join('\n') });
   }
-  return blocks.join('\n\n') + '\n';
+  return cues;
+}
+
+const formatStamp = (ms, sep) => new Date(ms).toISOString().slice(11, 23).replace('.', sep);
+
+// SubRip uses milliseconds and a comma decimal separator. Use the timestamps of the cleaned
+// episode (including any intro) and break at a pause, a sentence or two lines of dialogue.
+export function subtitles(words, duration) {
+  const cues = subtitleCues(words, duration);
+  if (!cues.length) return '';
+  return cues.map((cue, idx) =>
+    `${idx + 1}\n${formatStamp(cue.startMs, ',')} --> ${formatStamp(cue.endMs, ',')}\n${cue.text}`).join('\n\n') + '\n';
+}
+
+// WebVTT uses dot milliseconds and requires escaping HTML-significant characters in cue text.
+export function webvtt(words, duration) {
+  const cues = subtitleCues(words, duration);
+  if (!cues.length) return 'WEBVTT\n';
+  const escapeVtt = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return 'WEBVTT\n\n' + cues.map((cue) =>
+    `${formatStamp(cue.startMs, '.')} --> ${formatStamp(cue.endMs, '.')}\n${escapeVtt(cue.text)}`).join('\n\n') + '\n';
 }
 
 // Letters that Unicode does not take apart into a plain letter and an accent.
@@ -115,13 +141,17 @@ export class Transcript {
       this._render(this.completed ? 'done' : 'idle');
     });
     $('write').addEventListener('click', () => this.write());
+    $('edit').addEventListener('click', () => this._toggleEdit());
     $('cancel').addEventListener('click', () => {
       this._restore();
       ($('write').hidden ? $('language') : $('write')).focus();
     });
     this.box.addEventListener('click', (event) => {
       const word = event.target.closest('[data-word]');
-      if (word && getSelection().isCollapsed) this._play(Number(word.dataset.word));
+      if (!word || !getSelection().isCollapsed) return;
+      const index = Number(word.dataset.word);
+      if (this.editing) this._editWord(index);
+      else this._play(index);
     });
     this.box.addEventListener('keydown', (event) => this._key(event));
 
@@ -187,6 +217,8 @@ export class Transcript {
       this.onDone('cancelled');
     }
     this.previous = this.completed = null;
+    this.editing = false;
+    this.activeEditor = null;
     this.words = []; // { text, start, end, joined, language, node }
     this.paragraph = null; // { node, words } of the last one
     this.flat = ''; // the searchable text, and where in it every word starts
@@ -396,19 +428,21 @@ export class Transcript {
       : language === 'auto' ? ` · ${t('Pick your language if you know it. More languages in Auto 1,600+.')}` : '';
     // A short clip can sound like a related language. Never recommend
     // the model's own guess as the way to correct a possible mistake.
-    const tip = label && detected.size === 1
+    const tip = this.editing
+      ? 'Select a word to edit it.'
+      : label && detected.size === 1
       ? 'Select a word to listen. If the text looks wrong, choose the spoken language above.'
       : NOTE_DONE;
     this.section.classList.toggle('is-busy', busy);
+    this.section.classList.toggle('is-editing', this.editing && !busy && this.words.length > 0);
     $('language').disabled = busy;
     $('write').hidden = busy || current;
     $('write').textContent = t(this.completed ? 'Rewrite transcript' : 'Write the transcript');
+    $('edit').setAttribute('aria-pressed', String(this.editing));
+    $('edit').textContent = t(this.editing ? 'Done editing' : 'Edit text');
     $('exports').hidden = phase !== 'done' || !this.words.length;
     if (!$('exports').hidden) {
-      for (const format of ['txt', 'srt']) {
-        const bytes = new Blob([this.exportText(format)]).size;
-        fileButton($(format), format.toUpperCase(), { bytes }, { action: t('Download') });
-      }
+      this._renderExportSizes();
     }
     $('progress').hidden = !busy;
     $('search').hidden = phase === 'idle' || !this.words.length;
@@ -421,8 +455,87 @@ export class Transcript {
     $('note').hidden = busy;
   }
 
+  _renderExportSizes() {
+    for (const format of ['txt', 'srt', 'vtt']) {
+      const bytes = new Blob([this.exportText(format)]).size;
+      fileButton($(format), format.toUpperCase(), { bytes }, { action: t('Download') });
+    }
+  }
+
+  _toggleEdit() {
+    if (!this.words.length) return;
+    if (this.editing && this.activeEditor) this.activeEditor.commit();
+    this.editing = !this.editing;
+    this._render('done');
+  }
+
+  _rebuildSearchIndex() {
+    this.flat = '';
+    this.offsets = [];
+    for (const word of this.words) {
+      if (this.flat && !word.joined) this.flat += ' ';
+      this.offsets.push(this.flat.length);
+      this.flat += searchable(word.text);
+    }
+  }
+
+  _editWord(index) {
+    const word = this.words[index];
+    if (!word) return;
+    if (this.activeEditor) {
+      if (this.activeEditor.index === index) return;
+      this.activeEditor.commit();
+    }
+    const { node } = word;
+    const original = word.text;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'transcript-edit-input';
+    input.dataset.analyticsCta = 'transcript-word-edit';
+    input.value = original;
+    input.setAttribute('aria-label', t('Edit text'));
+    input.style.width = `${Math.max(4, original.length + 1)}ch`;
+    let closed = false;
+    const finish = (save, restoreFocus) => {
+      if (closed) return;
+      closed = true;
+      if (this.activeEditor?.input === input) this.activeEditor = null;
+      const next = save ? input.value.trim() : original;
+      word.text = next || original;
+      node.textContent = word.text;
+      if (save && word.text !== original) {
+        this._rebuildSearchIndex();
+        this._search();
+        if (!$('exports').hidden) this._renderExportSizes();
+      }
+      if (restoreFocus) {
+        this._setFocusable(index);
+        node.focus({ preventScroll: true });
+      }
+    };
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        finish(true, true);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        finish(false, true);
+      }
+    });
+    input.addEventListener('input', () => {
+      input.style.width = `${Math.max(4, input.value.length + 1)}ch`;
+    });
+    input.addEventListener('blur', () => finish(true, false));
+    this.activeEditor = { index, input, commit: () => finish(true, false) };
+    node.replaceChildren(input);
+    input.focus({ preventScroll: true });
+    input.select();
+  }
+
   exportText(format) {
     if (format === 'srt') return subtitles(this.words, this.player.duration('final'));
+    if (format === 'vtt') return webvtt(this.words, this.player.duration('final'));
     return [...this.box.querySelectorAll('p > span')].map(p => p.textContent.trim()).join('\n\n') + '\n';
   }
 
@@ -454,7 +567,8 @@ export class Transcript {
     const from = Number(event.target.dataset.word);
     if (Number.isNaN(from) || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Enter') {
-      this._play(from);
+      if (this.editing) this._editWord(from);
+      else this._play(from);
       return;
     }
     const paragraph = event.target.closest('p');

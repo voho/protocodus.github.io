@@ -8,7 +8,7 @@ import { listen, omnilingual, openWhisperSessions, quietCut, recognitionWindow, 
 import { readCharacters, timedWords } from '../../product/podcare/dsp/timed-text.js';
 import { alignTokens, decodeWords, readVocabulary, recognizeWhisper, whisperFeatures } from '../../product/podcare/dsp/whisper.js';
 import { ort } from '../../product/podcare/dsp/ort-session.js';
-import { searchable, subtitles } from '../../product/podcare/transcript.js';
+import { searchable, subtitleCues, subtitles, webvtt } from '../../product/podcare/transcript.js';
 
 const asset = path => new URL('../../product/podcare/vendor/transcript/' + path, import.meta.url);
 
@@ -329,4 +329,24 @@ export async function checkTranscript() {
     { language: 'ar', text: 'مرحبا', start: 1, end: 2 },
   ], 2);
   assert.match(mixed, /Hello\n\n2\n00:00:01,000 --> 00:00:02,000\nمرحبا/u);
+
+  // Empty inputs return '' for SRT and header-only WEBVTT for VTT.
+  assert.equal(subtitles([], 5), '');
+  assert.equal(webvtt([], 5), 'WEBVTT\n');
+
+  // Rounded timestamp collision between cues must never silently drop a cue.
+  const collision = subtitleCues([
+    { language: 'en', text: 'Hi', start: 1.0, end: 1.0 },
+    { language: 'fr', text: 'Bonjour', start: 1.0, end: 2.0 },
+  ], 3);
+  assert.equal(collision.length, 2, 'colliding rounded cues must both survive');
+  assert.ok(collision[0].endMs > collision[0].startMs);
+  assert.ok(collision[1].startMs >= collision[0].endMs && collision[1].endMs > collision[1].startMs);
+
+  // WebVTT uses dot milliseconds and escapes HTML-significant characters.
+  const vtt = webvtt([
+    { language: 'en', text: 'A & <B> > C', start: 0, end: 1.2 },
+  ], 2);
+  assert.ok(vtt.startsWith('WEBVTT\n\n00:00:00.000 --> '));
+  assert.ok(vtt.includes('A &amp; &lt;B&gt; &gt; C'));
 }

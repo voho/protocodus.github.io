@@ -409,7 +409,11 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .transcript .hint { flex: 1; min-width: 15rem; max-width: none; font-size: 0.875rem; line-height: 1.3; }
 .transcript .progress p { align-items: center; }
 .transcript .progress button { margin-left: 1rem; }
-#transcript-exports { display: flex; align-items: center; gap: 0.6rem; }
+#transcript-exports { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+#transcript-edit { min-height: 2.75rem; padding-inline: 0.35rem; }
+#transcript-edit[aria-pressed='true'] { color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 0.22em; }
+.transcript.is-editing [data-word] { cursor: text; text-decoration: underline dashed var(--rule-strong); text-underline-offset: 0.2em; }
+.transcript-edit-input { min-height: 1.5rem; padding: 0 0.25rem; font: inherit; background: var(--sheet); color: var(--ink); border: 1px solid var(--blue); border-radius: 4px; }
 #transcript-bar { height: 1rem; border-radius: 1rem; overflow: hidden; }
 #transcript-exports .strip-play { --play: 2rem; }
 .transcript-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; padding-block: 0.35rem; }

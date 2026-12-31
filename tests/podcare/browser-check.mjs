@@ -557,7 +557,27 @@ try {
     end = b;
   }
   check(cues.flatMap(cue => cue.split('\n').slice(2)).join(' ') === txt.bytes.toString().trim().replace(/\s+/g, ' '), 'all the words appear in the subtitles');
+  const vtt = await waitForDownloadBytes(page, () => page.locator('#transcript-vtt').click());
+  check(vtt.filename === 'Host-microphone-podcare.vtt' && vtt.bytes.toString().startsWith('WEBVTT\n\n'), 'the transcript exports WebVTT subtitles');
+  const vttCues = vtt.bytes.toString().trim().split('\n\n').slice(1);
+  check(vttCues.length === cues.length, 'WebVTT and SRT export the same cue count');
+  // Verify inline word editing preserves timestamps/search/exports, then restore original word.
   const word = text => page.locator('#transcript-text [data-word]', { hasText: text }).first();
+  await page.locator('#transcript-edit').click();
+  check(await page.locator('#transcript-edit').getAttribute('aria-pressed') === 'true', 'edit mode toggles on');
+  await word(/^kitchen/).click();
+  const editInput = page.locator('#transcript-text input.transcript-edit-input');
+  await editInput.fill('kitchenette');
+  await editInput.press('Enter');
+  check(await word(/^kitchenette/).count() === 1, 'edited word updates in place');
+  await page.locator('#transcript-query').fill('kitchenette');
+  check(await page.locator('#transcript-count').innerText() === '1 of 1', 'search index updates after editing a word');
+  await page.locator('#transcript-query').fill('');
+  await word(/^kitchenette/).click();
+  await page.locator('#transcript-text input.transcript-edit-input').fill('kitchen');
+  await page.locator('#transcript-text input.transcript-edit-input').press('Enter');
+  await page.locator('#transcript-edit').click();
+  check(await page.locator('#transcript-edit').getAttribute('aria-pressed') === 'false', 'edit mode toggles off');
   await word(/^kitchen/).click();
   await page.waitForFunction(() => /^kitchen/.test(document.querySelector('#transcript-text .is-spoken')?.textContent));
   check(await page.locator('[data-key="final"].is-playing').count() === 1 && await page.locator('#transcript-play').getAttribute('aria-label') === 'Pause After', 'a click on a word plays the finished version');
@@ -624,7 +644,7 @@ try {
   check(events('podcare_cleanup').map(p => p.result).join() === 'cancelled,cancelled,complete', 'podcare_cleanup has exactly one outcome per attempt');
   check(events('podcare_transcript').map(p => p.result).join() === 'cancelled,complete', 'podcare_transcript has exactly one outcome per attempt');
   check(events('podcare_download').map(p => p.file_extension).join() === 'mp3,mp3,wav,wav,wav,flac', 'only finished audio exports count as downloads');
-  check(events('podcare_transcript_export').map(p => p.file_extension).join() === 'txt,srt', 'transcript files have a separate event');
+  check(events('podcare_transcript_export').map(p => p.file_extension).join() === 'txt,srt,vtt', 'transcript files have a separate event');
   check(!/Host.microphone|kitchen|leaves your|Welcome back/i.test(JSON.stringify(sent)), 'private text never enters the event payload');
   const controls = await checkControlsCounted(page);
   for (const id of ['load_sample', 'play_final', 'diff_denoise', 'process_cancel', 'transcript_word', 'transcript_play', 'wizard_next', 'download_mp3_320', 'download_flac16', 'transcript_write']) {

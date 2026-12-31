@@ -1670,9 +1670,10 @@ $('transcript').addEventListener('toggle', (e) => {
 $('audio-checks').addEventListener('toggle', (e) => {
   if (e.target.open) e.target.scrollIntoView({ block: 'nearest' });
 });
-for (const format of ['txt', 'srt']) {
+for (const format of ['txt', 'srt', 'vtt']) {
   $(`transcript-${format}`).addEventListener('click', () => {
-    triggerDownload(transcript.exportText(format), `${state.result.name}.${format}`, 'text/plain;charset=utf-8');
+    const mime = format === 'vtt' ? 'text/vtt;charset=utf-8' : 'text/plain;charset=utf-8';
+    triggerDownload(transcript.exportText(format), `${state.result.name}.${format}`, mime);
     count('podcare_transcript_export', { action: state.result.action, file_extension: format });
   });
 }
