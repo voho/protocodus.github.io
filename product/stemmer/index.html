@@ -132,6 +132,18 @@
         <ul id="rows" class="rows"></ul>
         <div id="save-all" class="save-all" hidden>
           <h3>Download all stems</h3>
+          <div class="save-zip">
+            <label for="zip-format">As one ZIP:</label>
+            <select id="zip-format" aria-label="ZIP format">
+              <option value="wav_16">WAV 16-bit</option>
+              <option value="wav_24" selected>WAV 24-bit</option>
+              <option value="wav_32">WAV 32-bit float</option>
+              <option value="flac_16">FLAC 16-bit</option>
+              <option value="mp3_320">MP3 320 kbps</option>
+              <option value="mp3_160">MP3 160 kbps</option>
+            </select>
+            <button id="save-zip" type="button" data-cta="download_all_zip"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Download ZIP</button>
+          </div>
         </div>
         <div id="save-mix" class="save-all save-mix" hidden>
           <h3>Download current mix</h3>

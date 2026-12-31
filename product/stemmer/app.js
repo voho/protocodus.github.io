@@ -3,7 +3,7 @@ import { DOWNLOAD } from './engine/files.js';
 import { mixStems } from './engine/export.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
-import { BATCH_DOWNLOAD_DELAY_MS, STEM_FORMATS, downloadGroup, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
+import { BATCH_DOWNLOAD_DELAY_MS, STEM_FORMATS, createZipBlob, downloadGroup, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
 import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
 
 const SR = 44100;
@@ -521,7 +521,7 @@ function copyChannels(buffer) {
 }
 
 const allDownloads = downloadGroup(STEM_FORMATS, 'all stems', 'download_all', format => save(rows, format));
-$('save-all').append(allDownloads);
+$('save-all').insertBefore(allDownloads, document.querySelector('#save-all .save-zip'));
 
 const mixDownloads = downloadGroup(STEM_FORMATS, 'current mix', 'download_mix', format => saveMix(format));
 $('save-mix').append(mixDownloads);
@@ -569,7 +569,47 @@ function renderDownloads() {
   if (!state.stems) return;
   for (const row of rows) updateDownloads(row.downloads, [row], state.saving);
   updateDownloads(allDownloads, rows, state.saving);
+  $('zip-format').disabled = state.saving;
+  $('save-zip').disabled = state.saving;
   renderMixDownloads();
+}
+
+async function saveZip(format) {
+  if (state.saving || !state.stems) return;
+  const type = format.split('_')[0];
+  const { name } = state.song;
+  state.saving = true;
+  renderDownloads();
+  showSplit();
+  mixerChanged();
+  const runner = createExportRunner();
+  const entries = [];
+  try {
+    const gain = format === 'wav_32' ? 1 : (state.gain ??= headroom());
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      $('mixer-note').textContent = `Packing ${row.name} (${i + 1}/${rows.length}) as ${type.toUpperCase()}…`;
+      const bytes = await runner.encode(copyChannels(row.buffer), format, gain);
+      row.sizes[format] = { bytes: bytes.byteLength };
+      entries.push({ name: `${name} - ${row.name}.${type}`, data: bytes });
+    }
+    const blob = createZipBlob(entries);
+    triggerDownload(blob, `${name} - stems.zip`, 'application/zip');
+    track('stemmer_download', { file_extension: 'zip' });
+    $('mixer-note').textContent = gain < 1
+      ? `Saved ZIP. All stems are ${(-20 * Math.log10(gain)).toFixed(1)} dB quieter, so that the loudest one does not clip.` : 'Saved ZIP.';
+  } catch (error) {
+    $('mixer-note').textContent = '';
+    showError(`The file could not be made: ${error.message}`);
+    track('stemmer_export_error', { file_extension: 'zip' });
+  } finally {
+    runner.close();
+    entries.length = 0;
+  }
+  state.saving = false;
+  renderDownloads();
+  showSplit();
+  mixerChanged();
 }
 
 async function saveMix(format) {
@@ -666,6 +706,7 @@ $('split').addEventListener('click', split);
 $('cancel').addEventListener('click', cancel);
 $('play').addEventListener('click', () => (mixer.playing ? mixer.pause() : mixer.play()));
 $('reset-mix').addEventListener('click', () => mixer.reset());
+$('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
 document.addEventListener('keydown', (event) => {
   if ($('mixer').hidden || state.job || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.target?.closest?.('input, textarea, select, button, a, [contenteditable], [role="slider"]')) return;

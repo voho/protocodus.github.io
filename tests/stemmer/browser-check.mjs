@@ -189,6 +189,23 @@ try {
   await page.waitForSelector('#save-all [data-format="mp3_160"]:enabled');
   assert.equal(mp3Batch.length, 4);
   assert.equal(await page.evaluate(() => window.__exportWorkers), 1, 'batch export reuses one export Worker');
+  // 1-click zero-copy ZIP stems pack (keeps #save-all .file-download = 6 intact, tracks 'zip').
+  assert.ok(await page.locator('#zip-format, #save-zip').evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 44)), 'ZIP controls are >=44px tall');
+  await page.selectOption('#zip-format', 'wav_16');
+  const [zipDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#save-zip'),
+  ]);
+  assert.equal(zipDownload.suggestedFilename(), 'My song - stems.zip');
+  const zipBytes = await readFile(await zipDownload.path());
+  assert.equal(zipBytes.readUInt32LE(0), 0x04034b50, 'ZIP starts with local file header');
+  const zipText = zipBytes.toString('utf8');
+  for (const stem of ['Vocals', 'Drums', 'Bass', 'Other']) {
+    assert.ok(zipText.includes(`My song - ${stem}.wav`), `ZIP contains ${stem}.wav`);
+  }
+  await page.waitForSelector('#save-zip:enabled');
+  const zipEvents = (await toolEvents(page, 'stemmer')).filter(([n, p]) => n === 'stemmer_download' && p.file_extension === 'zip');
+  assert.equal(zipEvents.length, 1, 'ZIP download is tracked once with file_extension=zip');
   await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
   // Custom mixdown: Mute Vocals -> Instrumental export; mute all -> disabled.

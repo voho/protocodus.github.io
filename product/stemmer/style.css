@@ -52,6 +52,32 @@
 .row.is-song { grid-template-columns: 4.5rem minmax(0, 1fr); }
 .save-mix { border-top: 1px solid var(--rule-soft); padding-top: 1.25rem; }
 #mix-summary { margin-top: 0.25rem; }
+.save-zip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.save-zip label { font-size: 0.9375rem; font-weight: 560; color: var(--ink-2); }
+.save-zip select {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background-color: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+.save-zip button {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 580;
+}
 
 @media (max-width: 55rem) {
   .row { grid-template-columns: minmax(0, 1fr) auto; }
