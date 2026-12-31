@@ -510,7 +510,7 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
   .step-head:has(#step-nav:not([hidden])) .step-nav { position: sticky; top: 0; z-index: 5; padding-block: 0.6rem; background: var(--paper); box-shadow: -1rem 0 var(--paper), 1rem 0 var(--paper); }
   #wizard-next { flex: 1; }
   .qc { column-gap: 1rem; }
-  .qc dl { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1.15fr auto; gap: 0.5rem; }
+  .qc dl { flex-basis: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, auto); gap: 0.5rem; }
   .qc dl div { display: block; font-size: 0.94rem; }
   .qc dl small { display: block; }
   .stage-open { min-width: 0; display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); gap: 0.1rem 0.4rem; padding-block: 0.55rem; }
@@ -552,14 +552,16 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
   .brand img { width: 1.35rem; height: 1.35rem; }
   .languages { margin-right: -0.35rem; }
   .languages button { min-width: 2.75rem; }
-  #transcript-exports { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #transcript-edit { grid-area: 1 / 2; justify-self: end; }
-  #transcript-copy { grid-area: 2 / 1 / auto / -1; justify-self: start; }
-  #transcript-vtt { grid-column: 1 / -1; }
+  #transcript-exports { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  #transcript-play { margin-right: auto; }
+  #transcript-exports .file-download { flex: 1 1 calc(50% - 0.25rem); min-width: 0; }
+  #transcript-vtt { flex-basis: 100%; }
   .step-head .btn { font-size: 0.875rem; padding-inline: 0.5rem; }
   #wizard-next > [aria-hidden] { display: none; }
   .dropzone-actions .btn { font-size: 0.875rem; }
-  .qc dl div { font-size: 0.875rem; }
+  .qc dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qc dl div { font-size: 0.875rem; min-width: 0; }
+  .qc dl div:last-child { grid-column: 1 / -1; }
   .transcript-search .btn { padding-inline: 0.5rem; }
 }
 @media (max-height: 47rem) and (max-width: 26rem), (max-height: 42rem) and (max-width: 46rem) {
