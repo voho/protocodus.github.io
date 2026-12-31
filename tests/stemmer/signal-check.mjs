@@ -462,9 +462,18 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
     ];
     const got = new Float32Array(WAVE_COLUMNS);
     const exp = new Float32Array(WAVE_COLUMNS);
-    scanPeaksInto(got, ch, length, from);
+    const chunkPeak = scanPeaksInto(got, ch, length, from);
     naive(exp, ch, length, from);
     assert.deepEqual(got, exp, `wave peak scan matches naive for len=${length} chunk=${chunkLen} from=${from}`);
+    let expectedPeak = 0;
+    for (const c of ch) for (let i = 0; i < c.length; i++) expectedPeak = Math.max(expectedPeak, Math.abs(c[i]));
+    assert.equal(chunkPeak, expectedPeak, `scanPeaksInto returns exact chunk peak for len=${length}`);
   }
+  // Confirm incremental peak across chunks > 1.0 matches full-buffer headroom scan.
+  const peaks = new Float32Array(WAVE_COLUMNS);
+  let runPeak = 1;
+  runPeak = Math.max(runPeak, scanPeaksInto(peaks, [Float32Array.of(0.4, -0.8), Float32Array.of(0.2, 0.5)], 4, 0));
+  runPeak = Math.max(runPeak, scanPeaksInto(peaks, [Float32Array.of(0.1, -1.35), Float32Array.of(0.3, 0.9)], 4, 2));
+  assert.ok(Math.abs(1 / runPeak - 1 / 1.35) < 1e-6, 'incremental headroom matches peak > 1.0 exactly');
 }
 console.log('Stemmer signal and model file checks passed.');

@@ -2,10 +2,12 @@
 export const WAVE_COLUMNS = 1600;
 const MAX_DPR = 2;
 
-/** Scans chunk samples into column peaks using slice bounds (bit-exact with per-sample floor). */
+/** Scans chunk samples into column peaks using slice bounds (bit-exact with per-sample floor).
+ * Returns the maximum absolute sample value seen in `channels` (for zero-extra-pass headroom). */
 export function scanPeaksInto(peaks, channels, length, from = 0) {
   const columns = peaks.length;
-  if (!length || !columns) return;
+  if (!length || !columns) return 0;
+  let maxLevel = 0;
   const invStep = columns / length;
   const step = length / columns;
   for (let c = 0; c < channels.length; c++) {
@@ -36,12 +38,14 @@ export function scanPeaksInto(peaks, channels, length, from = 0) {
       for (let i = i0; i < i1; i++) {
         const v = channel[i];
         const level = v < 0 ? -v : v;
+        if (level > maxLevel) maxLevel = level;
         if (level > peak) peak = level;
       }
       peaks[col] = peak;
       i0 = i1;
     }
   }
+  return maxLevel;
 }
 
 export class Wave {
@@ -62,10 +66,11 @@ export class Wave {
     this.resize.observe(canvas);
   }
 
-  /** Reads channels that start `from` samples into the sound. */
+  /** Reads channels that start `from` samples into the sound. Returns the chunk's peak level. */
   add(channels, from = 0) {
-    scanPeaksInto(this.peaks, channels, this.length, from);
+    const maxLevel = scanPeaksInto(this.peaks, channels, this.length, from);
     this.scheduleDraw();
+    return maxLevel;
   }
 
   scheduleDraw() {

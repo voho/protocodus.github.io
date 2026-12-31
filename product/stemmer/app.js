@@ -223,7 +223,7 @@ function split() {
   showError('');
   track('stemmer_split_start');
   state.job = {
-    id: ++jobs, startedAt: performance.now(), done: 0, count: 0,
+    id: ++jobs, startedAt: performance.now(), done: 0, count: 0, peak: 1,
     buffers: STEMS.map(() => new AudioBuffer({ numberOfChannels: 2, length: buffer.length, sampleRate: SR })),
   };
   showRows(ROWS.map((i) => ({ ...STEMS[i], index: i, buffer: state.job.buffers[i] })));
@@ -264,14 +264,17 @@ function addChunk({ done, count, from, stems }) {
     const channels = stems[row.index];
     if (!channels[0].length) continue;
     channels.forEach((channel, c) => row.buffer.copyToChannel(channel, c, from));
-    row.wave.add(channels, from);
+    const chunkPeak = row.wave.add(channels, from);
+    if (chunkPeak > job.peak) job.peak = chunkPeak;
   }
   showWork();
   if (done < count) return;
   const seconds = Math.round(since(job.startedAt));
   track('stemmer_split', { result: 'complete', duration_seconds: seconds });
+  const peak = job.peak;
   endJob();
   state.stems = rows.map((row) => row.buffer);
+  state.gain = 1 / peak;
   // Release the original decoded AudioBuffer once splitting completes (up to 317 MB for 15 min).
   state.song.buffer = null;
   mixer.load(state.stems);
