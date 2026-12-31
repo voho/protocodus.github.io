@@ -4,15 +4,26 @@
 .row { grid-template-columns: 4.5rem auto minmax(0, 1fr); }
 .row-name { font-weight: 640; color: var(--ink-row); }
 .row-switches { display: flex; gap: 0.35rem; }
-.row-level {
+.row-faders {
   grid-column: 1 / 3;
   align-self: start;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  display: grid;
+  gap: 0;
   min-width: 0;
 }
-.row-level input[type='range'] {
+.row-level, .row-pan {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.row-fader-label {
+  min-width: 3ch;
+  font-size: 0.75rem;
+  font-weight: 560;
+  color: var(--ink-2);
+}
+:is(.row-level, .row-pan) input[type='range'] {
   flex: 1 1 auto;
   min-width: 5.5rem;
   min-height: 2.75rem;
@@ -21,9 +32,9 @@
   cursor: pointer;
   touch-action: pan-y;
 }
-.row-level input[type='range']:disabled { opacity: 0.45; cursor: default; }
-.row-level output {
-  min-width: 3ch;
+:is(.row-level, .row-pan) input[type='range']:disabled { opacity: 0.45; cursor: default; }
+:is(.row-level, .row-pan) output {
+  min-width: 4ch;
   text-align: right;
   font-size: 0.8125rem;
   color: var(--ink-2);
@@ -116,7 +127,7 @@
 
 @media (max-width: 55rem) {
   .row { grid-template-columns: minmax(0, 1fr) auto; }
-  .row-level { grid-column: 1 / -1; }
+  .row-faders { grid-column: 1 / -1; }
   .row:not(.is-song) .row-paper { grid-area: 3 / 1 / auto / -1; }
 }
 @media (max-width: 43rem) {

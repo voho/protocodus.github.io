@@ -58,25 +58,52 @@ export function effectiveGain(format, gain = 1) {
   return type === 'mp3' ? gain * mp3ScaleForBitrate(detail) : gain;
 }
 
-/** Sums audible stem buffers with optional per-stem linear gains and avoids clipping on non-float formats. */
+/** Sums audible stem buffers with optional per-stem linear gains and WebAudio constant-power pan. */
 export function mixStems(stemList, format = 'wav_24') {
   if (!stemList.length) throw new Error('No audible stems to mix.');
   const len = stemList[0].channels[0].length;
   const out = [new Float32Array(len), new Float32Array(len)];
-  for (const { channels, gain = 1 } of stemList) {
-    if (gain === 0) continue;
-    for (let c = 0; c < 2; c++) {
-      const src = channels[c];
-      const dst = out[c];
-      if (gain === 1) {
+  for (const { channels, gain = 1, pan = 0 } of stemList) {
+    if (!Number.isFinite(gain) || gain === 0) continue;
+    const p = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
+    if (p === 0) {
+      for (let c = 0; c < 2; c++) {
+        const src = channels[c];
+        const dst = out[c];
+        if (gain === 1) {
+          for (let i = 0; i < len; i++) {
+            const s = src[i];
+            if (Number.isFinite(s)) dst[i] += s;
+          }
+        } else {
+          for (let i = 0; i < len; i++) {
+            const s = src[i];
+            if (Number.isFinite(s)) dst[i] += s * gain;
+          }
+        }
+      }
+    } else {
+      // Exact W3C Web Audio StereoPannerNode stereo-to-stereo equal-power pan law.
+      const x = (p <= 0 ? p + 1 : p) * (Math.PI / 2);
+      const cosX = Math.cos(x);
+      const sinX = Math.sin(x);
+      const srcL = channels[0];
+      const srcR = channels[1];
+      const dstL = out[0];
+      const dstR = out[1];
+      if (p <= 0) {
         for (let i = 0; i < len; i++) {
-          const s = src[i];
-          if (Number.isFinite(s)) dst[i] += s;
+          const l = Number.isFinite(srcL[i]) ? srcL[i] * gain : 0;
+          const r = Number.isFinite(srcR[i]) ? srcR[i] * gain : 0;
+          dstL[i] += l + r * cosX;
+          dstR[i] += r * sinX;
         }
       } else {
         for (let i = 0; i < len; i++) {
-          const s = src[i];
-          if (Number.isFinite(s)) dst[i] += s * gain;
+          const l = Number.isFinite(srcL[i]) ? srcL[i] * gain : 0;
+          const r = Number.isFinite(srcR[i]) ? srcR[i] * gain : 0;
+          dstL[i] += l * cosX;
+          dstR[i] += r + l * sinX;
         }
       }
     }

@@ -244,9 +244,10 @@ try {
   for (let i = 1; i < 4; i++) await page.locator('.row >> text=Mute').nth(i).click();
   await page.waitForFunction(() => /All stems are muted/.test(document.getElementById('mix-summary').textContent));
   assert.equal(await page.locator('#save-mix .file-download:disabled').count(), 6, 'mixdown disables when all stems muted');
-  // Per-stem gain sliders (>=44px touch target) and one-click Reset mix.
+  // Per-stem gain & pan sliders (>=44px touch targets) and one-click Reset mix.
   assert.equal(await page.locator('.row-level input[type="range"]').count(), 4);
-  assert.ok(await page.locator('.row-level input[type="range"]').evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 44)), 'gain sliders are >=44px tall');
+  assert.equal(await page.locator('.row-pan input[type="range"]').count(), 4);
+  assert.ok(await page.locator('.row-level input[type="range"], .row-pan input[type="range"]').evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 44)), 'gain and pan sliders are >=44px tall');
   await page.click('#reset-mix');
   await page.waitForFunction(() => document.getElementById('reset-mix').disabled && /All 4 stems/.test(document.getElementById('mix-summary').textContent));
   // 1-click mix preset pills (>=44px, live aria-pressed sync with Mute/Solo).
@@ -263,10 +264,17 @@ try {
     && document.querySelector('[data-mix-preset="full"]').getAttribute('aria-pressed') === 'true');
   await page.locator('.row-level input[type="range"]').first().fill('50');
   await page.waitForFunction(() => /Vocals 50%/.test(document.getElementById('mix-summary').textContent));
-  assert.equal(await page.locator('#reset-mix').isDisabled(), false, 'Reset mix enables after gain change');
+  await page.locator('.row-pan input[type="range"]').first().fill('-50');
+  await page.waitForFunction(() => /Vocals 50% L50/.test(document.getElementById('mix-summary').textContent));
+  assert.equal(await page.locator('#reset-mix').isDisabled(), false, 'Reset mix enables after gain/pan change');
+  await page.locator('.row-pan input[type="range"]').first().dblclick();
+  await page.waitForFunction(() => document.querySelector('.row-pan input[type="range"]').value === '0');
+  await page.locator('.row-pan input[type="range"]').first().fill('40');
+  await page.waitForFunction(() => /Vocals 50% R40/.test(document.getElementById('mix-summary').textContent));
   await page.click('#reset-mix');
   await page.waitForFunction(() => document.getElementById('reset-mix').disabled);
   assert.equal(await page.locator('.row-level input[type="range"]').first().inputValue(), '100', 'Reset mix restores gain to 100%');
+  assert.equal(await page.locator('.row-pan input[type="range"]').first().inputValue(), '0', 'Reset mix restores pan to center');
   // Sticky transport bar, pointer-drag waveform scrubbing, and global keyboard shortcuts.
   const stickyState = await page.locator('.mixer .transport').evaluate((el) => {
     const s = getComputedStyle(el);

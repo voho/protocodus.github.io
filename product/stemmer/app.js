@@ -30,6 +30,7 @@ const el = (tag, props = {}, ...children) => {
   return node;
 };
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+const formatPan = (pct) => (pct === 0 ? 'C' : pct < 0 ? `L${-pct}` : `R${pct}`);
 const since = (start) => (performance.now() - start) / 1000;
 const mb = (bytes) => Math.round(bytes / 1e6);
 
@@ -426,13 +427,28 @@ function showRows(list) {
         const track = state.stems && mixer.tracks[at];
         if (track) mixer.setLevel(track, Number(row.level.value) / 100);
       });
-      row.levelWrap = el('div', { className: 'row-level' }, row.level, row.levelOut);
+      row.levelWrap = el('div', { className: 'row-level' }, el('span', { className: 'row-fader-label', textContent: 'Vol' }), row.level, row.levelOut);
+      row.pan = el('input', { type: 'range', min: '-100', max: '100', step: '1', value: '0' });
+      row.pan.setAttribute('aria-label', `${name} pan`);
+      row.pan.setAttribute('aria-valuetext', 'Center');
+      row.pan.title = 'Double-click to center';
+      row.panOut = el('output', { className: 'num', textContent: 'C' });
+      row.pan.addEventListener('input', () => {
+        const track = state.stems && mixer.tracks[at];
+        if (track) mixer.setPan(track, Number(row.pan.value) / 100);
+      });
+      row.pan.addEventListener('dblclick', () => {
+        const track = state.stems && mixer.tracks[at];
+        if (track) mixer.setPan(track, 0);
+      });
+      row.panWrap = el('div', { className: 'row-pan' }, el('span', { className: 'row-fader-label', textContent: 'Pan' }), row.pan, row.panOut);
+      row.faders = el('div', { className: 'row-faders' }, row.levelWrap, row.panWrap);
       row.sizes = {};
       row.downloads = downloadGroup(STEM_FORMATS, name, 'download_' + name.toLowerCase(), format => save([row], format));
       node.append(el('div', { className: 'row-switches' }, row.mute, row.solo));
     }
     node.append(paper);
-    if (row.levelWrap) node.append(row.levelWrap);
+    if (row.faders) node.append(row.faders);
     if (row.downloads) node.append(row.downloads);
     if (whole) row.wave.add(Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)));
     return row;
@@ -482,6 +498,11 @@ function mixerChanged() {
     if (row.level.value !== String(pct)) row.level.value = String(pct);
     row.level.setAttribute('aria-valuetext', `${pct}%`);
     row.levelOut.textContent = `${pct}%`;
+    const panPct = Math.round((track?.pan ?? 0) * 100);
+    row.pan.disabled = !track;
+    if (row.pan.value !== String(panPct)) row.pan.value = String(panPct);
+    row.pan.setAttribute('aria-valuetext', panPct === 0 ? 'Center' : panPct < 0 ? `${-panPct}% left` : `${panPct}% right`);
+    row.panOut.textContent = formatPan(panPct);
     row.mute.setAttribute('aria-pressed', Boolean(track?.muted));
     row.solo.setAttribute('aria-pressed', Boolean(track?.solo));
     row.node.classList.toggle('is-quiet', Boolean(track) && (!mixer.audible(track) || pct === 0));
@@ -636,7 +657,11 @@ function mixInfo(list) {
   if (!list.length) return { summary: 'All stems are muted — unmute or solo a stem to export a mix.', suffix: 'Mix' };
   const formatPart = ({ row, track }) => {
     const pct = Math.round((track.level ?? 1) * 100);
-    return pct === 100 ? row.name : `${row.name} ${pct}%`;
+    const panPct = Math.round((track.pan ?? 0) * 100);
+    const extras = [];
+    if (pct !== 100) extras.push(`${pct}%`);
+    if (panPct !== 0) extras.push(formatPan(panPct));
+    return extras.length ? `${row.name} ${extras.join(' ')}` : row.name;
   };
   const plainNames = list.map(({ row }) => row.name);
   const labels = list.map(formatPart);
@@ -651,7 +676,7 @@ function renderMixDownloads() {
   if (!state.stems || !rows[0]?.buffer) return;
   const list = audibleRows();
   const { summary } = mixInfo(list);
-  const key = list.map(({ row, track }) => `${row.name}:${track.level ?? 1}`).join('|');
+  const key = list.map(({ row, track }) => `${row.name}:${track.level ?? 1}:${track.pan ?? 0}`).join('|');
   if (mixTrackMeta.buffer !== rows[0].buffer || key !== lastMixKey) {
     lastMixKey = key;
     mixTrackMeta.sizes = {};
@@ -742,6 +767,7 @@ async function saveMix(format) {
     const sum = mixStems(list.map(({ row, track }) => ({
       channels: [0, 1].map((c) => row.buffer.getChannelData(c)),
       gain: track.level ?? 1,
+      pan: track.pan ?? 0,
     })), format);
     const bytes = await runner.encode(sum.channels, format, sum.gain);
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');

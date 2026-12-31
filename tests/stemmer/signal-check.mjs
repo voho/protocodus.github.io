@@ -378,6 +378,13 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
         disconnect() { disconnects++; },
       };
     }
+    createStereoPanner() {
+      return {
+        pan: { value: 0, setTargetAtTime(v) { this.lastTarget = v; this.value = v; } },
+        connect() {},
+        disconnect() { disconnects++; },
+      };
+    }
     createBufferSource() {
       const src = {
         buffer: null,
@@ -446,10 +453,23 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(mixer.tracks[0].gain.gain.lastTarget, 0.6, 'unmute restores custom level');
   assert.equal(mixer.hasChanges(), true, 'custom level marks mixer changed');
   mixer.toggle(mixer.tracks[1], 'solo');
+  // Per-stem pan clamping and reset.
+  mixer.setPan(mixer.tracks[0], -1.8);
+  assert.equal(mixer.tracks[0].pan, -1, 'pan clamps to -1 min');
+  assert.equal(mixer.tracks[0].panner.pan.lastTarget, -1);
+  mixer.setPan(mixer.tracks[0], 1.8);
+  assert.equal(mixer.tracks[0].pan, 1, 'pan clamps to +1 max');
+  assert.equal(mixer.tracks[0].panner.pan.lastTarget, 1);
+  mixer.setPan(mixer.tracks[0], NaN);
+  assert.equal(mixer.tracks[0].pan, 0, 'NaN pan resets to center');
+  mixer.setPan(mixer.tracks[0], -0.5);
+  assert.equal(mixer.hasChanges(), true, 'off-center pan marks mixer changed');
   mixer.reset();
-  assert.equal(mixer.hasChanges(), false, 'reset clears mute, solo, and levels');
+  assert.equal(mixer.hasChanges(), false, 'reset clears mute, solo, levels, and pan');
   assert.equal(mixer.tracks[0].level, 1);
   assert.equal(mixer.tracks[0].gain.gain.lastTarget, 1);
+  assert.equal(mixer.tracks[0].pan, 0);
+  assert.equal(mixer.tracks[0].panner.pan.lastTarget, 0);
   assert.equal(mixer.tracks[1].solo, false);
 
   // Loop toggle and A/B practice section markers with hardware source.loop sync & wrapped time().
@@ -553,6 +573,21 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(cleanMix.gain, 1, 'non-finite samples never collapse mixdown gain to 0');
   assert.deepEqual(Array.from(cleanMix.channels[0]), [0, 0, 0, 0.5], 'mixStems sanitizes non-finite samples to 0');
   assert.deepEqual(Array.from(cleanMix.channels[1]), [0.5, 0, 0, 0], 'mixStems sanitizes non-finite right channel to 0');
+
+  // Constant-power pan law in mixStems() matches W3C Web Audio StereoPannerNode (stereo->stereo).
+  const monoIn = [Float32Array.of(0.4), Float32Array.of(0.2)];
+  const pCenter = mixStems([{ channels: monoIn, gain: 1, pan: 0 }], 'wav_32');
+  assert.ok(Math.abs(pCenter.channels[0][0] - 0.4) < 1e-6 && Math.abs(pCenter.channels[1][0] - 0.2) < 1e-6, 'pan=0 is exact bypass');
+  const pLeft = mixStems([{ channels: monoIn, gain: 1, pan: -1 }], 'wav_32');
+  assert.ok(Math.abs(pLeft.channels[0][0] - 0.6) < 1e-6 && Math.abs(pLeft.channels[1][0]) < 1e-6, 'pan=-1 hard-pans L+R to left');
+  const pRight = mixStems([{ channels: monoIn, gain: 1, pan: 1 }], 'wav_32');
+  assert.ok(Math.abs(pRight.channels[0][0]) < 1e-6 && Math.abs(pRight.channels[1][0] - 0.6) < 1e-6, 'pan=+1 hard-pans L+R to right');
+  const pHalfL = mixStems([{ channels: monoIn, gain: 1, pan: -0.5 }], 'wav_32');
+  assert.ok(Math.abs(pHalfL.channels[0][0] - (0.4 + 0.2 * Math.SQRT1_2)) < 1e-6);
+  assert.ok(Math.abs(pHalfL.channels[1][0] - 0.2 * Math.SQRT1_2) < 1e-6);
+  const pHalfR = mixStems([{ channels: monoIn, gain: 1, pan: 0.5 }], 'wav_32');
+  assert.ok(Math.abs(pHalfR.channels[0][0] - 0.4 * Math.SQRT1_2) < 1e-6);
+  assert.ok(Math.abs(pHalfR.channels[1][0] - (0.2 + 0.4 * Math.SQRT1_2)) < 1e-6);
 
   assert.throws(() => mixStems([], 'wav_24'), /No audible stems/);
 }

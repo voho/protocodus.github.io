@@ -4,6 +4,7 @@ const FADE_S = 0.012;
 const MAX_LEVEL = 1.5;
 const clampTime = (value, max) => (Number.isFinite(value) ? Math.max(0, Math.min(max, value)) : 0);
 const clampLevel = (value) => (Number.isFinite(value) ? Math.max(0, Math.min(MAX_LEVEL, value)) : 1);
+const clampPan = (value) => (Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0);
 
 export class Mixer {
   constructor(onChange, AudioContextCtor) {
@@ -75,14 +76,21 @@ export class Mixer {
 
   load(buffers) {
     this.pause();
-    for (const { gain } of this.tracks) {
+    for (const { gain, panner } of this.tracks) {
       try { gain.disconnect(); } catch {}
+      try { panner?.disconnect(); } catch {}
     }
     const bus = this._ensureBus();
     this.tracks = buffers.map((buffer) => {
       const gain = this.context.createGain();
-      gain.connect(bus);
-      return { buffer, gain, muted: false, solo: false, level: 1 };
+      const panner = typeof this.context.createStereoPanner === 'function' ? this.context.createStereoPanner() : null;
+      if (panner) {
+        gain.connect(panner);
+        panner.connect(bus);
+      } else {
+        gain.connect(bus);
+      }
+      return { buffer, gain, panner, muted: false, solo: false, level: 1, pan: 0 };
     });
     this.position = 0;
     this.rate = 1;
@@ -176,7 +184,7 @@ export class Mixer {
   }
 
   hasChanges() {
-    return this.tracks.some((track) => track.muted || track.solo || Math.abs((track.level ?? 1) - 1) > 1e-4);
+    return this.tracks.some((track) => track.muted || track.solo || Math.abs((track.level ?? 1) - 1) > 1e-4 || Math.abs(track.pan ?? 0) > 1e-4);
   }
 
   _syncGains() {
@@ -196,12 +204,26 @@ export class Mixer {
     this.onChange();
   }
 
+  _syncPan(track, pan) {
+    if (!track.panner?.pan) return;
+    if (track.panner.pan.setTargetAtTime) track.panner.pan.setTargetAtTime(pan, this.context.currentTime, FADE_S);
+    else track.panner.pan.value = pan;
+  }
+
+  setPan(track, pan) {
+    track.pan = clampPan(pan);
+    this._syncPan(track, track.pan);
+    this.onChange();
+  }
+
   reset() {
     if (!this.tracks.length) return;
     for (const track of this.tracks) {
       track.muted = false;
       track.solo = false;
       track.level = 1;
+      track.pan = 0;
+      this._syncPan(track, 0);
     }
     this._syncGains();
     this.onChange();
@@ -287,8 +309,9 @@ export class Mixer {
 
   dispose() {
     this.pause();
-    for (const { gain } of this.tracks) {
+    for (const { gain, panner } of this.tracks) {
       try { gain.disconnect(); } catch {}
+      try { panner?.disconnect(); } catch {}
     }
     this.tracks = [];
     if (this.bus) {
