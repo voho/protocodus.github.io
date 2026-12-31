@@ -19,7 +19,7 @@ import { inspectRecording } from '../../product/podcare/dsp/recording.js';
 import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
 import { mp3Info, readMp3 } from '../../product/podcare/dsp/mp3-input.js';
 import { encodeFormat, loadMp3Decoder } from '../../product/podcare/dsp/delivery.js';
-import { createHelperPool, shouldUseHelpers } from '../../product/podcare/dsp/worker.js';
+import { compactPlaybackAudio, createHelperPool, shouldUseHelpers } from '../../product/podcare/dsp/worker.js';
 
 const SR = 48000;
 const EPS = 1e-9;
@@ -2801,6 +2801,48 @@ await checkAsync('pipeline: end-to-end 10s 2-track runs cleanly (neural & spectr
   assert.ok(dnLog && /DeepFilterNet3/.test(dnLog.log) && !/fallback/i.test(dnLog.log), `expected neural DFN3 log, got: ${dnLog?.log}`);
   console.log(`      E2E spectral: ${specMs.toFixed(0)} ms, QC ${resSpec.qc.lufsDualMono.toFixed(1)} LUFS / ${resSpec.qc.truePeakDb.toFixed(1)} dBTP`);
   console.log(`      E2E neural:   ${neuralMs.toFixed(0)} ms, QC ${resNeural.qc.lufsDualMono.toFixed(1)} LUFS / ${resNeural.qc.truePeakDb.toFixed(1)} dBTP`);
+});
+
+check('worker: compactPlaybackAudio halves long rawMixAudio RAM and preserves quiet-track scale and matchLoudness', () => {
+  const sr = 48000;
+  const short = sine(sr * 2, 440, 0.25, sr);
+  const unchanged = compactPlaybackAudio(short, sr);
+  assert.equal(unchanged.audio, short, 'short recordings stay exact Float32Array');
+  assert.equal(unchanged.scale, 1);
+
+  // Quiet recording (-26 dBFS) packed with thresholdS=1s: full 16-bit range, 50% byte size.
+  const quiet = sine(sr * 2, 330, 0.05, sr);
+  const packed = compactPlaybackAudio(quiet, sr, 1);
+  assert.ok(packed.audio instanceof Int16Array);
+  assert.equal(packed.audio.byteLength, quiet.byteLength / 2, 'Int16Array cuts memory in half');
+  const maxErr = packed.audio.reduce((m, v, i) => Math.max(m, Math.abs(v * packed.scale - quiet[i])), 0);
+  assert.ok(maxErr < 1e-5, `expected quiet-track peak scaling error < 1e-5, got ${maxErr}`);
+
+  // All-zero silent recording never produces NaN/Infinity scale.
+  const silent = compactPlaybackAudio(new Float32Array(sr * 2), sr, 1);
+  assert.ok(silent.audio instanceof Int16Array && Number.isFinite(silent.scale) && silent.scale > 0);
+
+  // StudioPlayer matches loudness & reconstructs scaled buffer samples identically.
+  const player = new StudioPlayer({ onChange() {}, onTime() {} });
+  const target = sine(sr * 2, 1000, 0.2, sr);
+  player.add('final', { audio: target, sr, group: 'episode', matchTo: 'final' });
+  player.add('original', { audio: packed.audio, sr, group: 'episode', matchTo: 'final', scale: packed.scale });
+  player.active = 'original';
+  const gained = player._gain();
+  player.active = 'final';
+  const refGain = player._gain();
+  const a = masterCodec.measureLoudness(quiet.map(v => v * gained), sr).lufsDualMono;
+  const b = masterCodec.measureLoudness(target.map(v => v * refGain), sr).lufsDualMono;
+  assert.ok(Math.abs(a - b) < 0.02, `expected scaled matchLoudness parity, got ${a} vs ${b}`);
+  // Buffer reconstruction uses source.scale accurately
+  player.ctx = {
+    createBuffer(_ch, len) {
+      const pcm = new Float32Array(len);
+      return { length: len, getChannelData() { return pcm; } };
+    },
+  };
+  const decoded = player._buffer(player.sources.get('original'), 0, 100).getChannelData(0);
+  for (let i = 0; i < 100; i++) assert.ok(Math.abs(decoded[i] - quiet[i]) < 1e-5);
 });
 
 await checkAsync('worker: helper pool avoids live spawning, removes crashed helpers, and rejects waiters cleanly', async () => {

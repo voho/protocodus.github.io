@@ -1287,7 +1287,7 @@ function showResult(msg, job) {
 
   player.add('final', { audio: outputAudio, sr: outputSr, group: 'episode', timeline: 'final', matchTo: 'final', meter: msg.qc });
   // The full length replaces the preview of the first row.
-  player.add('original', { audio: rawMixAudio, sr: outputSr, group: 'episode', matchTo: 'final', meter: msg.originalMeter });
+  player.add('original', { audio: rawMixAudio, sr: outputSr, group: 'episode', matchTo: 'final', meter: msg.originalMeter, scale: msg.rawMixScale });
   const span = () => Math.max(...['original', 'final'].map((key) => player.toShared(key, player.duration(key))));
   strips.mount(ledgerRow('original'), { key: 'original', label: 'Before', note: formatTime(inputDurationS), inks: BEFORE, span, shared: true, actions: loudnessMatch });
   const after = ledgerRow('master');

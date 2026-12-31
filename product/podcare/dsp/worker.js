@@ -29,6 +29,31 @@ function collectTransferables(arrays) {
 // Helpers clean the microphones side by side. Each is this same file in a worker of its own.
 // Side by side, the stages need their working memory at the same time. Too much for long recordings.
 const SIDE_BY_SIDE_MAX_S = 3600;
+export const COMPACT_RAW_MIX_S = 600;
+
+/**
+ * Pack long Float32 "Before" playback audio into a peak-scaled Int16Array (50% less RAM).
+ * Short recordings stay exact Float32Array. Returns { audio, scale } where sample = audio[i] * scale.
+ */
+export function compactPlaybackAudio(audio, sr, thresholdS = COMPACT_RAW_MIX_S) {
+  if (!(audio instanceof Float32Array) || !(sr > 0) || audio.length <= thresholdS * sr) {
+    return { audio, scale: 1 };
+  }
+  let peak = 0;
+  for (let i = 0; i < audio.length; i++) {
+    const a = Math.abs(audio[i]);
+    if (a > peak) peak = a;
+  }
+  if (peak <= 0) return { audio: new Int16Array(audio.length), scale: 1 / 32767 };
+  const scale = peak / 32767;
+  const inv = 32767 / peak;
+  const packed = new Int16Array(audio.length);
+  for (let i = 0; i < audio.length; i++) {
+    const q = Math.round(audio[i] * inv);
+    packed[i] = q < -32767 ? -32767 : q > 32767 ? 32767 : q;
+  }
+  return { audio: packed, scale };
+}
 
 export function shouldUseHelpers(tracks, { live = false, maxSeconds = SIDE_BY_SIDE_MAX_S } = {}) {
   if (live || !Array.isArray(tracks) || tracks.length < 2) return false;
@@ -291,18 +316,21 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
       });
 
       finishing(0.99, 'Matching playback levels for comparison');
+      // Don't scan an hour of speech on the UI thread when the listener switches versions.
+      const originalMeter = measureLoudness(result.rawMixAudio, result.outputSr);
+      const { audio: rawMixAudio, scale: rawMixScale } = compactPlaybackAudio(result.rawMixAudio, result.outputSr);
       const toTransfer = [
         result.outputAudio,
-        result.rawMixAudio,
+        rawMixAudio,
       ];
       self.postMessage(
         {
           type: 'complete',
           jobId,
           outputAudio: result.outputAudio,
-          rawMixAudio: result.rawMixAudio,
-          // Don't scan an hour of speech on the UI thread when the listener switches versions.
-          originalMeter: measureLoudness(result.rawMixAudio, result.outputSr),
+          rawMixAudio,
+          rawMixScale,
+          originalMeter,
           outputSr: result.outputSr,
           qc: result.qc,
           stageLogs: result.stageLogs,

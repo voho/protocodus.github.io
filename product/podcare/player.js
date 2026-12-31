@@ -11,11 +11,11 @@ const MATCH_LIMIT = 10;
 const WINDOW_S = 30;
 const COMPARISON = { 'demo-after': 'demo-before', 'live-after': 'live-before', final: 'original' };
 
-function* int16Chunks(pcm) {
+function* int16Chunks(pcm, scale = 1 / 32767) {
   const scratch = new Float32Array(65536);
   for (let pos = 0; pos < pcm.length; pos += scratch.length) {
     const count = Math.min(scratch.length, pcm.length - pos);
-    for (let i = 0; i < count; i++) scratch[i] = pcm[pos + i] / 32767;
+    for (let i = 0; i < count; i++) scratch[i] = pcm[pos + i] * scale;
     yield scratch.subarray(0, count);
   }
 }
@@ -54,12 +54,15 @@ export class StudioPlayer {
    * one should be as loud as. levelOf: whose gain to borrow, for the sounds of a difference.
    * loops: starts over at the end.
    */
-  add(key, { audio, sr, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false, meter }) {
+  add(key, { audio, sr, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false, meter, scale }) {
     const wasActive = this.active === key;
     const at = this.time();
+    const sampleScale = Number.isFinite(scale) && scale > 0
+      ? scale
+      : (audio instanceof Int16Array ? 1 / 32767 : 1);
     this.buffers.delete(key);
     this.sources.set(key, { audio, sr, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr,
-      level: meter && levelOfMeter(meter) });
+      scale: sampleScale, level: meter && levelOfMeter(meter) });
     if (wasActive) {
       this.position = Math.min(at, this.duration());
       if (this.playing) this._start();
@@ -240,7 +243,7 @@ export class StudioPlayer {
     if (!source) return { level: 0, peak: 0 };
     if (!source.level) {
       const meter = source.audio instanceof Int16Array
-        ? verifyChunks(int16Chunks(source.audio), source.sr, {}, source.audio.length)
+        ? verifyChunks(int16Chunks(source.audio, source.scale), source.sr, {}, source.audio.length)
         : measureLoudness(source.audio, source.sr);
       source.level = levelOfMeter(meter);
     }
@@ -328,7 +331,8 @@ export class StudioPlayer {
     const buffer = this.ctx.createBuffer(1, end - start, source.sr);
     const out = buffer.getChannelData(0);
     if (source.audio instanceof Int16Array) {
-      for (let i = 0; i < out.length; i++) out[i] = source.audio[start + i] / 32767;
+      const scale = source.scale;
+      for (let i = 0; i < out.length; i++) out[i] = source.audio[start + i] * scale;
     } else {
       out.set(source.audio.subarray(start, end));
     }

@@ -157,7 +157,7 @@ export class Strips {
   /** The print of a loaded sound, made once. */
   printOf(key) {
     const source = this.player.sources.get(key);
-    source.print ||= analyse(source.audio, source.sr);
+    source.print ||= analyse(source.audio, source.sr, 640, source.scale);
     return source.print;
   }
 

@@ -13,8 +13,10 @@ const PAPER = '#fafbf8'; // --sheet in style.css
 const WINDOW = Float64Array.from({ length: NFFT }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / NFFT));
 
 /** Ink density (0..255), row 0 at the top, `cols` wide. */
-export function analyse(audio, sr, cols = 640) {
-  const scale = audio instanceof Int16Array ? 1 / 32767 : 1;
+export function analyse(audio, sr, cols = 640, sampleScale) {
+  const scale = Number.isFinite(sampleScale) && sampleScale > 0
+    ? sampleScale
+    : (audio instanceof Int16Array ? 1 / 32767 : 1);
   const levels = new Float32Array(cols * ROWS);
   const edges = Array.from({ length: ROWS + 1 }, (_, r) => {
     const hz = LOW_HZ * (HIGH_HZ / LOW_HZ) ** (r / ROWS);
