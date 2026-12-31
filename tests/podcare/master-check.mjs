@@ -215,4 +215,88 @@ check('masterTrack: manual compAttackMs/compReleaseMs/compKneeDb override keepDy
   assert.match(tuned.log, /comp \d/);
 });
 
+// ---------------------------------------------------------------------------
+// Subsystem 2: Dual-stage true-peak limiter + localized overshoot micro-trim
+// ---------------------------------------------------------------------------
+
+check('limiter: dual-stage release clears isolated click fast without pumping sustained recovery', () => {
+  const ceilDb = -3.0;
+  const n = SR * 2;
+  const carrier = 0.08;
+  const build = (startS, endS, burstAmp) => {
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / SR;
+      const amp = t >= startS && t < endS ? burstAmp : carrier;
+      x[i] = amp * Math.sin(2 * Math.PI * 1000 * t);
+    }
+    return x;
+  };
+  // Single isolated 1 ms click vs sustained 350 ms hot burst ending at t = 1.00 s
+  const clickDry = build(0.999, 1.000, 1.4);
+  const sustDry = build(0.650, 1.000, 1.4);
+  const clickWet = mc.applyTruePeakLimiter(clickDry, SR, ceilDb);
+  const sustWet = mc.applyTruePeakLimiter(sustDry, SR, ceilDb);
+  assert.ok(allFinite(clickWet) && allFinite(sustWet));
+  assert.ok(mc.measureLoudness(clickWet, SR).truePeakDb <= ceilDb + 1e-4);
+  assert.ok(mc.measureLoudness(sustWet, SR).truePeakDb <= ceilDb + 1e-4);
+
+  // At +60..80 ms after burst ends, isolated click should be almost completely recovered
+  // while sustained limiting still holds smooth slow release.
+  const clickGr = measureProbeGrDb(clickDry, clickWet, 1.06, 1.08);
+  const sustGr = measureProbeGrDb(sustDry, sustWet, 1.06, 1.08);
+  assert.ok(Math.abs(clickGr) < 0.7, `isolated click pumped adjacent word: ${clickGr.toFixed(2)} dB`);
+  assert.ok(sustGr < clickGr - 2.0, `sustained limiting should hold smoother slow release: sust=${sustGr.toFixed(2)} vs click=${clickGr.toFixed(2)}`);
+});
+
+check('limiter: localized overshoot micro-trim enforces brickwall dBTP and preserves clean regions & LUFS', () => {
+  const ceilDb = -2.0;
+  const speech = makeSpeechLike(8.0, SR, 0.25);
+  const prog = speech.slice();
+  // Insert isolated Nyquist-adjacent intersample spikes in quiet phrase gaps/onsets
+  // so we verify brickwall dBTP, bit-exact clean speech preservation (no global
+  // safety trim), and integrated LUFS preserved within ±0.05 LU.
+  for (const posS of [1.8, 5.8]) {
+    const idx = Math.round(posS * SR);
+    for (let k = 0; k < 4; k++) {
+      prog[idx + k] += (k % 2 === 0 ? 1 : -1) * 1.45;
+    }
+  }
+  const speechLufs = mc.measureLoudness(speech, SR, false).lufsDualMono;
+  const limited = mc.applyTruePeakLimiter(prog, SR, ceilDb);
+  assert.ok(allFinite(limited));
+  const m = mc.measureLoudness(limited, SR);
+  assert.ok(m.truePeakDb <= ceilDb + 1e-4, `residual true peak ${m.truePeakDb.toFixed(4)} > ${ceilDb}`);
+
+  // Independent 8x oversampling peak check around the first spike
+  const s0 = Math.round(1.8 * SR);
+  const os = core.resampleAudio(limited.subarray(s0 - 4000, s0 + 4000), SR, 8 * SR);
+  let osPeak = 0;
+  for (let i = 0; i < os.length; i++) osPeak = Math.max(osPeak, Math.abs(os[i]));
+  assert.ok(core.linToDb(osPeak) <= ceilDb + 0.05, `8x oversampled peak ${core.linToDb(osPeak).toFixed(3)} dBTP`);
+
+  // Clean speech well away from the spikes must remain bit-identical (no global whole-track safety trim!)
+  let cleanMaxDiff = 0;
+  for (let i = 0; i < Math.round(1.5 * SR); i++) {
+    cleanMaxDiff = Math.max(cleanMaxDiff, Math.abs(limited[i] - prog[i]));
+  }
+  assert.equal(cleanMaxDiff, 0, `expected bit-identical clean prefix, got max diff ${cleanMaxDiff}`);
+
+  // Integrated LUFS matches the un-spiked speech within ±0.05 LU
+  const lufsDelta = Math.abs(m.lufsDualMono - speechLufs);
+  assert.ok(lufsDelta <= 0.05, `expected LUFS preservation <= 0.05 LU, got ${lufsDelta.toFixed(4)} LU`);
+});
+
+check('limiter: 10 s CPU budget', () => {
+  const prog = makeSpeechLike(10, SR, 0.35);
+  for (let i = 12000; i < prog.length; i += 24000) prog[i] += 0.95;
+  mc.applyTruePeakLimiter(prog, SR, -2.5); // warmup
+  const t0 = performance.now();
+  const out = mc.applyTruePeakLimiter(prog, SR, -2.5);
+  const ms = performance.now() - t0;
+  assert.ok(mc.measureLoudness(out, SR).truePeakDb <= -2.5 + 1e-4);
+  assert.ok(ms < 150, `applyTruePeakLimiter(10s) too slow: ${ms.toFixed(1)} ms`);
+  console.log(`  [cpu] applyTruePeakLimiter(10s): ${ms.toFixed(2)} ms`);
+});
+
 console.log(`master-check: ${passed} passed, 0 failed`);

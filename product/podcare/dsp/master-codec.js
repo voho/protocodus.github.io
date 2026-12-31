@@ -159,6 +159,72 @@ function measureTruePeakLin(audio) {
   return scanPeaks(audio).peak;
 }
 
+/** Fast bound-skipping overshoot finder using the exact same 4x polyphase
+ * Kaiser-sinc detector as scanPeaks(). Returns only hop indices whose peak
+ * exceeds ceilLin, or null when the entire buffer is already compliant. */
+function findOvershootBlocks(audio, sr, ceilLin) {
+  const n = audio.length;
+  const hop = Math.max(1, Math.round(0.0005 * sr));
+  const { phases, l1Norms } = TP_FILTER;
+  const h1 = phases[1], h2 = phases[2], h3 = phases[3];
+  const bound = 1.25 * Math.max(...l1Norms);
+  let hits = null;
+  let wasSkipped = true;
+  let previous = 0;
+
+  for (let start = 0, b = 0; start < n; start += hop, b++) {
+    const end = Math.min(start + hop, n);
+    let high = 0;
+    const through = Math.min(n, end + TP_HALF + 1);
+    for (let j = Math.max(0, start - TP_HALF - 1); j < through; j++) {
+      const a = Math.abs(audio[j]);
+      if (a > high) high = a;
+    }
+    if (high * bound <= ceilLin) {
+      wasSkipped = true;
+      previous = 0;
+      continue;
+    }
+    if (wasSkipped && start > 0) {
+      const pi = start - 1;
+      const pBase = pi - TP_HALF + 1;
+      const pLo = Math.max(0, -pBase);
+      const pHi = Math.min(TP_TAPS_PER_PHASE, n - pBase);
+      let c = 0;
+      for (let j = pLo; j < pHi; j++) c += h3[j] * audio[pBase + j];
+      previous = c;
+    }
+    wasSkipped = false;
+    let top = 0;
+    for (let i = start; i < end; i++) {
+      const base = i - TP_HALF + 1;
+      const lo = Math.max(0, -base);
+      const hi = Math.min(TP_TAPS_PER_PHASE, n - base);
+      let a = 0, b1 = 0, c = 0;
+      for (let j = lo; j < hi; j++) {
+        const sample = audio[base + j];
+        a += h1[j] * sample;
+        b1 += h2[j] * sample;
+        c += h3[j] * sample;
+      }
+      const x = audio[i], y = i + 1 < n ? audio[i + 1] : 0;
+      const p = Math.max(
+        previous ? crest(previous, x, a) : Math.abs(x),
+        crest(x, a, b1),
+        crest(a, b1, c),
+        crest(b1, c, y),
+      );
+      if (p > top) top = p;
+      previous = c;
+    }
+    if (top > ceilLin) {
+      if (!hits) hits = [];
+      hits.push({ b, peak: top });
+    }
+  }
+  return { hits, hop };
+}
+
 // ---------------------------------------------------------------------------
 // ITU-R BS.1770-4 / EBU R128 Loudness Measurement
 // ---------------------------------------------------------------------------
@@ -494,9 +560,9 @@ export function applyExciter(audio, sr, cfg, level = 1.0) {
 // 5 ms Lookahead Brickwall True-Peak Limiter
 // ---------------------------------------------------------------------------
 
-/** Raised cosine lookahead in dB. Both ends of every half-millisecond
- * interval meet its ceiling. Release quickly after an isolated click,
- * more gently when the limiter has been working for several syllables. */
+/** Raised cosine lookahead in dB with dual-stage transient/sustained release
+ * and a localized second-pass overshoot micro-trim (no whole-track global trim).
+ * Both ends of every half-millisecond interval meet its ceiling. */
 export function applyTruePeakLimiter(audio, sr, ceilingDb, detector) {
   if (!audio?.length) return new Float32Array(0);
   if (!Number.isFinite(ceilingDb)) return audio.slice();
@@ -506,35 +572,97 @@ export function applyTruePeakLimiter(audio, sr, ceilingDb, detector) {
   if (peak <= target) return audio.slice();
 
   const n = audio.length;
+  const nBlocks = peaks.length;
   const attack = Math.max(1, Math.round(0.005 * sr / hop));
   const curve = Float64Array.from({ length: attack }, (_, i) => 0.5 + 0.5 * Math.cos(Math.PI * i / attack));
-  const need = peaks.map(p => p > target ? 20 * Math.log10(p / target) : 0);
+  const need = new Float32Array(nBlocks);
+  for (let b = 0; b < nBlocks; b++) {
+    const p = peaks[b];
+    if (p > target) need[b] = 20 * Math.log10(p / target);
+  }
   const out = new Float32Array(n);
-  const memory = Math.exp(-hop / (0.08 * sr));
-  let held = 0, history = 0, startGain = 1;
-  for (let b = 0; b < peaks.length; b++) {
-    history = history * memory + (1 - memory) * Math.min(1, need[b] / 3);
-    const release = 0.038 + 0.095 * history;
+  // Dual-stage release: fast ~25 ms recovery clears isolated clicks without
+  // pumping adjacent words; slow ~140 ms stage (120 ms charge) smooths sustained passages.
+  const aFastRel = Math.exp(-hop / (0.025 * sr));
+  const aSlowCharge = Math.exp(-hop / (0.120 * sr));
+  const aSlowRel = Math.exp(-hop / (0.140 * sr));
+  let fastHeld = 0, slowHeld = 0, startGain = 1;
+  for (let b = 0; b < nBlocks; b++) {
     const required = need[b];
     // Boundary b+1 belongs to this interval and the next.
-    let next = Math.max(required, held * Math.exp(-hop / (release * sr)));
-    for (let i = 0; i < attack && b + i + 1 < peaks.length; i++) {
-      next = Math.max(next, need[b + i + 1] * curve[i]);
+    let next = Math.max(required, fastHeld * aFastRel, slowHeld * aSlowRel);
+    for (let i = 0; i < attack && b + i + 1 < nBlocks; i++) {
+      const look = need[b + i + 1] * curve[i];
+      if (look > next) next = look;
     }
     if (b === 0) startGain = dbToLin(-Math.max(required, next));
     const endGain = dbToLin(-next);
     const from = b * hop;
     const len = Math.min(n - from, hop);
-    for (let i = 0; i < len; i++) out[from + i] = audio[from + i] * (startGain + (endGain - startGain) * i / len);
-    held = next;
+    if (len > 0) {
+      const step = (endGain - startGain) / len;
+      for (let i = 0; i < len; i++) out[from + i] = audio[from + i] * (startGain + step * i);
+    }
+    fastHeld = next;
+    if (required > slowHeld) {
+      slowHeld = slowHeld * aSlowCharge + required * (1 - aSlowCharge);
+    } else {
+      slowHeld *= aSlowRel;
+    }
     startGain = endGain;
   }
 
-  // Final safety check on true peak in case rapid gain curvature added >0.05 dB ISP
-  const outTp = measureTruePeakLin(out);
-  if (outTp > ceil && outTp > 0) {
-    const trim = ceil / outTp;
-    for (let i = 0; i < n; i++) out[i] *= trim;
+  // Localized second-pass overshoot micro-trim: attenuate ONLY residual
+  // overshooting blocks and a tiny raised-cosine guard around them so clean
+  // regions stay bit-identical and integrated LUFS is preserved to ±0.05 LU.
+  const cushions = [0.02, 0.06, 0.14];
+  for (let pass = 0; pass < cushions.length; pass++) {
+    const { hits, hop: trimHop } = findOvershootBlocks(out, sr, ceil);
+    if (!hits) return out;
+    const cushion = cushions[pass];
+    const padIn = 2 + pass;   // 1..2 ms smooth fade-in
+    const padOut = 3 + pass;  // 1.5..2.5 ms smooth fade-out
+    const nTrim = Math.ceil(n / trimHop);
+    const trimDb = new Float32Array(nTrim);
+    let minB = nTrim;
+    let maxB = -1;
+    for (let h = 0; h < hits.length; h++) {
+      const { b, peak: hp } = hits[h];
+      const reqDb = 20 * Math.log10(hp / ceil) + cushion;
+      if (reqDb > trimDb[b]) trimDb[b] = reqDb;
+      for (let k = 1; k <= padIn; k++) {
+        const idx = b - k;
+        if (idx < 0) break;
+        const w = 0.5 * (1 + Math.cos((Math.PI * k) / (padIn + 1)));
+        const val = reqDb * w;
+        if (val > trimDb[idx]) trimDb[idx] = val;
+      }
+      for (let k = 1; k <= padOut; k++) {
+        const idx = b + k;
+        if (idx >= nTrim) break;
+        const w = 0.5 * (1 + Math.cos((Math.PI * k) / (padOut + 1)));
+        const val = reqDb * w;
+        if (val > trimDb[idx]) trimDb[idx] = val;
+      }
+      const lo = Math.max(0, b - padIn);
+      const hi = Math.min(nTrim - 1, b + padOut);
+      if (lo < minB) minB = lo;
+      if (hi > maxB) maxB = hi;
+    }
+    for (let b = minB; b <= maxB; b++) {
+      const leftDb = b > 0 ? Math.max(trimDb[b], trimDb[b - 1]) : trimDb[b];
+      const rightDb = b + 1 < nTrim ? Math.max(trimDb[b], trimDb[b + 1]) : trimDb[b];
+      if (leftDb === 0 && rightDb === 0) continue;
+      // Only attenuate blocks that touch an active trim neighborhood.
+      const g0 = dbToLin(-leftDb);
+      const g1 = dbToLin(-rightDb);
+      const from = b * trimHop;
+      const len = Math.min(n - from, trimHop);
+      if (len > 0) {
+        const step = (g1 - g0) / len;
+        for (let i = 0; i < len; i++) out[from + i] *= g0 + step * i;
+      }
+    }
   }
   return out;
 }
