@@ -1703,6 +1703,36 @@ for (const format of ['txt', 'srt', 'vtt']) {
     count('podcare_transcript_export', { action: state.result.action, file_extension: format });
   });
 }
+let copyTimer = null;
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch { /* fall back to textarea selection below */ }
+  }
+  const field = el('textarea', { value: text, readOnly: true, 'aria-hidden': 'true' });
+  field.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+  document.body.appendChild(field);
+  field.select();
+  try { return document.execCommand('copy'); }
+  catch { return false; }
+  finally { field.remove(); }
+}
+$('transcript-copy').addEventListener('click', async () => {
+  const ok = await copyText(transcript.exportText('txt'));
+  if (!ok) {
+    showError(t('Could not copy the text.'));
+    return;
+  }
+  clearTimeout(copyTimer);
+  $('transcript-copy').textContent = t('Copied');
+  $('wizard-announce').textContent = t('Transcript copied');
+  copyTimer = setTimeout(() => {
+    copyTimer = null;
+    $('transcript-copy').textContent = t('Copy text');
+  }, 2000);
+});
 
 const AB_PAIRS = {
   'demo-before': ['demo-after', 'After'],
@@ -1813,6 +1843,7 @@ function renderLanguage() {
   strips.relabel();
   if (state.tracks.length) showLivePlace();
   transcript.relabel();
+  $('transcript-copy').textContent = t(copyTimer ? 'Copied' : 'Copy text');
   const job = state.job || state.result?.job;
   if (job) {
     renderProgress(job);

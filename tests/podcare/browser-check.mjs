@@ -595,6 +595,19 @@ try {
   await page.locator('#transcript-text input.transcript-edit-input').press('Enter');
   await page.locator('#transcript-edit').click();
   check(await page.locator('#transcript-edit').getAttribute('aria-pressed') === 'false', 'edit mode toggles off');
+  // Verify Copy transcript button uses clipboard fallback/API and updates live label without exporting.
+  await page.evaluate(() => {
+    window.__copied = null;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text) => { window.__copied = text; } },
+    });
+  });
+  await page.locator('#transcript-copy').click();
+  await page.waitForFunction(() => document.querySelector('#transcript-copy').textContent === 'Copied');
+  const copiedText = await page.evaluate(() => window.__copied);
+  check(copiedText === txt.bytes.toString(), 'Copy text writes the plain transcript to the clipboard');
+  check(await page.evaluate(() => document.querySelector('#transcript-copy').getBoundingClientRect().height >= 44), 'Copy text is >=44px tall');
   await word(/^kitchen/).click();
   await page.waitForFunction(() => /^kitchen/.test(document.querySelector('#transcript-text .is-spoken')?.textContent));
   check(await page.locator('[data-key="final"].is-playing').count() === 1 && await page.locator('#transcript-play').getAttribute('aria-label') === 'Pause After', 'a click on a word plays the finished version');
