@@ -82,6 +82,7 @@ async function open(gpu) {
 
 try {
   const { page, problems } = await open({});
+  assert.match(await page.getAttribute('meta[name="viewport"]', 'content') || '', /viewport-fit=cover/, 'viewport includes viewport-fit=cover');
   const split = page.locator('#split');
   // All three public domain sample buttons are visible and load real MP3 audio.
   const sampleButtons = page.locator('#samples .sample-chip');

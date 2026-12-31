@@ -9,6 +9,7 @@ import { addIcon, showModel, durationScale, countToolControls, track } from '/as
 const SR = 44100;
 const MIN_SECONDS = 0.05;
 const MAX_MINUTES = 15; // four stereo stems of this length take 1.3 GB of memory
+const LOW_RAM_WARN_MINUTES = 6; // warn mobile / <=4 GB devices before hitting browser tab watchdogs
 const showDuration = durationScale(MAX_MINUTES, 'min');
 // In the order the network returns them. Vocals go on top, because most people come for them.
 const STEMS = [
@@ -113,12 +114,22 @@ function showError(text) {
   $('error').hidden = !text;
 }
 
+function showMemoryWarning(durationS = 0) {
+  const lowRam = (navigator.deviceMemory || 8) <= 4 || matchMedia('(pointer: coarse) and (hover: none)').matches;
+  const warn = lowRam && durationS > LOW_RAM_WARN_MINUTES * 60;
+  $('memory-warning').textContent = warn
+    ? `This song is ${clock(durationS)} long. On phones or devices with limited memory, splitting songs over ${LOW_RAM_WARN_MINUTES} minutes may cause the tab to reload.`
+    : '';
+  $('memory-warning').hidden = !warn;
+}
+
 // ---------------------------------------------------------------------------
 // The song
 // ---------------------------------------------------------------------------
 async function openSong(file, sampleKey = '') {
   if (!file || state.reading || state.job || state.saving) return;
   showError('');
+  showMemoryWarning(0);
   state.reading = true;
   state.sample = sampleKey;
   showSplit();
@@ -141,6 +152,7 @@ async function openSong(file, sampleKey = '') {
     $('song-name').textContent = file.name;
     $('song-note').textContent = `${clock(decoded.duration)}, ${decoded.numberOfChannels === 1 ? 'mono' : 'stereo'}`;
     $('browse-label').textContent = 'Choose another';
+    showMemoryWarning(decoded.duration);
     showSong();
     track('stemmer_start');
   } catch (error) {
@@ -732,7 +744,7 @@ $('model-load').addEventListener('click', () => {
 });
 countToolControls('stemmer');
 window.addEventListener('beforeunload', (event) => {
-  if (state.job) event.preventDefault();
+  if (state.job || state.saving) event.preventDefault();
 });
 
 if (!navigator.gpu) {
