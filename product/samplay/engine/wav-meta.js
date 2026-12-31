@@ -1,4 +1,4 @@
-// Standard RIFF/WAVE metadata chunk builders (smpl loop points & MIDI root note).
+// Standard RIFF/WAVE metadata chunk builders (smpl loop points, acid tempo/beat, LIST/INFO text).
 
 const NOTE_SEMITONES = {
   C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4,
@@ -104,4 +104,68 @@ export function appendWavChunks(wavBytes, chunks) {
   }
   new DataView(out.buffer).setUint32(4, out.byteLength - 8, true);
   return out;
+}
+
+const INFO_ENCODER = new TextEncoder();
+
+function cleanInfoText(value, maxBytes = 255) {
+  const s = String(value ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  if (INFO_ENCODER.encode(s).byteLength <= maxBytes) return s;
+  let out = '';
+  let used = 0;
+  for (const ch of s) {
+    const n = INFO_ENCODER.encode(ch).byteLength;
+    if (used + n > maxBytes) break;
+    out += ch;
+    used += n;
+  }
+  return out.trimEnd();
+}
+
+/** Formats a concise `ICMT` summary (seed, BPM, key, note) omitting absent parts. */
+export function formatWavComment({ seed = null, bpm = null, key = '', note = '' } = {}) {
+  const parts = [];
+  if (Number.isInteger(seed) && seed > 0) parts.push(`Seed #${seed}`);
+  if (Number.isFinite(bpm) && bpm > 0) parts.push(`${Math.round(bpm)} BPM`);
+  if (key) parts.push(cleanInfoText(key, 32));
+  if (note) parts.push(cleanInfoText(note, 16));
+  return parts.join(' · ');
+}
+
+/**
+ * Builds a standard even-aligned RIFF `LIST/INFO` metadata chunk with any non-empty
+ * `INAM` (title/prompt), `ISFT` (software), and `ICMT` (comment) subchunks.
+ * Returns null when no non-empty fields are present.
+ */
+export function buildListInfoChunk({ title = '', software = 'Protocodus Samplay', comment = '' } = {}) {
+  const pairs = [
+    ['INAM', cleanInfoText(title)],
+    ['ISFT', cleanInfoText(software)],
+    ['ICMT', cleanInfoText(comment)],
+  ].filter(([, val]) => val.length > 0);
+  if (!pairs.length) return null;
+
+  const encoded = pairs.map(([id, val]) => {
+    const raw = INFO_ENCODER.encode(val);
+    const dataLen = raw.byteLength + 1; // NUL-terminated
+    return { id, raw, dataLen, paddedLen: dataLen + (dataLen & 1) };
+  });
+  let payloadLen = 4; // 'INFO'
+  for (const entry of encoded) payloadLen += 8 + entry.paddedLen;
+
+  const buf = new Uint8Array(8 + payloadLen);
+  const view = new DataView(buf.buffer);
+  buf[0] = 0x4c; buf[1] = 0x49; buf[2] = 0x53; buf[3] = 0x54; // 'LIST'
+  view.setUint32(4, payloadLen, true);
+  buf[8] = 0x49; buf[9] = 0x4e; buf[10] = 0x46; buf[11] = 0x4f; // 'INFO'
+
+  let pos = 12;
+  for (const { id, raw, dataLen, paddedLen } of encoded) {
+    for (let i = 0; i < 4; i++) buf[pos + i] = id.charCodeAt(i);
+    view.setUint32(pos + 4, dataLen, true);
+    buf.set(raw, pos + 8);
+    pos += 8 + paddedLen;
+  }
+  return buf;
 }

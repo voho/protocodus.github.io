@@ -6,7 +6,7 @@ import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationFo
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
-import { appendWavChunks, buildAcidChunk, buildSmplChunk, noteToMidi } from '../../product/samplay/engine/wav-meta.js';
+import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi } from '../../product/samplay/engine/wav-meta.js';
 import { encodeWav } from '../../product/podcare/dsp/master-codec.js';
 import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
@@ -1022,6 +1022,59 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(Buffer.from(padded.subarray(smplOff, smplOff + 4)).toString('latin1'), 'smpl');
   assert.equal(Buffer.from(padded.subarray(smplOff + 68, smplOff + 72)).toString('latin1'), 'acid');
   assert.equal(pdv.getUint32(4, true), padded.byteLength - 8, 'RIFF size includes pad + smpl + acid');
+
+  // LIST/INFO chunk builder (INAM / ISFT / ICMT) with control-char stripping, UTF-8 truncation, and even alignment.
+  assert.equal(buildListInfoChunk({ title: '', software: '', comment: '' }), null);
+  assert.equal(formatWavComment({ seed: 42, bpm: 120.4, key: 'G minor', note: 'G2' }), 'Seed #42 · 120 BPM · G minor · G2');
+  assert.equal(formatWavComment({ bpm: 95 }), '95 BPM');
+
+  const comment = formatWavComment({ seed: 42, bpm: 120, key: 'G minor', note: 'G2' });
+  const info = buildListInfoChunk({ title: 'Warm\npad\tloop', software: 'Protocodus Samplay', comment });
+  assert.equal(info.byteLength & 1, 0, 'LIST/INFO chunk is even-aligned');
+  const idv = new DataView(info.buffer, info.byteOffset, info.byteLength);
+  assert.equal(Buffer.from(info.subarray(0, 4)).toString('latin1'), 'LIST');
+  assert.equal(idv.getUint32(4, true), info.byteLength - 8, 'LIST payload size exact');
+  assert.equal(Buffer.from(info.subarray(8, 12)).toString('latin1'), 'INFO');
+  const infoFields = {};
+  let cursor = 12;
+  while (cursor < info.byteLength) {
+    assert.equal(cursor & 1, 0, 'every INFO subchunk starts on even byte offset');
+    const id = Buffer.from(info.subarray(cursor, cursor + 4)).toString('latin1');
+    const len = idv.getUint32(cursor + 4, true);
+    assert.equal(info[cursor + 8 + len - 1], 0, `${id} is NUL-terminated`);
+    infoFields[id] = Buffer.from(info.subarray(cursor + 8, cursor + 8 + len - 1)).toString('utf8');
+    cursor += 8 + len + (len & 1);
+  }
+  assert.equal(cursor, info.byteLength, 'LIST/INFO subchunks tile exact chunk size');
+  assert.deepEqual(infoFields, { INAM: 'Warm pad loop', ISFT: 'Protocodus Samplay', ICMT: comment });
+
+  // Long multibyte UTF-8 title truncates cleanly on a codepoint boundary within 255 bytes.
+  const longInfo = buildListInfoChunk({ title: '♪'.repeat(120), software: '', comment: '' });
+  const ldv = new DataView(longInfo.buffer, longInfo.byteOffset, longInfo.byteLength);
+  const inamLen = ldv.getUint32(16, true);
+  assert.ok(inamLen - 1 <= 255 && (inamLen - 1) % 3 === 0, 'UTF-8 truncation preserves 3-byte codepoints');
+
+  // Trim start consistency: trimmed 1.5 s buffer @ 120 BPM updates smpl loop end & acid numBeats (3, not stale 4).
+  const trimmedFrames = Math.round(1.5 * 44100);
+  const trimWav = encodeWav([new Float32Array(trimmedFrames), new Float32Array(trimmedFrames)], 44100, 16);
+  const trimSmpl = buildSmplChunk({ sr: 44100, frames: trimmedFrames, loop: true, midiNote: noteToMidi('G2') });
+  const trimAcid = buildAcidChunk({ bpm: 120, bars: null, seconds: trimmedFrames / 44100, loop: true, midiNote: noteToMidi('G2') });
+  const fullTagged = appendWavChunks(trimWav, [trimSmpl, trimAcid, info]);
+  const fdv = new DataView(fullTagged.buffer, fullTagged.byteOffset, fullTagged.byteLength);
+  assert.equal(fdv.getUint32(4, true), fullTagged.byteLength - 8);
+  assert.equal(fdv.getUint32(40, true), trimmedFrames * 2 * 2, 'offsets 0..43 intact');
+  const walk = [];
+  for (let p = trimWav.byteLength; p < fullTagged.byteLength;) {
+    assert.equal(p & 1, 0, 'all appended chunks even-aligned');
+    const tag = Buffer.from(fullTagged.subarray(p, p + 4)).toString('latin1');
+    const sz = fdv.getUint32(p + 4, true);
+    walk.push([tag, p, sz]);
+    p += 8 + sz + (sz & 1);
+  }
+  assert.deepEqual(walk.map(([t]) => t), ['smpl', 'acid', 'LIST']);
+  assert.equal(fdv.getUint32(walk[0][1] + 56, true), trimmedFrames - 1, 'smpl loop end matches trimmed buffer');
+  assert.equal(fdv.getUint32(walk[1][1] + 8, true), 0x02, 'acid loop + root-note flags accurate');
+  assert.equal(fdv.getUint32(walk[1][1] + 20, true), 3, 'acid numBeats matches trimmed 1.5 s @ 120 BPM');
 }
 
 console.log('Samplay engine checks passed.');

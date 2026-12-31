@@ -520,7 +520,9 @@ const receive = {
       seconds: state.job.seconds,
       bpm: state.job.bpm,
       bars: state.job.bars,
+      key: state.job.key,
       note: state.job.note,
+      prompt: state.job.prompt,
       sr,
     };
     state.samples[index] = sample;
@@ -751,7 +753,9 @@ function generate(sourceIndex) {
     seconds: spec.seconds,
     bpm: spec.bpm,
     bars: spec.bars,
+    key: spec.key,
     note: spec.note,
+    prompt: spec.baseText,
     targetFrames: spec.targetFrames,
   };
   for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
@@ -995,12 +999,16 @@ function encodeSample(sample, format) {
 
   const id = ++exportSeq;
   const sourceBuffer = getRenderedBuffer(sample, { forLoop: player.loop });
+  const trimmed = sourceBuffer.length < sample.buffer.length;
   const channels = Array.from({ length: sourceBuffer.numberOfChannels }, (_, c) => sourceBuffer.getChannelData(c).slice());
   const meta = {
     loop: player.loop,
     note: sample.note || '',
     bpm: sample.bpm ?? null,
-    bars: sample.bars ?? null,
+    bars: trimmed ? null : (sample.bars ?? null),
+    title: sample.prompt || sample.slug || '',
+    seed: sample.seed ?? null,
+    key: sample.key || '',
   };
   return new Promise((resolve, reject) => {
     pendingExports.set(id, { resolve, reject });
