@@ -52,7 +52,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   declick: true,
   deess: true,
   deessLoHz: 4500,
-  deessHiHz: 9500,
+  deessHiHz: 11000,
   resonance: true,
   gate: true,
   breath: true,
@@ -271,27 +271,35 @@ export function correctionAmount(s) {
 }
 
 export function dehumMaxHarmonics(cfg) {
+  const s = stageStrength(cfg, 'dehum');
+  if (!s) return 0;
   const o = getOverride(cfg, 'dehum', 'maxHarmonics');
   if (o !== undefined) return Math.max(0, Math.round(o));
-  return Math.round(lerp(0.0, 12.0, stageStrength(cfg, 'dehum')));
+  return Math.max(1, Math.round(lerp(0.0, 12.0, s)));
 }
 
 export function dehumMarginDb(cfg) {
+  const s = stageStrength(cfg, 'dehum');
+  if (!s) return 20.0;
   const o = getOverride(cfg, 'dehum', 'marginDb');
   if (o !== undefined) return o;
-  return lerp(20.0, 6.0, stageStrength(cfg, 'dehum'));
+  return lerp(20.0, 6.0, s);
 }
 
 export function repairDeclickThreshold(cfg) {
+  const s = stageStrength(cfg, 'repair');
+  if (!s) return 12.0;
   const o = getOverride(cfg, 'repair', 'declickThreshold');
   if (o !== undefined) return o;
-  return lerp(12.0, 6.0, stageStrength(cfg, 'repair'));
+  return lerp(12.0, 6.0, s);
 }
 
 export function repairDeclipThreshold(cfg) {
+  const s = stageStrength(cfg, 'repair');
+  if (!s) return 14.0;
   const o = getOverride(cfg, 'repair', 'declipThreshold');
   if (o !== undefined) return o;
-  return lerp(14.0, 6.0, stageStrength(cfg, 'repair'));
+  return lerp(14.0, 6.0, s);
 }
 
 // The spectral estimator starts to warble beyond 14 dB. The neural
@@ -315,108 +323,142 @@ export function dfAttenLimDb(cfg, engine = cfg?.denoiseEngine, echo = false) {
 }
 
 export function eqCorrection(cfg) {
+  const s = stageStrength(cfg, 'tonebalance');
+  if (!s) return 0;
   const o = getOverride(cfg, 'tonebalance', 'correction');
   if (o !== undefined) return o;
-  return stageStrength(cfg, 'tonebalance');
+  return s;
 }
 
 export function declickCrest(cfg) {
+  const s = stageStrength(cfg, 'declick');
+  if (!s) return 40.0;
   const o = getOverride(cfg, 'declick', 'crest');
   if (o !== undefined) return o;
-  return lerp(40.0, 8.0, stageStrength(cfg, 'declick'));
+  return lerp(40.0, 8.0, s);
 }
 
 export function wpeTaps(cfg) {
+  const s = stageStrength(cfg, 'dereverb');
+  if (!s) return 8;
   const o = getOverride(cfg, 'dereverb', 'taps');
   if (o !== undefined) return Math.max(1, Math.round(o));
-  return Math.round(lerp(8, 18, stageStrength(cfg, 'dereverb')));
+  return Math.round(lerp(8, 18, s));
 }
 
 export function wpeIterations(cfg) {
+  const s = stageStrength(cfg, 'dereverb');
+  if (!s) return 1;
   const o = getOverride(cfg, 'dereverb', 'iterations');
   if (o !== undefined) return Math.max(1, Math.round(o));
-  return Math.round(lerp(1, 2, stageStrength(cfg, 'dereverb')));
+  return Math.round(lerp(1, 2, s));
 }
 
 export function dereverbTailDb(cfg) {
+  const s = stageStrength(cfg, 'dereverb');
+  if (!s) return 0;
   const o = getOverride(cfg, 'dereverb', 'tailDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0, 15, stageStrength(cfg, 'dereverb'));
+  return lerp(0, 15, s);
 }
 
 export function dropoutMaxGapMs(cfg) {
+  const s = stageStrength(cfg, 'dropouts');
+  if (!s) return 0;
   const o = getOverride(cfg, 'dropouts', 'maxGapMs');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 50.0, stageStrength(cfg, 'dropouts'));
+  return lerp(0.0, 50.0, s);
 }
 
 export function dethumpMarginDb(cfg) {
+  const s = stageStrength(cfg, 'dethump');
+  if (!s) return 27.0;
   const o = getOverride(cfg, 'dethump', 'marginDb');
   if (o !== undefined) return o;
-  return lerp(27.0, 12.0, stageStrength(cfg, 'dethump'));
+  return lerp(27.0, 12.0, s);
 }
 
 export function dethumpDepthDb(cfg) {
+  const s = stageStrength(cfg, 'dethump');
+  if (!s) return 0;
   const o = getOverride(cfg, 'dethump', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 18.0, stageStrength(cfg, 'dethump'));
+  return lerp(0.0, 18.0, s);
 }
 
 export function resonanceMarginDb(cfg) {
+  const s = stageStrength(cfg, 'resonance');
+  if (!s) return 18.0;
   const o = getOverride(cfg, 'resonance', 'marginDb');
   if (o !== undefined) return o;
-  return lerp(18.0, 6.0, stageStrength(cfg, 'resonance'));
+  return lerp(18.0, 6.0, s);
 }
 
 export function resonanceMaxCutDb(cfg) {
+  const s = stageStrength(cfg, 'resonance');
+  if (!s) return 0;
   const o = getOverride(cfg, 'resonance', 'maxCutDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 10.0, stageStrength(cfg, 'resonance'));
+  return lerp(0.0, 10.0, s);
 }
 
 export function effExciterAmount(cfg) {
+  const s = stageStrength(cfg, 'master');
+  if (!s) return 0;
   const o = getOverride(cfg, 'master', 'exciterAmount');
   if (o !== undefined) return Math.max(0, o);
   if (Number.isFinite(cfg?.exciterAmount)) return cfg.exciterAmount;
-  return lerp(0.0, 1.0, stageStrength(cfg, 'master'));
+  return lerp(0.0, 1.0, s);
 }
 
 export function deessThresholdDb(cfg) {
+  const s = stageStrength(cfg, 'deess');
+  if (!s) return 6.0;
   const o = getOverride(cfg, 'deess', 'thresholdDb');
   if (o !== undefined) return o;
-  return lerp(6.0, -9.0, stageStrength(cfg, 'deess'));
+  return lerp(6.0, -9.0, s);
 }
 
 export function deessMaxDb(cfg) {
+  const s = stageStrength(cfg, 'deess');
+  if (!s) return 0;
   const o = getOverride(cfg, 'deess', 'maxDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 14.0, stageStrength(cfg, 'deess'));
+  return lerp(0.0, 14.0, s);
 }
 
 export function gateDepthDb(cfg) {
+  const s = stageStrength(cfg, 'gate');
+  if (!s) return 0;
   const o = getOverride(cfg, 'gate', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
   // A quiet, steady background: a deeper gate pumps against what is left under the words.
-  return lerp(0.0, 10.0, stageStrength(cfg, 'gate'));
+  return lerp(0.0, 10.0, s);
 }
 
 export function breathDepthDb(cfg) {
+  const s = stageStrength(cfg, 'breath');
+  if (!s) return 0;
   const o = getOverride(cfg, 'breath', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 14.0, stageStrength(cfg, 'breath'));
+  return lerp(0.0, 14.0, s);
 }
 
 export function crosstalkDepthDb(cfg) {
+  const s = stageStrength(cfg, 'mixdown');
+  if (!s) return 0;
   const o = getOverride(cfg, 'mixdown', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 15.0, stageStrength(cfg, 'mixdown'));
+  return lerp(0.0, 15.0, s);
 }
 
 export function effMaxPause(cfg) {
+  const s = stageStrength(cfg, 'tighten');
+  if (!s) return 4.0;
   const maxO = getOverride(cfg, 'tighten', 'maxPauseS');
   const maxVal = maxO !== undefined ? maxO : (Number.isFinite(cfg?.maxPauseS) ? cfg.maxPauseS : null);
   if (maxVal !== null) return maxVal;
-  const derived = lerp(4.0, 1.0, stageStrength(cfg, 'tighten'));
+  const derived = lerp(4.0, 1.0, s);
   const targetO = getOverride(cfg, 'tighten', 'targetPauseS');
   const targetVal = targetO !== undefined ? targetO : (Number.isFinite(cfg?.targetPauseS) ? cfg.targetPauseS : null);
   if (targetVal !== null) {
@@ -426,10 +468,12 @@ export function effMaxPause(cfg) {
 }
 
 export function effTargetPause(cfg) {
+  const s = stageStrength(cfg, 'tighten');
+  if (!s) return 1.2;
   const targetO = getOverride(cfg, 'tighten', 'targetPauseS');
   const targetVal = targetO !== undefined ? targetO : (Number.isFinite(cfg?.targetPauseS) ? cfg.targetPauseS : null);
   if (targetVal !== null) return targetVal;
-  const derived = lerp(1.2, 0.4, stageStrength(cfg, 'tighten'));
+  const derived = lerp(1.2, 0.4, s);
   const maxO = getOverride(cfg, 'tighten', 'maxPauseS');
   const maxVal = maxO !== undefined ? maxO : (Number.isFinite(cfg?.maxPauseS) ? cfg.maxPauseS : null);
   if (maxVal !== null) {
@@ -441,29 +485,37 @@ export function effTargetPause(cfg) {
 // With automatic timing, ease into cuts up to Gentle. Preserve explicit
 // requests for a particular pause length or amount of end padding.
 export function pauseAmounts(cfg) {
-  const amount = Math.min(1, stageStrength(cfg, 'tighten') / 0.45);
+  const s = stageStrength(cfg, 'tighten');
+  if (!s) return { gap: 0, outer: 0 };
+  const amount = Math.min(1, s / 0.45);
   const fixed = getOverride(cfg, 'tighten', 'targetPauseS') !== undefined || Number.isFinite(cfg.targetPauseS);
   return { gap: fixed ? 1 : amount, outer: cfg.leadTrailS === DEFAULT_CONFIG.leadTrailS ? amount : 1 };
 }
 
 export function levelerRangeDb(cfg) {
+  const s = stageStrength(cfg, 'leveler');
+  if (!s) return 0;
   const o = getOverride(cfg, 'leveler', 'rangeDb');
   if (o !== undefined) return Math.max(0, o);
-  return 8 * correctionAmount(stageStrength(cfg, 'leveler'));
+  return 8 * correctionAmount(s);
 }
 
 export function compRatio(cfg) {
+  const s = stageStrength(cfg, 'master');
+  if (!s) return 1.0;
   const o = getOverride(cfg, 'master', 'compRatio');
   if (o !== undefined) return Math.max(1.0, o);
   // The leveler has already addressed large differences between turns.
   // Heavy compression here brings room noise back up during normalization.
-  return lerp(1.0, 2.4, stageStrength(cfg, 'master') ** 3);
+  return lerp(1.0, 2.4, s ** 3);
 }
 
 export function compThreshold(cfg) {
+  const s = stageStrength(cfg, 'master');
+  if (!s) return 0.30;
   const o = getOverride(cfg, 'master', 'compThreshold');
   if (o !== undefined) return clamp(o, 1e-4, 1.0);
-  return lerp(0.30, 0.18, stageStrength(cfg, 'master') ** 2);
+  return lerp(0.30, 0.18, s ** 2);
 }
 
 // ---------------------------------------------------------------------------
