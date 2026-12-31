@@ -16,7 +16,7 @@
  * and returns { tracks: Array, log: string, metrics: object }.
  */
 
-import { DRY_T60_S, estimateT60, rumbleEnvelope } from './recording.js';
+import { DRY_T60_S, estimateSubbandT60, estimateT60, rumbleEnvelope } from './recording.js';
 export { estimateT60 };
 
 import {
@@ -1970,24 +1970,49 @@ const LATE_MAX_T60_S = 1.5;
 // The stage fades in between the two, because the measurement is not sharper than that.
 const WET_T60_S = 0.3;
 
+function interpSubbandT60(hz, subband, fallbackT60) {
+  if (!subband || !subband.centers?.length) return fallbackT60;
+  const { centers, t60s } = subband;
+  if (hz <= centers[0]) return t60s[0];
+  const last = centers.length - 1;
+  if (hz >= centers[last]) return t60s[last];
+  for (let i = 0; i < last; i++) {
+    if (hz <= centers[i + 1]) {
+      const t = (hz - centers[i]) / Math.max(1e-6, centers[i + 1] - centers[i]);
+      return Math.min(fallbackT60, t60s[i] + t * (t60s[i + 1] - t60s[i]));
+    }
+  }
+  return fallbackT60;
+}
+
 /**
- * Late-reverb suppression (Lebart/Habets): the room's tail is the spectrum of
- * LATE_DELAY_S ago, decayed at the measured rate. Whatever is predicted is turned down.
+ * Late-reverb suppression with frequency-dependent sub-band T60(f) and
+ * decision-directed MMSE/Wiener late-tail gain (minimal musical noise,
+ * preserves airy consonant onsets).
  */
-function suppressLateReverb(re, im, yPower, nBins, nFrames, sr, t60, floorLin) {
+function suppressLateReverb(re, im, yPower, nBins, nFrames, sr, t60, floorLin, subband = null) {
   const lag = Math.max(1, Math.round((LATE_DELAY_S * sr) / WPE_HOP));
-  const perFrame = Math.pow(10.0, (-6.0 * WPE_HOP) / (t60 * sr));
-  const decay = 0.5 * Math.pow(perFrame, lag); // half: some of the energy is the voice itself
+  const alphaDd = 0.88;
+  const df = sr / WPE_NFFT;
   for (let f = 0; f < nBins; f++) {
+    const t60f = Math.max(0.12, interpSubbandT60(f * df, subband, t60));
+    const perFrame = Math.pow(10.0, (-6.0 * WPE_HOP) / (t60f * sr));
+    const decay = 0.5 * Math.pow(perFrame, lag); // half: some of the energy is the voice itself
     let tail = 0.0;
     let g = 1.0;
+    let prevGamma = 1.0;
     for (let t = lag; t < nFrames; t++) {
-      // Tail power lingers at the room's decay rate until newer sound replaces it.
+      // Tail power lingers at the band's decay rate until newer sound replaces it.
       tail = Math.max(tail * perFrame, decay * yPower[(t - lag) * nBins + f]);
       const idx = t * nBins + f;
       const power = re[idx] * re[idx] + im[idx] * im[idx];
-      const target = Math.max(floorLin, 1.0 - Math.sqrt(tail / (power + 1e-20)));
-      g = target > g ? 0.3 * g + 0.7 * target : 0.6 * g + 0.4 * target;
+      const gamma = Math.min(1e4, power / (tail + 1e-20));
+      const excess = gamma > 1.0 ? gamma - 1.0 : 0.0;
+      const xi = alphaDd * (g * g * prevGamma) + (1.0 - alphaDd) * excess;
+      const wiener = xi / (1.0 + xi);
+      const target = Math.max(floorLin, Math.min(1.0, wiener));
+      g = target > g ? 0.35 * g + 0.65 * target : 0.65 * g + 0.35 * target;
+      prevGamma = gamma;
       re[idx] *= g;
       im[idx] *= g;
     }
@@ -1995,87 +2020,67 @@ function suppressLateReverb(re, im, yPower, nBins, nFrames, sr, t60, floorLin) {
 }
 
 /**
- * Direct complex Gaussian elimination with partial pivoting for K x K system A x = b.
- * Modifies matRe, matIm, rhsRe, rhsIm in place. Returns false if singular/non-finite.
+ * Hermitian positive-definite Cholesky solver (L L^H x = b) for K x K WPE normal equations.
+ * Reads only the lower triangle of R and reuses caller-provided scratch buffers lRe/lIm.
+ * ~2x faster and numerically cleaner than general complex Gaussian elimination.
  */
-function solveComplexLinear(matRe, matIm, rhsRe, rhsIm, kSize, outRe, outIm) {
-  for (let col = 0; col < kSize; col++) {
-    let pivRow = col;
-    let pivMag2 = 0.0;
-    for (let row = col; row < kSize; row++) {
-      const idx = row * kSize + col;
-      const m2 = matRe[idx] * matRe[idx] + matIm[idx] * matIm[idx];
-      if (m2 > pivMag2) {
-        pivMag2 = m2;
-        pivRow = row;
+function solveHermitianLinear(rRe, rIm, rhsRe, rhsIm, kSize, outRe, outIm, lRe, lIm) {
+  for (let i = 0; i < kSize; i++) {
+    const rowI = i * kSize;
+    for (let j = 0; j <= i; j++) {
+      const rowJ = j * kSize;
+      let sr = rRe[rowI + j];
+      let si = rIm[rowI + j];
+      for (let k = 0; k < j; k++) {
+        const lrI = lRe[rowI + k], liI = lIm[rowI + k];
+        const lrJ = lRe[rowJ + k], liJ = lIm[rowJ + k];
+        // L[i,k] * conj(L[j,k])
+        sr -= lrI * lrJ + liI * liJ;
+        si -= liI * lrJ - lrI * liJ;
       }
-    }
-    if (pivMag2 <= 1e-24 || !Number.isFinite(pivMag2)) return false;
-
-    if (pivRow !== col) {
-      const rA = col * kSize;
-      const rB = pivRow * kSize;
-      for (let c = col; c < kSize; c++) {
-        let tmp = matRe[rA + c]; matRe[rA + c] = matRe[rB + c]; matRe[rB + c] = tmp;
-        tmp = matIm[rA + c]; matIm[rA + c] = matIm[rB + c]; matIm[rB + c] = tmp;
+      if (i === j) {
+        if (sr <= 1e-24 || !Number.isFinite(sr)) return false;
+        lRe[rowI + i] = Math.sqrt(sr);
+        lIm[rowI + i] = 0.0;
+      } else {
+        const invD = 1.0 / lRe[rowJ + j];
+        lRe[rowI + j] = sr * invD;
+        lIm[rowI + j] = si * invD;
       }
-      let tmp = rhsRe[col]; rhsRe[col] = rhsRe[pivRow]; rhsRe[pivRow] = tmp;
-      tmp = rhsIm[col]; rhsIm[col] = rhsIm[pivRow]; rhsIm[pivRow] = tmp;
-    }
-
-    const pIdx = col * kSize + col;
-    const pRe = matRe[pIdx];
-    const pIm = matIm[pIdx];
-    const invP = 1.0 / pivMag2;
-
-    for (let row = col + 1; row < kSize; row++) {
-      const aIdx = row * kSize + col;
-      const aRe = matRe[aIdx];
-      const aIm = matIm[aIdx];
-      if (aRe === 0.0 && aIm === 0.0) continue;
-      // factor = a / p = (a * conj(p)) / |p|^2
-      const fRe = (aRe * pRe + aIm * pIm) * invP;
-      const fIm = (aIm * pRe - aRe * pIm) * invP;
-      matRe[aIdx] = 0.0;
-      matIm[aIdx] = 0.0;
-      const rowOff = row * kSize;
-      const colOff = col * kSize;
-      for (let c = col + 1; c < kSize; c++) {
-        const cr = matRe[colOff + c];
-        const ci = matIm[colOff + c];
-        matRe[rowOff + c] -= fRe * cr - fIm * ci;
-        matIm[rowOff + c] -= fRe * ci + fIm * cr;
-      }
-      const rr = rhsRe[col];
-      const ri = rhsIm[col];
-      rhsRe[row] -= fRe * rr - fIm * ri;
-      rhsIm[row] -= fRe * ri + fIm * rr;
     }
   }
-
-  // Back substitution.
-  for (let row = kSize - 1; row >= 0; row--) {
-    let sr = rhsRe[row];
-    let si = rhsIm[row];
-    const rowOff = row * kSize;
-    for (let c = row + 1; c < kSize; c++) {
-      const ar = matRe[rowOff + c];
-      const ai = matIm[rowOff + c];
-      const xr = outRe[c];
-      const xi = outIm[c];
-      sr -= ar * xr - ai * xi;
-      si -= ar * xi + ai * xr;
+  // Forward substitution: L y = rhs
+  for (let i = 0; i < kSize; i++) {
+    const rowI = i * kSize;
+    let sr = rhsRe[i];
+    let si = rhsIm[i];
+    for (let k = 0; k < i; k++) {
+      const lr = lRe[rowI + k], li = lIm[rowI + k];
+      const yr = outRe[k], yi = outIm[k];
+      sr -= lr * yr - li * yi;
+      si -= lr * yi + li * yr;
     }
-    const pr = matRe[rowOff + row];
-    const pi = matIm[rowOff + row];
-    const pm2 = pr * pr + pi * pi;
-    if (pm2 <= 1e-24 || !Number.isFinite(pm2)) return false;
-    const invP = 1.0 / pm2;
-    const xr = (sr * pr + si * pi) * invP;
-    const xi = (si * pr - sr * pi) * invP;
+    const invD = 1.0 / lRe[rowI + i];
+    outRe[i] = sr * invD;
+    outIm[i] = si * invD;
+  }
+  // Back substitution: L^H x = y
+  for (let i = kSize - 1; i >= 0; i--) {
+    let sr = outRe[i];
+    let si = outIm[i];
+    for (let k = i + 1; k < kSize; k++) {
+      const lr = lRe[k * kSize + i], li = lIm[k * kSize + i];
+      const xr = outRe[k], xi = outIm[k];
+      // conj(L[k,i]) * x[k]
+      sr -= lr * xr + li * xi;
+      si -= lr * xi - li * xr;
+    }
+    const invD = 1.0 / lRe[i * kSize + i];
+    const xr = sr * invD;
+    const xi = si * invD;
     if (!Number.isFinite(xr) || !Number.isFinite(xi)) return false;
-    outRe[row] = xr;
-    outIm[row] = xi;
+    outRe[i] = xr;
+    outIm[i] = xi;
   }
   return true;
 }
@@ -2089,7 +2094,13 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
     return { out: chunk, fallback: false };
   }
 
-  const yPower = late ? re.map((v, i) => v * v + im[i] * im[i]) : null;
+  // Always retain original input power for Nara-WPE [f-1, f, f+1] PSD weighting
+  // (and reuse it in suppressLateReverb when enabled).
+  const yPower = new Float64Array(re.length);
+  for (let i = 0; i < re.length; i++) {
+    const rv = re[i], iv = im[i];
+    yPower[i] = rv * rv + iv * iv;
+  }
   const wpeBins = Math.min(nBins, Math.ceil((WPE_MAX_HZ * WPE_NFFT) / sr));
   const yRe = new Float64Array(nFrames);
   const yIm = new Float64Array(nFrames);
@@ -2102,6 +2113,8 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
   const k2 = taps * taps;
   const rRe = new Float64Array(k2);
   const rIm = new Float64Array(k2);
+  const lRe = new Float64Array(k2);
+  const lIm = new Float64Array(k2);
   const pRe = new Float64Array(taps);
   const pIm = new Float64Array(taps);
   const gRe = new Float64Array(taps);
@@ -2109,6 +2122,8 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
 
   for (let f = 0; f < wpeBins; f++) {
     if ((f & 15) === 0) checkAbort(ctx);
+    const fLo = f > 0 ? f - 1 : 0;
+    const fHi = f + 1 < nBins ? f + 1 : nBins - 1;
     let maxPower = 0.0;
     for (let t = 0; t < nFrames; t++) {
       const idx = t * nBins + f;
@@ -2118,7 +2133,7 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
       yIm[t] = yi;
       xRe[t] = yr;
       xIm[t] = yi;
-      const pw = yr * yr + yi * yi;
+      const pw = yPower[idx];
       if (pw > maxPower) maxPower = pw;
     }
     if (maxPower <= 1e-20) continue;
@@ -2127,18 +2142,22 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
     for (let it = 0; it < iterations; it++) {
       let iterMaxP = 0.0;
       for (let t = 0; t < nFrames; t++) {
-        const pw = xRe[t] * xRe[t] + xIm[t] * xIm[t];
+        const row = t * nBins;
+        const xc = xRe[t] * xRe[t] + xIm[t] * xIm[t];
+        // Nara-WPE 3-bin frequency-neighborhood PSD estimate [f-1, f, f+1] reduces
+        // single-bin variance and protects narrow speech harmonics.
+        const pw = 0.25 * yPower[row + fLo] + 0.5 * xc + 0.25 * yPower[row + fHi];
+        invW[t] = pw;
         if (pw > iterMaxP) iterMaxP = pw;
       }
       if (iterMaxP <= 1e-20) break;
       const eps = WPE_WEIGHT_FLOOR * iterMaxP;
       for (let t = 0; t < nFrames; t++) {
-        const pw = xRe[t] * xRe[t] + xIm[t] * xIm[t];
+        const pw = invW[t];
         invW[t] = 1.0 / (pw > eps ? pw : eps);
       }
 
-      // Build Hermitian correlation matrix R and cross-correlation vector p from every
-      // WPE_TAP_STEP-th frame: the frames between overlap them and add time, not knowledge.
+      // Build lower triangle of Hermitian correlation matrix R and cross-correlation vector p.
       for (let j = 0; j < taps; j++) {
         const offJ = delay + WPE_TAP_STEP * j;
         const firstJ = WPE_TAP_STEP * Math.ceil(offJ / WPE_TAP_STEP);
@@ -2174,14 +2193,9 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
             rr += ar * br + ai * bi;
             ri += ai * br - ar * bi;
           }
-          const jk = j * taps + k;
-          rRe[jk] = rr;
-          rIm[jk] = ri;
-          if (k !== j) {
-            const kj = k * taps + j;
-            rRe[kj] = rr;
-            rIm[kj] = -ri;
-          }
+          const kj = k * taps + j;
+          rRe[kj] = rr;
+          rIm[kj] = -ri;
         }
       }
 
@@ -2199,7 +2213,7 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
         rIm[d] = 0.0;
       }
 
-      if (!solveComplexLinear(rRe, rIm, pRe, pIm, taps, gRe, gIm)) {
+      if (!solveHermitianLinear(rRe, rIm, pRe, pIm, taps, gRe, gIm, lRe, lIm)) {
         binFailed = true;
         break;
       }
@@ -2240,7 +2254,7 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
     }
   }
 
-  if (late) suppressLateReverb(re, im, yPower, nBins, nFrames, sr, late.t60, late.floorLin);
+  if (late) suppressLateReverb(re, im, yPower, nBins, nFrames, sr, late.t60, late.floorLin, late.subband);
 
   const out = istft(re, im, nBins, nFrames, { nfft: WPE_NFFT, hop: WPE_HOP, length: chunk.length });
   for (let i = 0; i < out.length; i++) {
@@ -2285,7 +2299,8 @@ export function dereverbTrack(track, cfg, ctx = {}) {
     };
   }
   const lateDb = dereverbTailDb(c);
-  const late = lateDb > 0 ? { t60, floorLin: dbToLin(-lateDb) } : null;
+  const subband = lateDb > 0 ? estimateSubbandT60(track.audio, c.sr, t60) : null;
+  const late = lateDb > 0 ? { t60, floorLin: dbToLin(-lateDb), subband } : null;
 
   const audio = processChunked(
     track.audio,

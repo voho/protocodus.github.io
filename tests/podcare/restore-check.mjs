@@ -7,6 +7,7 @@ import * as core from '../../product/podcare/dsp/core.js';
 import * as restore from '../../product/podcare/dsp/stages-restore.js';
 import { adaptiveLevelEnvelope, applyLevelEnvelope } from '../../product/podcare/dsp/denoise-mix.js';
 import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
+import { estimateSubbandT60 } from '../../product/podcare/dsp/recording.js';
 
 const SR = 48000;
 let passed = 0;
@@ -632,6 +633,108 @@ check('voice-detail: packed N/2 real FFT speedup & 24-48 kHz sample-rate support
   assert.ok(res.restoredFrames > 0);
   assert.ok(dt < 120, `restoreDetail 10s too slow: ${dt.toFixed(1)} ms`);
   console.log(`      CPU restoreDetail 10s (packed N/2 RFFT): ${dt.toFixed(2)} ms, frames=${res.restoredFrames}`);
+});
+
+// ---------------------------------------------------------------------------
+// 7. dereverb (Hermitian Cholesky WPE, [f-1,f,f+1] PSD, sub-band T60, DD Wiener)
+// ---------------------------------------------------------------------------
+
+check('dereverb: strength=0 exact bypass and monotonic tail reduction', () => {
+  const rng = makeRng(1301);
+  const n = SR * 4;
+  const dry = new Float32Array(n);
+  for (let b = 0; b < 4; b++) {
+    const start = Math.round((0.3 + b * 0.9) * SR), len = Math.round(0.18 * SR);
+    const burst = voicedHarmonic(len, 160, 0.35);
+    for (let i = 0; i < len; i++) dry[start + i] = burst[i] * Math.sin((Math.PI * i) / len);
+  }
+  const irLen = Math.round(0.5 * SR);
+  const ir = new Float32Array(irLen);
+  ir[0] = 1.0;
+  for (let i = 48; i < irLen; i++) ir[i] = 0.08 * Math.exp((-6.9 * i) / irLen) * gauss(rng);
+  const wet = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = dry[i];
+    if (!x) continue;
+    const end = Math.min(n, i + irLen);
+    for (let j = i; j < end; j++) wet[j] += x * ir[j - i];
+  }
+
+  const id = restore.dereverbTrack({ name: 'dr0', audio: wet }, { strength: 0 });
+  assert.equal(id.audio, wet, 'strength=0 must return exact input reference');
+
+  const r3 = restore.dereverbTrack({ name: 'dr3', audio: wet }, { strength: 0.3 });
+  const r9 = restore.dereverbTrack({ name: 'dr9', audio: wet }, { strength: 0.95 });
+  const tailMs = (y) => meanSq(y, Math.round(0.6 * SR), Math.round(0.85 * SR)) + meanSq(y, Math.round(1.5 * SR), Math.round(1.75 * SR));
+  assert.ok(tailMs(r3.audio) > tailMs(r9.audio), 'higher strength must reduce tail more than lower strength');
+  assert.ok(dbRatio(tailMs(wet), tailMs(r9.audio)) > 10, `expected > 10 dB tail drop, got ${dbRatio(tailMs(wet), tailMs(r9.audio)).toFixed(2)} dB`);
+});
+
+check('dereverb: estimateSubbandT60 returns bounded low/mid/high/air bands and null on dry', () => {
+  const rng = makeRng(1402);
+  const n = SR * 6;
+  const dry = new Float32Array(n);
+  for (let b = 0; b < 6; b++) {
+    const start = Math.round((0.3 + b * 0.9) * SR), len = Math.round(0.18 * SR);
+    const burst = voicedHarmonic(len, 160, 0.35);
+    for (let i = 0; i < len; i++) dry[start + i] = burst[i] * Math.sin((Math.PI * i) / len);
+  }
+  const irLen = Math.round(0.55 * SR);
+  const ir = new Float32Array(irLen);
+  ir[0] = 1.0;
+  for (let i = 48; i < irLen; i++) ir[i] = 0.09 * Math.exp((-6.9 * i) / irLen) * gauss(rng);
+  const wet = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = dry[i];
+    if (!x) continue;
+    const end = Math.min(n, i + irLen);
+    for (let j = i; j < end; j++) wet[j] += x * ir[j - i];
+  }
+  const broad = restore.estimateT60(wet, SR);
+  const sub = estimateSubbandT60(wet, SR, broad);
+  assert.ok(sub && sub.t60s.length === 4, 'expected 4 sub-bands');
+  for (const t of sub.t60s) {
+    assert.ok(Number.isFinite(t) && t > 0 && t <= broad + 1e-9, `sub-band T60 ${t} must be bounded by broadband ${broad}`);
+  }
+  assert.equal(estimateSubbandT60(dry, SR, 0), null, 'dry signal with T60=0 must return null');
+});
+
+check('dereverb: CPU benchmark (10s reverberant track @ 48 kHz)', () => {
+  const rng = makeRng(321);
+  const n = SR * 10;
+  const dry = new Float32Array(n);
+  for (let b = 0; b < 10; b++) {
+    const start = Math.round((0.3 + b * 0.9) * SR), len = Math.round(0.18 * SR);
+    for (let i = 0; i < len; i++) {
+      let v = 0;
+      for (let h = 1; h <= 12; h++) v += (0.25 / h) * Math.sin((2 * Math.PI * 160 * h * i) / SR + h * 0.7);
+      dry[start + i] = v * Math.sin((Math.PI * i) / len);
+    }
+  }
+  const irLen = Math.round(0.5 * SR);
+  const ir = new Float32Array(irLen);
+  ir[0] = 1.0;
+  for (let i = 48; i < irLen; i++) ir[i] = 0.08 * Math.exp((-6.9 * i) / irLen) * gauss(rng);
+  const wet = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = dry[i];
+    if (!x) continue;
+    const end = Math.min(n, i + irLen);
+    for (let j = i; j < end; j++) wet[j] += x * ir[j - i];
+  }
+  const t0 = performance.now();
+  const res = restore.dereverbTrack({ name: 'bench', audio: wet }, { strength: 0.9 });
+  const dt = performance.now() - t0;
+  let t0e = 0, t1e = 0;
+  for (let b = 0; b < 10; b++) {
+    const a0 = Math.round((0.6 + b * 0.9) * SR), a1 = Math.round((0.85 + b * 0.9) * SR);
+    for (let i = a0; i < a1; i++) { t0e += wet[i] ** 2; t1e += res.audio[i] ** 2; }
+  }
+  const dropDb = dbRatio(t0e, t1e);
+  assert.ok(allFinite(res.audio));
+  assert.ok(dropDb > 15, `expected > 15 dB tail drop on 10s, got ${dropDb.toFixed(2)} dB`);
+  assert.ok(dt < 1200, `dereverb 10s too slow: ${dt.toFixed(1)} ms`);
+  console.log(`      CPU dereverb 10s (Cholesky WPE + sub-band DD Wiener): ${dt.toFixed(2)} ms, tail drop ${dropDb.toFixed(2)} dB`);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
