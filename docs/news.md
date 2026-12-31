@@ -18,6 +18,7 @@ under `/news/`, the three latest on the home page, and the news lines of
    If a file already exists for a day, add to it.
 4. Run `node scripts/news-changes.mjs --done`, `node scripts/render-news.mjs` and
    `npm run test:static`, then commit the Markdown, the pages and the state together.
+5. Push to `main`. The daily news goes live without asking (owner, 2026-12-31).
 
 ## What to write
 
