@@ -19,7 +19,7 @@ import { mixEstimates } from '../../product/podcare/dsp/denoise-mix.js';
 import { inspectRecording } from '../../product/podcare/dsp/recording.js';
 import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
 import { mp3Info, readMp3 } from '../../product/podcare/dsp/mp3-input.js';
-import { encodeFormat, loadMp3Decoder } from '../../product/podcare/dsp/delivery.js';
+import { appendWavInfo, encodeFormat, loadMp3Decoder } from '../../product/podcare/dsp/delivery.js';
 import { compactPlaybackAudio, createHelperPool, shouldUseHelpers } from '../../product/podcare/dsp/worker.js';
 
 const SR = 48000;
@@ -2264,6 +2264,32 @@ check('codec: encodeWav 16/24/32 header and round-trip fidelity', () => {
   for (let i = 0; i < 3; i++) assert.ok(Math.abs(edgeDv.getInt16(i * 2, true)) <= 1, 'non-finite sample must dither near 0');
   assert.equal(edgeDv.getInt16(6, true), 32767);
   assert.equal(edgeDv.getInt16(8, true), -32768);
+});
+
+await checkAsync('delivery: appendWavInfo writes even-aligned RIFF LIST/INFO without altering offsets 0..43 or raw exports', async () => {
+  const oddAudio = sine(1001, 440, 0.3, 48000); // odd 24-bit mono byte length (44 + 3003 = 3047)
+  const raw = masterCodec.encodeWav(oddAudio, 48000, 24);
+  assert.equal(raw.byteLength % 2, 1, 'fixture must exercise odd-length base WAV padding');
+  const tagged = appendWavInfo(raw, { title: 'Epizoda č. 1 — Test\n\tTitle' });
+  assert.equal(tagged.byteLength % 2, 0, 'LIST/INFO output must be even-aligned');
+  const dv = new DataView(tagged.buffer, tagged.byteOffset, tagged.byteLength);
+  assert.equal(dv.getUint32(4, true), tagged.byteLength - 8, 'RIFF size updated');
+  assert.deepEqual(tagged.subarray(0, 4), raw.subarray(0, 4));
+  assert.deepEqual(tagged.subarray(8, raw.byteLength), raw.subarray(8), 'offsets 8..dataEnd untouched');
+  const listOff = raw.byteLength + 1;
+  assert.equal(String.fromCharCode(...tagged.subarray(listOff, listOff + 4)), 'LIST');
+  assert.equal(String.fromCharCode(...tagged.subarray(listOff + 8, listOff + 12)), 'INFO');
+  const text = Buffer.from(tagged.subarray(listOff + 12)).toString('utf8');
+  assert.ok(text.includes('INAM') && text.includes('Epizoda č. 1 — Test Title'), 'INAM sanitized & UTF-8 preserved');
+  assert.ok(text.includes('ISFT') && text.includes('Protocodus Podcare'), 'ISFT written');
+
+  // Callers omitting metadata receive raw WAV without LIST/INFO (prevents double chunks in peer apps).
+  const noMeta = await encodeFormat(sine(2000, 440, 0.2, 48000), 48000, 'wav16', {});
+  assert.equal(noMeta.bytes.byteLength, 44 + 2000 * 2);
+  const withMeta = await encodeFormat(sine(2000, 440, 0.2, 48000), 48000, 'wav16', {}, { title: 'My Episode' });
+  assert.ok(withMeta.bytes.byteLength > noMeta.bytes.byteLength);
+  assert.equal(withMeta.qc.durationS, noMeta.qc.durationS, 'QC measures PCM before LIST/INFO');
+  assert.equal(withMeta.bytes.byteLength % 2, 0);
 });
 
 check('codec: encodeFlac16 valid magic, STREAMINFO, MD5, CRC-8/16, lossless round-trip', () => {

@@ -362,7 +362,13 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
       const targetSr = Number.isFinite(msg.outSr) && msg.outSr > 0 ? msg.outSr : srcSr;
       const workAudio = targetSr === srcSr ? srcAudio : resampleAudio(srcAudio, srcSr, targetSr);
 
-      const { bytes, mimeType, ext, effectiveSr, qc } = await encodeFormat(workAudio, targetSr, msg.outFormat || cfg.outFormat, cfg);
+      const { bytes, mimeType, ext, effectiveSr, qc } = await encodeFormat(
+        workAudio,
+        targetSr,
+        msg.outFormat || cfg.outFormat,
+        cfg,
+        msg.metadata || null,
+      );
 
       const transfers = collectTransferables([bytes]);
       self.postMessage(

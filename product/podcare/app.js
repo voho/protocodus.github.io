@@ -1346,6 +1346,7 @@ function encode(format) {
       state.encodeWaiting.set(jobId, { resolve, reject });
       getWorker().postMessage({
         type: 'encode', jobId, audio: result.outputAudio, sr: result.outputSr, outFormat: format, config: JSON.parse(result.settings),
+        metadata: { title: result.name },
       });
     });
     promise.catch(() => {
