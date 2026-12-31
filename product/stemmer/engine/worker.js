@@ -176,11 +176,34 @@ export function bindDeviceLost(device, onLost) {
   });
 }
 
+/** Minimum storage buffer binding size required by the largest separator tensor. */
+export function requiredStorageBufferBytes(wide) {
+  return 16 * PLANE * (wide ? 4 : 2);
+}
+
+/** Rejects WebGPU adapters whose maxStorageBufferBindingSize cannot hold separator tensors. */
+export function checkAdapterLimits(adapter, wide) {
+  const limit = adapter?.limits?.maxStorageBufferBindingSize;
+  const needed = requiredStorageBufferBytes(wide);
+  if (Number.isFinite(limit) && limit > 0 && limit < needed) {
+    throw new Error(`GPU buffer limit too small (${Math.round(limit / 1e6)} MB available, ${Math.ceil(needed / 1e6)} MB needed).`);
+  }
+}
+
+/** Safely releases ONNX Runtime sessions so partial init failures do not leak VRAM. */
+export async function releaseSessions(...sessions) {
+  for (const session of sessions) {
+    if (!session || typeof session.release !== 'function') continue;
+    try { await session.release(); } catch {}
+  }
+}
+
 async function start() {
   let adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter && navigator.gpu?.requestAdapter) adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error('no-gpu');
   const wide = !adapter.features.has('shader-f16');
+  checkAdapterLimits(adapter, wide);
   const useJspi = typeof WebAssembly.Suspending === 'function' && Boolean(FILES.runtime);
   const runtimeMeta = useJspi ? FILES.runtime : FILES.runtimeFallback;
 
@@ -234,20 +257,32 @@ async function start() {
     }
   });
 
-  let [sepGraphs, separatorWeights] = await sepLoad;
+  let sepGraphs;
+  let separatorWeights;
+  try {
+    [sepGraphs, separatorWeights] = await sepLoad;
+  } catch (err) {
+    await releaseSessions(encoder);
+    throw err;
+  }
   postMessage({ type: 'preparing' });
 
   const sep = {};
-  for (let i = 0; i < SEP_STAGES.length; i++) {
-    const name = SEP_STAGES[i];
-    sep[name] = await ort.InferenceSession.create(
-      sepGraphs[i],
-      sessionOptions({
-        externalData: [{ path: 'separator.data', data: separatorWeights }],
-        ...(GPU_OUTPUTS[name] ? { preferredOutputLocation: GPU_OUTPUTS[name] } : {}),
-      }),
-    );
-    sepGraphs[i] = null;
+  try {
+    for (let i = 0; i < SEP_STAGES.length; i++) {
+      const name = SEP_STAGES[i];
+      sep[name] = await ort.InferenceSession.create(
+        sepGraphs[i],
+        sessionOptions({
+          externalData: [{ path: 'separator.data', data: separatorWeights }],
+          ...(GPU_OUTPUTS[name] ? { preferredOutputLocation: GPU_OUTPUTS[name] } : {}),
+        }),
+      );
+      sepGraphs[i] = null;
+    }
+  } catch (err) {
+    await releaseSessions(encoder, ...Object.values(sep));
+    throw err;
   }
   sepGraphs = null;
   separatorWeights = null;

@@ -7,7 +7,9 @@ import {
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
 import { effectiveGain, encodeStem, mixStems, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
-import { bindDeviceLost, isStaleJobError, loadWeights, makeSepScratch, runPipeline } from '../../product/stemmer/engine/worker.js';
+import {
+  bindDeviceLost, checkAdapterLimits, isStaleJobError, loadWeights, makeSepScratch, releaseSessions, requiredStorageBufferBytes, runPipeline,
+} from '../../product/stemmer/engine/worker.js';
 import { Mixer } from '../../product/stemmer/mixer.js';
 import { WAVE_COLUMNS, scanPeaksInto } from '../../product/stemmer/wave.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
@@ -265,6 +267,22 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   bindDeviceLost({}, (msg) => lostMessages.push(msg));
   await Promise.resolve();
   assert.deepEqual(lostMessages, ['GPU device lost: driver reset'], 'device.lost surfaces resets and ignores intentional destroy');
+
+  // WebGPU storage buffer limit check and partial-session cleanup helper.
+  assert.equal(requiredStorageBufferBytes(false), 26272800);
+  assert.equal(requiredStorageBufferBytes(true), 52545600);
+  checkAdapterLimits({ limits: { maxStorageBufferBindingSize: 128 * 1024 * 1024 } }, true);
+  checkAdapterLimits({ limits: {} }, true); // missing limit does not falsely reject
+  assert.throws(() => checkAdapterLimits({ limits: { maxStorageBufferBindingSize: 32 * 1024 * 1024 } }, true), /buffer limit too small/i);
+  assert.doesNotThrow(() => checkAdapterLimits({ limits: { maxStorageBufferBindingSize: 32 * 1024 * 1024 } }, false));
+  const released = [];
+  await releaseSessions(
+    { release: async () => { released.push('enc'); } },
+    { release: async () => { throw new Error('already gone'); } },
+    null,
+    { release: async () => { released.push('sep0'); } },
+  );
+  assert.deepEqual(released, ['enc', 'sep0'], 'releaseSessions releases all valid sessions ignoring failures');
 }
 
 // Mixer iOS Safari recovery: statechange sync, resume rejection, NaN guards, explicit node disconnect.
