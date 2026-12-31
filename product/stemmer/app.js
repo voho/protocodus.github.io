@@ -3,7 +3,7 @@ import { DOWNLOAD } from './engine/files.js';
 import { mixStems } from './engine/export.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
-import { STEM_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
+import { BATCH_DOWNLOAD_DELAY_MS, STEM_FORMATS, downloadGroup, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
 import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
 
 const SR = 44100;
@@ -472,25 +472,52 @@ function headroom() {
   return 1 / peak;
 }
 
-function encodeChannels(channels, format, gain) {
-  return new Promise((resolve, reject) => {
-    const encoder = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
-    encoder.onmessage = ({ data }) => {
-      encoder.terminate();
-      if (data.error) reject(new Error(data.error));
-      else resolve(data.bytes);
-    };
-    encoder.onerror = (event) => {
-      event.preventDefault();
-      encoder.terminate();
-      reject(new Error(event.message || 'the encoder could not start'));
-    };
-    encoder.postMessage({ channels, sr: SR, format, gain }, channels.map((channel) => channel.buffer));
-  });
+const MIME_TYPES = { wav: 'audio/wav', flac: 'audio/flac', mp3: 'audio/mpeg' };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function createExportRunner() {
+  let encoder = null;
+  const kill = () => {
+    encoder?.terminate();
+    encoder = null;
+  };
+  return {
+    encode(channels, format, gain) {
+      return new Promise((resolve, reject) => {
+        if (!encoder) encoder = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
+        const w = encoder;
+        const clear = () => { w.onmessage = null; w.onerror = null; w.onmessageerror = null; };
+        w.onmessage = ({ data }) => {
+          clear();
+          if (data.error) reject(new Error(data.error));
+          else resolve(data.bytes);
+        };
+        w.onerror = (event) => {
+          event.preventDefault();
+          clear();
+          kill();
+          reject(new Error(event.message || 'the encoder could not start'));
+        };
+        w.onmessageerror = () => {
+          clear();
+          kill();
+          reject(new Error('the encoder response could not be read'));
+        };
+        try {
+          w.postMessage({ channels, sr: SR, format, gain }, channels.map((channel) => channel.buffer));
+        } catch (err) {
+          clear();
+          kill();
+          reject(err);
+        }
+      });
+    },
+    close: kill,
+  };
 }
 
-function encode(buffer, format, gain) {
-  return encodeChannels([0, 1].map((c) => buffer.getChannelData(c).slice()), format, gain);
+function copyChannels(buffer) {
+  return [0, 1].map((c) => buffer.getChannelData(c).slice());
 }
 
 const allDownloads = downloadGroup(STEM_FORMATS, 'all stems', 'download_all', format => save(rows, format));
@@ -555,17 +582,16 @@ async function saveMix(format) {
   renderDownloads();
   showSplit();
   mixerChanged();
+  const runner = createExportRunner();
   try {
     $('mixer-note').textContent = `Preparing ${suffix} as ${type.toUpperCase()}…`;
     const sum = mixStems(list.map(({ row, track }) => ({
       channels: [0, 1].map((c) => row.buffer.getChannelData(c)),
       gain: track.level ?? 1,
     })), format);
-    const bytes = await encodeChannels(sum.channels, format, sum.gain);
+    const bytes = await runner.encode(sum.channels, format, sum.gain);
     mixTrackMeta.sizes[format] = { bytes: bytes.byteLength };
-    const url = URL.createObjectURL(new Blob([bytes], { type: { wav: 'audio/wav', flac: 'audio/flac', mp3: 'audio/mpeg' }[type] }));
-    el('a', { href: url, download: `${name} - ${suffix}.${type}` }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    triggerDownload(bytes, `${name} - ${suffix}.${type}`, MIME_TYPES[type]);
     track('stemmer_download', { file_extension: type });
     $('mixer-note').textContent = sum.gain < 1
       ? `Saved ${suffix}. Turned down ${(-20 * Math.log10(sum.gain)).toFixed(1)} dB to avoid clipping.` : `Saved ${suffix}.`;
@@ -573,6 +599,8 @@ async function saveMix(format) {
     $('mixer-note').textContent = '';
     showError(`The file could not be made: ${error.message}`);
     track('stemmer_export_error', { file_extension: type });
+  } finally {
+    runner.close();
   }
   state.saving = false;
   renderDownloads();
@@ -588,16 +616,18 @@ async function save(list, format) {
   renderDownloads();
   showSplit();
   mixerChanged();
+  const runner = createExportRunner();
   try {
     const gain = format === 'wav_32' ? 1 : (state.gain ??= headroom());
-    for (const row of list) {
-      $('mixer-note').textContent = `Preparing ${row.name} as ${type.toUpperCase()}…`;
-      const bytes = await encode(row.buffer, format, gain);
+    for (let i = 0; i < list.length; i++) {
+      const row = list[i];
+      const count = list.length > 1 ? ` (${i + 1}/${list.length})` : '';
+      $('mixer-note').textContent = `Preparing ${row.name}${count} as ${type.toUpperCase()}…`;
+      const bytes = await runner.encode(copyChannels(row.buffer), format, gain);
       row.sizes[format] = { bytes: bytes.byteLength };
-      const url = URL.createObjectURL(new Blob([bytes], { type: { wav: 'audio/wav', flac: 'audio/flac', mp3: 'audio/mpeg' }[type] }));
-      el('a', { href: url, download: `${name} - ${row.name}.${type}` }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      triggerDownload(bytes, `${name} - ${row.name}.${type}`, MIME_TYPES[type]);
       track('stemmer_download', { file_extension: type });
+      if (i + 1 < list.length) await sleep(BATCH_DOWNLOAD_DELAY_MS);
     }
     $('mixer-note').textContent = gain < 1
       ? `Saved. All stems are ${(-20 * Math.log10(gain)).toFixed(1)} dB quieter, so that the loudest one does not clip.` : 'Saved.';
@@ -605,6 +635,8 @@ async function save(list, format) {
     $('mixer-note').textContent = '';
     showError(`The file could not be made: ${error.message}`);
     track('stemmer_export_error', { file_extension: type });
+  } finally {
+    runner.close();
   }
   state.saving = false;
   renderDownloads();

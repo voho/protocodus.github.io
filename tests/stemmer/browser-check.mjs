@@ -170,6 +170,25 @@ try {
   assert.doesNotMatch(JSON.stringify(counted), /My song/, 'the song name is not counted');
 
   await checkBatch(page, 'stemmer', 16);
+  // Confirm batch export reused a single worker across all 4 stems (only 1 worker constructed per batch).
+  await page.evaluate(() => {
+    window.__exportWorkers = 0;
+    const Orig = window.Worker;
+    window.Worker = class extends Orig {
+      constructor(url, opts) {
+        if (String(url).includes('export.js')) window.__exportWorkers++;
+        super(url, opts);
+      }
+    };
+  });
+  const mp3Batch = [];
+  await Promise.all([
+    page.waitForEvent('download', (file) => mp3Batch.push(file) === 4),
+    page.click('#save-all [data-format="mp3_160"]'),
+  ]);
+  await page.waitForSelector('#save-all [data-format="mp3_160"]:enabled');
+  assert.equal(mp3Batch.length, 4);
+  assert.equal(await page.evaluate(() => window.__exportWorkers), 1, 'batch export reuses one export Worker');
   await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
   // Custom mixdown: Mute Vocals -> Instrumental export; mute all -> disabled.
