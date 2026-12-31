@@ -6,7 +6,7 @@ import {
   BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
-import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, mixStems, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
+import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, mixStems, mp3ScaleForBitrate, prependId3v24 } from '../../product/stemmer/engine/export.js';
 import {
   analyzeChunk, bindDeviceLost, checkAdapterLimits, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
@@ -620,6 +620,34 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(oddOut[47], 0, 'odd base WAV padded with 0 before LIST');
   assert.equal(Buffer.from(oddOut.subarray(48, 52)).toString('ascii'), 'LIST', 'LIST starts on even byte offset 48');
   assert.equal(new DataView(oddOut.buffer).getUint32(4, true), oddOut.byteLength - 8);
+
+  // Minimal UTF-8 ID3v2.4 header (TIT2 + TSSE, synchsafe sizes, control chars stripped, intact MP3 frames).
+  const readSynchsafe = (b, off) => ((b[off] & 0x7f) << 21) | ((b[off + 1] & 0x7f) << 14) | ((b[off + 2] & 0x7f) << 7) | (b[off + 3] & 0x7f);
+  const czTitle = 'Píseň č. 1\u0000\n\t - Vocals';
+  const id3Mp3 = await encodeStem([Float32Array.from({ length: 4410 }, (_, i) => 0.3 * Math.sin(i * 0.05)), Float32Array.from({ length: 4410 }, (_, i) => 0.3 * Math.sin(i * 0.05))], 44100, 'mp3_160', 1, { title: czTitle });
+  assert.equal(Buffer.from(id3Mp3.subarray(0, 3)).toString('ascii'), 'ID3', 'MP3 export starts with ID3 header');
+  assert.equal(id3Mp3[3], 4, 'ID3 major version is 4 (v2.4)');
+  assert.equal(id3Mp3[4], 0);
+  const tagSize = readSynchsafe(id3Mp3, 6);
+  assert.equal(id3Mp3[10 + tagSize], 0xff, 'MP3 sync word follows ID3v2.4 tag immediately');
+  assert.equal(id3Mp3[10 + tagSize + 1] & 0xe0, 0xe0, 'valid MPEG audio frame header intact');
+  const frames = {};
+  let foff = 10;
+  while (foff < 10 + tagSize) {
+    const fid = Buffer.from(id3Mp3.subarray(foff, foff + 4)).toString('ascii');
+    const fsz = readSynchsafe(id3Mp3, foff + 4);
+    assert.equal(id3Mp3[foff + 10], 0x03, `${fid} uses UTF-8 encoding`);
+    frames[fid] = Buffer.from(id3Mp3.subarray(foff + 11, foff + 10 + fsz)).toString('utf8');
+    foff += 10 + fsz;
+  }
+  assert.equal(foff, 10 + tagSize, 'ID3v2.4 frame sizes sum exactly to synchsafe tag size');
+  assert.equal(frames.TIT2, 'Píseň č. 1 - Vocals', 'TIT2 preserves Czech/Slovak UTF-8 and strips control chars');
+  assert.equal(frames.TSSE, 'Protocodus Stemmer', 'TSSE carries software name');
+  // Long UTF-8 string caps cleanly on codepoint boundary <= 255 bytes.
+  const longTagged = prependId3v24(new Uint8Array([0xff, 0xfb]), { title: 'č'.repeat(200) });
+  const longSz = readSynchsafe(longTagged, 6);
+  assert.ok(readSynchsafe(longTagged, 14) - 1 <= 255, 'TIT2 capped <= 255 UTF-8 bytes');
+  assert.equal(longTagged[10 + longSz], 0xff);
 }
 
 // Column-slice Wave peak scan matches naive per-sample scan exactly across odd lengths and offsets.

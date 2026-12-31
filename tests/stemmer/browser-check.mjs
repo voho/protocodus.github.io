@@ -140,7 +140,7 @@ try {
   assert.equal(await page.locator('#save-all .file-download').count(), 6);
   assert.equal(await page.locator('#save-mix .file-download').count(), 6);
   assert.equal(await page.locator('.row .file-download').count(), 24);
-  const magic = { wav_16: ['wav', 'RIFF'], wav_24: ['wav', 'RIFF'], wav_32: ['wav', 'RIFF'], flac_16: ['flac', 'fLaC'], mp3_320: ['mp3', '\xff\xfb'], mp3_160: ['mp3', '\xff\xfb'] };
+  const magic = { wav_16: ['wav', 'RIFF'], wav_24: ['wav', 'RIFF'], wav_32: ['wav', 'RIFF'], flac_16: ['flac', 'fLaC'], mp3_320: ['mp3', 'ID3'], mp3_160: ['mp3', 'ID3'] };
   for (const [format, [extension, start]] of Object.entries(magic)) {
     const save = page.locator(`.row [data-format="${format}"]`).first();
     assert.equal(await save.locator('strong').innerText(), extension.toUpperCase());
@@ -152,6 +152,13 @@ try {
     assert.ok((await save.locator('.format-size').innerText()).startsWith(measured), 'export shows the measured size');
     assert.equal(bytes.toString('latin1', 0, start.length), start, `${format} has its header`);
     if (extension === 'wav') assert.equal(bytes.readUInt16LE(34), Number(format.split('_')[1]));
+    if (extension === 'mp3') {
+      assert.equal(bytes[3], 4, `${format} uses ID3v2.4`);
+      const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
+      assert.equal(bytes.toString('latin1', 10 + tagSize, 12 + tagSize), '\xff\xfb', `${format} MP3 sync word follows ID3v2.4 tag`);
+      const tagText = bytes.subarray(10, 10 + tagSize).toString('utf8');
+      assert.ok(tagText.includes('TIT2') && tagText.includes('My song - Vocals') && tagText.includes('TSSE') && tagText.includes('Protocodus Stemmer'), `${format} ID3v2.4 tag carries title and software`);
+    }
     if (format === 'wav_24') {
       // Exact 10 s stereo 24-bit data chunk, followed by RIFF LIST/INFO metadata chunk.
       const dataSize = bytes.readUInt32LE(40);

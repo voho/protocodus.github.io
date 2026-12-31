@@ -119,8 +119,65 @@ export function mixStems(stemList, format = 'wav_24') {
 
 const utf8 = new TextEncoder();
 
+function cleanMetaText(text, maxBytes = 255) {
+  if (typeof text !== 'string') return '';
+  const cleaned = text.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  let out = '';
+  let bytes = 0;
+  for (const ch of cleaned) {
+    const len = utf8.encode(ch).byteLength;
+    if (bytes + len > maxBytes) break;
+    out += ch;
+    bytes += len;
+  }
+  return out.trim();
+}
+
+function writeSynchsafe(view, off, value) {
+  view.setUint8(off, (value >>> 21) & 0x7f);
+  view.setUint8(off + 1, (value >>> 14) & 0x7f);
+  view.setUint8(off + 2, (value >>> 7) & 0x7f);
+  view.setUint8(off + 3, value & 0x7f);
+}
+
+function buildId3TextFrame(id, text) {
+  const raw = utf8.encode(text);
+  const payloadLen = 1 + raw.byteLength; // encoding byte (0x03 UTF-8) + text
+  const frame = new Uint8Array(10 + payloadLen);
+  for (let i = 0; i < 4; i++) frame[i] = id.charCodeAt(i);
+  writeSynchsafe(new DataView(frame.buffer), 4, payloadLen);
+  frame[10] = 0x03; // UTF-8
+  frame.set(raw, 11);
+  return frame;
+}
+
+/** Prepends a minimal UTF-8 ID3v2.4 header (TIT2 + TSSE, synchsafe sizes) to MP3 bytes. */
+export function prependId3v24(mp3Bytes, meta = {}) {
+  const frames = [];
+  const title = cleanMetaText(meta?.title, 255);
+  const software = cleanMetaText(meta?.software ?? 'Protocodus Stemmer', 128);
+  if (title) frames.push(buildId3TextFrame('TIT2', title));
+  if (software) frames.push(buildId3TextFrame('TSSE', software));
+  if (!frames.length) return mp3Bytes;
+
+  let bodyLen = 0;
+  for (const f of frames) bodyLen += f.byteLength;
+  const out = new Uint8Array(10 + bodyLen + mp3Bytes.byteLength);
+  out[0] = 0x49; out[1] = 0x44; out[2] = 0x33; // 'ID3'
+  out[3] = 0x04; out[4] = 0x00; out[5] = 0x00; // v2.4.0, no flags
+  writeSynchsafe(new DataView(out.buffer), 6, bodyLen);
+  let off = 10;
+  for (const f of frames) {
+    out.set(f, off);
+    off += f.byteLength;
+  }
+  out.set(mp3Bytes, off);
+  return out;
+}
+
 function buildInfoSubchunk(id, text) {
-  const raw = utf8.encode(String(text));
+  const raw = utf8.encode(text);
   const payloadLen = raw.byteLength + 1; // null-terminated
   const paddedLen = payloadLen + (payloadLen & 1);
   const chunk = new Uint8Array(8 + paddedLen);
@@ -133,10 +190,10 @@ function buildInfoSubchunk(id, text) {
 /** Appends a standard RIFF LIST/INFO metadata chunk after `data`, keeping offsets 0..43 untouched. */
 export function appendWavInfo(wavBytes, meta = {}) {
   const subchunks = [];
-  const title = typeof meta?.title === 'string' ? meta.title.trim() : '';
-  const software = typeof meta?.software === 'string' ? meta.software.trim() : 'Protocodus Stemmer';
-  if (title) subchunks.push(buildInfoSubchunk('INAM', title.slice(0, 256)));
-  if (software) subchunks.push(buildInfoSubchunk('ISFT', software.slice(0, 128)));
+  const title = cleanMetaText(meta?.title, 255);
+  const software = cleanMetaText(meta?.software ?? 'Protocodus Stemmer', 128);
+  if (title) subchunks.push(buildInfoSubchunk('INAM', title));
+  if (software) subchunks.push(buildInfoSubchunk('ISFT', software));
   if (!subchunks.length || wavBytes.byteLength < 44) return wavBytes;
 
   let bodyLen = 4; // 'INFO'
@@ -161,7 +218,10 @@ export function appendWavInfo(wavBytes, meta = {}) {
 export async function encodeStem(channels, sr, format, gain = 1, meta = null) {
   const [type, detail] = format.split('_');
   const scaled = effectiveGain(format, gain);
-  if (type === 'mp3') return encodeMp3(channels, sr, Number(detail), scaled);
+  if (type === 'mp3') {
+    const mp3 = await encodeMp3(channels, sr, Number(detail), scaled);
+    return meta ? prependId3v24(mp3, meta) : mp3;
+  }
   if (scaled !== 1) for (const channel of channels) for (let i = 0; i < channel.length; i++) channel[i] *= scaled;
   if (type === 'flac') return encodeFlac16(channels, sr);
   const wav = encodeWav(channels, sr, Number(detail));
