@@ -194,6 +194,7 @@
           <button id="undo-take" type="button" class="toggle-loop" hidden><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>Previous take</button>
           <button id="trim-start" type="button" class="toggle-loop" aria-pressed="false"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg>Trim start</button>
           <button id="loop" type="button" class="toggle-loop" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#loop"/></svg>Loop</button>
+          <button id="shortcuts-btn" type="button" class="toggle-loop shortcuts-btn" aria-haspopup="dialog" aria-controls="shortcuts-dialog" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
         </div>
         <ul id="rows" class="rows"></ul>
         <div id="save-all" class="save-all" hidden>
@@ -232,5 +233,21 @@
       </nav>
     </div>
   </footer>
+  <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
+    <div class="shortcuts-head">
+      <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+      <button id="shortcuts-close" type="button" class="btn-text" aria-label="Close keyboard shortcuts"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#cancel"/></svg>Close</button>
+    </div>
+    <dl class="shortcuts-list">
+      <div><dt><kbd>Space</kbd></dt><dd>Play or pause active sample (or sample 1)</dd></div>
+      <div><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Play or pause sample 1 to 4</dd></div>
+      <div><dt><kbd>L</kbd></dt><dd>Toggle seamless loop</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>Pause playback</dd></div>
+      <div><dt><kbd>←</kbd> / <kbd>→</kbd></dt><dd>Seek ±0.5 s on focused waveform</dd></div>
+      <div><dt>Drag</dt><dd>Scrub waveform horizontally</dd></div>
+      <div><dt><kbd>Enter</kbd></dt><dd>Generate from prompt box</dd></div>
+      <div><dt><kbd>?</kbd></dt><dd>Show or hide this list</dd></div>
+    </dl>
+  </dialog>
 </body>
 </html>

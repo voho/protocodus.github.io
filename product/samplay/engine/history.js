@@ -28,10 +28,15 @@ export function popTake(history) {
  * - Escape: pause active playback
  * - 1..4: toggle sample slot 1..4
  * - L: toggle loop mode
+ * - ?: toggle keyboard shortcuts dialog
  */
 export function resolveShortcutAction(event, { samples = [], activeIndex = -1, playing = false, loopDisabled = false } = {}) {
   if (!event || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return null;
   if (event.target?.closest?.('input, textarea, select, button, [contenteditable="true"]')) return null;
+
+  if (event.key === '?') {
+    return { type: 'help' };
+  }
 
   if (event.key === 'Escape' && playing) {
     return { type: 'pause' };

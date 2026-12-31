@@ -141,7 +141,33 @@ function initControls() {
     $(`var-${strength}`).addEventListener('click', () => setSimilarStrength(strength));
   }
 
+  $('shortcuts-btn').addEventListener('click', () => openShortcutsDialog($('shortcuts-btn')));
+  $('shortcuts-close').addEventListener('click', () => $('shortcuts-dialog').close());
+  $('shortcuts-dialog').addEventListener('click', (event) => {
+    if (event.target === $('shortcuts-dialog')) $('shortcuts-dialog').close();
+  });
+  let shortcutsReturnFocus = null;
+  function openShortcutsDialog(trigger) {
+    const dialog = $('shortcuts-dialog');
+    if (dialog.open) { dialog.close(); return; }
+    shortcutsReturnFocus = trigger || document.activeElement;
+    dialog.showModal();
+  }
+  $('shortcuts-dialog').addEventListener('close', () => {
+    if (shortcutsReturnFocus && typeof shortcutsReturnFocus.focus === 'function') {
+      shortcutsReturnFocus.focus();
+    }
+    shortcutsReturnFocus = null;
+  });
+
   document.addEventListener('keydown', (event) => {
+    if ($('shortcuts-dialog').open) {
+      if (event.key === '?') {
+        event.preventDefault();
+        $('shortcuts-dialog').close();
+      }
+      return;
+    }
     const action = resolveShortcutAction(event, {
       samples: state.samples,
       activeIndex: player.activeIndex,
@@ -153,6 +179,7 @@ function initControls() {
     if (action.type === 'toggle') player.toggle(action.index);
     else if (action.type === 'pause') player.pause();
     else if (action.type === 'loop') setLoopMode(!player.loop);
+    else if (action.type === 'help') openShortcutsDialog(document.activeElement);
   });
 
   applyPromptPreset(pickRandomPrompt());

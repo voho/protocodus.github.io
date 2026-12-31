@@ -335,6 +335,13 @@ try {
   await page.locator('.sample-row .pin-btn').first().click();
   assert.equal(await page.innerText('#generate'), 'Generate 4 samples');
 
+  // Keyboard shortcut legend dialog opens via button, closes on Escape, and restores focus.
+  await page.click('#shortcuts-btn');
+  assert.ok(await page.locator('#shortcuts-dialog').evaluate((d) => d.open), 'shortcuts dialog opens');
+  await page.keyboard.press('Escape');
+  assert.ok(!(await page.locator('#shortcuts-dialog').evaluate((d) => d.open)), 'Escape closes shortcuts dialog');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'shortcuts-btn', 'focus returns to trigger');
+
   // Responsive phone check.
   await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });

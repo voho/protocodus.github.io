@@ -663,6 +663,8 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(resolveShortcutAction(fakeEvent({ key: '2', metaKey: true }), { samples }), null, 'ignores modified shortcuts');
   assert.deepEqual(resolveShortcutAction(fakeEvent({ key: 'Escape' }), { samples, playing: true }), { type: 'pause' }, 'Escape pauses active playback');
   assert.equal(resolveShortcutAction(fakeEvent({ key: 'Escape' }), { samples, playing: false }), null, 'Escape is no-op when paused');
+  assert.deepEqual(resolveShortcutAction(fakeEvent({ key: '?' }), { samples }), { type: 'help' }, '? opens shortcut legend');
+  assert.equal(resolveShortcutAction(fakeEvent({ key: '?', target: { closest: () => ({}) } }), { samples }), null, 'ignores ? inside inputs');
 }
 
 // 12. Shared zero-copy STORE ZIP blob builder and CRC-32 validation.
