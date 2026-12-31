@@ -30,16 +30,30 @@ function flacSize(audio, rate) {
   return estimates.get(audio);
 }
 
+const FORMAT_PATTERN = /^(wav|mp3|flac)_?(\d+)$/;
+
+function toUint8Array(data, label) {
+  if (data instanceof Uint8Array) return data;
+  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  if (data instanceof ArrayBuffer || Object.prototype.toString.call(data) === '[object ArrayBuffer]') {
+    return new Uint8Array(data);
+  }
+  throw new TypeError(`${label} must be an ArrayBuffer or ArrayBufferView`);
+}
+
 export function audioSize(format, audio, rate = audio?.sampleRate) {
-  const bits = Number(format.match(/\d+$/)[0]);
+  const match = typeof format === 'string' && format.match(FORMAT_PATTERN);
+  if (!match) return { bytes: 0, estimated: true };
+  const [, type, depth] = match;
+  const bits = Number(depth);
   const validRate = Number.isFinite(rate) && rate > 0 ? Math.round(rate) : 0;
   if (!audio?.length) {
-    return format.startsWith('wav') ? { bytes: 0 } : { bytes: 0, estimated: true };
+    return type === 'wav' ? { bytes: 0 } : { bytes: 0, estimated: true };
   }
-  if (format.startsWith('flac')) {
+  if (type === 'flac') {
     return validRate ? { ...flacSize(audio, validRate) } : { bytes: 0, estimated: true };
   }
-  if (format.startsWith('mp3')) {
+  if (type === 'mp3') {
     return { bytes: validRate ? Math.round(audio.length / validRate * bits * 1000 / 8) : 0, estimated: true };
   }
   return { bytes: 44 + audio.length * (audio.numberOfChannels || 1) * bits / 8 };
@@ -80,7 +94,12 @@ export function fileButton(button, type, size, { detail = '', action = 'Download
 }
 
 export function audioButton(button, format, size, action, translate = text => text) {
-  const [, type, depth] = format.match(/^(wav|mp3|flac)_?(\d+)$/);
+  const match = typeof format === 'string' && format.match(FORMAT_PATTERN);
+  if (!match) {
+    fileButton(button, String(format || '').toUpperCase() || 'AUDIO', size, { action });
+    return;
+  }
+  const [, type, depth] = match;
   fileButton(button, type.toUpperCase(), size, {
     detail: translate(type === 'mp3' ? `${depth} kbps` : depth === '32' ? '32-bit float' : `${depth}-bit`),
     action,
@@ -141,11 +160,7 @@ function getCrcTable() {
 }
 
 export function crc32(input) {
-  const bytes = input instanceof Uint8Array
-    ? input
-    : ArrayBuffer.isView(input)
-      ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
-      : new Uint8Array(input);
+  const bytes = toUint8Array(input, 'crc32 input');
   const table = getCrcTable();
   let c = 0xffffffff;
   for (let i = 0; i < bytes.length; i++) c = table[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
@@ -174,11 +189,7 @@ export function createZipBlob(entries, now = new Date()) {
     if (!entry?.name) throw new TypeError('ZIP entry requires a name');
     const nameBytes = encoder.encode(String(entry.name));
     if (nameBytes.length > ZIP_MAX_ENTRIES) throw new RangeError('ZIP entry name exceeds 65,535 bytes');
-    const data = entry.data instanceof Uint8Array
-      ? entry.data
-      : ArrayBuffer.isView(entry.data)
-        ? new Uint8Array(entry.data.buffer, entry.data.byteOffset, entry.data.byteLength)
-        : new Uint8Array(entry.data);
+    const data = toUint8Array(entry.data, 'ZIP entry data');
     if (data.byteLength > ZIP_LIMIT) throw new RangeError('ZIP entry exceeds 4 GB limit');
     const localLen = 30 + nameBytes.length + data.byteLength;
     if (offset + localLen > ZIP_LIMIT) throw new RangeError('ZIP archive exceeds 4 GB limit');
