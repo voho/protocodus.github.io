@@ -259,7 +259,8 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(prefetchConcurrency({ connection: { saveData: true }, deviceMemory: 16, userAgent: 'Desktop' }), 3, 'saveData caps concurrency at 3');
   assert.equal(prefetchConcurrency({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)' }), 3, 'iPhone caps concurrency at 3');
   assert.equal(prefetchConcurrency({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)' }), 3, 'Android caps concurrency at 3');
-  assert.equal(prefetchConcurrency({ deviceMemory: 8, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)' }), 5, 'desktop uses concurrency 5');
+  assert.equal(prefetchConcurrency({ deviceMemory: 8, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)' }, ''), 5, 'desktop uses concurrency 5');
+  assert.equal(prefetchConcurrency({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }, 'low-ram'), 3, 'iPadOS low-ram worker name caps concurrency at 3');
 
   const origFetch = globalThis.fetch;
   const origCaches = globalThis.caches;

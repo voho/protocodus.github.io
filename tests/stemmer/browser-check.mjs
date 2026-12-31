@@ -361,6 +361,8 @@ try {
   assert.ok((await page.locator('#ab-export-wrap').boundingBox()).height >= 44, 'A–B export toggle is >=44px tall');
   await page.check('#ab-export');
   await page.waitForFunction(() => /A–B 0:00–0:05/.test(document.getElementById('mix-summary').textContent));
+  assert.match(await page.innerText('#save-all [data-format="wav_24"]'), /5.3\sMB/, 'A–B toggle updates all-stems size preview to 5 s');
+  assert.match(await page.innerText('#save-mix [data-format="wav_24"]'), /1.3\sMB/, 'A–B toggle updates mixdown size preview to 5 s');
   const [abMixDownload] = await Promise.all([
     page.waitForEvent('download'),
     page.click('#save-mix [data-format="wav_24"]'),

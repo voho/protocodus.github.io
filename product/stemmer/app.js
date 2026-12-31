@@ -80,11 +80,16 @@ function explainCrash(stage) {
     : `The page stopped while loading the model, probably out of memory. Close other tabs and apps, then load it again. If it stops again, ${where}.`;
 }
 
+function isLowRamDevice() {
+  return IOS || (navigator.deviceMemory || 8) <= 4 || matchMedia('(pointer: coarse) and (hover: none)').matches;
+}
+
 function loadModel() {
   worker?.terminate();
   state.loadingSince = performance.now();
   setModel('downloading', 'Loading the model', '', 0);
-  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module' });
+  // Pass low-ram via Worker.name so iPadOS 13+ (desktop UA) is capped at concurrency 3 before worker start.
+  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: isLowRamDevice() ? 'low-ram' : '' });
   worker.onmessage = ({ data }) => receive[data.type](data);
   worker.onerror = (event) => {
     event.preventDefault();
@@ -132,8 +137,7 @@ function showError(text) {
 }
 
 function showMemoryWarning(durationS = 0) {
-  const lowRam = (navigator.deviceMemory || 8) <= 4 || matchMedia('(pointer: coarse) and (hover: none)').matches;
-  const warn = lowRam && durationS > LOW_RAM_WARN_MINUTES * 60;
+  const warn = isLowRamDevice() && durationS > LOW_RAM_WARN_MINUTES * 60;
   $('memory-warning').textContent = warn
     ? `This song is ${clock(durationS)} long. On phones or devices with limited memory, splitting songs over ${LOW_RAM_WARN_MINUTES} minutes may cause the tab to reload.`
     : '';
@@ -548,7 +552,15 @@ function mixerChanged() {
     row.solo.setAttribute('aria-pressed', Boolean(track?.solo));
     row.node.classList.toggle('is-quiet', Boolean(track) && (!mixer.audible(track) || pct === 0));
   });
-  if (state.stems) renderMixDownloads();
+  if (state.stems) {
+    const abExportKey = abRange && $('ab-export').checked ? `${abRange.start.toFixed(2)}-${abRange.end.toFixed(2)}` : '';
+    if (abExportKey !== lastAbKey) {
+      lastAbKey = abExportKey;
+      renderDownloads();
+    } else {
+      renderMixDownloads();
+    }
+  }
   showTime();
 }
 
@@ -711,8 +723,9 @@ $('save-all').insertBefore(allDownloads, document.querySelector('#save-all .save
 
 const mixDownloads = downloadGroup(STEM_FORMATS, 'current mix', 'download_mix', format => saveMix(format));
 $('save-mix').append(mixDownloads);
-const mixTrackMeta = { buffer: null, sizes: {} };
+const mixTrackMeta = { source: null, buffer: null, sizes: {} };
 let lastMixKey = '';
+let lastAbKey = '';
 
 function audibleRows() {
   if (!state.stems) return [];
@@ -741,6 +754,19 @@ function mixInfo(list) {
   return { summary: labels.join(' + '), suffix: plainNames.join(' + ') };
 }
 
+function abSizeTarget(buffer, abRange) {
+  if (!abRange) return null;
+  const srcLen = buffer.length;
+  const i0 = Math.max(0, Math.min(srcLen, Math.floor(abRange.start * SR)));
+  const i1 = Math.max(i0, Math.min(srcLen, Math.ceil(abRange.end * SR)));
+  return {
+    length: i1 - i0,
+    numberOfChannels: 2,
+    sampleRate: SR,
+    getChannelData: (c) => buffer.getChannelData(c).subarray(i0, i1),
+  };
+}
+
 function renderMixDownloads() {
   if (!state.stems || !rows[0]?.buffer) return;
   const list = audibleRows();
@@ -748,11 +774,12 @@ function renderMixDownloads() {
   const abRange = exportAbRange();
   const abKey = abRange ? `${abRange.start.toFixed(2)}-${abRange.end.toFixed(2)}` : '';
   const key = `${list.map(({ row, track }) => `${row.name}:${track.level ?? 1}:${track.pan ?? 0}`).join('|')}|${abKey}`;
-  if (mixTrackMeta.buffer !== rows[0].buffer || key !== lastMixKey) {
+  if (mixTrackMeta.source !== rows[0].buffer || key !== lastMixKey) {
     lastMixKey = key;
+    mixTrackMeta.source = rows[0].buffer;
     mixTrackMeta.sizes = {};
   }
-  mixTrackMeta.buffer = rows[0].buffer;
+  mixTrackMeta.buffer = abRange ? abSizeTarget(rows[0].buffer, abRange) : rows[0].buffer;
   const plainNames = list.map(({ row }) => row.name);
   const activePreset = plainNames.length === rows.length ? 'full'
     : plainNames.length === 3 && !plainNames.includes('Vocals') ? 'instrumental'
@@ -787,8 +814,10 @@ function applyMixPreset(preset) {
 
 function renderDownloads() {
   if (!state.stems) return;
-  for (const row of rows) updateDownloads(row.downloads, [row], state.saving);
-  updateDownloads(allDownloads, rows, state.saving);
+  const abRange = exportAbRange();
+  const targets = abRange ? rows.map((row) => ({ buffer: abSizeTarget(row.buffer, abRange), sizes: {} })) : rows;
+  rows.forEach((row, i) => updateDownloads(row.downloads, [targets[i]], state.saving));
+  updateDownloads(allDownloads, targets, state.saving);
   $('zip-format').disabled = state.saving;
   $('save-zip').disabled = state.saving;
   renderMixDownloads();
@@ -948,7 +977,7 @@ shortcutsDialog.addEventListener('close', () => {
   shortcutsReturnFocus = null;
   if (target && typeof target.focus === 'function' && target.isConnected) target.focus();
 });
-$('ab-export').addEventListener('change', () => renderMixDownloads());
+$('ab-export').addEventListener('change', () => renderDownloads());
 $('cancel-export').addEventListener('click', () => state.exportCancel?.());
 $('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
 for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {

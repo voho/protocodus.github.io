@@ -158,7 +158,8 @@ export async function fetchAssetOnce(url, onBytes, expectedSize, signal) {
   return bytes;
 }
 
-export function prefetchConcurrency(nav = globalThis.navigator) {
+export function prefetchConcurrency(nav = globalThis.navigator, workerName = globalThis.name) {
+  if (workerName === 'low-ram') return 3;
   if (nav?.connection?.saveData) return 3;
   if (Number.isFinite(nav?.deviceMemory) && nav.deviceMemory <= 4) return 3;
   if (/iPhone|iPad|iPod|Mobile|Android/i.test(nav?.userAgent || '')) return 3;
