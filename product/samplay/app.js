@@ -840,7 +840,8 @@ const zipFormat = el('select', { id: 'zip-format', ariaLabel: 'ZIP audio format'
   el('option', { value: 'wav_32', textContent: 'WAV 32-bit float' }),
   el('option', { value: 'flac_16', textContent: 'FLAC 16-bit' }),
 );
-const zipButton = el('button', { id: 'save-zip', type: 'button', textContent: 'Download all as ZIP' });
+const zipLabel = el('span', { id: 'save-zip-label', textContent: 'Download all as ZIP' });
+const zipButton = el('button', { id: 'save-zip', type: 'button' }, zipLabel);
 zipButton.dataset.cta = 'download_zip';
 addIcon(zipButton, 'download');
 zipButton.addEventListener('click', () => saveZip(zipFormat.value));
@@ -949,7 +950,9 @@ async function saveZip(format) {
   updateActions();
   try {
     const entries = [];
-    for (const { sample, index } of ready) {
+    for (let idx = 0; idx < ready.length; idx++) {
+      const { sample, index } = ready[idx];
+      zipLabel.textContent = `Packing ${idx + 1}/${ready.length}…`;
       const bytes = await encodeSample(sample, format);
       sample.sizes[format] = { bytes: bytes.byteLength };
       entries.push({ name: `${sample.slug}-${index + 1}.${ext}`, data: bytes });
@@ -961,6 +964,7 @@ async function saveZip(format) {
     showError(`Could not save ZIP: ${error.message}`);
     track('samplay_export_error', { file_extension: 'zip', method });
   } finally {
+    zipLabel.textContent = 'Download all as ZIP';
     state.saving = false;
     updateActions();
   }
@@ -972,10 +976,16 @@ async function saveSamples(format, onlyIndex) {
   if (!ready.length || state.saving) return;
   const ext = format.split('_')[0];
   const method = ready[0].sample.channelsMode;
+  const batchSize = ready.length > 1
+    ? allDownloads.querySelector(`[data-format="${format}"] .format-size`)
+    : null;
+  const origSizeText = batchSize ? batchSize.textContent : '';
   state.saving = true;
   updateActions();
   try {
-    for (const { sample, index } of ready) {
+    for (let idx = 0; idx < ready.length; idx++) {
+      const { sample, index } = ready[idx];
+      if (batchSize) batchSize.textContent = `Saving ${idx + 1}/${ready.length}…`;
       const bytes = await encodeSample(sample, format);
       sample.sizes[format] = { bytes: bytes.byteLength };
       triggerDownload(bytes, `${sample.slug}-${index + 1}.${ext}`, `audio/${ext}`);
@@ -986,6 +996,7 @@ async function saveSamples(format, onlyIndex) {
     showError(`Could not save ${ext.toUpperCase()}: ${error.message}`);
     track('samplay_export_error', { file_extension: ext, method });
   } finally {
+    if (batchSize) batchSize.textContent = origSizeText;
     state.saving = false;
     updateActions();
   }

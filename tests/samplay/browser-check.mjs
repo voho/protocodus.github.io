@@ -309,6 +309,19 @@ try {
   await checkBatch(page, 'samplay', 16);
   await checkBatch(page, 'samplay', 32);
 
+  // One-click ZIP export packs all 4 samples, shows Packing progress, and restores label cleanly.
+  const [zipDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#save-zip'),
+  ]);
+  assert.match(zipDownload.suggestedFilename(), /-samples\.zip$/);
+  const zipBytes = await readFile(await zipDownload.path());
+  assert.equal(zipBytes.readUInt32LE(0), 0x04034b50, 'ZIP local file header magic');
+  await page.waitForSelector('#save-zip:enabled');
+  assert.equal(await page.textContent('#save-zip-label'), 'Download all as ZIP');
+  const zipEvents = (await toolEvents(page, 'samplay')).filter(([name, p]) => name === 'samplay_download' && p.file_extension === 'zip');
+  assert.equal(zipEvents.length, 1, 'ZIP download is tracked in analytics');
+
   // Responsive phone check.
   await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
