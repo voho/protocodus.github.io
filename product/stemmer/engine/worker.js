@@ -162,8 +162,23 @@ const GPU_OUTPUTS = {
   core_l7: { x7: 'gpu-buffer' },
 };
 
+/** Returns true when an error belongs to a cancelled or superseded split job. */
+export function isStaleJobError(activeJob, errorJobId) {
+  return errorJobId !== undefined && errorJobId !== activeJob;
+}
+
+/** Hooks WebGPU device.lost (ignoring intentional destruction) so resets surface cleanly. */
+export function bindDeviceLost(device, onLost) {
+  if (!device?.lost || typeof device.lost.then !== 'function') return;
+  device.lost.then((info) => {
+    if (info?.reason === 'destroyed') return;
+    onLost(`GPU device lost: ${info?.message || info?.reason || 'unknown reason'}`);
+  });
+}
+
 async function start() {
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  let adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter && navigator.gpu?.requestAdapter) adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error('no-gpu');
   const wide = !adapter.features.has('shader-f16');
   const useJspi = typeof WebAssembly.Suspending === 'function' && Boolean(FILES.runtime);
@@ -211,6 +226,13 @@ async function start() {
   }
   encoderGraph = null;
   encoderWeights = null;
+
+  bindDeviceLost(ort.env?.webgpu?.device, (message) => {
+    engine = null;
+    if (typeof postMessage === 'function') {
+      postMessage({ type: 'error', loading: !job, id: job, message });
+    }
+  });
 
   let [sepGraphs, separatorWeights] = await sepLoad;
   postMessage({ type: 'preparing' });
@@ -526,6 +548,12 @@ if (typeof postMessage === 'function') {
       if (job !== id) return;
 
       const length = channels[0].length;
+      if (!length) {
+        if (!isStaleJobError(job, id)) {
+          postMessage({ type: 'error', id, message: 'Audio is empty.' });
+        }
+        return;
+      }
       const joiner = new Joiner(length);
       const slots = [makeBuffers(), makeBuffers()];
       const stemBuf = STEMS.map(() => [new Float32Array(CHUNK), new Float32Array(CHUNK)]);
@@ -580,7 +608,9 @@ if (typeof postMessage === 'function') {
         isCancelled: () => job !== id,
       });
     } catch (error) {
-      postMessage({ type: 'error', message: error?.message || String(error) });
+      if (!isStaleJobError(job, id)) {
+        postMessage({ type: 'error', id, message: error?.message || String(error) });
+      }
     } finally {
       scratch = null;
       channels = null;

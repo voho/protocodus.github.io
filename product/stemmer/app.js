@@ -6,6 +6,7 @@ import { STEM_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-d
 import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
 
 const SR = 44100;
+const MIN_SECONDS = 0.05;
 const MAX_MINUTES = 15; // four stereo stems of this length take 1.3 GB of memory
 const showDuration = durationScale(MAX_MINUTES, 'min');
 // In the order the network returns them. Vocals go on top, because most people come for them.
@@ -88,8 +89,9 @@ const receive = {
   chunk(data) {
     if (data.id === state.job?.id) addChunk(data);
   },
-  error({ message }) {
-    console.error(message);
+  error({ message, id, loading }) {
+    if (!loading && id !== undefined && id !== state.job?.id) return;
+    if (message !== 'no-gpu') console.error(message);
     const working = state.job;
     track(working ? 'stemmer_split' : 'stemmer_model', {
       result: 'error', error_code: failure(message)[0], duration_seconds: since(working?.startedAt ?? state.loadingSince),
@@ -122,7 +124,15 @@ async function openSong(file, sampleKey = '') {
   try {
     // Decodes at the model's rate, whatever the sound card runs at.
     const decoded = await new OfflineAudioContext(2, 1, SR).decodeAudioData(await file.arrayBuffer())
-      .catch(() => { throw new Error(`“${file.name}” could not be read. Try exporting it as WAV or MP3.`); });
+      .catch((err) => {
+        if (/memory|allocat|out of memory|rangeerror/i.test(`${err?.name || ''} ${err?.message || err || ''}`)) {
+          throw new Error(`Not enough memory to open “${file.name}”. Close other tabs and apps, or try a shorter or compressed file (MP3 or FLAC).`);
+        }
+        throw new Error(`“${file.name}” could not be read. Try exporting it as WAV or MP3.`);
+      });
+    if (!decoded.length || decoded.duration < MIN_SECONDS) {
+      throw new Error(`“${file.name}” is too short to split. Choose a song at least a fraction of a second long.`);
+    }
     if (decoded.duration > MAX_MINUTES * 60) throw new Error(`“${file.name}” is ${clock(decoded.duration)} long. Stemmer takes up to ${MAX_MINUTES} minutes.`);
     state.song = { name: file.name.replace(/\.[^.]+$/, ''), buffer: decoded };
     state.stems = null;

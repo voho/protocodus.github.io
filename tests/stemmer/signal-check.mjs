@@ -7,7 +7,7 @@ import {
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
 import { effectiveGain, encodeStem, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
-import { loadWeights, makeSepScratch, runPipeline } from '../../product/stemmer/engine/worker.js';
+import { bindDeviceLost, isStaleJobError, loadWeights, makeSepScratch, runPipeline } from '../../product/stemmer/engine/worker.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
 
 // Every tensor is compared at 40 evenly spaced places with what PyTorch gives for the same signal and
@@ -235,5 +235,21 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
     globalThis.fetch = origFetch;
     globalThis.caches = origCaches;
   }
+}
+
+// Stale-job error filtering and WebGPU device.lost handling.
+{
+  assert.equal(isStaleJobError(undefined, 1), true, 'cancelled job error is stale');
+  assert.equal(isStaleJobError(2, 1), true, 'superseded job error is stale');
+  assert.equal(isStaleJobError(2, 2), false, 'active job error is surfaced');
+  assert.equal(isStaleJobError(undefined, undefined), false, 'untagged loading error is surfaced');
+  assert.equal(isStaleJobError(2, undefined), false, 'untagged error is surfaced');
+
+  const lostMessages = [];
+  bindDeviceLost({ lost: Promise.resolve({ reason: 'unknown', message: 'driver reset' }) }, (msg) => lostMessages.push(msg));
+  bindDeviceLost({ lost: Promise.resolve({ reason: 'destroyed', message: 'manual' }) }, (msg) => lostMessages.push(msg));
+  bindDeviceLost({}, (msg) => lostMessages.push(msg));
+  await Promise.resolve();
+  assert.deepEqual(lostMessages, ['GPU device lost: driver reset'], 'device.lost surfaces resets and ignores intentional destroy');
 }
 console.log('Stemmer signal and model file checks passed.');

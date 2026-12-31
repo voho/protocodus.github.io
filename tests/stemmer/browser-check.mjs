@@ -169,6 +169,15 @@ try {
   await checkBatch(page, 'stemmer', 16);
   await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
+  // Tiny (< 0.05 s) audio is rejected cleanly instead of hanging #work forever.
+  const tiny = Buffer.alloc(44 + 400);
+  tiny.write('RIFF', 0); tiny.writeUInt32LE(tiny.length - 8, 4); tiny.write('WAVEfmt ', 8);
+  tiny.writeUInt32LE(16, 16); tiny.writeUInt16LE(1, 20); tiny.writeUInt16LE(2, 22);
+  tiny.writeUInt32LE(44100, 24); tiny.writeUInt32LE(44100 * 4, 28); tiny.writeUInt16LE(4, 32); tiny.writeUInt16LE(16, 34);
+  tiny.write('data', 36); tiny.writeUInt32LE(400, 40);
+  await page.setInputFiles('#file', { name: 'Tiny.wav', mimeType: 'audio/wav', buffer: tiny });
+  await page.waitForSelector('#error:not([hidden])');
+  assert.match(await page.textContent('#error'), /too short/i, 'very short audio is rejected with a clear message');
   assert.deepEqual(problems, []);
 
   const without = await open(undefined);
