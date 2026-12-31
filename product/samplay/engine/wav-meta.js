@@ -108,7 +108,7 @@ export function appendWavChunks(wavBytes, chunks) {
 
 const INFO_ENCODER = new TextEncoder();
 
-function cleanInfoText(value, maxBytes = 255) {
+export function cleanInfoText(value, maxBytes = 255) {
   const s = String(value ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!s) return '';
   if (INFO_ENCODER.encode(s).byteLength <= maxBytes) return s;

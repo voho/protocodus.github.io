@@ -6,8 +6,9 @@ import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationFo
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
+import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
 import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi } from '../../product/samplay/engine/wav-meta.js';
-import { encodeWav } from '../../product/podcare/dsp/master-codec.js';
+import { encodeFlac16, encodeWav } from '../../product/podcare/dsp/master-codec.js';
 import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
 import {
@@ -1075,6 +1076,75 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(fdv.getUint32(walk[0][1] + 56, true), trimmedFrames - 1, 'smpl loop end matches trimmed buffer');
   assert.equal(fdv.getUint32(walk[1][1] + 8, true), 0x02, 'acid loop + root-note flags accurate');
   assert.equal(fdv.getUint32(walk[1][1] + 20, true), 3, 'acid numBeats matches trimmed 1.5 s @ 120 BPM');
+}
+
+// 21. FLAC VORBIS_COMMENT metadata block insertion (STREAMINFO + MD5 + frames preserved verbatim).
+{
+  const sr = 44100;
+  const n = 4410;
+  const l = new Float32Array(n);
+  const r = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    l[i] = 0.4 * Math.sin((2 * Math.PI * 220 * i) / sr);
+    r[i] = 0.3 * Math.sin((2 * Math.PI * 330 * i) / sr);
+  }
+  const baseFlac = encodeFlac16([l, r], sr);
+  // Empty metadata leaves bytes untouched.
+  assert.equal(insertFlacVorbisComment(baseFlac, { title: '', encoder: '', description: '' }), baseFlac);
+  // Non-FLAC input leaves bytes untouched.
+  const bogus = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0]);
+  assert.equal(insertFlacVorbisComment(bogus, { title: 'Test' }), bogus);
+
+  const desc = formatWavComment({ seed: 1337, bpm: 120, key: 'G minor', note: 'G2' });
+  const taggedFlac = insertFlacVorbisComment(baseFlac, {
+    title: 'Warm\npad — loop ♪',
+    encoder: 'Protocodus Samplay',
+    description: desc,
+  });
+  assert.equal(Buffer.from(taggedFlac.subarray(0, 4)).toString('latin1'), 'fLaC');
+  assert.equal(taggedFlac[4], 0x00, 'STREAMINFO last-block bit cleared, type stays 0');
+  const siLen = (taggedFlac[5] << 16) | (taggedFlac[6] << 8) | taggedFlac[7];
+  assert.equal(siLen, 34, 'STREAMINFO payload length is 34 bytes');
+  assert.deepEqual(
+    taggedFlac.subarray(8, 42),
+    baseFlac.subarray(8, 42),
+    'STREAMINFO payload (incl. sample rate, channels, bps, samples, MD5) untouched',
+  );
+  // Verify VORBIS_COMMENT block header (BE) at offset 42.
+  assert.equal(taggedFlac[42], 0x84, 'VORBIS_COMMENT has last-block=1 and type=4');
+  const vcLen = (taggedFlac[43] << 16) | (taggedFlac[44] << 8) | taggedFlac[45];
+  const vcStart = 46;
+  const vcEnd = vcStart + vcLen;
+  const vdv = new DataView(taggedFlac.buffer, taggedFlac.byteOffset, taggedFlac.byteLength);
+  let vp = vcStart;
+  const vendorLen = vdv.getUint32(vp, true); vp += 4;
+  const vendor = Buffer.from(taggedFlac.subarray(vp, vp + vendorLen)).toString('utf8'); vp += vendorLen;
+  const count = vdv.getUint32(vp, true); vp += 4;
+  const parsed = {};
+  for (let i = 0; i < count; i++) {
+    const len = vdv.getUint32(vp, true); vp += 4;
+    const entry = Buffer.from(taggedFlac.subarray(vp, vp + len)).toString('utf8'); vp += len;
+    const eq = entry.indexOf('=');
+    parsed[entry.slice(0, eq)] = entry.slice(eq + 1);
+  }
+  assert.equal(vp, vcEnd, 'VORBIS_COMMENT entries tile exact block size');
+  assert.equal(vendor, 'Protocodus Samplay');
+  assert.deepEqual(parsed, {
+    TITLE: 'Warm pad — loop ♪',
+    ENCODER: 'Protocodus Samplay',
+    DESCRIPTION: desc,
+  });
+  assert.deepEqual(
+    taggedFlac.subarray(vcEnd),
+    baseFlac.subarray(42),
+    'FLAC audio frames preserved verbatim after VORBIS_COMMENT block',
+  );
+  // Non-last STREAMINFO preserves has-more bit on inserted VORBIS_COMMENT (0x04 instead of 0x84).
+  const nonLast = baseFlac.slice();
+  nonLast[4] = 0x00;
+  const chained = insertFlacVorbisComment(nonLast, { title: 'Chain' });
+  assert.equal(chained[4], 0x00);
+  assert.equal(chained[42], 0x04, 'preserves non-last flag when more metadata blocks follow');
 }
 
 console.log('Samplay engine checks passed.');
