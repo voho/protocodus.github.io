@@ -847,21 +847,23 @@ function getFftPlan(n) {
   return plan;
 }
 
-function fftInPlace(re, im, n, inverse, plan) {
-  const { bitrev, cosTable, sinTable } = plan;
-  for (let i = 0; i < n; i++) {
-    const j = bitrev[i];
-    if (j > i) {
-      let t = re[i];
-      re[i] = re[j];
-      re[j] = t;
-      t = im[i];
-      im[i] = im[j];
-      im[j] = t;
-    }
+function fftButterflies(re, im, n, inverse, plan) {
+  if (n <= 1) return;
+  const { cosTable, sinTable } = plan;
+  // Stage 1 (size = 2): twiddle is always (1, 0), so no multiplies or table loads.
+  for (let i = 0; i < n; i += 2) {
+    const r0 = re[i];
+    const i0 = im[i];
+    const r1 = re[i + 1];
+    const i1 = im[i + 1];
+    re[i] = r0 + r1;
+    im[i] = i0 + i1;
+    re[i + 1] = r0 - r1;
+    im[i + 1] = i0 - i1;
   }
   const sign = inverse ? -1 : 1;
-  for (let size = 2; size <= n; size <<= 1) {
+  // Keep block-sequential inner loop for L1 cache locality on large FFTs.
+  for (let size = 4; size <= n; size <<= 1) {
     const half = size >>> 1;
     const stride = n / size;
     for (let start = 0; start < n; start += size) {
@@ -887,6 +889,22 @@ function fftInPlace(re, im, n, inverse, plan) {
       im[i] *= invN;
     }
   }
+}
+
+function fftInPlace(re, im, n, inverse, plan) {
+  const { bitrev } = plan;
+  for (let i = 0; i < n; i++) {
+    const j = bitrev[i];
+    if (j > i) {
+      let t = re[i];
+      re[i] = re[j];
+      re[j] = t;
+      t = im[i];
+      im[i] = im[j];
+      im[j] = t;
+    }
+  }
+  fftButterflies(re, im, n, inverse, plan);
 }
 
 /** Complex transform with reusable storage for streaming analysis. */
@@ -1016,14 +1034,17 @@ export function stft(audio, { nfft, hop, sr = 48000 }) {
   const bufRe = new Float64Array(nfft);
   const bufIm = new Float64Array(nfft);
 
+  const { bitrev } = plan;
   for (let f = 0; f < nFrames; f++) {
     const start = f * h - pad;
+    // Scatter windowed frame directly into bit-reversed slots, skipping the swap pass.
     for (let k = 0; k < nfft; k++) {
       const idx = start + k;
-      bufRe[k] = idx >= 0 && idx < n ? audio[idx] * win[k] : 0.0;
-      bufIm[k] = 0.0;
+      const dst = bitrev[k];
+      bufRe[dst] = idx >= 0 && idx < n ? audio[idx] * win[k] : 0.0;
+      bufIm[dst] = 0.0;
     }
-    fftInPlace(bufRe, bufIm, nfft, false, plan);
+    fftButterflies(bufRe, bufIm, nfft, false, plan);
     const base = f * nBins;
     re.set(bufRe.subarray(0, nBins), base);
     im.set(bufIm.subarray(0, nBins), base);
@@ -1057,26 +1078,40 @@ export function istft(re, im, nBins, nFrames, { nfft, hop, length } = {}) {
   const half = nfft >>> 1;
   const copyBins = Math.min(nBins, half + 1);
 
+  const { bitrev } = plan;
+  const winSq = new Float64Array(nfft);
+  for (let k = 0; k < nfft; k++) winSq[k] = win[k] * win[k];
+  const fullBins = copyBins === half + 1;
   for (let f = 0; f < nFrames; f++) {
     const base = f * nBins;
-    bufRe.fill(0);
-    bufIm.fill(0);
-    for (let k = 0; k < copyBins; k++) {
-      bufRe[k] = re[base + k];
-      bufIm[k] = im ? im[base + k] : 0.0;
+    if (!fullBins) {
+      bufRe.fill(0);
+      bufIm.fill(0);
     }
+    // Scatter Hermitian-symmetric spectrum directly into bit-reversed slots.
+    bufRe[0] = re[base];
     bufIm[0] = 0.0;
-    bufIm[half] = 0.0;
-    for (let k = 1; k < half; k++) {
-      bufRe[nfft - k] = bufRe[k];
-      bufIm[nfft - k] = -bufIm[k];
+    const dHalf = bitrev[half];
+    if (fullBins) {
+      bufRe[dHalf] = re[base + half];
+      bufIm[dHalf] = 0.0;
     }
-    fftInPlace(bufRe, bufIm, nfft, true, plan);
+    const symEnd = Math.min(half, copyBins);
+    for (let k = 1; k < symEnd; k++) {
+      const rv = re[base + k];
+      const iv = im ? im[base + k] : 0.0;
+      const d0 = bitrev[k];
+      const d1 = bitrev[nfft - k];
+      bufRe[d0] = rv;
+      bufIm[d0] = iv;
+      bufRe[d1] = rv;
+      bufIm[d1] = -iv;
+    }
+    fftButterflies(bufRe, bufIm, nfft, true, plan);
     const start = f * h;
     for (let k = 0; k < nfft; k++) {
-      const w = win[k];
-      acc[start + k] += bufRe[k] * w;
-      wSum[start + k] += w * w;
+      acc[start + k] += bufRe[k] * win[k];
+      wSum[start + k] += winSq[k];
     }
   }
 
