@@ -2324,6 +2324,21 @@ check('codec: encodeFlac16 valid magic, STREAMINFO, MD5, CRC-8/16, lossless roun
       }
     }
   }
+  // Multi-chunk (>1 MiB) noisy mono stream exercises BitWriter chunk flushing and CRC-8/16 boundaries.
+  const noiseRng = makeRng(424242);
+  const bigLen = 700000;
+  const noisyBig = new Float32Array(bigLen);
+  for (let i = 0; i < bigLen; i++) noisyBig[i] = 0.35 * (noiseRng() * 2 - 1);
+  let bigRef = null;
+  const bigFlac = masterCodec.encodeFlac16(noisyBig, 48000, (pcm) => {
+    const buf = Buffer.allocUnsafe(bigLen * 2);
+    for (let i = 0; i < bigLen; i++) buf.writeInt16LE(pcm[i], i * 2);
+    bigRef = buf;
+  });
+  assert.ok(bigFlac.byteLength > 1024 * 1024, `expected >1 MiB FLAC to cross chunk boundary, got ${bigFlac.byteLength}`);
+  const { streamInfo: bigSi } = decodeAndVerifyFlac(bigFlac);
+  assert.equal(bigSi.totalSamples, bigLen);
+  assert.equal(bigSi.md5, createHash('md5').update(bigRef).digest('hex'));
 });
 
 await checkAsync('restore: denoiseTrackNeural (DeepFilterNet3 WASM) reduces noise, aligns lag=0, honors strength=0', async () => {

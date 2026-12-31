@@ -1096,18 +1096,46 @@ function crc16(bytes, start, end) {
 // Pure-JS BitWriter for FLAC Frame Encoding
 // ---------------------------------------------------------------------------
 
+const FLAC_CHUNK_BYTES = 1024 * 1024; // 1 MiB fixed chunks avoid 2x whole-file doubling
+
 class BitWriter {
-  constructor(initialCap = 4096) {
-    this.buf = new Uint8Array(initialCap);
+  constructor(initialCap = FLAC_CHUNK_BYTES, chunkBytes = FLAC_CHUNK_BYTES) {
+    this.chunkBytes = Math.max(4096, chunkBytes);
+    this.buf = new Uint8Array(Math.max(256, initialCap));
+    this.chunks = [];
+    this.totalBytes = 0;
     this.byteLen = 0;
+    this.frameStart = -1;
     this.acc = 0;
     this.bits = 0;
   }
 
+  beginFrame() {
+    if (this.byteLen >= this.chunkBytes) {
+      this.chunks.push(this.buf.subarray(0, this.byteLen));
+      this.totalBytes += this.byteLen;
+      this.buf = new Uint8Array(this.chunkBytes);
+      this.byteLen = 0;
+    }
+    this.frameStart = this.byteLen;
+  }
+
   ensure(extraBytes) {
     if (this.byteLen + extraBytes <= this.buf.length) return;
-    let newCap = this.buf.length * 2;
-    while (newCap < this.byteLen + extraBytes) newCap *= 2;
+    if (this.frameStart > 0) {
+      // Flush completed frames and keep the active frame contiguous for CRC-8/16.
+      const frameLen = this.byteLen - this.frameStart;
+      this.chunks.push(this.buf.subarray(0, this.frameStart));
+      this.totalBytes += this.frameStart;
+      const next = new Uint8Array(Math.max(this.chunkBytes, frameLen + extraBytes));
+      next.set(this.buf.subarray(this.frameStart, this.byteLen));
+      this.buf = next;
+      this.frameStart = 0;
+      this.byteLen = frameLen;
+      return;
+    }
+    let newCap = Math.max(this.buf.length * 2, this.byteLen + extraBytes);
+    if (this.frameStart < 0 && newCap > this.chunkBytes) newCap = Math.max(this.chunkBytes, this.byteLen + extraBytes);
     const next = new Uint8Array(newCap);
     next.set(this.buf.subarray(0, this.byteLen));
     this.buf = next;
@@ -1212,7 +1240,15 @@ class BitWriter {
   }
 
   toUint8Array() {
-    return this.buf.subarray(0, this.byteLen);
+    const out = new Uint8Array(this.totalBytes + this.byteLen);
+    let off = 0;
+    for (let i = 0; i < this.chunks.length; i++) {
+      const chunk = this.chunks[i];
+      out.set(chunk, off);
+      off += chunk.length;
+    }
+    out.set(this.buf.subarray(0, this.byteLen), off);
+    return out;
   }
 }
 
@@ -1305,7 +1341,7 @@ export function encodeFlac16(audio, sr, inspectPcm) {
   const md5 = flacMd5Digest(channels, nSamples);
 
   const BLOCK_SIZE = 4096;
-  const bw = new BitWriter(Math.max(256, nSamples * channels.length + 128));
+  const bw = new BitWriter(Math.min(FLAC_CHUNK_BYTES, Math.max(256, nSamples * channels.length + 128)));
 
   // fLaC magic
   bw.writeByte(0x66); // 'f'
@@ -1343,7 +1379,7 @@ export function encodeFlac16(audio, sr, inspectPcm) {
 
   for (let offset = 0; offset < nSamples; offset += BLOCK_SIZE) {
     const n = Math.min(BLOCK_SIZE, nSamples - offset);
-    const frameStart = bw.byteLen;
+    bw.beginFrame();
 
     // Frame header: sync 14b (0x3FFE), reserved 1b (0), blocking 1b (0 = fixed)
     bw.writeBits(0x3ffe, 14);
@@ -1365,7 +1401,7 @@ export function encodeFlac16(audio, sr, inspectPcm) {
     if (bsCode === 6) bw.writeByte(n - 1);
     else if (bsCode === 7) bw.writeBits(n - 1, 16);
 
-    const headerCrc = crc8(bw.buf, frameStart, bw.byteLen);
+    const headerCrc = crc8(bw.buf, bw.frameStart, bw.byteLen);
     bw.writeByte(headerCrc);
 
     for (const pcm of channels) {
@@ -1463,12 +1499,12 @@ export function encodeFlac16(audio, sr, inspectPcm) {
     }
     bw.alignToByte();
 
-    const frameCrc = crc16(bw.buf, frameStart, bw.byteLen);
+    const frameCrc = crc16(bw.buf, bw.frameStart, bw.byteLen);
     bw.writeBits(frameCrc, 16);
   }
 
-  // Return an exact-sized copy (safe for ArrayBuffer transfer in Web Worker)
-  return bw.toUint8Array().slice();
+  // Exact-sized single Uint8Array (safe for ArrayBuffer transfer in Web Worker, no trailing slice copy)
+  return bw.toUint8Array();
 }
 
 // ---------------------------------------------------------------------------
