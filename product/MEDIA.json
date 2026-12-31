@@ -1,8 +1,22 @@
 {
-  "verified_at": "2026-12-30",
+  "verified_at": "2026-12-31",
   "youtube_channel": "https://www.youtube.com/@protocodus",
   "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
+    {
+      "id": "4ScJwkIMv2o",
+      "title": "Protocodus Maremba for Reason | 5 Modelled Ethnic Instruments",
+      "product": "maremba",
+      "url": "https://www.youtube.com/watch?v=4ScJwkIMv2o",
+      "kind": "video"
+    },
+    {
+      "id": "uiUPIpzZo1k",
+      "title": "Protocodus Remit for Reason | Modelled Digital Reverbs from 1976 to 2026",
+      "product": "remit",
+      "url": "https://www.youtube.com/watch?v=uiUPIpzZo1k",
+      "kind": "video"
+    },
     {
       "id": "zzXBmpn2ySo",
       "title": "Protocodus Recut | Frequency Carver",

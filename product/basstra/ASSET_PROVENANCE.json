@@ -2,19 +2,19 @@
  "product": "Basstra",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-28",
-  "build_version": "3.12.31f1",
-  "version_on_panel": "3.12.31f1",
+  "reviewed": "2026-12-31",
+  "build_version": "3.14.3f1",
+  "version_on_panel": "3.14.3f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d",
-  "note": "The panels in dist/ on Rack origin/main (527b1f300), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "ad2e3a9af7431c3703e75a626109fc712104ff30",
+  "note": "The panels in dist/ on Rack origin/main (ad2e3a9af), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "basstra-rack-front.webp",
-    "sha256": "75ab40276ccbfcd8ef3edf6380f8b0e5335f7772c8936013a31baefbed294494",
+    "sha256": "0715cd9cdb96244f57a8c5fb3fa3135f866b79fa644ba90f66e6645496e01720",
     "source": "dist/Basstra_Front.png",
-    "source_sha256": "4f4d5321d5dc5f5321e215a3055e56baa79ca8dceb953662e67b8fd5b21ad51c",
+    "source_sha256": "f440c5972d93386f4751b533808f23a18e3370b13ad0fdc4b3d2bc39da5fffd0",
     "pixels": [
      1192,
      1200
@@ -22,9 +22,9 @@
    },
    {
     "file": "basstra-rack-rear.webp",
-    "sha256": "1ef1b1376078e0541caf73427c04201c88ba5ee924989cde13811ba357a885f5",
+    "sha256": "68826d1dade30e54dcd9b6bb9e716e0c96fefb6704e329ae5a77a54cba39cb14",
     "source": "dist/Basstra_Back.png",
-    "source_sha256": "4a2b68a9df4ab22beeae12602391a5a969763fcbcab2cf8cf54ada91d8b5ffcc",
+    "source_sha256": "08b9db3110b0af61c17635915123008c5d110df41f95b4e97d53cb93444e871f",
     "pixels": [
      1192,
      1200
@@ -32,23 +32,23 @@
    }
   ],
   "earlier": {
-   "build_version": "3.12.30f1",
-   "version_on_panel": "3.12.30f1",
-   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
+   "build_version": "3.12.31f1",
+   "version_on_panel": "3.12.31f1",
+   "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d"
   }
  },
  "cover": {
   "file": "Basstra_Thumbnail_800.png",
-  "sha256": "8b5bc18ef08adbb0da273c765cd2b0b47780df46ae3155680ba81a3c25c10d21",
+  "sha256": "fb351ed6f6bc6ce76ffd1b76ce6ee384f5eb6c014e3637914be30f48c37d95bb",
   "pixels": [
    800,
    800
   ],
   "source": "dist/Basstra_Thumbnail_800.png",
-  "source_sha256": "8b5bc18ef08adbb0da273c765cd2b0b47780df46ae3155680ba81a3c25c10d21",
-  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
-  "note": "The Shop thumbnail in dist/ on Rack origin/main (d7785af4), copied unchanged; supersedes 23dfdecb2da0.",
-  "reviewed": "2026-12-27"
+  "source_sha256": "fb351ed6f6bc6ce76ffd1b76ce6ee384f5eb6c014e3637914be30f48c37d95bb",
+  "source_commit": "ad2e3a9af7431c3703e75a626109fc712104ff30",
+  "note": "The Shop thumbnail in dist/ on Rack origin/main (ad2e3a9a), copied unchanged; supersedes 8b5bc18ef08a.",
+  "reviewed": "2026-12-31"
  },
  "feature_sources": [
   "Examples/Basstra/CHANGELOG.md",

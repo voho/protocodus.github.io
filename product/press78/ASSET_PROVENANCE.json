@@ -182,13 +182,13 @@
   "note": "Published gallery originals converted to WebP at their complete original dimensions. Social cover PNG copied byte for byte. Earlier candidate assets are retained for provenance."
  },
  "development_panels": {
-  "reviewed": "2026-12-28",
-  "build_version": "1.2.4f1",
-  "version_on_panel": "1.2.4f1",
+  "reviewed": "2026-12-31",
+  "build_version": "1.2.4f2",
+  "version_on_panel": "1.2.4f2",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d",
-  "note": "The panels in dist/ on Rack origin/main (527b1f300), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "ad2e3a9af7431c3703e75a626109fc712104ff30",
+  "note": "The panels in dist/ on Rack origin/main (ad2e3a9af), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "press78-rack-front.webp",
@@ -202,9 +202,9 @@
    },
    {
     "file": "press78-rack-rear.webp",
-    "sha256": "139ef8978401dea3d64912b6514836d28e5a054d92d200153ae7cd57b7d1ab64",
+    "sha256": "d6ebf0d3ffca9842e8045509fce441916e14f9a8c08b6898592ad5606bddfd31",
     "source": "dist/Press78_Back.png",
-    "source_sha256": "26df4731dcdbc78f25de8d376875a35a023f24e36b68b06251a47fba1ed0e861",
+    "source_sha256": "0eb61f68572e3162f1414fc295d1f020ebb402177d89f6d22d0394bdb32cfee9",
     "pixels": [
      754,
      483
@@ -212,9 +212,9 @@
    }
   ],
   "earlier": {
-   "build_version": "1.2.3f1",
-   "version_on_panel": "1.2.2f3",
-   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
+   "build_version": "1.2.4f1",
+   "version_on_panel": "1.2.4f1",
+   "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d"
   }
  },
  "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Press78) on 2026-12-22; the move changed commit hashes."

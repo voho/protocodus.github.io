@@ -5,6 +5,16 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 31 December 2026
+
+Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery, cover or playlist change since 30 December. The site now follows Rack main at `ad2e3a9a`; none of the builds newer than the Shop's is public yet.
+
+- Videos: `4ScJwkIMv2o` (Maremba) and `uiUPIpzZo1k` (Remit). They show the handpan and the 2026 machine, which the Shop releases do not have, and a line above the videos says so.
+- Version histories: built are Basstra 3.14.3f1, Electry 3.14.3f1, Ceres 1.2.0f7, Press78 1.2.4f2 and YouKnow 1.5.7f1. Basstra and Electry 3.14.3f2 are source only and stand in the introductions to their histories; 3.13.0f1 now has an entry in each.
+- Panels and covers: Basstra's and Electry's fronts, rears and covers replaced from `dist/`, and the rears of Ceres, Press78 and YouKnow. Their fronts are unchanged.
+- Covers: Rack main has a new cover for Maremba. The site keeps the Shop's until the listing changes.
+- Preset demos: no recording a page plays has changed.
+
 ## Public check — 30 December 2026
 
 Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery, cover or playlist change since 29 December. The site now follows Rack main at `9a996b57`; none of the builds newer than the Shop's is public yet.

@@ -719,13 +719,13 @@
   "verified_on": "2026-11-28"
  },
  "development_panels": {
-  "reviewed": "2026-12-28",
-  "build_version": "1.5.6f2",
-  "version_on_panel": "1.5.6f2",
+  "reviewed": "2026-12-31",
+  "build_version": "1.5.7f1",
+  "version_on_panel": "1.5.7f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d",
-  "note": "The panels in dist/ on Rack origin/main (527b1f300), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "ad2e3a9af7431c3703e75a626109fc712104ff30",
+  "note": "The panels in dist/ on Rack origin/main (ad2e3a9af), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "youknow-rack-front.webp",
@@ -739,9 +739,9 @@
    },
    {
     "file": "youknow-rack-rear.webp",
-    "sha256": "79b760e17320aedd0b0f71dc8c056562df4bfea6cdf318a039b8e6bb75678519",
+    "sha256": "232adfdb619a3ed0aab9c361af573c493fece010fc90b8b2c31039fb608f47e7",
     "source": "dist/YouKnow_Back.png",
-    "source_sha256": "62ee4e03803879a09071e8539a704d7269afdff4a0706a89869707747f0f69c0",
+    "source_sha256": "f7ce128f4e2e492911dc2e843c746733b3314c2e6af1e976bb964a672f85945e",
     "pixels": [
      1457,
      1200
@@ -749,9 +749,9 @@
    }
   ],
   "earlier": {
-   "build_version": "1.5.4f1",
-   "version_on_panel": "1.5.4",
-   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
+   "build_version": "1.5.6f2",
+   "version_on_panel": "1.5.6f2",
+   "source_commit": "527b1f3000cdec38c32ac1bd8d121680ba77330d"
   }
  },
  "earlier_public_releases": [
