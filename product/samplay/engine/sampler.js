@@ -166,18 +166,25 @@ export function resolveSimilarStep(strength) {
   return SIMILAR_STRENGTHS[strength] ?? SIMILAR_STRENGTHS.balanced;
 }
 
+/** Computes an adaptive equal-power loop crossfade length (8–35 ms) scaled to duration. */
+export function adaptiveLoopXfadeMs(seconds) {
+  const s = Number.isFinite(seconds) && seconds > 0 ? seconds : 2;
+  return Math.max(8, Math.min(35, Math.round(s * 15)));
+}
+
 /**
  * Applies an equal-power loop wrap crossfade preserving exact frame count `N`.
  * When `extraTail` (length >= xfade) is provided, blends post-bar tail over the start
  * (cos² + sin² = 1, zero downbeat shift, continuous across both wrap and crossfade end).
  * Otherwise applies a smooth cosine seam bridge across the final `xfade` frames.
  */
-export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs = 30 } = {}) {
+export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs } = {}) {
   if (!channels?.length || !channels[0]?.length) {
     return channels.map((ch) => new Float32Array(ch.length));
   }
   const n = channels[0].length;
-  const xfade = Math.max(2, Math.min(Math.round((xfadeMs / 1000) * sr), Math.floor(n / 4)));
+  const effMs = xfadeMs ?? adaptiveLoopXfadeMs(n / sr);
+  const xfade = Math.max(2, Math.min(Math.round((effMs / 1000) * sr), Math.floor(n / 4)));
   const hasTail = extraTail && extraTail.length === channels.length && extraTail.every((t) => t.length >= xfade);
 
   return channels.map((ch, c) => {
@@ -199,13 +206,14 @@ export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs 
   });
 }
 
-/** Computes exact-length processed audio plus a tiny optional loop crossfade patch (~12 KB). */
-export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR, xfadeMs = 30) {
+/** Computes exact-length processed audio plus a tiny optional loop crossfade patch (~3–14 KB). */
+export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR, xfadeMs) {
   const base = postprocessCore(rawStereo, targetFrames, channelsMode, sr);
   const channels = base.channels;
   if (targetFrames <= 0) return { channels, loopPatch: null };
   const decodedLen = Math.floor(rawStereo.length / 2);
-  const xfade = Math.max(2, Math.min(Math.round((xfadeMs / 1000) * sr), Math.floor(targetFrames / 4)));
+  const effMs = xfadeMs ?? adaptiveLoopXfadeMs(targetFrames / sr);
+  const xfade = Math.max(2, Math.min(Math.round((effMs / 1000) * sr), Math.floor(targetFrames / 4)));
   if (decodedLen < targetFrames + xfade) return { channels, loopPatch: null };
 
   // Process targetFrames + xfade and align using exact peak-leveling gain ratio (works even on silent-end decays).

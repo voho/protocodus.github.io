@@ -12,6 +12,7 @@ import {
   LATENT_CHANNELS,
   LATENT_STEPS,
   SIMILAR_STRENGTHS,
+  adaptiveLoopXfadeMs,
   addNoise,
   applyLoopPatch,
   applyStereoWidth,
@@ -823,6 +824,35 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(p, 'tight drum fill', 'removes trailing modifier without orphan comma');
   assert.equal(toggleModifier('', MODIFIERS[1].phrase), 'wide stereo image');
   assert.equal(toggleModifier('wide stereo image', MODIFIERS[1].phrase), '');
+}
+
+// 18. Adaptive loop crossfade scales cleanly from 8 ms (0.5 s) to 35 ms (4–11 s).
+{
+  assert.equal(adaptiveLoopXfadeMs(0.5), 8);
+  assert.equal(adaptiveLoopXfadeMs(1.0), 15);
+  assert.equal(adaptiveLoopXfadeMs(2.0), 30);
+  assert.equal(adaptiveLoopXfadeMs(4.0), 35);
+  assert.equal(adaptiveLoopXfadeMs(11.0), 35);
+  assert.equal(adaptiveLoopXfadeMs(NaN), 30);
+
+  const sr = 44100;
+  const shortFrames = Math.round(0.5 * sr);
+  const shortRaw = new Float32Array(2 * (shortFrames + 2048));
+  for (let i = 0; i < shortFrames + 2048; i++) {
+    const s = 0.5 * Math.sin((2 * Math.PI * 220 * i) / sr);
+    shortRaw[i] = shortRaw[shortFrames + 2048 + i] = s;
+  }
+  const { loopPatch: shortPatch } = postprocessWithLoop(shortRaw, shortFrames, 'stereo', sr);
+  assert.equal(shortPatch.wrapHead[0].length, Math.round(0.008 * sr), '0.5 s loop uses 8 ms crossfade (1.6%)');
+
+  const longFrames = Math.round(4.0 * sr);
+  const longRaw = new Float32Array(2 * (longFrames + 2048));
+  for (let i = 0; i < longFrames + 2048; i++) {
+    const s = 0.5 * Math.sin((2 * Math.PI * 220 * i) / sr);
+    longRaw[i] = longRaw[longFrames + 2048 + i] = s;
+  }
+  const { loopPatch: longPatch } = postprocessWithLoop(longRaw, longFrames, 'stereo', sr);
+  assert.equal(longPatch.wrapHead[0].length, Math.round(0.035 * sr), '4.0 s loop uses 35 ms crossfade (0.88%)');
 }
 
 console.log('Samplay engine checks passed.');
