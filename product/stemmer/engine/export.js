@@ -117,18 +117,61 @@ export function mixStems(stemList, format = 'wav_24') {
   return { channels: out, gain: 1 };
 }
 
-export async function encodeStem(channels, sr, format, gain = 1) {
+const utf8 = new TextEncoder();
+
+function buildInfoSubchunk(id, text) {
+  const raw = utf8.encode(String(text));
+  const payloadLen = raw.byteLength + 1; // null-terminated
+  const paddedLen = payloadLen + (payloadLen & 1);
+  const chunk = new Uint8Array(8 + paddedLen);
+  for (let i = 0; i < 4; i++) chunk[i] = id.charCodeAt(i);
+  new DataView(chunk.buffer).setUint32(4, payloadLen, true);
+  chunk.set(raw, 8);
+  return chunk;
+}
+
+/** Appends a standard RIFF LIST/INFO metadata chunk after `data`, keeping offsets 0..43 untouched. */
+export function appendWavInfo(wavBytes, meta = {}) {
+  const subchunks = [];
+  const title = typeof meta?.title === 'string' ? meta.title.trim() : '';
+  const software = typeof meta?.software === 'string' ? meta.software.trim() : 'Protocodus Stemmer';
+  if (title) subchunks.push(buildInfoSubchunk('INAM', title.slice(0, 256)));
+  if (software) subchunks.push(buildInfoSubchunk('ISFT', software.slice(0, 128)));
+  if (!subchunks.length || wavBytes.byteLength < 44) return wavBytes;
+
+  let bodyLen = 4; // 'INFO'
+  for (const sc of subchunks) bodyLen += sc.byteLength;
+  const basePad = wavBytes.byteLength & 1; // RIFF chunks start on even offsets
+  const out = new Uint8Array(wavBytes.byteLength + basePad + 8 + bodyLen);
+  out.set(wavBytes, 0);
+  const view = new DataView(out.buffer);
+  let off = wavBytes.byteLength + basePad;
+  out[off] = 0x4c; out[off + 1] = 0x49; out[off + 2] = 0x53; out[off + 3] = 0x54; // 'LIST'
+  view.setUint32(off + 4, bodyLen, true);
+  out[off + 8] = 0x49; out[off + 9] = 0x4e; out[off + 10] = 0x46; out[off + 11] = 0x4f; // 'INFO'
+  off += 12;
+  for (const sc of subchunks) {
+    out.set(sc, off);
+    off += sc.byteLength;
+  }
+  view.setUint32(4, out.byteLength - 8, true);
+  return out;
+}
+
+export async function encodeStem(channels, sr, format, gain = 1, meta = null) {
   const [type, detail] = format.split('_');
   const scaled = effectiveGain(format, gain);
   if (type === 'mp3') return encodeMp3(channels, sr, Number(detail), scaled);
   if (scaled !== 1) for (const channel of channels) for (let i = 0; i < channel.length; i++) channel[i] *= scaled;
-  return type === 'flac' ? encodeFlac16(channels, sr) : encodeWav(channels, sr, Number(detail));
+  if (type === 'flac') return encodeFlac16(channels, sr);
+  const wav = encodeWav(channels, sr, Number(detail));
+  return appendWavInfo(wav, meta || {});
 }
 
 if (typeof postMessage === 'function') {
-  onmessage = async ({ data: { channels, sr, format, gain } }) => {
+  onmessage = async ({ data: { channels, sr, format, gain, meta } }) => {
     try {
-      const bytes = await encodeStem(channels, sr, format, gain);
+      const bytes = await encodeStem(channels, sr, format, gain, meta);
       postMessage({ bytes }, [bytes.buffer]);
     } catch (error) {
       postMessage({ error: error?.message || String(error) });

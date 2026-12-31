@@ -6,7 +6,7 @@ import {
   BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
-import { MIX_TRUE_PEAK_CEIL, effectiveGain, encodeStem, estimateTruePeak, mixStems, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
+import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, mixStems, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
 import {
   analyzeChunk, bindDeviceLost, checkAdapterLimits, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
@@ -590,6 +590,36 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.ok(Math.abs(pHalfR.channels[1][0] - (0.2 + 0.4 * Math.SQRT1_2)) < 1e-6);
 
   assert.throws(() => mixStems([], 'wav_24'), /No audible stems/);
+
+  // RIFF LIST/INFO metadata chunk on WAV exports (even-byte padding, offsets 0..43 untouched).
+  const parseRiffChunks = (bytes) => {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const out = {};
+    let off = 12;
+    while (off + 8 <= bytes.byteLength) {
+      const id = String.fromCharCode(bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]);
+      const sz = dv.getUint32(off + 4, true);
+      out[id] = { off, sz, payload: bytes.subarray(off + 8, off + 8 + sz) };
+      off += 8 + sz + (sz & 1);
+    }
+    return { riffSize: dv.getUint32(4, true), chunks: out };
+  };
+  const infoWav = await encodeStem([Float32Array.of(0.1, -0.1, 0.2), Float32Array.of(0.1, -0.1, 0.2)], 44100, 'wav_24', 1, { title: 'Test - Vocals' });
+  const parsed = parseRiffChunks(infoWav);
+  assert.equal(parsed.riffSize, infoWav.byteLength - 8, 'RIFF size reflects appended LIST/INFO chunk');
+  assert.equal(parsed.chunks.data.sz, 3 * 6, 'data chunk size stays exact');
+  assert.ok(parsed.chunks.LIST, 'LIST chunk appended after data');
+  assert.equal(Buffer.from(parsed.chunks.LIST.payload.subarray(0, 4)).toString('ascii'), 'INFO');
+  const listText = Buffer.from(parsed.chunks.LIST.payload).toString('utf8');
+  assert.ok(listText.includes('INAM') && listText.includes('Test - Vocals'), 'LIST/INFO contains INAM title');
+  assert.ok(listText.includes('ISFT') && listText.includes('Protocodus Stemmer'), 'LIST/INFO contains ISFT software');
+  // Odd-length base WAV gets 1 pad byte before LIST so chunk offsets remain even.
+  const oddBase = new Uint8Array(47);
+  oddBase.set(Buffer.from('RIFF\x27\x00\x00\x00WAVE', 'latin1'), 0);
+  const oddOut = appendWavInfo(oddBase, { title: 'Odd' });
+  assert.equal(oddOut[47], 0, 'odd base WAV padded with 0 before LIST');
+  assert.equal(Buffer.from(oddOut.subarray(48, 52)).toString('ascii'), 'LIST', 'LIST starts on even byte offset 48');
+  assert.equal(new DataView(oddOut.buffer).getUint32(4, true), oddOut.byteLength - 8);
 }
 
 // Column-slice Wave peak scan matches naive per-sample scan exactly across odd lengths and offsets.

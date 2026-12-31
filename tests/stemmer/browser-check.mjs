@@ -153,10 +153,17 @@ try {
     assert.equal(bytes.toString('latin1', 0, start.length), start, `${format} has its header`);
     if (extension === 'wav') assert.equal(bytes.readUInt16LE(34), Number(format.split('_')[1]));
     if (format === 'wav_24') {
-      // Header aside, ten seconds of two 24-bit channels, with the left one at a quarter of the song.
-      assert.ok(Math.abs(bytes.length - 10 * 44100 * 6) < 100);
+      // Exact 10 s stereo 24-bit data chunk, followed by RIFF LIST/INFO metadata chunk.
+      const dataSize = bytes.readUInt32LE(40);
+      assert.equal(dataSize, 10 * 44100 * 6, 'wav_24 data chunk matches 10 s stereo 24-bit');
+      assert.equal(bytes.readUInt32LE(4), bytes.length - 8, 'RIFF size matches total bytes including LIST/INFO');
+      const listStart = 44 + dataSize;
+      assert.equal(bytes.toString('ascii', listStart, listStart + 4), 'LIST', 'LIST chunk follows data');
+      assert.equal(bytes.toString('ascii', listStart + 8, listStart + 12), 'INFO', 'LIST chunk is INFO');
+      const infoText = bytes.subarray(listStart + 12).toString('utf8');
+      assert.ok(infoText.includes('My song - Vocals') && infoText.includes('Protocodus Stemmer'), 'INFO chunk carries song/stem title and software');
       let peak = 0;
-      for (let at = bytes.length - 6 * 44100 * 6; at < bytes.length - 6 * 44100 * 5; at += 6) peak = Math.max(peak, Math.abs(bytes.readIntLE(at, 3)));
+      for (let at = 44 + 4 * 44100 * 6; at < 44 + 5 * 44100 * 6; at += 6) peak = Math.max(peak, Math.abs(bytes.readIntLE(at, 3)));
       assert.ok(Math.abs(peak / 2 ** 23 - 20000 / 32768 / 4) < 0.002, 'the stem has its level');
     }
     await page.waitForSelector('#save-all .file-download:enabled');

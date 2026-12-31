@@ -564,7 +564,7 @@ function createExportRunner() {
       kill();
       if (reject) reject(new DOMException('Export cancelled', 'AbortError'));
     },
-    encode(channels, format, gain) {
+    encode(channels, format, gain, meta = null) {
       if (aborted) return Promise.reject(new DOMException('Export cancelled', 'AbortError'));
       return new Promise((resolve, reject) => {
         if (!encoder) encoder = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
@@ -588,7 +588,7 @@ function createExportRunner() {
           reject(new Error('the encoder response could not be read'));
         };
         try {
-          w.postMessage({ channels, sr: SR, format, gain }, channels.map((channel) => channel.buffer));
+          w.postMessage({ channels, sr: SR, format, gain, meta }, channels.map((channel) => channel.buffer));
         } catch (err) {
           clear();
           kill();
@@ -736,7 +736,7 @@ async function saveZip(format) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = rows[i];
       $('mixer-note').textContent = `Packing ${row.name} (${i + 1}/${rows.length}) as ${type.toUpperCase()}…`;
-      const bytes = await runner.encode(copyChannels(row.buffer), format, gain);
+      const bytes = await runner.encode(copyChannels(row.buffer), format, gain, { title: `${name} - ${row.name}` });
       row.sizes[format] = { bytes: bytes.byteLength };
       entries.push({ name: `${name} - ${row.name}.${type}`, data: bytes });
     }
@@ -769,7 +769,7 @@ async function saveMix(format) {
       gain: track.level ?? 1,
       pan: track.pan ?? 0,
     })), format);
-    const bytes = await runner.encode(sum.channels, format, sum.gain);
+    const bytes = await runner.encode(sum.channels, format, sum.gain, { title: `${name} - ${suffix}` });
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     mixTrackMeta.sizes[format] = { bytes: bytes.byteLength };
     triggerDownload(bytes, `${name} - ${suffix}.${type}`, MIME_TYPES[type]);
@@ -796,7 +796,7 @@ async function save(list, format) {
       const row = list[i];
       const count = list.length > 1 ? ` (${i + 1}/${list.length})` : '';
       $('mixer-note').textContent = `Preparing ${row.name}${count} as ${type.toUpperCase()}…`;
-      const bytes = await runner.encode(copyChannels(row.buffer), format, gain);
+      const bytes = await runner.encode(copyChannels(row.buffer), format, gain, { title: `${name} - ${row.name}` });
       row.sizes[format] = { bytes: bytes.byteLength };
       triggerDownload(bytes, `${name} - ${row.name}.${type}`, MIME_TYPES[type]);
       track('stemmer_download', { file_extension: type });
