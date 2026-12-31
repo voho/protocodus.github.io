@@ -182,9 +182,9 @@ const helpers = createHelperPool({
     : () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }),
 });
 
-/** With one microphone, a long recording, live preview or no helpers, runPipeline runs the stages itself. */
+/** With one microphone, a long recording, little memory, live preview or no helpers, runPipeline runs the stages itself. */
 async function pickRunner(tracks, opts) {
-  return shouldUseHelpers(tracks, opts) && await helpers.hire(tracks.length) ? helpers.run : undefined;
+  return self.name !== 'light' && shouldUseHelpers(tracks, opts) && await helpers.hire(tracks.length) ? helpers.run : undefined;
 }
 
 async function helpWith({ stageId, track, cfg }) {

@@ -7,10 +7,12 @@ import { condCacheKey, createCondCache, createJobQueue } from './jobs.js';
 import { bindDeviceLost, createDitSession, isOomError, loadWithRetry, requestWebGpuAdapter, shouldBatchDit } from './runtime.js';
 import {
   addNoise,
+  DOWNSAMPLING_RATIO,
   LATENT_CHANNELS,
   LATENT_STEPS,
   SR,
   createRng,
+  decodePieces,
   latentLengthForSeconds,
   pingpongSchedule,
   pingpongStep,
@@ -22,6 +24,8 @@ import {
 import { createTokenizer } from './tokenizer.js';
 
 const STEPS = 8;
+// The page asks for this after a crash or a graphics error: one sample at a time, decoded in smaller pieces.
+const LIGHT = self.name === 'light';
 const LATENT_SIZE = LATENT_CHANNELS * LATENT_STEPS;
 
 async function loadOrt(useJspi) {
@@ -125,12 +129,14 @@ async function start() {
   let loaded = 0;
   const onBytes = (count) => postMessage({ type: 'download', loaded: (loaded += count), total });
 
+  // Freed buffers are only reused after a submit, so submitting every 4 dispatches instead of 16 halves the peak.
   const webgpuEp = [{
     name: 'webgpu',
     storageBufferCacheMode: 'lazyRelease',
     defaultBufferCacheMode: 'lazyRelease',
     enableMatmulFp32Accumulation: true,
   }];
+  const extra = { ep: { webgpuexecutionprovider: { maxNumPendingDispatches: '4' } } };
 
   // Load and initialize each network sequentially, dropping raw JS weight buffers
   // right after InferenceSession.create() to minimize peak mobile/low-RAM memory.
@@ -149,11 +155,14 @@ async function start() {
   const tokenize = createTokenizer(tokenizerJson);
 
   // Benchmarked on WebGPU: cond runs ~25x faster than WASM (17 ms vs 420 ms) with exact 1.000 cosine.
+  // Its graph is FP16 only, so a graphics card without shader-f16 has to take the WASM one.
   let condGraph = await load(FILES.cond, onBytes);
   let condData = await loadWeights(FILES.condWeights, onBytes);
+  if (loaded >= total) postMessage({ type: 'preparing' });
   const cond = await ort.InferenceSession.create(condGraph, {
     externalData: [{ path: 'cond.data', data: condData }],
-    executionProviders: webgpuEp,
+    executionProviders: wide ? ['wasm'] : webgpuEp,
+    extra,
   });
   condGraph = null;
   condData = null;
@@ -164,6 +173,7 @@ async function start() {
     loadGraph: (meta) => load(meta, onBytes),
     ditData,
     webgpuEp,
+    extra,
     files: FILES,
   });
   ditData = null;
@@ -176,6 +186,7 @@ async function start() {
   const dec = await ort.InferenceSession.create(decGraph, {
     externalData: [{ path: 'dec.data', data: decData }],
     executionProviders: webgpuEp,
+    extra,
   });
   decGraph = null;
   decData = null;
@@ -186,7 +197,7 @@ async function start() {
     postMessage({ type: 'error', loading: false, message: `WebGPU device lost: ${msg}` });
   });
 
-  return { ort, cond, dit, dec, tokenize, batched };
+  return { ort, cond, dit, dec, tokenize, batched: !LIGHT && batched, piece: LIGHT ? 32 : 52 };
 }
 
 let activeJob = 0;
@@ -230,17 +241,19 @@ async function getConditioning({ ort, cond, tokenize }, promptText, seconds, bas
   }
 }
 
-/** With `from`, a sample's latent, generates variations of it instead of starting from noise alone. */
-async function generateSamples({ id, promptText, baseText, tagsText, seconds, targetFrames, channelsMode, seeds, from, similarStrength = 'balanced' }) {
+/** With `from`, a sample's latent, generates variations of it: they start from it mixed with `noise` (0-1) instead of from noise alone. */
+async function generateSamples({ id, promptText, baseText, tagsText, seconds, targetFrames, channelsMode, seeds, from, noise: level, similarStrength = 'balanced' }) {
   const ctx = await loading();
   if (activeJob !== id) return;
-  const { ort, dit, dec, batched } = ctx;
-  const tt = pingpongSchedule(STEPS);
-  const firstStep = from ? resolveSimilarStep(similarStrength) : 0;
-  const totalSteps = STEPS - firstStep;
+  const { ort, dit, dec, batched, piece } = ctx;
+  const schedule = pingpongSchedule(STEPS);
+  const tt = from
+    ? (typeof level === 'number' ? [level, ...schedule.filter((t) => t < level)] : schedule.slice(resolveSimilarStep(similarStrength)))
+    : schedule;
+  const totalSteps = tt.length - 1;
   const initial = (rng) => {
     const noise = randn(LATENT_SIZE, rng);
-    return from ? addNoise(from, noise, tt[firstStep]) : noise;
+    return from ? addNoise(from, noise, tt[0]) : noise;
   };
   const totalSamples = seeds.length;
   const latlen = latentLengthForSeconds(seconds);
@@ -264,9 +277,9 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
     const crossTensor = new ort.Tensor('float32', crossBatch, [totalSamples, 65, 768]);
     const globalTensor = new ort.Tensor('float32', globalBatch, [totalSamples, 768]);
     try {
-      for (let step = firstStep; step < STEPS; step++) {
+      for (let step = 0; step < totalSteps; step++) {
         if (activeJob !== id) return false;
-        postMessage({ type: 'progress', id, sample: 0, totalSamples, step: step - firstStep + 1, totalSteps, stage: 'diffuse' });
+        postMessage({ type: 'progress', id, sample: 0, totalSamples, step: step + 1, totalSteps, stage: 'diffuse' });
 
         const tCurr = tt[step];
         const tNext = tt[step + 1];
@@ -310,9 +323,9 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
         if (activeJob !== id) return false;
         const rng = createRng(seeds[i]);
         let x = initial(rng);
-        for (let step = firstStep; step < STEPS; step++) {
+        for (let step = 0; step < totalSteps; step++) {
           if (activeJob !== id) return false;
-          postMessage({ type: 'progress', id, sample: i + 1, totalSamples, step: step - firstStep + 1, totalSteps, stage: 'diffuse' });
+          postMessage({ type: 'progress', id, sample: i + 1, totalSamples, step: step + 1, totalSteps, stage: 'diffuse' });
           const tCurr = tt[step];
           const tNext = tt[step + 1];
           const xTensor = new ort.Tensor('float32', x, [1, LATENT_CHANNELS, LATENT_STEPS]);
@@ -358,20 +371,24 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
     if (activeJob !== id) return;
     postMessage({ type: 'progress', id, sample: sampleIdx + 1, totalSamples, step: totalSteps, totalSteps, stage: 'decode' });
 
-    const zSliced = sliceLatent(latents[sampleIdx], latlen);
-    const zTensor = new ort.Tensor('float32', zSliced, [1, LATENT_CHANNELS, latlen]);
-    let decOut;
-    let channels;
-    let loopPatch = null;
-    try {
-      decOut = await dec.run({ z: zTensor });
-      ({ channels, loopPatch } = postprocessWithLoop(decOut.audio.data, targetFrames, channelsMode, SR));
-    } finally {
-      zTensor.dispose();
-      decOut?.audio?.dispose();
+    const frames = latlen * DOWNSAMPLING_RATIO;
+    const audio = new Float32Array(2 * frames);
+    for (const { first, length, start, end } of decodePieces(latlen, piece)) {
+      const zTensor = new ort.Tensor('float32', sliceLatent(latents[sampleIdx], length, first), [1, LATENT_CHANNELS, length]);
+      let decOut;
+      try {
+        decOut = await dec.run({ z: zTensor });
+        for (let c = 0; c < 2; c++) {
+          const at = c * length * DOWNSAMPLING_RATIO;
+          audio.set(decOut.audio.data.subarray(at + (start - first) * DOWNSAMPLING_RATIO, at + (end - first) * DOWNSAMPLING_RATIO), c * frames + start * DOWNSAMPLING_RATIO);
+        }
+      } finally {
+        zTensor.dispose();
+        decOut?.audio?.dispose();
+      }
+      if (activeJob !== id) return;
     }
-
-    if (activeJob !== id) return;
+    const { channels, loopPatch } = postprocessWithLoop(audio, targetFrames, channelsMode, SR);
     const latent = latents[sampleIdx].slice();
     latents[sampleIdx] = null;
     const transfer = [latent.buffer, ...channels.map((ch) => ch.buffer)];

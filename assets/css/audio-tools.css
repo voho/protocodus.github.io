@@ -216,7 +216,7 @@ svg.tool-icon, .btn svg.tool-icon {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
-.tool-studio :is(.tool-examples button, .row-switches button, .toggle-loop, .similar) {
+.tool-studio :is(.tool-examples button, .row-switches button, .toggle-loop, .variations button) {
   min-height: 2.75rem;
   padding: 0.35rem 0.65rem;
   background: var(--sheet);

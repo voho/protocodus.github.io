@@ -151,9 +151,11 @@ for (const transport of ['gtag', 'gtm']) {
   api.track('podcare_download', { action, file_extension: 'private.wav' });
   api.track('podcare_cleanup', { action, result: 'private' });
   api.track('podcare_transcript', { action: 'private', result: 'complete' });
+  for (const code of ['crash', 'private']) api.track('podcare_cleanup', { action, result: 'error', error_code: code });
+  assert.deepEqual([...site.customEvents('podcare_cleanup').slice(1).map(e => e.analytics.error_code)], ['crash', undefined]);
   api.setEnabled(false);
   api.track('podcare_download', { action, file_extension: 'wav' });
-  assert.equal(site.customEvents().filter(e => e.event.startsWith('protocodus.podcare_')).length, journey.length + 1);
+  assert.equal(site.customEvents().filter(e => e.event.startsWith('protocodus.podcare_')).length, journey.length + 3);
   assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
 }
 
@@ -185,6 +187,9 @@ for (const transport of ['gtag', 'gtm']) {
   api.track('stemmer_download', { file_extension: 'private.wav' });
   assert.equal(site.customEvents('stemmer_split').length, 1);
   assert.equal(site.customEvents('stemmer_download').length, 2);
+  api.track('stemmer_model', { result: 'error', error_code: 'crash', action: 'preparing' });
+  const crash = site.customEvents('stemmer_model').at(-1).analytics;
+  assert.deepEqual([crash.error_code, crash.action], ['crash', 'preparing']);
   assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
 }
 
@@ -214,6 +219,10 @@ for (const transport of ['gtag', 'gtm']) {
   api.track('samplay_download', { file_extension: 'mp3' });
   assert.equal(site.customEvents('samplay_generate').length, 1);
   assert.equal(site.customEvents('samplay_download').length, 2);
+  api.track('samplay_generate', { result: 'error', error_code: 'crash', action: 'decode' });
+  api.track('samplay_generate', { result: 'error', error_code: 'crash', action: 'private' });
+  const [, crash, unknown] = site.customEvents('samplay_generate').map(({ analytics }) => analytics);
+  assert.deepEqual([crash.error_code, crash.action, unknown.action], ['crash', 'decode', undefined]);
   assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
 }
 

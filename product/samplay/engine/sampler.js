@@ -111,12 +111,33 @@ export function latentLengthForSeconds(seconds) {
   return Math.max(4, Math.min(LATENT_STEPS, needed));
 }
 
-/** Slices a `[1, 64, 256]` channel-first latent to `[1, 64, latlen]`. */
-export function sliceLatent(latent, latlen, channels = LATENT_CHANNELS, fullLen = LATENT_STEPS) {
+// Latent steps the decoder hears to either side of the one it renders. With 10 the pieces match an uncut render
+// to 1e-6 (measured on ONNX Runtime's CPU provider, 2026-12-30); with 8 the error is -64 dB.
+const DECODER_REACH = 10;
+
+/**
+ * Cuts a latent into overlapping windows of `size` steps, because the decoder's memory grows by 16 MB for every step
+ * it renders at once. Each renders `start`-`end` from the window `first`, `length`.
+ */
+export function decodePieces(latlen, size) {
+  if (latlen <= size) return [{ first: 0, length: latlen, start: 0, end: latlen }];
+  const pieces = [];
+  for (let start = 0; start < latlen;) {
+    // Every window has the same length, so the graphics card reuses one set of shaders and buffers.
+    const first = Math.max(0, Math.min(latlen - size, start - DECODER_REACH));
+    const end = first + size === latlen ? latlen : first + size - DECODER_REACH;
+    pieces.push({ first, length: size, start, end });
+    start = end;
+  }
+  return pieces;
+}
+
+/** Slices `latlen` steps from `start` out of a `[1, 64, 256]` channel-first latent. */
+export function sliceLatent(latent, latlen, start = 0, channels = LATENT_CHANNELS, fullLen = LATENT_STEPS) {
   if (latlen >= fullLen) return latent;
   const out = new Float32Array(channels * latlen);
   for (let c = 0; c < channels; c++) {
-    const srcOff = c * fullLen;
+    const srcOff = c * fullLen + start;
     out.set(latent.subarray(srcOff, srcOff + latlen), c * latlen);
   }
   return out;

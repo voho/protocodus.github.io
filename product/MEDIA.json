@@ -1,8 +1,71 @@
 {
-  "verified_at": "2026-12-29",
+  "verified_at": "2026-12-31",
   "youtube_channel": "https://www.youtube.com/@protocodus",
   "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
+    {
+      "id": "4ScJwkIMv2o",
+      "title": "Protocodus Maremba for Reason | 5 Modelled Ethnic Instruments",
+      "product": "maremba",
+      "url": "https://www.youtube.com/watch?v=4ScJwkIMv2o",
+      "kind": "video"
+    },
+    {
+      "id": "uiUPIpzZo1k",
+      "title": "Protocodus Remit for Reason | Modelled Digital Reverbs from 1976 to 2026",
+      "product": "remit",
+      "url": "https://www.youtube.com/watch?v=uiUPIpzZo1k",
+      "kind": "video"
+    },
+    {
+      "id": "zzXBmpn2ySo",
+      "title": "Protocodus Recut | Frequency Carver",
+      "product": "recut",
+      "url": "https://www.youtube.com/watch?v=zzXBmpn2ySo",
+      "kind": "video"
+    },
+    {
+      "id": "wRlBzJIE3ik",
+      "title": "Protocodus Acustra for Reason | Modelled Acustic Guitar",
+      "product": "acustra",
+      "url": "https://www.youtube.com/watch?v=wRlBzJIE3ik",
+      "kind": "video"
+    },
+    {
+      "id": "I5YoyOfgwwM",
+      "title": "Protocodus Aculele for Reason | Modeled Ukulele",
+      "product": "aculele",
+      "url": "https://www.youtube.com/watch?v=I5YoyOfgwwM",
+      "kind": "video"
+    },
+    {
+      "id": "4j0rPnp_0Bs",
+      "title": "Protocodus Aculyre for Reason (modelled lyre)",
+      "product": "aculyre",
+      "url": "https://www.youtube.com/watch?v=4j0rPnp_0Bs",
+      "kind": "video"
+    },
+    {
+      "id": "LEOLRdGZPjs",
+      "title": "Protocodus Acukoto for Reason | Modeled Koto",
+      "product": "acukoto",
+      "url": "https://www.youtube.com/watch?v=LEOLRdGZPjs",
+      "kind": "video"
+    },
+    {
+      "id": "tjInWWWCM9U",
+      "title": "Protocodus Ceres for Reason (demo, no talking)",
+      "product": "ceres",
+      "url": "https://www.youtube.com/watch?v=tjInWWWCM9U",
+      "kind": "video"
+    },
+    {
+      "id": "vkidI4slglM",
+      "title": "Protocodus Press78 for Reason (demo, no talking)",
+      "product": "press78",
+      "url": "https://www.youtube.com/watch?v=vkidI4slglM",
+      "kind": "video"
+    },
     {
       "id": "RT2qBYVwhAs",
       "title": "1 Drum Loop, 9 Tape Machines | Reelism Tape Echo for Reason",

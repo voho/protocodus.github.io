@@ -6,7 +6,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, extname, sep } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, devices } from 'playwright';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const outputDir = resolve(root, 'test-results/podcare');
@@ -735,7 +735,7 @@ try {
   const transcriptFiles = [];
   narrow.context().on('request', (r) => { if (r.url().includes('dpdfnet8-')) secondModel.push(r.url()); });
   narrow.context().on('request', r => {
-    if (/\/transcript\/(whisper|omni|model\.gz)/.test(r.url())) transcriptFiles.push(r.url());
+    if (/\/transcript\/(whisper|omni|tinyasr|model\.gz)/.test(r.url())) transcriptFiles.push(r.url());
   });
   await narrow.goto(origin + '/product/podcare/', { waitUntil: 'load' });
   await narrow.evaluate(() => document.fonts.ready);
@@ -849,8 +849,18 @@ try {
   await narrow.locator('#transcript-query').clear();
   await checkLayout(narrow, 'small-4-transcript');
   await picker.selectOption('cs');
-  check((await narrow.locator('#transcript-note').innerText()).includes('256 MB'), 'the suggested language model also discloses the larger download');
-  await picker.selectOption('de');
+  check((await narrow.locator('#transcript-note').innerText()).includes('35 MB'), 'a named language discloses its smaller download');
+  // The clip is English, so only the run itself can be checked here.
+  await picker.selectOption('es');
+  transcriptFiles.length = 0;
+  await narrow.locator('#transcript-write').click();
+  await narrow.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 90000 });
+  check(await narrow.locator('#transcript-error').isHidden() && await narrow.locator('#transcript-txt').isVisible(), 'TinyASR runs locally');
+  check(transcriptFiles.length > 0 && transcriptFiles.every(url => url.includes('/tinyasr/')), 'TinyASR loads nothing else');
+  await picker.selectOption('auto');
+  await narrow.locator('#transcript-write').click();
+  await narrow.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 90000 });
+  await picker.selectOption('nl');
   await narrow.locator('#transcript-write').click();
   await narrow.locator('#transcript-cancel').click();
   check(await narrow.locator('#transcript-text').innerText() === text, 'cancelling a language change restores the last transcript');
@@ -871,7 +881,7 @@ try {
   await interrupted;
   await narrow.context().setOffline(true);
   await narrow.waitForFunction(() => !navigator.onLine);
-  await picker.selectOption('de');
+  await picker.selectOption('nl');
   await narrow.locator('#transcript-write').click();
   await narrow.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 90000 });
   check(await narrow.locator('#transcript-error').isHidden() && await narrow.locator('#transcript-txt').isVisible(),
@@ -930,6 +940,41 @@ try {
   await checkPlays(czech, '[data-key="final"] .strip-play');
   await checkControlsCounted(czech);
   await czech.context().close();
+
+  current = 'after a crash';
+  // iOS kills a page that needs too much memory. The next visit says so in the language of the page.
+  const facebook = {
+    ...devices['iPhone 15'],
+    userAgent: `${devices['iPhone 15'].userAgent} [FBAN/FBIOS;FBAV/540.0.0;FBDV/iPhone16,2]`,
+  };
+  delete facebook.defaultBrowserType;
+  const iphone = await openPage(facebook);
+  await iphone.goto(origin + '/product/podcare/');
+  await iphone.locator('#in-app').waitFor();
+  check((await iphone.locator('#in-app').innerText()).includes('Safari'), 'an app’s own browser is told to use Safari');
+  await iphone.screenshot({ path: resolve(outputDir, 'in-app.png') });
+  await iphone.locator('#language-cs').click();
+  check((await iphone.locator('#in-app').innerText()).startsWith('Prohlížeči v této aplikaci'), 'the notice follows the language');
+  await iphone.locator('#track-file-input').setInputFiles(file);
+  await iphone.locator('#wizard-next').click();
+  await iphone.locator('#wizard-next').click();
+  await iphone.waitForFunction(() => localStorage.getItem('podcare-working') === 'cleanup own_recording');
+  const cdp = await iphone.context().newCDPSession(iphone);
+  cdp.send('Page.crash').catch(() => {});
+  await iphone.waitForEvent('crash');
+  const again = await iphone.context().newPage();
+  await iphone.close();
+  await again.goto(origin + '/product/podcare/');
+  await again.locator('#error-banner').waitFor();
+  check((await again.locator('#error-text').innerText()).startsWith('Stránka se zastavila během čištění'), 'the crash is explained in Czech');
+  check(await again.locator('#in-app').isHidden(), 'one notice at a time');
+  await again.screenshot({ path: resolve(outputDir, 'after-crash.png') });
+  const crashReport = await again.evaluate(() => window.dataLayer.find(e => e.event === 'protocodus.podcare_cleanup')?.analytics);
+  check(crashReport?.result === 'error' && crashReport.error_code === 'crash' && crashReport.action === 'own_recording', 'the crash is counted');
+  await again.reload();
+  await again.locator('#in-app').waitFor();
+  check(await again.locator('#error-banner').isHidden(), 'a crash is reported once');
+  await again.context().close();
 
   const unexpected = [...externalRequests].filter(o => !/googletagmanager|google-analytics/i.test(o));
   check(unexpected.length === 0, `unexpected external requests: ${unexpected.join(', ')}`);

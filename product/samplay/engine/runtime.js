@@ -86,7 +86,7 @@ export async function loadWithRetry(fn, { delays = DEFAULT_RETRY_DELAYS, sleep =
  * Creates the DiT ORT session, falling back from FP16 (dit.onnx) to FP32 (dit.fp32.onnx)
  * if the GPU driver fails to compile or initialize the shader-f16 graph.
  */
-export async function createDitSession(ort, { wide, loadGraph, ditData, webgpuEp, files }) {
+export async function createDitSession(ort, { wide, loadGraph, ditData, webgpuEp, extra, files }) {
   const attempts = wide ? [{ meta: files.ditWide, wide: true }] : [
     { meta: files.dit, wide: false },
     { meta: files.ditWide, wide: true },
@@ -99,6 +99,7 @@ export async function createDitSession(ort, { wide, loadGraph, ditData, webgpuEp
       const session = await ort.InferenceSession.create(graph, {
         externalData: [{ path: 'dit.data', data: ditData }],
         executionProviders: webgpuEp,
+        ...(extra ? { extra } : {}),
       });
       return { session, wide: attempt.wide };
     } catch (error) {

@@ -96,6 +96,7 @@
     }
     if (['podcare_cleanup_start', 'podcare_cleanup', 'podcare_download', 'podcare_export_error'].includes(name)
       && ['quick', 'guided'].includes(params.method)) data.method = params.method;
+    if (['podcare_import_error', 'podcare_cleanup', 'podcare_transcript'].includes(name) && params.error_code === 'crash') data.error_code = 'crash';
     if (name === 'podcare_cleanup' || name === 'podcare_transcript') {
       if (!['complete', 'cancelled', 'error'].includes(params.result)) return null;
       data.result = params.result;
@@ -118,7 +119,8 @@
       if (!['complete', 'cancelled', 'error'].includes(params?.result)) return null;
       data.result = params.result;
       if (Number.isFinite(params.duration_seconds) && params.duration_seconds >= 0) data.duration_seconds = Math.round(params.duration_seconds);
-      if (['no_webgpu', 'graphics', 'network', 'other'].includes(params.error_code)) data.error_code = params.error_code;
+      if (['no_webgpu', 'graphics', 'network', 'crash', 'other'].includes(params.error_code)) data.error_code = params.error_code;
+      if (['downloading', 'preparing'].includes(params.action)) data.action = params.action;
     }
     if (name === 'stemmer_download' || name === 'stemmer_export_error') {
       if (!['mp3', 'wav', 'flac', 'zip'].includes(params?.file_extension)) return null;
@@ -139,7 +141,8 @@
       if (!['complete', 'cancelled', 'error'].includes(params?.result)) return null;
       data.result = params.result;
       if (Number.isFinite(params.duration_seconds) && params.duration_seconds >= 0) data.duration_seconds = Math.round(params.duration_seconds);
-      if (['no_webgpu', 'graphics', 'network', 'other'].includes(params.error_code)) data.error_code = params.error_code;
+      if (['no_webgpu', 'graphics', 'network', 'crash', 'other'].includes(params.error_code)) data.error_code = params.error_code;
+      if (['downloading', 'preparing', 'condition', 'diffuse', 'decode'].includes(params.action)) data.action = params.action;
       if (name === 'samplay_generate' && ['mono', 'stereo'].includes(params.method)) data.method = params.method;
       return data;
     }

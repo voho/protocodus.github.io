@@ -2,13 +2,13 @@
  "product": "Remit",
  "availability": "published",
  "development_panels": {
-  "reviewed": "2026-12-27",
-  "build_version": "1.0.4f1",
-  "version_on_panel": "1.0.3f1",
+  "reviewed": "2026-12-30",
+  "build_version": "1.0.4f2",
+  "version_on_panel": "1.0.4f2",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
-  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "9a996b5707bceac6ba04c34e491efd98e6c1dab1",
+  "note": "The panels in dist/ on Rack origin/main (9a996b570), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "remit-rack-front.webp",
@@ -22,9 +22,9 @@
    },
    {
     "file": "remit-rack-rear.webp",
-    "sha256": "8bcab93faefb9bea0db15d2afe38bcd827002698d68c55856e07960bc8c1b88f",
+    "sha256": "1e38ed5d9e0eecd56981a7f7066a5403822ab0641e6be3c0f58e8d07c001c521",
     "source": "dist/Remit_Back.png",
-    "source_sha256": "b0b27d0875eb0fe7bc990cb0dfcdf06925a55c2b7e31ecf12a5901beabf94e74",
+    "source_sha256": "d64b71688e67b0585f37f586248b4a1792d55f59dd79d646a70da6cdce5e0b38",
     "pixels": [
      1508,
      690
@@ -32,9 +32,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.5.2f1",
-   "version_on_panel": "0.5.2f1",
-   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f"
+   "build_version": "1.0.4f1",
+   "version_on_panel": "1.0.3f1",
+   "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9"
   }
  },
  "cover": {

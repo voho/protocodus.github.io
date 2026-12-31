@@ -13,6 +13,11 @@ for (const product of new Set([...media.videos, ...media.playlists].map(item => 
   const note = product === 'youknow' ? 'These V1 recordings demonstrate an earlier version of YouKnow.'
     : ['keyra', 'oregana'].includes(product) ? 'Performances and walkthroughs recorded on development builds, so the sound can differ slightly from the Shop release.'
     : product === 'reelism' ? 'The video shows a newer build. Its tape echo is not in the Shop release yet.'
+    : product === 'recut' ? 'The first video shows a newer build. Its panel, Key trace and finer Unmask are not in the Shop release yet.'
+    : product === 'maremba' ? 'The first video plays a newer build. Its handpan is not in the Shop release yet.'
+    : product === 'remit' ? 'The first video plays a newer build. Its sixth machine, 2026, is not in the Shop release yet.'
+    : product === 'acustra' ? 'The first video plays a newer build. The key for its dead strums is not in the Shop release yet.'
+    : ['acukoto', 'aculele', 'aculyre'].includes(product) ? 'The first video plays a newer build, so the sound can differ from the Shop release.'
     : product === 'binaurel' ? 'Put on headphones to hear the movement, height and distance.'
     : '';
   // Bloomer's existing audio player owns the hero’s #listen link.

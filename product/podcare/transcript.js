@@ -3,7 +3,7 @@
 import { fileButton } from '../../assets/js/audio-downloads.js';
 import { formatTime } from './player.js';
 import { language as pageLanguage, t } from './i18n.js';
-import { LANGUAGES, downloadBytes, recognizer } from './dsp/languages.js';
+import { LANGUAGES, downloadBytes, recognizer, usesLongPieces } from './dsp/languages.js';
 
 const LEAD_S = 0.05;
 const NOTE_DONE = 'Select a word to listen. Check the text before publishing.';
@@ -168,8 +168,9 @@ function lastUpTo(list, x, value = (v) => v) {
 }
 
 export class Transcript {
-  constructor(player, onDone) {
+  constructor(player, onStart, onDone) {
     this.player = player;
+    this.onStart = onStart;
     this.onDone = onDone;
     this.section = document.getElementById('transcript');
     this.box = $('text');
@@ -292,12 +293,13 @@ export class Transcript {
     const { audio, sr } = this.player.sources.get('final');
     const language = $('language').value;
     const mb = Math.ceil(downloadBytes(language) / 1e6);
-    const secondsPerPiece = recognizer(language) === 'whisper' ? 28 : 14;
+    const secondsPerPiece = usesLongPieces(recognizer(language)) ? 28 : 14;
     const previous = this.completed && { language: this.completed, words: this.words.map(({ node, ...word }) => word) };
     this.drop();
     this.previous = previous;
     const job = {};
     this.job = job;
+    this.onStart();
     this._render('busy');
     this._progress('Loading', 0, `0 of ${mb} MB`);
     // Keep progress and Cancel just below the sticky download controls.

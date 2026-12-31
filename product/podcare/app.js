@@ -24,6 +24,7 @@ import { Transcript } from './transcript.js';
 import { mp3Info, readMp3 } from './dsp/mp3-input.js';
 import { localNumber, preferredLanguage, setLanguage, startLanguage, t } from './i18n.js';
 import { audioButton, audioSize, fileButton, triggerDownload } from '../../assets/js/audio-downloads.js';
+import { BROWSER, IN_APP, IOS, crashWatch } from '../../assets/js/crash.js';
 
 startLanguage();
 
@@ -51,6 +52,10 @@ const GROUPS = [
 
 const LIVE_S = 5; // length of the live preview
 const LIVE_WAIT_MS = 3000; // it starts by itself this long after the last change
+
+// iOS ends a page at about 2 GB. A cleanup takes about 0.4 GB and 0.1 GB per minute of each recording (measured in Chrome).
+const IOS_SAFE_S = 600;
+const { isLight, keepLight, lastCrash, working } = crashWatch('podcare');
 
 const DELIVERY = { podcast: -16, streaming: -14, broadcast: -23 };
 
@@ -146,7 +151,8 @@ const player = new StudioPlayer({
   },
 });
 const strips = new Strips(player);
-const transcript = new Transcript(player, (result) => {
+const transcript = new Transcript(player, () => working(`transcript ${state.result.action}`), (result) => {
+  working(null);
   if (state.result) count('podcare_transcript', { action: state.result.action, result });
 });
 const heardDemo = new Set();
@@ -291,6 +297,7 @@ function addTrack(track) {
 
 function setReading(text) {
   state.reading = Boolean(text);
+  working(text ? `reading ${state.opening ? 'sample' : 'own_recording'}` : null);
   $('decode-status').textContent = text;
   $('decode-status').hidden = !text;
   $('dropzone').setAttribute('aria-busy', String(state.reading));
@@ -1014,12 +1021,13 @@ function renderSummary() {
   const loudness = t(config.master ? `${decimal(config.lufs, 0)} LUFS target` : 'No final loudness adjustment');
   const timing = t(config.nocut ? 'Keep exact timing' : isStageOn('tighten', config) ? 'Shorten long pauses' : 'Keep pauses');
   $('process-summary').textContent = `${files} · ${length} · ${t(`${steps} steps at ${Math.round(config.strength * 100)}% strength`)} · ${loudness} · ${timing}`;
-  if (soundS > 5400) $('process-summary').append(` — ${t('For a long episode, close other tabs to free up memory.')}`);
+  if (IOS && soundS > IOS_SAFE_S) $('process-summary').append(` — ${t('This device may run out of memory on a recording this long. Clean it up in shorter parts or on a computer.')}`);
+  else if (soundS > 5400) $('process-summary').append(` — ${t('For a long episode, close other tabs to free up memory.')}`);
 }
 
 function getWorker() {
   if (state.worker) return state.worker;
-  const worker = new Worker(new URL('./dsp/worker.js', import.meta.url), { type: 'module' });
+  const worker = new Worker(new URL('./dsp/worker.js', import.meta.url), { type: 'module', name: IOS || isLight() ? 'light' : '' });
   state.worker = worker;
   worker.addEventListener('message', (e) => { if (state.worker === worker) onWorkerMessage(e.data); });
   const failed = (e) => {
@@ -1050,6 +1058,7 @@ function finishJob(result) {
   const { job } = state;
   clearInterval(job.timer);
   job.endedAt = performance.now();
+  working(null);
   state.job = null;
   count('podcare_cleanup', { action: job.action, result, duration_seconds: (job.endedAt - job.startedAt) / 1000 });
 }
@@ -1093,6 +1102,7 @@ function startJob() {
   };
   state.job = job;
   count('podcare_cleanup_start', { action: job.action });
+  working(`cleanup ${job.action}`);
   job.timer = setInterval(() => renderProgress(job), 500);
   $('progress-stage').textContent = t('Starting');
   renderProgress(job);
@@ -1836,7 +1846,11 @@ async function loadPrint(path) {
 // ---------------------------------------------------------------------------
 // Language
 // ---------------------------------------------------------------------------
+function renderInApp() {
+  $('in-app').textContent = t('This app’s built-in browser may run out of memory. Use the app’s menu to open the page in {browser}.', { browser: BROWSER });
+}
 function renderLanguage() {
+  renderInApp();
   renderPresets();
   renderSettings();
   renderTracks();
@@ -1872,3 +1886,22 @@ mountDemo();
 renderPresets();
 renderSettings();
 recordingsChanged();
+
+const CRASHED = {
+  reading: 'The page stopped while opening a recording, probably out of memory. Try a shorter part of it.',
+  cleanup: 'The page stopped during the cleanup, probably out of memory. Add the recording again in shorter parts.',
+  transcript: 'The page stopped while writing the transcript, probably out of memory. Try a shorter recording.',
+};
+const EVENTS = { reading: 'podcare_import_error', cleanup: 'podcare_cleanup', transcript: 'podcare_transcript' };
+const crashed = await lastCrash();
+if (crashed) {
+  const [stage, action] = crashed.split(' ');
+  keepLight();
+  count(EVENTS[stage], { action, result: 'error', error_code: 'crash' });
+  showError(`${t(CRASHED[stage])} ${IN_APP
+    ? t('Close other apps, or open this page in {browser} or on a computer.', { browser: BROWSER })
+    : t('Close other tabs and apps, or open this page on a computer.')}`);
+} else if (IN_APP) {
+  renderInApp();
+  $('in-app').hidden = false;
+}

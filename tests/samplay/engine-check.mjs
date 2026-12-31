@@ -20,6 +20,7 @@ import {
   applyLoopPatch,
   applyStereoWidth,
   createRng,
+  decodePieces,
   estimateTruePeak,
   findLeadingSilenceEnd,
   latentLengthForSeconds,
@@ -163,6 +164,23 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const sliced = sliceLatent(full, 16);
   assert.equal(sliced.length, LATENT_CHANNELS * 16);
   for (let ch = 0; ch < LATENT_CHANNELS; ch++) assert.equal(sliced[ch * 16 + 3], ch + 0.5);
+  assert.equal(sliceLatent(full, 16, 2)[1], 0.5);
+
+  // The decoder's pieces cover the sample once, in equal windows that hold the 10 steps it hears to either side.
+  for (const size of [32, 52]) {
+    for (let latlen = 4; latlen <= LATENT_STEPS; latlen++) {
+      let at = 0;
+      for (const { first, length, start, end } of decodePieces(latlen, size)) {
+        assert.equal(start, at);
+        assert.ok(end > start);
+        assert.equal(length, Math.min(latlen, size));
+        assert.ok(first >= 0 && first <= Math.max(0, start - 10));
+        assert.ok(first + length <= latlen && first + length >= Math.min(latlen, end + 10));
+        at = end;
+      }
+      assert.equal(at, latlen);
+    }
+  }
 }
 
 // 5. Postprocessing: exact frame trim, DC-blocker, mono mixdown, fade-out, peak safety.

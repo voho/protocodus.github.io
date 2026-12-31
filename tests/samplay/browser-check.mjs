@@ -7,7 +7,7 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, devices } from 'playwright';
 import { checkBatch, checkContrast, checkDownloadAlignment, checkFileButtons, checkPressedButtons, toolEvents } from '../helpers/audio-tools.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -85,7 +85,7 @@ worker = replace(worker, /async function start\(\) \{[\s\S]*?\n\}\n/, `async fun
       return { audio: new ort.Tensor('float32', out, [1, 2, frames]) };
     },
   };
-  return { ort, cond, dit, dec, tokenize, batched: true };
+  return { ort, cond, dit, dec, tokenize, batched: !LIGHT, piece: LIGHT ? 32 : 52 };
 }\n`);
 
 const browser = await chromium.launch({
@@ -93,8 +93,8 @@ const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
 });
 
-async function open(hasGpu) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+async function open(hasGpu, device = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, ...device });
   const body = hasGpu
     ? worker.replace('if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter()))', 'if (false)')
     : worker.replace('if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter()))', 'if (true)');
@@ -249,25 +249,21 @@ try {
   const flacChannelsMinus1 = (flacMonoBytes[20] >> 1) & 0x7;
   assert.equal(flacChannelsMinus1, 0, 'mono FLAC STREAMINFO reports 1 channel');
 
-  // Generate similar: the chosen sample stays, also after a cancel, and only the other rows are filled again.
-  assert.equal(await page.getAttribute('#var-balanced', 'aria-pressed'), 'true', 'Balanced is default variation');
-  await page.click('#var-subtle');
-  assert.equal(await page.getAttribute('#var-subtle', 'aria-pressed'), 'true');
-  await page.click('#var-loose');
-  assert.equal(await page.getAttribute('#var-loose', 'aria-pressed'), 'true');
-  await page.click('#var-balanced');
-  const similar = page.locator('.sample-row .similar');
+  // Similar and Vary: the chosen sample stays, also after a cancel, and only the other rows are filled again.
+  const similar = page.locator('.sample-row [data-cta="similar"]');
+  const vary = page.locator('.sample-row [data-cta="vary"]');
   const subs = () => page.locator('.sample-row .sample-sub').allTextContents();
   const before = await subs();
   const topsSimilar = await rowTops();
   await similar.nth(1).click();
-  await page.waitForFunction(() => /Generating 3 samples · step \d of [1-7]$/.test(document.getElementById('work-stage').textContent));
-  assert.equal(await page.locator('.sample-row .similar:enabled').count(), 0, 'one batch at a time');
+  await page.waitForFunction(() => /Generating 3 samples · step \d of 3$/.test(document.getElementById('work-stage').textContent));
+  assert.equal(await page.locator('.variations button:enabled').count(), 0, 'one batch at a time');
   assert.equal(await page.locator('.sample-row.is-pending').count(), 3);
   await page.click('#cancel');
   assert.deepEqual(await subs(), ['', before[1], '', '']);
-  assert.equal(await page.locator('.sample-row .similar:enabled').count(), 1, 'only a finished sample has similar ones');
-  await similar.nth(1).click();
+  assert.equal(await page.locator('.variations button:enabled').count(), 2, 'only a finished sample can be varied');
+  await vary.nth(1).click();
+  await page.waitForFunction(() => /step \d of 4$/.test(document.getElementById('work-stage').textContent));
   await page.waitForSelector('#save-all .file-download:enabled');
   const after = await subs();
   assert.equal(after[1], before[1]);
@@ -294,7 +290,7 @@ try {
 
   const counted = await toolEvents(page, 'samplay');
   const clicks = counted.filter(([name]) => name === 'ui_action').map(([, p]) => p.cta_id);
-  for (const id of ['preset', 'random_prompt', 'bpm', 'generate', 'cancel', 'play', 'loop', 'seek', 'similar', 'download_wav_24', 'download_flac_16']) {
+  for (const id of ['preset', 'random_prompt', 'bpm', 'generate', 'cancel', 'play', 'loop', 'seek', 'similar', 'vary', 'download_wav_24', 'download_flac_16']) {
     assert.ok(clicks.includes('samplay_' + id), id + ' is counted');
   }
   const lifecycle = counted.filter(([name]) => name !== 'ui_action');
@@ -353,6 +349,48 @@ try {
   const without = await open(false);
   await without.page.waitForSelector('#error:not([hidden])');
   assert.match(await without.page.textContent('#error'), /WebGPU/, 'a browser without WebGPU is told so');
+
+  // iOS kills a page that needs too much memory. The next visit says so, waits to be asked, and generates one by one.
+  const facebook = {
+    ...devices['iPhone 15'],
+    userAgent: `${devices['iPhone 15'].userAgent} [FBAN/FBIOS;FBAV/540.0.0;FBDV/iPhone16,2]`,
+  };
+  delete facebook.defaultBrowserType;
+  const phone = await open(true, facebook);
+  assert.match(await phone.page.textContent('#in-app'), /Safari/);
+  assert.equal(await phone.page.textContent('#gen-note'), 'Load the model to generate samples.');
+  await phone.page.screenshot({ path: resolve(outputDir, 'in-app.png') });
+  await phone.page.click('#model-load');
+  await phone.page.click('#generate');
+  await phone.page.waitForFunction(() => /Generating 4 samples/.test(document.getElementById('work-stage').textContent));
+  const cdp = await phone.page.context().newCDPSession(phone.page);
+  cdp.send('Page.crash').catch(() => {});
+  await phone.page.waitForEvent('crash');
+  const again = await phone.page.context().newPage();
+  await phone.page.close();
+  await again.goto(`${origin}/product/samplay/`);
+  await again.waitForSelector('#error:not([hidden])');
+  assert.match(await again.textContent('#error'), /stopped while generating.*lighter.*open this page in Safari/);
+  assert.ok(await again.locator('#in-app').isHidden(), 'one notice at a time');
+  assert.ok(await again.locator('#model-load').isVisible(), 'the model does not load by itself after a crash');
+  await again.screenshot({ path: resolve(outputDir, 'after-crash.png') });
+  const [, report] = (await toolEvents(again, 'samplay')).find(([name]) => name === 'samplay_generate');
+  assert.deepEqual([report.result, report.error_code, report.action], ['error', 'crash', 'diffuse']);
+  await again.click('#model-load');
+  await again.click('#generate');
+  await again.waitForFunction(() => /^Sample 1 of 4/.test(document.getElementById('work-stage').textContent));
+  await again.waitForSelector('#save-all .file-download:enabled');
+  assert.ok(await again.locator('#error').isHidden());
+  await again.reload();
+  await again.waitForFunction(() => document.getElementById('model-note').textContent);
+  assert.ok(await again.locator('#error').isHidden(), 'a crash is reported once');
+
+  // Leaving while the model loads is not a crash.
+  const left = await open(true);
+  await left.page.waitForFunction(() => document.getElementById('model').dataset.state === 'downloading');
+  await left.page.reload();
+  await left.page.waitForFunction(() => document.getElementById('model').dataset.state === 'downloading');
+  assert.ok(await left.page.locator('#error').isHidden());
   console.log('Samplay browser checks passed.');
 } finally {
   await browser.close();

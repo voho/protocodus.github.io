@@ -9,11 +9,19 @@ import { DOWNLOAD } from './engine/files.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
 import { BATCH_DOWNLOAD_DELAY_MS, SAMPLE_FORMATS, createZipBlob, downloadGroup, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
+import { BROWSER, IN_APP, crashWatch } from '/assets/js/crash.js';
 import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
 
 const SAMPLE_COUNT = 4;
 const showDuration = durationScale(MAX_SECONDS, 's');
 const STEPS = 8;
+// How much of a sample its variations keep; the rest starts as noise (owner, 2026-12-29). Measured on eight prompts as a
+// share of the spectral distance between unrelated samples of one prompt, 35% lands at 0.49-0.67 and 20% at 0.65-0.98,
+// further from the source on every prompt. At 5% the average is 1: unrelated to it.
+const VARIATIONS = [
+  { id: 'similar', label: 'Similar', keep: 0.35, aria: (n) => `Generate samples similar to sample ${n}` },
+  { id: 'vary', label: 'Vary', keep: 0.2, aria: (n) => `Generate looser variations of sample ${n}` },
+];
 const ACCENTS = ['#1c3eb2', '#17694a', '#8a5200', '#ba1252'];
 
 const $ = (id) => document.getElementById(id);
@@ -28,6 +36,7 @@ const clock = (seconds) => {
   const rem = s % 60;
   return `${mins}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`;
 };
+const { isLight, keepLight, lastCrash, working } = crashWatch('samplay');
 const mb = (bytes) => Math.round(bytes / 1e6);
 
 const HISTORY_LIMIT = maxHistoryLimit({
@@ -40,7 +49,6 @@ const state = {
   percent: 0,
   durationMode: 'seconds', // seconds | bars
   channelsMode: 'stereo', // stereo | mono
-  similarStrength: 'balanced', // subtle | balanced | loose
   trimStart: false,
   width: 100, // stereo M/S width percentage (0..150, 100 = identity)
   job: null, // { id, startedAt, completed, slots, sample, step, steps, stage, slug, channelsMode, seconds, targetFrames, lastStepAt }
@@ -50,6 +58,7 @@ const state = {
   takeComplete: false,
   saving: false,
   modelStartedAt: 0,
+  light: isLight(), // one sample at a time, in smaller pieces, after a crash or a graphics error
 };
 
 let worker;
@@ -137,9 +146,6 @@ function initControls() {
   $('width').addEventListener('input', () => setWidth(Number($('width').value)));
   $('width').addEventListener('dblclick', () => setWidth(100));
   $('width-reset').addEventListener('click', () => setWidth(100));
-  for (const strength of ['subtle', 'balanced', 'loose']) {
-    $(`var-${strength}`).addEventListener('click', () => setSimilarStrength(strength));
-  }
 
   $('shortcuts-btn').addEventListener('click', () => openShortcutsDialog($('shortcuts-btn')));
   $('shortcuts-close').addEventListener('click', () => $('shortcuts-dialog').close());
@@ -233,13 +239,6 @@ function setPitch(semitones) {
   $('pitch-reset').textContent = `${st > 0 ? '+' : ''}${st} st`;
   player.setPitch(st);
   $('pitch-reset').disabled = !state.samples.some(Boolean) || st === 0;
-}
-
-function setSimilarStrength(strength) {
-  state.similarStrength = strength;
-  for (const key of ['subtle', 'balanced', 'loose']) {
-    $(`var-${key}`).setAttribute('aria-pressed', String(key === strength));
-  }
 }
 
 function getTrimmedBuffer(sample) {
@@ -405,7 +404,7 @@ function updateForm() {
   const blocked = !ready || busy || state.saving || !prompt || Boolean(spec.error) || Boolean(seedSpec.error);
   $('generate').disabled = blocked || allPinned;
   rows.forEach((row, i) => {
-    row.similar.disabled = blocked || allPinned || !state.samples[i];
+    row.variations.forEach((button) => { button.disabled = blocked || allPinned || !state.samples[i]; });
     row.pin.disabled = busy || state.saving || !state.samples[i];
     const isPinned = Boolean(state.samples[i] && state.pinned[i]);
     row.pin.setAttribute('aria-pressed', String(isPinned));
@@ -440,17 +439,29 @@ function updateForm() {
 // ---------------------------------------------------------------------------
 function setModel(name, title, note = '', percent = state.percent) {
   Object.assign(state, { model: name, percent });
+  working(name === 'downloading' || name === 'preparing' ? name : null);
   showModel(name, title, note, percent);
   $('generate-label').textContent = name === 'ready' ? 'Generate 4 samples' : 'Generate (waiting for model)';
   updateForm();
 }
 
 const FAILURES = [
-  [/no-gpu/, 'Samplay needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer.'],
-  [/memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics card ran out of memory or stopped. Close other tabs and apps, then try again.'],
+  [/no-gpu/, 'Samplay needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer. An iPhone needs iOS 26 or later.'],
+  [/memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics processor ran out of memory or stopped. Samplay will now use a lighter, slower mode. Close other tabs and apps, then try again.'],
   [/fetch|network|HTTP|Incomplete/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
 ];
-const explain = (message) => FAILURES.find(([pattern]) => pattern.test(message))?.[1] || `Something went wrong: ${message}`;
+function explain(message) {
+  const known = FAILURES.find(([pattern]) => pattern.test(message))?.[1] || 'Something went wrong. Try again, or reload the page.';
+  // The first line is enough to report a problem from a screenshot.
+  return message === 'no-gpu' ? known : `${known} Details: ${message.split('\n')[0].slice(0, 160)}`;
+}
+
+function explainCrash(stage) {
+  const doing = stage === 'downloading' || stage === 'preparing' ? 'loading the model' : 'generating';
+  return `The page stopped while ${doing}, probably out of memory. `
+    + 'Load the model to try again in a lighter, slower mode. '
+    + `If it stops again, ${IN_APP ? `open this page in ${BROWSER} or` : 'open this page'} on a computer.`;
+}
 
 function showError(text) {
   $('error').textContent = text;
@@ -462,7 +473,7 @@ function loadModel() {
   showError('');
   state.modelStartedAt = performance.now();
   setModel('downloading', 'Loading the model', '', 0);
-  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: state.light ? 'light' : '' });
   worker.onmessage = ({ data }) => receive[data.type]?.(data);
   worker.onerror = (event) => {
     event.preventDefault();
@@ -499,6 +510,7 @@ const receive = {
     state.job.step = data.step;
     state.job.steps = data.totalSteps;
     state.job.stage = data.stage;
+    working(data.stage);
     state.job.lastUpdateAt = now;
     showWork();
   },
@@ -554,10 +566,14 @@ const receive = {
     if (isStaleJobError({ loading, id }, state.job?.id ?? 0)) return;
     if (message !== 'no-gpu') console.error(message);
     const code = errorCode(message);
+    if (code === 'graphics') {
+      state.light = true;
+      keepLight();
+    }
     if (loading) {
-      track('samplay_model', { result: 'error', error_code: code, duration_seconds: (performance.now() - state.modelStartedAt) / 1000 });
+      track('samplay_model', { result: 'error', error_code: code, action: state.model, duration_seconds: (performance.now() - state.modelStartedAt) / 1000 });
     } else if (state.job) {
-      track('samplay_generate', { result: 'error', error_code: code, duration_seconds: (performance.now() - state.job.startedAt) / 1000, method: state.job.channelsMode });
+      track('samplay_generate', { result: 'error', error_code: code, action: state.job.stage, duration_seconds: (performance.now() - state.job.startedAt) / 1000, method: state.job.channelsMode });
       endJob();
     }
     worker?.terminate();
@@ -679,15 +695,18 @@ function ensureRows() {
     const time = el('span', { className: 'sample-time num', textContent: '—' });
 
     const downloads = downloadGroup(SAMPLE_FORMATS, `sample ${i + 1}`, 'download', format => saveSamples(format, i));
-    const similar = el('button', { type: 'button', className: 'similar', textContent: 'Generate similar' });
-    similar.dataset.cta = 'similar';
-    similar.setAttribute('aria-label', `Generate similar to sample ${i + 1}`);
-    addIcon(similar, 'wand');
-    similar.addEventListener('click', () => generate(i));
-    const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, downloads, similar);
+    const variations = VARIATIONS.map(({ id, label, keep, aria }) => {
+      const button = el('button', { type: 'button', textContent: label, title: `Keeps ${keep * 100}% of this sample` });
+      button.dataset.cta = id;
+      button.setAttribute('aria-label', aria(i + 1));
+      addIcon(button, 'wand');
+      button.addEventListener('click', () => generate(i, 1 - keep));
+      return button;
+    });
+    const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, downloads, el('div', { className: 'variations' }, ...variations));
     node.style.setProperty('--ink-row', color);
 
-    return { index: i, node, playBtn, sub, pin, pinLabel, paper, head, time, downloads, similar, wave: new Wave(canvas, color) };
+    return { index: i, node, playBtn, sub, pin, pinLabel, paper, head, time, downloads, variations, wave: new Wave(canvas, color) };
   });
   $('rows').replaceChildren(...rows.map((r) => r.node));
 }
@@ -717,8 +736,8 @@ function renderRow(index) {
   updatePlayheads();
 }
 
-/** Fills every row, or, given a sample to start from, keeps its row and fills the others with variations of it. */
-function generate(sourceIndex) {
+/** Fills every row, or, given a sample to start from, keeps its row and fills the others with variations that start from it mixed with `noise`. */
+function generate(sourceIndex, noise) {
   const spec = readSpec();
   const seedSpec = parseSeedInput($('seed').value);
   if (spec.error || seedSpec.error || !spec.text || state.saving || state.model !== 'ready' || state.job) return;
@@ -758,6 +777,7 @@ function generate(sourceIndex) {
     prompt: spec.baseText,
     targetFrames: spec.targetFrames,
   };
+  working('condition');
   for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
   $('work').hidden = false;
   $('work').classList.remove('is-done');
@@ -777,7 +797,7 @@ function generate(sourceIndex) {
     channelsMode: spec.channelsMode,
     seeds,
     from: source?.latent,
-    similarStrength: state.similarStrength,
+    noise,
   });
 }
 
@@ -837,6 +857,7 @@ function endJob() {
   if (!state.job) return;
   clearInterval(state.job.timer);
   state.job = null;
+  working(null);
   $('work').hidden = true;
   $('work-live').textContent = '';
 }
@@ -1085,8 +1106,19 @@ async function saveSamples(format, onlyIndex) {
 
 countToolControls('samplay');
 initControls();
-if (shouldAutoLoadModel(navigator.connection)) {
-  loadModel();
-} else {
-  setModel('waiting', 'Model ready to download', `Data Saver is on · ${mb(DOWNLOAD)} MB, saved for next time`, 0);
+const crashed = await lastCrash();
+if (crashed) {
+  state.light = true;
+  keepLight();
+  showError(explainCrash(crashed));
+  const event = crashed === 'downloading' || crashed === 'preparing' ? 'samplay_model' : 'samplay_generate';
+  track(event, { result: 'error', error_code: 'crash', action: crashed });
 }
+if (IN_APP && !crashed) {
+  $('in-app').textContent = `This app's built-in browser may be too small for the model. Use the app's menu to open the page in ${BROWSER}.`;
+  $('in-app').hidden = false;
+}
+// Loading by itself would repeat a crash forever, because iOS reloads the page after one.
+if (state.light || IN_APP) setModel('waiting', 'The model is not loaded', `${mb(DOWNLOAD)} MB · Saved for next time`);
+else if (shouldAutoLoadModel(navigator.connection)) loadModel();
+else setModel('waiting', 'Model ready to download', `Data Saver is on · ${mb(DOWNLOAD)} MB, saved for next time`, 0);

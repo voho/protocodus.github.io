@@ -25,7 +25,7 @@ for (const [language, dictionary] of Object.entries({ cs, sk })) {
 }
 
 // The page itself. Names of products and models stay as they are.
-const NAMES = /^(Protocodus|Podcare|Stemmer|Samplay|samplibro|DeepFilterNet3|DPDFNet8|FireRedVAD|Whisper|Omnilingual ASR|Parakeet|EN|CZ|SK|MP3|WAV|FLAC|[−\d.,]+ LUFS)$/;
+const NAMES = /^(Protocodus|Podcare|Stemmer|Samplay|samplibro|DeepFilterNet3|DPDFNet8|FireRedVAD|Whisper|Omnilingual ASR|TinyASR|Parakeet|EN|CZ|SK|MP3|WAV|FLAC|[−\d.,]+ LUFS)$/;
 const body = read('index.html').split('<body')[1].replace(/^[^>]*>/, '').replace(/<svg.*?<\/svg>/gs, '');
 for (const [, text] of body.matchAll(/>([^<]+)/g)) {
   const key = text.replace(/\s+/g, ' ').trim();
