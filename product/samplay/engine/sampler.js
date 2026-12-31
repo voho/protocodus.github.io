@@ -373,8 +373,8 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
   }
 
   // Remove global DC mean first (prevents initial HPF impulse ringing on DC-biased renders),
-  // then run a first-order 20 Hz DC-blocking high-pass for slow sub-20 Hz drift.
-  const dcR = Math.exp((-2 * Math.PI * 20) / sr);
+  // then run a first-order 5 Hz DC-blocking high-pass to clear slow drift without thinning 30-60 Hz sub-bass.
+  const dcR = Math.exp((-2 * Math.PI * 5) / sr);
   for (const ch of [left, right]) {
     if (copyLen > 0) {
       let sum = 0;

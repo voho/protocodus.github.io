@@ -260,6 +260,40 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const ispTp = estimateTruePeak(ispSafe[0]);
   assert.ok(ispTp <= 0.95, `inter-sample true peak pulled under -0.5 dBTP (tp=${ispTp})`);
 
+  // Sub-bass (30 Hz / 41.2 Hz E1 / 50 Hz) stays transparent with minimal kick overshoot.
+  for (const [freq, maxLossDb] of [[30, 0.15], [41.2, 0.08], [50, 0.06]]) {
+    const subLen = 44100 * 2;
+    const sub = new Float32Array(2 * subLen);
+    for (let i = 0; i < subLen; i++) {
+      const s = 0.8 * Math.sin((2 * Math.PI * freq * i) / 44100);
+      sub[i] = sub[subLen + i] = s;
+    }
+    const subOut = postprocessAudio(sub, subLen, 'stereo', 44100);
+    let rmsIn = 0;
+    let rmsOut = 0;
+    for (let i = 44100; i < subLen - 1000; i++) {
+      rmsIn += sub[i] * sub[i];
+      rmsOut += subOut[0][i] * subOut[0][i];
+    }
+    const lossDb = -10 * Math.log10(rmsOut / rmsIn);
+    assert.ok(lossDb <= maxLossDb, `${freq} Hz sub-bass loss ${lossDb.toFixed(2)} dB <= ${maxLossDb} dB`);
+  }
+  const kickLen = 44100;
+  const kick = new Float32Array(2 * kickLen);
+  for (let i = 0; i < kickLen; i++) {
+    const t = i / 44100;
+    const s = 0.85 * Math.exp(-t * 5) * Math.sin(2 * Math.PI * (55 + 140 * Math.exp(-t * 28)) * t);
+    kick[i] = kick[kickLen + i] = s;
+  }
+  const kickOut = postprocessAudio(kick, kickLen, 'stereo', 44100);
+  let kickInPeak = 0;
+  let kickOutPeak = 0;
+  for (let i = 0; i < 441; i++) {
+    kickInPeak = Math.max(kickInPeak, Math.abs(kick[i]));
+    kickOutPeak = Math.max(kickOutPeak, Math.abs(kickOut[0][i]));
+  }
+  assert.ok(kickOutPeak / kickInPeak <= 1.015, `kick transient overshoot ${(kickOutPeak / kickInPeak).toFixed(3)} <= 1.015`);
+
   // Zero-frame edge case returns empty channel arrays safely.
   assert.equal(postprocessAudio(new Float32Array(0), 0, 'stereo').length, 2);
   assert.equal(postprocessAudio(new Float32Array(0), 0, 'mono')[0].length, 0);
