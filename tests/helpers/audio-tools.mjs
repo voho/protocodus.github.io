@@ -32,6 +32,56 @@ export async function checkBatch(page, tool, depth) {
   assert.equal(await events(), before + 4, 'each batch file is counted once');
 }
 
+export async function checkResponsiveOverflow(page, widths = [320, 375, 390, 768, 1024], height = 844) {
+  for (const width of widths) {
+    await page.setViewportSize({ width, height });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `no sideways scrolling at ${width}px`);
+  }
+}
+
+export async function checkTouchTargets(page, selectors, minSize = 44) {
+  const list = Array.isArray(selectors) ? selectors : [selectors];
+  const failures = await page.evaluate(({ list, minSize }) => {
+    const bad = [];
+    for (const selector of list) {
+      for (const el of document.querySelectorAll(selector)) {
+        const rect = el.getBoundingClientRect();
+        if (!rect.width && !rect.height) continue;
+        const style = getComputedStyle(el);
+        if (style.visibility === 'hidden' || style.display === 'none') continue;
+        if (rect.height < minSize - 0.5 || rect.width < minSize - 0.5) {
+          const name = (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 32);
+          bad.push(`${selector} ("${name}") is ${Math.round(rect.width)}x${Math.round(rect.height)}px`);
+        }
+      }
+    }
+    return bad;
+  }, { list, minSize });
+  assert.deepEqual(failures, [], `touch targets must be >=${minSize}px: ${failures.join('; ')}`);
+}
+
+export async function checkFocusVisible(page, selector) {
+  const loc = page.locator(selector).first();
+  await loc.scrollIntoViewIfNeeded();
+  // Set keyboard interaction modality so browsers activate :focus-visible on focus().
+  await page.keyboard.press('Shift');
+  await loc.focus();
+  const result = await loc.evaluate(el => {
+    const style = getComputedStyle(el);
+    return {
+      matches: el.matches(':focus-visible'),
+      outlineStyle: style.outlineStyle,
+      outlineWidth: parseFloat(style.outlineWidth) || 0,
+      boxShadow: style.boxShadow,
+    };
+  });
+  assert.ok(
+    result.matches && ((result.outlineStyle !== 'none' && result.outlineWidth >= 1) || result.boxShadow !== 'none'),
+    `expected visible focus indicator on ${selector}, got ${JSON.stringify(result)}`,
+  );
+  return result;
+}
+
 export async function checkFileButtons(page) {
   const button = page.locator('.rows .file-download').first();
   await page.mouse.move(0, 0);
@@ -42,14 +92,15 @@ export async function checkFileButtons(page) {
     return style.backgroundColor !== getComputedStyle(next).backgroundColor && style.color === 'rgb(255, 255, 255)';
   });
   await page.mouse.move(0, 0);
-  for (const width of [320, 390]) {
+  // End on 390x844 so callers that capture phone.png right after stay at mobile width.
+  for (const width of [320, 375, 768, 1024, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'no sideways scrolling');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `no sideways scrolling at ${width}px`);
     assert.ok(await page.locator('.file-download').evaluateAll(buttons => buttons.every(button => {
       const icon = button.querySelector('svg').getBoundingClientRect();
       const label = button.querySelector('.format-name').getBoundingClientRect();
       return icon.width > 0 && icon.right < label.left && button.clientHeight >= 44 && button.scrollWidth <= button.clientWidth;
-    })), 'file buttons are tappable with an icon on the left');
+    })), `file buttons are tappable with an icon on the left at ${width}px`);
   }
 }
 
