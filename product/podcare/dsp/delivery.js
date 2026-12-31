@@ -189,6 +189,68 @@ export function prependId3v2(mp3Bytes, info) {
   return out;
 }
 
+/** Insert a FLAC VORBIS_COMMENT block (type 4: TITLE/ENCODER) right after STREAMINFO, keeping MD5 and audio frames intact. */
+export function insertFlacVorbisComment(flacBytes, info) {
+  if (!info || typeof info !== 'object' || flacBytes.byteLength < 42) return flacBytes;
+  if (
+    flacBytes[0] !== 0x66 || flacBytes[1] !== 0x4c ||
+    flacBytes[2] !== 0x61 || flacBytes[3] !== 0x43 ||
+    (flacBytes[4] & 0x7f) !== 0
+  ) {
+    return flacBytes;
+  }
+  const siLen = (flacBytes[5] << 16) | (flacBytes[6] << 8) | flacBytes[7];
+  if (siLen !== 34) return flacBytes;
+
+  const vendorText = cleanInfoText(info.software ?? 'Protocodus Podcare');
+  const vendor = vendorText instanceof Uint8Array ? vendorText : new Uint8Array(0);
+  const comments = [];
+  const entries = [
+    ['TITLE', info.title],
+    ['ENCODER', info.software ?? 'Protocodus Podcare'],
+  ];
+  let bodyLen = 4 + vendor.length + 4;
+  for (const [key, raw] of entries) {
+    const val = cleanInfoText(raw);
+    if (!val.length) continue;
+    const prefix = utf8.encode(`${key}=`);
+    const entry = new Uint8Array(prefix.length + val.length);
+    entry.set(prefix, 0);
+    entry.set(val, prefix.length);
+    comments.push(entry);
+    bodyLen += 4 + entry.length;
+  }
+  if (!comments.length || bodyLen > 0xffffff) return flacBytes;
+
+  const streamInfoEnd = 4 + 4 + siLen; // 42
+  const siWasLast = (flacBytes[4] & 0x80) !== 0;
+  const blockLen = 4 + bodyLen;
+  const out = new Uint8Array(flacBytes.byteLength + blockLen);
+  out.set(flacBytes.subarray(0, streamInfoEnd), 0);
+  out[4] &= 0x7f; // STREAMINFO is no longer the last metadata block
+
+  let off = streamInfoEnd;
+  out[off++] = (siWasLast ? 0x80 : 0x00) | 0x04; // VORBIS_COMMENT (type 4)
+  out[off++] = (bodyLen >>> 16) & 0xff;
+  out[off++] = (bodyLen >>> 8) & 0xff;
+  out[off++] = bodyLen & 0xff;
+  const dv = new DataView(out.buffer);
+  dv.setUint32(off, vendor.length, true);
+  off += 4;
+  out.set(vendor, off);
+  off += vendor.length;
+  dv.setUint32(off, comments.length, true);
+  off += 4;
+  for (const entry of comments) {
+    dv.setUint32(off, entry.length, true);
+    off += 4;
+    out.set(entry, off);
+    off += entry.length;
+  }
+  out.set(flacBytes.subarray(streamInfoEnd), off);
+  return out;
+}
+
 export async function encodeFormat(audio, sr, outFormat, config, metadata = null) {
   const fmt = String(outFormat || 'wav16').trim().toLowerCase().replace(/[-_]/g, '');
   const cfg = normalizeConfig(config);
@@ -199,7 +261,8 @@ export async function encodeFormat(audio, sr, outFormat, config, metadata = null
   const verify = (chunks) => ({ ...verifyChunks(chunks, sr, cfg, audio.length), verified: true });
   if (fmt === 'flac16' || fmt === 'flac') {
     let qc;
-    const bytes = encodeFlac16(audio, sr, (pcm) => { qc = verify(pcm16Chunks(pcm)); });
+    const raw = encodeFlac16(audio, sr, (pcm) => { qc = verify(pcm16Chunks(pcm)); });
+    const bytes = metadata ? insertFlacVorbisComment(raw, metadata) : raw;
     return { bytes, qc, mimeType: 'audio/flac', ext: 'flac', effectiveSr: sr };
   }
   const wav = /^wav(16|24|32f?)?$/.exec(fmt);

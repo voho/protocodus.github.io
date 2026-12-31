@@ -19,7 +19,7 @@ import { mixEstimates } from '../../product/podcare/dsp/denoise-mix.js';
 import { inspectRecording } from '../../product/podcare/dsp/recording.js';
 import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
 import { mp3Info, readMp3 } from '../../product/podcare/dsp/mp3-input.js';
-import { appendWavInfo, encodeFormat, loadMp3Decoder, prependId3v2 } from '../../product/podcare/dsp/delivery.js';
+import { appendWavInfo, encodeFormat, insertFlacVorbisComment, loadMp3Decoder, prependId3v2 } from '../../product/podcare/dsp/delivery.js';
 import { compactPlaybackAudio, createHelperPool, shouldUseHelpers } from '../../product/podcare/dsp/worker.js';
 
 const SR = 48000;
@@ -2323,6 +2323,38 @@ await checkAsync('delivery: prependId3v2 writes UTF-8 ID3v2.4 TIT2/TSSE parsed c
   assert.equal(tagInfo.bitrate, rawInfo.bitrate);
   assert.equal(tagInfo.frames, rawInfo.frames);
   assert.equal(prependId3v2(raw.bytes, null), raw.bytes);
+});
+
+await checkAsync('delivery: insertFlacVorbisComment writes type-4 TITLE/ENCODER while keeping STREAMINFO MD5 and frames verbatim', async () => {
+  const tone = sine(24000, 440, 0.3, 48000);
+  const raw = await encodeFormat(tone, 48000, 'flac16', { master: false });
+  assert.equal(raw.bytes[4], 0x80, 'raw STREAMINFO must be last metadata block');
+  const tagged = await encodeFormat(tone, 48000, 'flac16', { master: false }, { title: 'Epizoda č. 1\n— Živě' });
+  const b = tagged.bytes;
+  assert.equal(b[4], 0x00, 'STREAMINFO last-block bit cleared after insertion');
+  assert.deepEqual(b.subarray(8, 42), raw.bytes.subarray(8, 42), 'STREAMINFO payload (incl. MD5) preserved verbatim');
+  assert.equal(b[42], 0x84, 'VORBIS_COMMENT is type 4 and last metadata block');
+  const blockLen = (b[43] << 16) | (b[44] << 8) | b[45];
+  const dv = new DataView(b.buffer, b.byteOffset + 46, blockLen);
+  let off = 0;
+  const vendorLen = dv.getUint32(off, true); off += 4;
+  const vendor = Buffer.from(b.subarray(46 + off, 46 + off + vendorLen)).toString('utf8'); off += vendorLen;
+  assert.equal(vendor, 'Protocodus Podcare');
+  const count = dv.getUint32(off, true); off += 4;
+  const comments = [];
+  for (let i = 0; i < count; i++) {
+    const len = dv.getUint32(off, true); off += 4;
+    comments.push(Buffer.from(b.subarray(46 + off, 46 + off + len)).toString('utf8'));
+    off += len;
+  }
+  assert.equal(off, blockLen);
+  assert.deepEqual(comments, ['TITLE=Epizoda č. 1 — Živě', 'ENCODER=Protocodus Podcare']);
+  assert.deepEqual(b.subarray(46 + blockLen), raw.bytes.subarray(42), 'FLAC audio frames preserved verbatim');
+  assert.equal(insertFlacVorbisComment(raw.bytes, null), raw.bytes);
+  // Full FLAC round-trip decoder verifies metadata block traversal + frame CRCs + MD5.
+  const { streamInfo, pcm } = decodeAndVerifyFlac(b);
+  assert.equal(streamInfo.totalSamples, 24000);
+  assert.equal(pcm.length, 24000);
 });
 
 check('codec: encodeFlac16 valid magic, STREAMINFO, MD5, CRC-8/16, lossless round-trip', () => {
