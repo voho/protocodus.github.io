@@ -466,5 +466,77 @@ check('dethump: CPU benchmark (10s @ 48 kHz)', () => {
   console.log(`      CPU dethump 10s (blocks=${res.metrics.duckedBlocks}): ${dt.toFixed(2)} ms`);
 });
 
+// ---------------------------------------------------------------------------
+// 5. align (speech-band regularized GCC-PHAT, parabolic sub-sample lag, Blackman sinc warp)
+// ---------------------------------------------------------------------------
+
+check('align: speech-band regularized GCC-PHAT rejects heavy rumble/hiss and locks drift accurately', () => {
+  const rng = makeRng(808);
+  const n = SR * 30;
+  const host = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    const sp = (t % 2 < 1.2 ? 1 : 0) * (
+      0.15 * Math.sin(2 * Math.PI * 210 * t) +
+      0.1 * Math.sin(2 * Math.PI * 530 * t) +
+      0.08 * Math.sin(2 * Math.PI * 1180 * t)
+    );
+    host[i] = sp + 0.015 * gauss(rng);
+  }
+  const drift = 120e-6;
+  const guest = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const pos = Math.min(n - 2, Math.max(0, (i - 1500) * (1 + drift)));
+    const k = Math.floor(pos);
+    guest[i] = host[k] + (pos - k) * (host[k + 1] - host[k]);
+  }
+  // Add heavy sub-80 Hz rumble on guest track only to stress speech-band weighting
+  for (let i = 0; i < n; i++) guest[i] += 0.35 * Math.sin((2 * Math.PI * 45 * i) / SR);
+
+  const t0 = performance.now();
+  const res = restore.alignSession({ sr: SR, tracks: [{ name: 'h', audio: host }, { name: 'g', audio: guest }] }, {});
+  const dt = performance.now() - t0;
+  const info = res.metrics.offsets[0];
+  assert.equal(info.applied, true, 'expected alignment applied despite heavy rumble');
+  assert.ok(Math.abs(info.lagSamples - 1500) <= 3, `lag off: ${info.lagSamples}`);
+  assert.ok(Math.abs(info.driftPpm + 120) < 2.0, `drift off: ${info.driftPpm.toFixed(2)} ppm (expected ~-120 ppm)`);
+  assert.ok(dt < 2000, `align 30s too slow: ${dt.toFixed(1)} ms`);
+  console.log(`      CPU align 30s (120ppm+rumble): ${dt.toFixed(2)} ms, lag=${info.lagSamples}, drift=${info.driftPpm.toFixed(2)} ppm, z=${info.z.toFixed(1)}`);
+});
+
+check('align: Blackman-windowed sinc warpClock preserves 20 kHz amplitude during clock-drift warping', () => {
+  const rng = makeRng(909);
+  const n = SR * 15;
+  const host = new Float32Array(n);
+  const base = new Float32Array(n);
+  const fHi = 20000;
+  // Unique broadband speech-like signal so GCC-PHAT locks uniquely + continuous 20 kHz test tone
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    const sp = (t % 1.5 < 0.9 ? 1 : 0) * (0.2 * Math.sin(2 * Math.PI * 240 * t) + 0.14 * Math.sin(2 * Math.PI * 780 * t) + 0.06 * gauss(rng));
+    base[i] = sp;
+    host[i] = sp + 0.15 * Math.sin(2 * Math.PI * fHi * t);
+  }
+  const drift = 150e-6;
+  const guest = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const pos = Math.min(n - 2, Math.max(0, i * (1 + drift)));
+    const k = Math.floor(pos);
+    const s = base[k] + (pos - k) * (base[k + 1] - base[k]);
+    guest[i] = s + 0.15 * Math.sin((2 * Math.PI * fHi * i * (1 + drift)) / SR);
+  }
+  const res = restore.alignSession({ sr: SR, tracks: [{ name: 'h', audio: host }, { name: 'g', audio: guest }] }, {});
+  assert.equal(res.metrics.offsets[0].applied, true);
+  assert.ok(Math.abs(res.metrics.offsets[0].driftPpm) > 100, 'drift should be detected');
+  // Measure 20 kHz band energy after warping (middle 4 s away from edges)
+  const bp = core.butterworthSos(4, [18500, 21500], 'bandpass', SR);
+  const midStart = 5 * SR, midEnd = 9 * SR;
+  const hiIn = rms(core.sosfiltfilt(bp, guest.subarray(midStart, midEnd)), SR / 4, 3 * SR / 4);
+  const hiOut = rms(core.sosfiltfilt(bp, res.tracks[1].audio.subarray(midStart, midEnd)), SR / 4, 3 * SR / 4);
+  const deltaDb = dbAmp(hiOut, hiIn);
+  assert.ok(Math.abs(deltaDb) < 0.25, `20 kHz loss/gain during warpClock: ${deltaDb.toFixed(2)} dB`);
+  console.log(`      20 kHz warpClock delta: ${deltaDb.toFixed(3)} dB`);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exitCode = 1;

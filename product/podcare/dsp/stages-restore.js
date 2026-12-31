@@ -1217,8 +1217,8 @@ export function alignCoarseFactor(windowSamples, sr) {
   return Math.max(baseQ, minQ);
 }
 
-/** Lag of b behind a, in samples: the strongest peak of the whitened cross-correlation, summed over each of `smears` lags. */
-function gccPhat(a, b, smears) {
+/** Lag of b behind a, in samples: the strongest peak of the speech-band regularized PHAT cross-correlation, summed over each of `smears` lags. */
+function gccPhat(a, b, smears, effSr = 0) {
   if (Math.min(a.length, b.length) < 2) return { lag: 0, z: 0.0 };
 
   const n = a.length + b.length;
@@ -1233,14 +1233,44 @@ function gccPhat(a, b, smears) {
   // Write cross-spectrum in-place into fa to avoid two extra full-FFT arrays.
   const rRe = fa.re;
   const rIm = fa.im;
+  const useBand = effSr > 400;
+  const df = useBand ? effSr / nfft : 0.0;
+  const loHz = 150.0;
+  const hiHz = useBand ? Math.min(4500.0, 0.48 * effSr) : 0.0;
+  const loTaper = 100.0;
+  const hiTaper = useBand ? Math.min(4900.0, 0.495 * effSr) : 0.0;
+  const kLo = useBand ? Math.max(1, Math.floor(loHz / df)) : 1;
+  const kHi = useBand ? Math.min(nBins - 1, Math.ceil(hiHz / df)) : nBins - 1;
+
+  let bandMagSum = 0.0;
+  let bandCount = 0;
   for (let k = 0; k < nBins; k++) {
     const ar = rRe[k], ai = rIm[k];
     const br = fb.re[k], bi = fb.im[k];
     const rr = ar * br + ai * bi;
     const ri = ai * br - ar * bi;
-    const mag = Math.hypot(rr, ri) + 1e-12;
-    rRe[k] = rr / mag;
-    rIm[k] = ri / mag;
+    rRe[k] = rr;
+    rIm[k] = ri;
+    if (k >= kLo && k <= kHi) {
+      bandMagSum += Math.hypot(rr, ri);
+      bandCount++;
+    }
+  }
+  const reg = Math.max(1e-12, 1e-4 * (bandCount > 0 ? bandMagSum / bandCount : 0.0));
+  const outBandFloor = 0.15; // -16.5 dB shelf outside [150, 4500] Hz avoids hard-notch Gibbs edge spikes
+  for (let k = 0; k < nBins; k++) {
+    let w = 1.0;
+    if (useBand) {
+      const f = k * df;
+      if (f <= loTaper || f >= hiTaper) w = outBandFloor;
+      else if (f < loHz) w = outBandFloor + (1.0 - outBandFloor) * (0.5 - 0.5 * Math.cos(Math.PI * (f - loTaper) / (loHz - loTaper)));
+      else if (f > hiHz) w = outBandFloor + (1.0 - outBandFloor) * (0.5 + 0.5 * Math.cos(Math.PI * (f - hiHz) / Math.max(1e-6, hiTaper - hiHz)));
+    }
+    const rr = rRe[k];
+    const ri = rIm[k];
+    const scale = w / (Math.hypot(rr, ri) + reg);
+    rRe[k] = rr * scale;
+    rIm[k] = ri * scale;
   }
 
   // irfft(A * conj(B)) peaks at -d when b lags a by d samples: read it backwards, so +lag = b delayed.
@@ -1274,7 +1304,19 @@ function gccPhat(a, b, smears) {
     const mean = sum / count;
     const std = Math.sqrt(Math.max(0.0, sumSq / count - mean * mean));
     const z = (peakAbs - mean) / (std + 1e-12);
-    if (z > best.z) best = { lag: peakAt - (w - 1) / 2 - zero, z };
+    if (z > best.z) {
+      let lag = peakAt - (w - 1) / 2 - zero;
+      if (w === 1 && peakAt > 0 && peakAt < total - 1) {
+        const y0 = Math.abs(at(peakAt - 1));
+        const y1 = Math.abs(at(peakAt));
+        const y2 = Math.abs(at(peakAt + 1));
+        const denom = y0 - 2.0 * y1 + y2;
+        if (Math.abs(denom) > 1e-12) {
+          lag += Math.max(-0.5, Math.min(0.5, 0.5 * (y0 - y2) / denom));
+        }
+      }
+      best = { lag, z };
+    }
   }
   return best;
 }
@@ -1321,8 +1363,11 @@ function refineLag(ref, x, coarseLag, sr, radius, centre = null, seconds = 5) {
     power += ref[i] * ref[i];
   }
   power = Math.max(0, power - sum * sum / win);
-  let bestLag = coarseLag, bestR = 0;
-  for (let lag = coarseLag - radius; lag <= coarseLag + radius; lag++) {
+  let bestLag = coarseLag, bestR = 0, bestIdx = 0;
+  const rLen = 2 * radius + 1;
+  const rAbs = new Float64Array(rLen);
+  for (let idx = 0; idx < rLen; idx++) {
+    const lag = coarseLag - radius + idx;
     let dot = 0, b = 0, bb = 0;
     for (let i = start; i < start + win; i++) {
       const v = x[i + lag];
@@ -1331,12 +1376,25 @@ function refineLag(ref, x, coarseLag, sr, radius, centre = null, seconds = 5) {
       bb += v * v;
     }
     const r = (dot - sum * b / win) / Math.sqrt(power * Math.max(0, bb - b * b / win) + 1e-20);
-    if (Math.abs(r) > Math.abs(bestR)) {
+    const ar = Math.abs(r);
+    rAbs[idx] = ar;
+    if (ar > Math.abs(bestR)) {
       bestR = r;
       bestLag = lag;
+      bestIdx = idx;
     }
   }
-  return { lag: bestLag, r: bestR };
+  let subLag = bestLag;
+  if (bestIdx > 0 && bestIdx < rLen - 1) {
+    const y0 = rAbs[bestIdx - 1];
+    const y1 = rAbs[bestIdx];
+    const y2 = rAbs[bestIdx + 1];
+    const denom = y0 - 2.0 * y1 + y2;
+    if (Math.abs(denom) > 1e-12) {
+      subLag = bestLag + Math.max(-0.5, Math.min(0.5, 0.5 * (y0 - y2) / denom));
+    }
+  }
+  return { lag: bestLag, subLag, r: bestR };
 }
 
 function median(values) {
@@ -1345,10 +1403,11 @@ function median(values) {
 
 /** Median of the slopes between every two points: a few wrong lags do not move it. */
 function medianSlope(points) {
+  const lagOf = (p) => (p.subLag !== undefined ? p.subLag : p.lag);
   const slopes = [];
   for (let i = 0; i < points.length; i++) {
     for (let j = i + 1; j < points.length; j++) {
-      slopes.push((points[j].lag - points[i].lag) / (points[j].at - points[i].at));
+      slopes.push((lagOf(points[j]) - lagOf(points[i])) / (points[j].at - points[i].at));
     }
   }
   return median(slopes);
@@ -1376,6 +1435,7 @@ function blockLags(ref, x, lag0, sr, minZ, ctx) {
       decimate(ref.subarray(start, start + block), q),
       decimate(x.subarray(xStart, xStart + block), q),
       AL_BLOCK_SMEARS,
+      sr / q,
     );
     if (z < minZ) continue;
     const at = start + block / 2;
@@ -1393,10 +1453,11 @@ function blockLags(ref, x, lag0, sr, minZ, ctx) {
  */
 function measureDrift(points, sr) {
   if (points.length < AL_MIN_DRIFT_BLOCKS) return 0;
+  const lagOf = (p) => (p.subLag !== undefined ? p.subLag : p.lag);
   const slope = medianSlope(points);
   const total = Math.abs(slope) * (points[points.length - 1].at - points[0].at);
-  const mid = median(points.map((p) => p.lag - slope * p.at));
-  const scatter = 1.4826 * median(points.map((p) => Math.abs(p.lag - slope * p.at - mid)));
+  const mid = median(points.map((p) => lagOf(p) - slope * p.at));
+  const scatter = 1.4826 * median(points.map((p) => Math.abs(lagOf(p) - slope * p.at - mid)));
   // A real drift is at least four times its own uncertainty, and the same in both halves.
   if (total < AL_MIN_DRIFT_S * sr || total < 4 * scatter * Math.sqrt(12 / points.length)) return 0;
   if (Math.abs(slope) > AL_MAX_DRIFT_PPM * 1e-6) return 0;
@@ -1407,13 +1468,13 @@ function measureDrift(points, sr) {
   // The Theil–Sen slope rejects timing jumps. Least squares on its inliers gives
   // sub-sample precision over the span of a real clock drift.
   const tolerance = Math.max(2.5, 3 * scatter);
-  const good = points.filter(p => Math.abs(p.lag - slope * p.at - mid) <= tolerance);
+  const good = points.filter(p => Math.abs(lagOf(p) - slope * p.at - mid) <= tolerance);
   if (good.length < 0.65 * points.length || good.at(-1).at - good[0].at < 0.6 * (points.at(-1).at - points[0].at)) return 0;
   const center = good.reduce((sum, p) => sum + p.at, 0) / good.length;
   let xx = 0, xy = 0;
   for (const p of good) {
     xx += (p.at - center) ** 2;
-    xy += (p.at - center) * (p.lag - mid);
+    xy += (p.at - center) * (lagOf(p) - mid);
   }
   const refined = xy / xx;
   return Math.abs(refined) <= AL_MAX_DRIFT_PPM * 1e-6 ? refined : 0;
@@ -1421,36 +1482,60 @@ function measureDrift(points, sr) {
 
 const AL_WARP_HALF = 16;
 const AL_WARP_PHASES = 1024;
+let alWarpTable = null;
 
-/** Plays audio at `ratio` times its speed. For ratios next to 1: nothing is filtered against aliasing. */
-function warpClock(audio, ratio) {
+function getWarpTable() {
+  if (alWarpTable) return alWarpTable;
   const taps = 2 * AL_WARP_HALF;
   const table = new Float32Array((AL_WARP_PHASES + 1) * taps);
   for (let p = 0; p <= AL_WARP_PHASES; p++) {
     let sum = 0.0;
     for (let j = 0; j < taps; j++) {
       const d = j - AL_WARP_HALF + 1 - p / AL_WARP_PHASES;
-      const w = 0.5 + 0.5 * Math.cos((Math.PI * d) / AL_WARP_HALF);
+      // Blackman-windowed sinc (~-58 dB sidelobes, flat response through 20 kHz).
+      const u = Math.min(1.0, Math.abs(d) / AL_WARP_HALF);
+      const w = 0.42 + 0.5 * Math.cos(Math.PI * u) + 0.08 * Math.cos(2.0 * Math.PI * u);
       const c = Math.abs(d) < 1e-9 ? 1.0 : (w * Math.sin(Math.PI * d)) / (Math.PI * d);
       table[p * taps + j] = c;
       sum += c;
     }
     for (let j = 0; j < taps; j++) table[p * taps + j] /= sum;
   }
+  alWarpTable = table;
+  return table;
+}
+
+/** Plays audio at `ratio` times its speed using cached Blackman-windowed sinc with linear phase interpolation. */
+function warpClock(audio, ratio) {
+  const taps = 2 * AL_WARP_HALF;
+  const table = getWarpTable();
   const n = audio.length;
   const out = new Float32Array(Math.floor((n - 1) / ratio) + 1);
   for (let i = 0; i < out.length; i++) {
     const pos = i * ratio;
     const base = Math.floor(pos);
-    const c = Math.round((pos - base) * AL_WARP_PHASES) * taps;
+    const pf = (pos - base) * AL_WARP_PHASES;
+    const p0 = Math.min(AL_WARP_PHASES - 1, Math.floor(pf));
+    const alpha = pf - p0;
+    const c0 = p0 * taps;
+    const c1 = c0 + taps;
     const lo = base - AL_WARP_HALF + 1;
-    let acc = 0.0;
+    let acc0 = 0.0;
+    let acc1 = 0.0;
     if (lo >= 0 && lo + taps <= n) {
-      for (let j = 0; j < taps; j++) acc += audio[lo + j] * table[c + j];
+      for (let j = 0; j < taps; j++) {
+        const s = audio[lo + j];
+        acc0 += s * table[c0 + j];
+        acc1 += s * table[c1 + j];
+      }
     } else {
-      for (let j = Math.max(0, -lo); j < taps && lo + j < n; j++) acc += audio[lo + j] * table[c + j];
+      for (let j = Math.max(0, -lo); j < taps && lo + j < n; j++) {
+        const s = audio[lo + j];
+        acc0 += s * table[c0 + j];
+        acc1 += s * table[c1 + j];
+      }
     }
-    out[i] = acc;
+    out[i] = acc0 + alpha * (acc1 - acc0);
   }
   return out;
 }
@@ -1485,7 +1570,7 @@ export function alignSession(session, cfg, ctx = {}) {
     checkAbort(ctx);
     const tr = tracks[t];
     const xWin = tr.audio.subarray(0, Math.min(windowSamples, tr.audio.length));
-    const { lag: coarseLag, z } = gccPhat(refCoarse, decimate(xWin, q), AL_SMEARS);
+    const { lag: coarseLag, z } = gccPhat(refCoarse, decimate(xWin, q), AL_SMEARS, sr / q);
 
     if (z < c.alignMinConfidence) {
       logs.push(`${tr.name}: no confident offset (z=${z.toFixed(1)})`);
