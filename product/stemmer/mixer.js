@@ -106,9 +106,9 @@ export class Mixer {
 
   loopRange() {
     if (!this.loop || !this.duration) return null;
-    if (this.loopStart !== null && this.loopEnd !== null && this.loopEnd - this.loopStart >= 0.25) {
-      return { start: clampTime(this.loopStart, this.duration), end: clampTime(this.loopEnd, this.duration) };
-    }
+    const start = this.loopStart !== null ? clampTime(this.loopStart, this.duration) : 0;
+    const end = this.loopEnd !== null ? clampTime(this.loopEnd, this.duration) : this.duration;
+    if (end - start >= 0.25) return { start, end };
     return { start: 0, end: this.duration };
   }
 

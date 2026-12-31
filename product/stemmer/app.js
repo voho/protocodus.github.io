@@ -449,15 +449,33 @@ function showRows(list) {
       row.pan = el('input', { type: 'range', min: '-100', max: '100', step: '1', value: '0' });
       row.pan.setAttribute('aria-label', `${name} pan`);
       row.pan.setAttribute('aria-valuetext', 'Center');
-      row.pan.title = 'Double-click to center';
+      row.pan.title = 'Double-click or press 0 to center';
       row.panOut = el('output', { className: 'num', textContent: 'C' });
       row.pan.addEventListener('input', () => {
         const track = state.stems && mixer.tracks[at];
         if (track) mixer.setPan(track, Number(row.pan.value) / 100);
       });
-      row.pan.addEventListener('dblclick', () => {
+      const centerPan = () => {
         const track = state.stems && mixer.tracks[at];
         if (track) mixer.setPan(track, 0);
+      };
+      row.pan.addEventListener('dblclick', centerPan);
+      let lastPanTap = 0;
+      row.pan.addEventListener('pointerup', (event) => {
+        if (event.pointerType === 'mouse' || row.pan.disabled) return;
+        const now = performance.now();
+        if (now - lastPanTap < 320) {
+          lastPanTap = 0;
+          centerPan();
+        } else {
+          lastPanTap = now;
+        }
+      });
+      row.pan.addEventListener('keydown', (event) => {
+        if (event.key === '0' || event.key === 'c' || event.key === 'C' || event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault();
+          centerPan();
+        }
       });
       row.panWrap = el('div', { className: 'row-pan' }, el('span', { className: 'row-fader-label', textContent: 'Pan' }), row.pan, row.panOut);
       row.faders = el('div', { className: 'row-faders' }, row.levelWrap, row.panWrap);
@@ -537,11 +555,26 @@ function mixerChanged() {
 function showTime() {
   const time = mixer.time();
   const { duration } = mixer;
-  $('time').textContent = state.job ? 'Ready to play when the split is done' : `${clock(time)} / ${clock(duration)}`;
+  const text = state.job ? 'Ready to play when the split is done' : `${clock(time)} / ${clock(duration)}`;
+  if (showTime.lastText !== text) {
+    showTime.lastText = text;
+    $('time').textContent = text;
+  }
+  const pct = duration ? `${(100 * time) / duration}%` : '0%';
+  const rounded = Math.round(time);
+  const valueText = clock(time);
+  const updateAria = showTime.lastSec !== rounded || showTime.lastValueText !== valueText || showTime.lastRows !== rows;
+  if (updateAria) {
+    showTime.lastSec = rounded;
+    showTime.lastValueText = valueText;
+    showTime.lastRows = rows;
+  }
   for (const { head, paper } of rows) {
-    head.style.left = `${duration ? (100 * time) / duration : 0}%`;
-    paper.setAttribute('aria-valuenow', Math.round(time));
-    paper.setAttribute('aria-valuetext', clock(time));
+    head.style.left = pct;
+    if (updateAria) {
+      paper.setAttribute('aria-valuenow', rounded);
+      paper.setAttribute('aria-valuetext', valueText);
+    }
   }
   cancelAnimationFrame(showTime.frame);
   if (mixer.playing) showTime.frame = requestAnimationFrame(showTime);
@@ -930,8 +963,10 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (shortcutsDialog.open) return;
-  if (event.target?.closest?.('button, a, [role="slider"]')) return;
+  const onButton = Boolean(event.target?.closest?.('button, a'));
+  const onSlider = Boolean(event.target?.closest?.('[role="slider"]'));
   if (event.key === ' ') {
+    if (onButton || onSlider) return;
     event.preventDefault();
     if (mixer.playing) mixer.pause();
     else mixer.play();
@@ -950,14 +985,14 @@ document.addEventListener('keydown', (event) => {
   } else if ((event.key === 'r' || event.key === 'R') && state.stems && mixer.hasChanges()) {
     event.preventDefault();
     mixer.reset();
-  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+  } else if (!onSlider && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
     event.preventDefault();
     const delta = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 1 : 5);
     mixer.seek(mixer.time() + delta);
-  } else if (event.key === 'Home' || event.key === '0') {
+  } else if (!onSlider && (event.key === 'Home' || event.key === '0')) {
     event.preventDefault();
     mixer.seek(0);
-  } else if (event.key === 'End') {
+  } else if (!onSlider && event.key === 'End') {
     event.preventDefault();
     mixer.seek(mixer.duration);
   } else if (state.stems) {

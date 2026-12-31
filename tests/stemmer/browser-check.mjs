@@ -303,6 +303,11 @@ try {
   await page.waitForFunction(() => document.querySelector('.row-pan input[type="range"]').value === '0');
   await page.locator('.row-pan input[type="range"]').first().fill('40');
   await page.waitForFunction(() => /Vocals 50% R40/.test(document.getElementById('mix-summary').textContent));
+  await page.locator('.row-pan input[type="range"]').first().focus();
+  await page.keyboard.press('0');
+  await page.waitForFunction(() => document.querySelector('.row-pan input[type="range"]').value === '0');
+  await page.locator('.row-pan input[type="range"]').first().fill('40');
+  await page.waitForFunction(() => /Vocals 50% R40/.test(document.getElementById('mix-summary').textContent));
   await page.click('#reset-mix');
   await page.waitForFunction(() => document.getElementById('reset-mix').disabled);
   assert.equal(await page.locator('.row-level input[type="range"]').first().inputValue(), '100', 'Reset mix restores gain to 100%');
@@ -368,12 +373,17 @@ try {
   // Quick musician keyboard shortcuts: 1-4 Solo, Shift+1-4 Mute, R Reset, and calm #work-live region.
   assert.equal(await page.getAttribute('#work-stage', 'role'), null, '#work-stage stays non-live');
   assert.equal(await page.getAttribute('#work-live', 'role'), 'status', '#work-live announces stage transitions only');
+  await page.locator('#play').focus();
   await page.keyboard.press('1');
   await page.waitForFunction(() => document.querySelectorAll('.row')[0].querySelector('[aria-label^="Solo"]').getAttribute('aria-pressed') === 'true');
   await page.keyboard.press('Shift+Digit2');
   await page.waitForFunction(() => document.querySelectorAll('.row')[1].querySelector('[aria-label^="Mute"]').getAttribute('aria-pressed') === 'true');
   await page.keyboard.press('r');
   await page.waitForFunction(() => document.getElementById('reset-mix').disabled);
+  await page.keyboard.press('m');
+  await page.waitForFunction(() => document.getElementById('mono').getAttribute('aria-pressed') === 'true');
+  await page.keyboard.press('m');
+  await page.waitForFunction(() => document.getElementById('mono').getAttribute('aria-pressed') === 'false');
   // Playback speed selector (>=44px touch target) and Mono audition check (shortcut M).
   assert.ok(await page.locator('#speed').evaluate((el) => el.getBoundingClientRect().height >= 44), 'speed control is >=44px tall');
   await page.selectOption('#speed', '0.75');
@@ -398,6 +408,14 @@ try {
   await page.waitForFunction(() => !document.getElementById('shortcuts-dialog').open);
   await scBtn.click();
   await page.waitForSelector('#shortcuts-dialog[open]');
+  await page.setViewportSize({ width: 667, height: 375 });
+  const dlgMetrics = await page.locator('#shortcuts-dialog').evaluate((el) => ({
+    overflowY: getComputedStyle(el).overflowY,
+    bottom: el.getBoundingClientRect().bottom,
+    vh: window.innerHeight,
+  }));
+  assert.equal(dlgMetrics.overflowY, 'auto', 'shortcuts dialog scrolls when taller than landscape phone viewport');
+  assert.ok(dlgMetrics.bottom <= dlgMetrics.vh, 'shortcuts dialog fits within landscape phone viewport');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('shortcuts-dialog').open && document.activeElement?.id === 'shortcuts-btn');
   await page.setViewportSize({ width: 320, height: 568 });
