@@ -215,6 +215,54 @@ export function appendWavInfo(wavBytes, meta = {}) {
   return out;
 }
 
+/** Inserts a minimal FLAC VORBIS_COMMENT block (type 4: TITLE + ENCODER) right after STREAMINFO. */
+export function insertFlacVorbisComment(flacBytes, meta = {}) {
+  if (flacBytes.byteLength < 42) return flacBytes;
+  if (flacBytes[0] !== 0x66 || flacBytes[1] !== 0x4c || flacBytes[2] !== 0x61 || flacBytes[3] !== 0x43) return flacBytes; // 'fLaC'
+  if ((flacBytes[4] & 0x7f) !== 0) return flacBytes; // STREAMINFO must be first
+  const streamInfoLen = (flacBytes[5] << 16) | (flacBytes[6] << 8) | flacBytes[7];
+  if (streamInfoLen !== 34) return flacBytes;
+
+  const title = cleanMetaText(meta?.title, 255);
+  const software = cleanMetaText(meta?.software ?? 'Protocodus Stemmer', 128);
+  const comments = [];
+  if (title) comments.push(utf8.encode(`TITLE=${title}`));
+  if (software) comments.push(utf8.encode(`ENCODER=${software}`));
+  if (!comments.length) return flacBytes;
+
+  const vendorBytes = utf8.encode(software || 'Protocodus Stemmer');
+  let bodyLen = 4 + vendorBytes.byteLength + 4;
+  for (const c of comments) bodyLen += 4 + c.byteLength;
+  if (bodyLen > 0xffffff) return flacBytes;
+
+  const wasLast = (flacBytes[4] & 0x80) !== 0;
+  const out = new Uint8Array(flacBytes.byteLength + 4 + bodyLen);
+  out.set(flacBytes.subarray(0, 42), 0);
+  out[4] = flacBytes[4] & 0x7f; // clear STREAMINFO last-block bit
+
+  let off = 42;
+  out[off] = (wasLast ? 0x80 : 0) | 4; // VORBIS_COMMENT (type 4)
+  out[off + 1] = (bodyLen >>> 16) & 0xff;
+  out[off + 2] = (bodyLen >>> 8) & 0xff;
+  out[off + 3] = bodyLen & 0xff;
+  off += 4;
+  const dv = new DataView(out.buffer);
+  dv.setUint32(off, vendorBytes.byteLength, true);
+  off += 4;
+  out.set(vendorBytes, off);
+  off += vendorBytes.byteLength;
+  dv.setUint32(off, comments.length, true);
+  off += 4;
+  for (const c of comments) {
+    dv.setUint32(off, c.byteLength, true);
+    off += 4;
+    out.set(c, off);
+    off += c.byteLength;
+  }
+  out.set(flacBytes.subarray(42), off);
+  return out;
+}
+
 export async function encodeStem(channels, sr, format, gain = 1, meta = null) {
   const [type, detail] = format.split('_');
   const scaled = effectiveGain(format, gain);
@@ -223,7 +271,10 @@ export async function encodeStem(channels, sr, format, gain = 1, meta = null) {
     return meta ? prependId3v24(mp3, meta) : mp3;
   }
   if (scaled !== 1) for (const channel of channels) for (let i = 0; i < channel.length; i++) channel[i] *= scaled;
-  if (type === 'flac') return encodeFlac16(channels, sr);
+  if (type === 'flac') {
+    const flac = encodeFlac16(channels, sr);
+    return meta ? insertFlacVorbisComment(flac, meta) : flac;
+  }
   const wav = encodeWav(channels, sr, Number(detail));
   return appendWavInfo(wav, meta || {});
 }

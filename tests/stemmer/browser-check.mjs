@@ -152,6 +152,13 @@ try {
     assert.ok((await save.locator('.format-size').innerText()).startsWith(measured), 'export shows the measured size');
     assert.equal(bytes.toString('latin1', 0, start.length), start, `${format} has its header`);
     if (extension === 'wav') assert.equal(bytes.readUInt16LE(34), Number(format.split('_')[1]));
+    if (extension === 'flac') {
+      assert.equal(bytes[4] & 0x80, 0, 'STREAMINFO last-block bit cleared');
+      assert.equal(bytes[42] & 0x7f, 4, 'VORBIS_COMMENT block inserted after STREAMINFO');
+      const vcLen = (bytes[43] << 16) | (bytes[44] << 8) | bytes[45];
+      const vcText = bytes.subarray(46, 46 + vcLen).toString('utf8');
+      assert.ok(vcText.includes('TITLE=My song - Vocals') && vcText.includes('ENCODER=Protocodus Stemmer'), 'FLAC carries TITLE and ENCODER comments');
+    }
     if (extension === 'mp3') {
       assert.equal(bytes[3], 4, `${format} uses ID3v2.4`);
       const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);

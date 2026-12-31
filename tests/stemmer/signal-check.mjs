@@ -6,7 +6,7 @@ import {
   BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
-import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, mixStems, mp3ScaleForBitrate, prependId3v24 } from '../../product/stemmer/engine/export.js';
+import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24 } from '../../product/stemmer/engine/export.js';
 import {
   analyzeChunk, bindDeviceLost, checkAdapterLimits, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
@@ -648,6 +648,39 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   const longSz = readSynchsafe(longTagged, 6);
   assert.ok(readSynchsafe(longTagged, 14) - 1 <= 255, 'TIT2 capped <= 255 UTF-8 bytes');
   assert.equal(longTagged[10 + longSz], 0xff);
+
+  // Minimal FLAC VORBIS_COMMENT metadata block (type 4: TITLE + ENCODER, STREAMINFO MD5 & audio frames verbatim).
+  const flacSignal = [Float32Array.from({ length: 4410 }, (_, i) => 0.3 * Math.sin(i * 0.05)), Float32Array.from({ length: 4410 }, (_, i) => 0.3 * Math.sin(i * 0.03))];
+  const rawFlac = await encodeStem(flacSignal, 44100, 'flac_16', 1);
+  const taggedFlac = await encodeStem(flacSignal, 44100, 'flac_16', 1, { title: 'Píseň č. 1 - Vocals' });
+  assert.equal(Buffer.from(taggedFlac.subarray(0, 4)).toString('ascii'), 'fLaC');
+  assert.equal(taggedFlac[4] & 0x80, 0, 'STREAMINFO last-block bit cleared');
+  assert.equal(taggedFlac[4] & 0x7f, 0, 'STREAMINFO remains block type 0');
+  assert.deepEqual(taggedFlac.subarray(8, 42), rawFlac.subarray(8, 42), 'STREAMINFO payload including MD5 preserved verbatim');
+  assert.equal(taggedFlac[42] & 0x7f, 4, 'inserted block is VORBIS_COMMENT (type 4)');
+  assert.equal((taggedFlac[42] & 0x80) !== 0, (rawFlac[4] & 0x80) !== 0, 'VORBIS_COMMENT inherits STREAMINFO last-block bit');
+  const vcLen = (taggedFlac[43] << 16) | (taggedFlac[44] << 8) | taggedFlac[45];
+  const vcDv = new DataView(taggedFlac.buffer, taggedFlac.byteOffset + 46, vcLen);
+  let voff = 0;
+  const vendorLen = vcDv.getUint32(voff, true); voff += 4;
+  assert.equal(Buffer.from(taggedFlac.subarray(46 + voff, 46 + voff + vendorLen)).toString('utf8'), 'Protocodus Stemmer');
+  voff += vendorLen;
+  const commentCount = vcDv.getUint32(voff, true); voff += 4;
+  assert.equal(commentCount, 2);
+  const parsedComments = [];
+  for (let i = 0; i < commentCount; i++) {
+    const clen = vcDv.getUint32(voff, true); voff += 4;
+    parsedComments.push(Buffer.from(taggedFlac.subarray(46 + voff, 46 + voff + clen)).toString('utf8'));
+    voff += clen;
+  }
+  assert.equal(voff, vcLen, 'VORBIS_COMMENT body length matches sum of fields');
+  assert.deepEqual(parsedComments, ['TITLE=Píseň č. 1 - Vocals', 'ENCODER=Protocodus Stemmer']);
+  assert.deepEqual(taggedFlac.subarray(46 + vcLen), rawFlac.subarray(42), 'FLAC audio frames preserved verbatim');
+  // Non-last STREAMINFO flag preserved when another metadata block follows.
+  const multiMeta = rawFlac.slice();
+  multiMeta[4] = 0x00;
+  const multiTagged = insertFlacVorbisComment(multiMeta, { title: 'Test' });
+  assert.equal(multiTagged[42], 0x04, 'non-last flag preserved on inserted VORBIS_COMMENT');
 }
 
 // Column-slice Wave peak scan matches naive per-sample scan exactly across odd lengths and offsets.
