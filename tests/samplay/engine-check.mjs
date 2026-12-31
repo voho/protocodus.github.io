@@ -9,7 +9,7 @@ import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
 import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
 import { encodeFlac16, encodeWav } from '../../product/podcare/dsp/master-codec.js';
-import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
+import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, prefetchConcurrency, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit, streamOrderedParts } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
 import {
   LATENT_CHANNELS,
@@ -1284,6 +1284,104 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(shiftMidiNote(null, 3), null);
   assert.equal(formatWavComment({ seed: 7, bpm: 120, note: 'G2', semitones: 3 }), 'Seed #7 · 120 BPM · G2 · +3 st');
   assert.equal(formatWavComment({ seed: 7, bpm: 120, note: 'G2', semitones: 0 }), 'Seed #7 · 120 BPM · G2');
+}
+
+// 23. Ordered sliding-window weight streaming (no head-of-line blocking, bounded peak RAM, preloaded DiT graph).
+{
+  assert.equal(prefetchConcurrency({ batched: true, light: false }), 6, 'desktop uses 6-way prefetch');
+  assert.equal(prefetchConcurrency({ batched: false, light: false }), 3, 'mobile/low-RAM stays capped at 3');
+  assert.equal(prefetchConcurrency({ batched: true, light: true }), 3, 'light mode stays capped at 3');
+
+  // Out-of-order fetch completion writes strictly in order AND refills the window before writePart finishes.
+  const written = [];
+  const started = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let part3StartedWhileWrite0Blocked = false;
+  let releaseWrite0;
+  const write0Gate = new Promise((resolve) => { releaseWrite0 = resolve; });
+  const resolvers = new Map();
+
+  const streamPromise = streamOrderedParts({
+    parts: 5,
+    concurrency: 3,
+    maxBuffered: 3,
+    fetchPart: (idx) => {
+      started.push(idx);
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      if (idx === 3 && written.length === 0) part3StartedWhileWrite0Blocked = true;
+      return new Promise((resolve) => {
+        resolvers.set(idx, (val) => {
+          inFlight -= 1;
+          resolve(val);
+        });
+      });
+    },
+    writePart: async (val, idx) => {
+      if (idx === 0) await write0Gate;
+      written.push(val);
+    },
+  });
+
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(started, [0, 1, 2], 'starts initial concurrency window');
+  // Complete out of order: 2, 1, then 0.
+  resolvers.get(2)('p2');
+  resolvers.get(1)('p1');
+  await Promise.resolve();
+  assert.equal(written.length, 0, 'does not write out of order before part 0');
+  assert.equal(started.length, 3, 'strictly respects maxBuffered=3 while waiting for part 0');
+
+  resolvers.get(0)('p0');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(part3StartedWhileWrite0Blocked, true, 'part 3 starts fetching while writePart(0) is still blocked');
+  assert.equal(resolvers.has(4), false, 'strictly holds part 4 until a buffer slot frees');
+  releaseWrite0();
+  await new Promise((r) => setTimeout(r, 10));
+  resolvers.get(3)('p3');
+  await new Promise((r) => setTimeout(r, 10));
+  resolvers.get(4)('p4');
+  await streamPromise;
+  assert.deepEqual(written, ['p0', 'p1', 'p2', 'p3', 'p4'], 'writes strictly in order');
+  assert.ok(maxInFlight <= 3, `never exceeds bounded concurrency (maxInFlight=${maxInFlight})`);
+
+  // Fetch failure rejects cleanly and stops launching remaining parts.
+  const errStarted = [];
+  await assert.rejects(streamOrderedParts({
+    parts: 6,
+    concurrency: 2,
+    fetchPart: async (idx) => {
+      errStarted.push(idx);
+      if (idx === 1) throw new Error('chunk 1 lost');
+      return `ok-${idx}`;
+    },
+    writePart: async () => {},
+  }), /chunk 1 lost/);
+  assert.ok(errStarted.length <= 3, `stops launching parts after failure (started=${errStarted.length})`);
+
+  // createDitSession reuses preloaded initialGraph without calling loadGraph for the FP16 primary attempt.
+  const fallbackLoads = [];
+  const preloadSession = { id: 'fp16-preloaded' };
+  const preloadResult = await createDitSession({
+    InferenceSession: {
+      async create(graph) {
+        assert.equal(graph.name, 'preloaded-fp16');
+        return preloadSession;
+      },
+    },
+  }, {
+    wide: false,
+    initialGraph: { name: 'preloaded-fp16' },
+    loadGraph: async (meta) => { fallbackLoads.push(meta.name); return meta; },
+    ditData: new Uint8Array(4),
+    webgpuEp: [],
+    files: { dit: { name: 'dit.onnx' }, ditWide: { name: 'dit.fp32.onnx' } },
+  });
+  assert.equal(preloadResult.session, preloadSession);
+  assert.equal(preloadResult.wide, false);
+  assert.deepEqual(fallbackLoads, [], 'reuses preloaded graph with zero redundant fetch');
 }
 
 console.log('Samplay engine checks passed.');
