@@ -213,6 +213,7 @@ svg.tool-icon, .btn svg.tool-icon {
 }
 :is(.tool-studio button, .file-download, .tools-home, .coffee-btn, .tool-links a) {
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 .tool-studio :is(.tool-examples button, .row-switches button, .toggle-loop, .similar) {
   min-height: 2.75rem;
@@ -276,10 +277,15 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   display: grid;
   align-items: center;
   gap: 0.75rem;
+  min-width: 0;
   padding: 0.75rem;
   background: var(--sheet);
   border: 1px solid var(--rule);
   border-radius: 10px;
+}
+.tool-studio .rows > li > :is(.sample-meta, .row-name) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .tool-studio [role='slider'] {
   position: relative;
@@ -460,6 +466,11 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   .tool-panel, .intro:not([hidden]) ~ .studio .file-panel { --pad: 0.8rem; }
   .tools-home { font-size: 0; padding: 0.5rem; }
   .tools-home svg { width: 1.25rem; height: 1.25rem; }
+}
+@media (pointer: coarse) {
+  .tool-studio :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea) {
+    font-size: max(1rem, 1em);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .tool-studio .progress-track i, .tool-studio .sample-paper { animation: none !important; }

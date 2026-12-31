@@ -35,6 +35,9 @@ export function showModel(name, title, note, percent) {
   document.getElementById('model-percent').textContent = name === 'downloading' ? `${whole}%` : '';
   if (bar?.firstElementChild) bar.firstElementChild.style.width = `${pct}%`;
   bar?.setAttribute('aria-valuenow', whole);
+  const valueText = name === 'downloading' ? `${whole}%` : title || '';
+  if (valueText) bar?.setAttribute('aria-valuetext', valueText);
+  else bar?.removeAttribute?.('aria-valuetext');
   document.getElementById('model-load').hidden = name !== 'waiting' && name !== 'failed';
   document.getElementById('model-action').textContent = name === 'failed' ? 'Try again' : 'Load model';
 }
