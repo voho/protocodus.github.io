@@ -181,36 +181,27 @@ export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs 
 
 /** Computes exact-length processed audio plus a tiny optional loop crossfade patch (~12 KB). */
 export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR, xfadeMs = 30) {
-  const channels = postprocessAudio(rawStereo, targetFrames, channelsMode, sr);
+  const base = postprocessCore(rawStereo, targetFrames, channelsMode, sr);
+  const channels = base.channels;
   if (targetFrames <= 0) return { channels, loopPatch: null };
   const decodedLen = Math.floor(rawStereo.length / 2);
   const xfade = Math.max(2, Math.min(Math.round((xfadeMs / 1000) * sr), Math.floor(targetFrames / 4)));
   if (decodedLen < targetFrames + xfade) return { channels, loopPatch: null };
 
-  // Process targetFrames + xfade together so DC/gain/mono phase match seamlessly across the wrap.
-  const fadeOut = Math.min(Math.round(0.005 * sr), Math.floor(targetFrames / 4));
-  const extended = postprocessAudio(rawStereo, targetFrames + xfade, channelsMode, sr);
-  const extTail = extended.map((ch) => ch.subarray(targetFrames, targetFrames + xfade));
-  // Measure simple ratio to align extended tail gain to the trimmed channel's level.
-  let refRms = 0;
-  let extRms = 0;
-  const cmpStart = Math.max(0, targetFrames - fadeOut * 4);
-  const cmpEnd = Math.max(cmpStart, targetFrames - fadeOut);
-  for (let c = 0; c < channels.length; c++) {
-    for (let i = cmpStart; i < cmpEnd; i++) {
-      refRms += channels[c][i] * channels[c][i];
-      extRms += extended[c][i] * extended[c][i];
-    }
-  }
-  const scale = extRms > 1e-12 && refRms > 1e-12 ? Math.sqrt(refRms / extRms) : 1;
-  const scaledTail = extTail.map((t) => {
-    const out = new Float32Array(t.length);
-    for (let i = 0; i < t.length; i++) out[i] = t[i] * scale;
+  // Process targetFrames + xfade and align using exact peak-leveling gain ratio (works even on silent-end decays).
+  const ext = postprocessCore(rawStereo, targetFrames + xfade, channelsMode, sr);
+  const extended = ext.channels;
+  const fadeOut = base.fadeOut;
+  const scale = ext.gain > 0 ? base.gain / ext.gain : 1;
+  const clamp = (v) => (v > TARGET_PEAK ? TARGET_PEAK : v < -TARGET_PEAK ? -TARGET_PEAK : v);
+  const scaledTail = extended.map((ch) => {
+    const out = new Float32Array(xfade);
+    for (let i = 0; i < xfade; i++) out[i] = clamp(ch[targetFrames + i] * scale);
     return out;
   });
   const unFadedEnd = extended.map((ch) => {
     const end = new Float32Array(fadeOut);
-    for (let i = 0; i < fadeOut; i++) end[i] = ch[targetFrames - fadeOut + i] * scale;
+    for (let i = 0; i < fadeOut; i++) end[i] = clamp(ch[targetFrames - fadeOut + i] * scale);
     return end;
   });
   const wrapHead = channels.map((ch, c) => {
@@ -223,6 +214,65 @@ export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'ste
     return head;
   });
   return { channels, loopPatch: { wrapHead, unFadedEnd } };
+}
+
+/**
+ * Finds leading dead air below `thresholdDb` (relative to sample peak), preserves `preRollMs`,
+ * and snaps left to the nearest zero crossing so trimmed one-shots never click.
+ */
+export function findLeadingSilenceEnd(channels, sr = SR, { thresholdDb = -42, preRollMs = 3, searchZeroMs = 5 } = {}) {
+  if (!channels?.length || !channels[0]?.length) return 0;
+  const n = channels[0].length;
+  let peak = 0;
+  for (const ch of channels) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.abs(ch[i]);
+      if (a > peak) peak = a;
+    }
+  }
+  if (peak < SILENCE_FLOOR) return 0;
+  const threshold = peak * (10 ** (thresholdDb / 20));
+  let firstHit = -1;
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < channels.length; c++) {
+      if (Math.abs(channels[c][i]) >= threshold) {
+        firstHit = i;
+        break;
+      }
+    }
+    if (firstHit >= 0) break;
+  }
+  if (firstHit <= 0) return 0;
+
+  const preRoll = Math.round((preRollMs / 1000) * sr);
+  const candidate = Math.max(0, firstHit - preRoll);
+  if (candidate === 0) return 0;
+
+  const searchMin = Math.max(0, candidate - Math.round((searchZeroMs / 1000) * sr));
+  let cut = candidate;
+  const ref = channels[0];
+  for (let i = candidate; i > searchMin; i--) {
+    if ((ref[i] >= 0 && ref[i - 1] <= 0) || (ref[i] <= 0 && ref[i - 1] >= 0)) {
+      cut = i;
+      break;
+    }
+  }
+  const minTrim = Math.round(0.002 * sr);
+  return cut >= minTrim ? cut : 0;
+}
+
+/** Non-destructively trims leading silence while preserving stereo alignment and click-free onset. */
+export function trimLeadingSilence(channels, sr = SR, options) {
+  const offset = findLeadingSilenceEnd(channels, sr, options);
+  if (offset <= 0) return channels;
+  return channels.map((ch) => {
+    const out = ch.slice(offset);
+    const fadeIn = Math.min(Math.round(0.0005 * sr), Math.floor(out.length / 8));
+    if (fadeIn > 0 && Math.abs(out[0]) > 0.005) {
+      for (let i = 0; i < fadeIn; i++) out[i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / fadeIn);
+    }
+    return out;
+  });
 }
 
 /** Splices a compact loopPatch onto a one-shot channel array, keeping exact frame count `N`. */
@@ -245,8 +295,16 @@ export function applyLoopPatch(channels, loopPatch) {
  * to prevent clicks, and safely peak-levels with a max-boost cap and 4x ISP guard.
  */
 export function postprocessAudio(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR) {
+  return postprocessCore(rawStereo, targetFrames, channelsMode, sr).channels;
+}
+
+function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR) {
   if (targetFrames <= 0) {
-    return channelsMode === 'mono' ? [new Float32Array(0)] : [new Float32Array(0), new Float32Array(0)];
+    return {
+      channels: channelsMode === 'mono' ? [new Float32Array(0)] : [new Float32Array(0), new Float32Array(0)],
+      gain: 1,
+      fadeOut: 0,
+    };
   }
   const decodedLen = Math.floor(rawStereo.length / 2);
   const copyLen = Math.min(decodedLen, targetFrames);
@@ -357,5 +415,5 @@ export function postprocessAudio(rawStereo, targetFrames, channelsMode = 'stereo
     }
   }
 
-  return channels;
+  return { channels, gain, fadeOut };
 }

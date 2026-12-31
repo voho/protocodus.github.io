@@ -16,6 +16,7 @@ import {
   applyLoopPatch,
   createRng,
   estimateTruePeak,
+  findLeadingSilenceEnd,
   latentLengthForSeconds,
   makeSeamlessLoop,
   pingpongSchedule,
@@ -25,6 +26,7 @@ import {
   randn,
   resolveSimilarStep,
   sliceLatent,
+  trimLeadingSilence,
 } from '../../product/samplay/engine/sampler.js';
 import { createTokenizer } from '../../product/samplay/engine/tokenizer.js';
 
@@ -619,6 +621,56 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(view.getUint16(eocd + 10, true), 2, '2 entries recorded');
   const cdOffset = view.getUint32(eocd + 16, true);
   assert.equal(view.getUint32(cdOffset, true), 0x02014b50, 'central directory header magic');
+}
+
+// 13. Leading-silence trim (pre-roll + zero-crossing snap) and exact silent-end loop gain alignment.
+{
+  const sr = 44100;
+  // 150 ms dead air followed by a 440 Hz burst.
+  const lead = Math.round(0.15 * sr);
+  const total = lead + Math.round(0.2 * sr);
+  const chL = new Float32Array(total);
+  const chR = new Float32Array(total);
+  for (let i = lead; i < total; i++) {
+    const s = 0.8 * Math.sin((2 * Math.PI * 440 * (i - lead)) / sr);
+    chL[i] = s;
+    chR[i] = s * 0.7;
+  }
+  const cut = findLeadingSilenceEnd([chL, chR], sr);
+  // Pre-roll is 3 ms -> cut should land ~147 ms (between 140 and 149 ms).
+  assert.ok(cut >= Math.round(0.140 * sr) && cut <= Math.round(0.149 * sr), `trim preserves 3ms pre-roll (cut=${(cut / sr * 1000).toFixed(1)} ms)`);
+  const trimmed = trimLeadingSilence([chL, chR], sr);
+  assert.equal(trimmed.length, 2);
+  assert.equal(trimmed[0].length, total - cut);
+  assert.equal(trimmed[1].length, total - cut, 'stereo channels stay aligned');
+  assert.ok(Math.abs(trimmed[0][0]) < 0.01, 'trimmed onset starts near zero crossing');
+
+  // Already hot audio & pure silence are left untouched.
+  const hotHit = [Float32Array.from({ length: 4000 }, (_, i) => (i === 10 ? 0.9 : 0))];
+  assert.equal(findLeadingSilenceEnd(hotHit, sr), 0, 'immediate transient is not trimmed');
+  const silenceOnly = [new Float32Array(4000).fill(0.00001)];
+  assert.equal(findLeadingSilenceEnd(silenceOnly, sr), 0, 'silent clip is not trimmed');
+
+  // Silent-end clip with louder tail spike in post-bar region aligns gain exactly (no refRms=0 fallback bug).
+  const barLen = 22050;
+  const xfade = Math.round(0.03 * sr);
+  const extLen = barLen + xfade + 500;
+  const silentEnd = new Float32Array(2 * extLen);
+  // Quiet body in first half (0.2), silent second half ending at barLen, huge spike (2.0) in tail.
+  for (let i = 0; i < 4000; i++) {
+    const s = 0.2 * Math.sin((2 * Math.PI * 220 * i) / sr);
+    silentEnd[i] = s;
+    silentEnd[extLen + i] = s;
+  }
+  silentEnd[barLen + 100] = 2.0;
+  silentEnd[extLen + barLen + 100] = 2.0;
+  const { channels: seCh, loopPatch: sePatch } = postprocessWithLoop(silentEnd, barLen, 'stereo', sr, 30);
+  assert.ok(sePatch, 'produces loopPatch even when bar ends silently');
+  // Base boosts 0.2 -> ~0.944 (gain ~4.72x); ext attenuates 2.0 -> ~0.944 (gain ~0.472x).
+  // Exact scale ratio restores tail level (without refRms=0 fallback) while clamping prevents wrap clipping.
+  assert.ok(Math.abs(sePatch.wrapHead[0][100]) > 0.85 && Math.abs(sePatch.wrapHead[0][100]) <= 0.945,
+    `exact gain ratio matches base and clamps safely on silent bar end (got ${sePatch.wrapHead[0][100]})`);
+  assert.equal(seCh[0].length, barLen);
 }
 
 console.log('Samplay engine checks passed.');

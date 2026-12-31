@@ -3,7 +3,7 @@
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from './engine/history.js';
 import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, NOTES, PRESETS, SR, composePrompt, pickRandomPrompt } from './engine/prompt.js';
 import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
-import { applyLoopPatch, randomSeeds } from './engine/sampler.js';
+import { applyLoopPatch, makeSeamlessLoop, randomSeeds, trimLeadingSilence } from './engine/sampler.js';
 import { shouldAutoLoadModel } from './engine/runtime.js';
 import { DOWNLOAD } from './engine/files.js';
 import { SamplePlayer } from './player.js';
@@ -41,6 +41,7 @@ const state = {
   durationMode: 'seconds', // seconds | bars
   channelsMode: 'stereo', // stereo | mono
   similarStrength: 'balanced', // subtle | balanced | loose
+  trimStart: false,
   job: null, // { id, startedAt, completed, slots, sample, step, steps, stage, slug, channelsMode, seconds, targetFrames, lastStepAt }
   samples: Array(SAMPLE_COUNT).fill(null), // { buffer, latent, seed, slug, channelsMode, sr }
   history: [],
@@ -113,6 +114,7 @@ function initControls() {
   $('model-load').addEventListener('click', loadModel);
 
   $('loop').addEventListener('click', () => setLoopMode(!player.loop));
+  $('trim-start').addEventListener('click', () => setTrimStart(!state.trimStart));
   $('undo-take').addEventListener('click', restorePreviousTake);
   for (const strength of ['subtle', 'balanced', 'loose']) {
     $(`var-${strength}`).addEventListener('click', () => setSimilarStrength(strength));
@@ -182,7 +184,48 @@ function setSimilarStrength(strength) {
   }
 }
 
+function getTrimmedBuffer(sample) {
+  if (!sample) return null;
+  if (!sample.trimmedBuffer) {
+    const base = Array.from({ length: sample.buffer.numberOfChannels }, (_, c) => sample.buffer.getChannelData(c));
+    const trimmed = trimLeadingSilence(base, sample.sr || SR);
+    if (trimmed === base) {
+      sample.trimmedBuffer = sample.buffer;
+    } else {
+      const buf = new AudioBuffer({ numberOfChannels: trimmed.length, length: trimmed[0].length, sampleRate: sample.sr || SR });
+      trimmed.forEach((ch, c) => buf.copyToChannel(ch, c));
+      sample.trimmedBuffer = buf;
+    }
+  }
+  return sample.trimmedBuffer;
+}
+
+function getActiveBuffer(sample) {
+  if (!sample) return null;
+  return state.trimStart ? getTrimmedBuffer(sample) : sample.buffer;
+}
+
 function getLoopBuffer(sample) {
+  if (!sample) return null;
+  if (state.trimStart) {
+    if (!sample.trimmedLoopBuffer) {
+      const tb = getTrimmedBuffer(sample);
+      if (tb === sample.buffer) {
+        sample.trimmedLoopBuffer = getRawLoopBuffer(sample);
+      } else {
+        const chs = Array.from({ length: tb.numberOfChannels }, (_, c) => tb.getChannelData(c));
+        const seamless = makeSeamlessLoop(chs, sample.sr || SR);
+        const buf = new AudioBuffer({ numberOfChannels: seamless.length, length: seamless[0].length, sampleRate: sample.sr || SR });
+        seamless.forEach((ch, c) => buf.copyToChannel(ch, c));
+        sample.trimmedLoopBuffer = buf;
+      }
+    }
+    return sample.trimmedLoopBuffer;
+  }
+  return getRawLoopBuffer(sample);
+}
+
+function getRawLoopBuffer(sample) {
   if (!sample) return null;
   if (!sample.loopBuffer) {
     const base = Array.from({ length: sample.buffer.numberOfChannels }, (_, c) => sample.buffer.getChannelData(c));
@@ -192,6 +235,18 @@ function getLoopBuffer(sample) {
     sample.loopBuffer = buf;
   }
   return sample.loopBuffer;
+}
+
+function setTrimStart(enabled) {
+  state.trimStart = Boolean(enabled);
+  $('trim-start').setAttribute('aria-pressed', String(state.trimStart));
+  state.samples.forEach((sample, i) => {
+    if (!sample) return;
+    sample.sizes = {};
+    player.setBuffer(i, getActiveBuffer(sample), player.loop ? getLoopBuffer(sample) : null);
+    renderRow(i);
+  });
+  updateActions();
 }
 
 function setLoopMode(enabled) {
@@ -342,7 +397,7 @@ const receive = {
     };
     state.samples[index] = sample;
     state.job.completed += 1;
-    player.setBuffer(index, buffer, player.loop ? getLoopBuffer(sample) : null);
+    player.setBuffer(index, getActiveBuffer(sample), player.loop ? getLoopBuffer(sample) : null);
     renderRow(index);
     showWork();
     updateActions();
@@ -446,9 +501,10 @@ function renderRow(index) {
   row.node.classList.toggle('is-pending', pending);
   row.playBtn.disabled = !sample;
   if (sample) {
-    row.wave.setBuffer(sample.buffer);
+    const activeBuf = getActiveBuffer(sample);
+    row.wave.setBuffer(activeBuf);
     row.sub.textContent = `${sample.channelsMode} · #${sample.seed}`;
-    row.paper.setAttribute('aria-valuemax', sample.buffer.duration.toFixed(1));
+    row.paper.setAttribute('aria-valuemax', activeBuf.duration.toFixed(1));
   } else {
     row.wave.setBuffer(null);
     row.sub.textContent = pending ? 'Generating…' : '';
@@ -573,7 +629,7 @@ function restorePreviousTake() {
   ensureRows();
   for (let i = 0; i < SAMPLE_COUNT; i++) {
     const sample = state.samples[i];
-    player.setBuffer(i, sample?.buffer || null, sample && player.loop ? getLoopBuffer(sample) : null);
+    player.setBuffer(i, getActiveBuffer(sample), sample && player.loop ? getLoopBuffer(sample) : null);
     renderRow(i);
   }
   updateActions();
@@ -608,7 +664,7 @@ function updatePlayheads() {
       row.paper.setAttribute('aria-valuenow', '0');
       return;
     }
-    const duration = sample.buffer.duration;
+    const duration = getActiveBuffer(sample).duration;
     const t = active ? player.timeOf(i) : 0;
     row.time.textContent = `${t.toFixed(1)} / ${duration.toFixed(1)} s`;
     row.head.style.left = `${duration ? (100 * t) / duration : 0}%`;
@@ -636,16 +692,18 @@ function updateActions() {
   updateForm();
   const ready = state.samples.filter(Boolean);
   $('loop').disabled = !ready.length;
+  $('trim-start').disabled = !ready.length;
   $('undo-take').hidden = !state.history.length;
   $('undo-take').disabled = Boolean(state.job) || state.saving;
+  const viewSamples = ready.map((sample) => ({ buffer: getActiveBuffer(sample), sizes: sample.sizes }));
   rows.forEach((row, i) => {
     const sample = state.samples[i];
     row.downloads.hidden = !sample;
-    if (sample) updateDownloads(row.downloads, [sample], state.saving);
+    if (sample) updateDownloads(row.downloads, [{ buffer: getActiveBuffer(sample), sizes: sample.sizes }], state.saving);
   });
   $('save-all').hidden = Boolean(state.job) || ready.length < 2;
   if (!$('save-all').hidden) {
-    updateDownloads(allDownloads, ready, state.saving);
+    updateDownloads(allDownloads, viewSamples, state.saving);
     zipFormat.disabled = state.saving;
     zipButton.disabled = state.saving;
   }
@@ -682,7 +740,7 @@ function encodeSample(sample, format) {
   })();
 
   const id = ++exportSeq;
-  const sourceBuffer = player.loop ? getLoopBuffer(sample) : sample.buffer;
+  const sourceBuffer = player.loop ? getLoopBuffer(sample) : getActiveBuffer(sample);
   const channels = Array.from({ length: sourceBuffer.numberOfChannels }, (_, c) => sourceBuffer.getChannelData(c).slice());
   return new Promise((resolve, reject) => {
     pendingExports.set(id, { resolve, reject });
