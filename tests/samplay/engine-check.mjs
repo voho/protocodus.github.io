@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
-import { RANDOM_PROMPTS, composePrompt, durationForBars, pickRandomPrompt } from '../../product/samplay/engine/prompt.js';
+import { MAX_PROMPT_TOKENS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, pickRandomPrompt } from '../../product/samplay/engine/prompt.js';
 import { createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { createDitSession, isOomError, requestWebGpuAdapter, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer } from '../../product/samplay/player.js';
@@ -80,6 +80,23 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
     const next = pickRandomPrompt(first.prompt);
     assert.notEqual(next.prompt, first.prompt, 'random prompt avoids repeating current prompt');
   }
+
+  // hasKey / hasNote false-positive fixes.
+  const amVerb = composePrompt({ prompt: 'I am playing warm electric guitar', key: 'A minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(amVerb.text, 'I am playing warm electric guitar, A minor', '"am" verb must not suppress A minor');
+  const amChord = composePrompt({ prompt: 'warm pad in Am', key: 'A minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(amChord.text, 'warm pad in Am', 'explicit "Am" key is recognized');
+  const cSharpVsC = composePrompt({ prompt: 'dark synth bass in C# minor', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(cSharpVsC.text, 'dark synth bass in C# minor, C minor', 'C# minor does not suppress C minor');
+  const f1Car = composePrompt({ prompt: 'f1 race car passing by fast', note: 'F1', durationMode: 'seconds', seconds: 3 });
+  assert.equal(f1Car.text, 'f1 race car passing by fast, note F1', '"f1 race car" must not suppress note F1');
+  const f1Note = composePrompt({ prompt: 'deep bass hit note f1', note: 'F1', durationMode: 'seconds', seconds: 3 });
+  assert.equal(f1Note.text, 'deep bass hit note f1', 'explicit "note f1" is recognized');
+  const longText = 'warm expressive vintage analog polyphonic synthesizer pad slowly evolving with shimmering lush hall reverb and subtle stereo tape chorus modulation';
+  const longSpec = composePrompt({ prompt: `${longText} ${longText}`, bpm: '124', key: 'G minor', note: 'G2', durationMode: 'seconds', seconds: 4 });
+  assert.equal(longSpec.likelyTruncated, true);
+  assert.ok(estimatePromptTokens(longSpec.text) > MAX_PROMPT_TOKENS);
+  assert.equal(longSpec.tagsText, '124 BPM, G minor, note G2');
 }
 
 // 2. Pingpong schedule & step math.
@@ -256,6 +273,29 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
       `attention mask mismatch for ${JSON.stringify(sample.text)}`,
     );
   }
+
+  // withTags preserves BPM/key/note conditioning tags when base prompt overflows 64 tokens.
+  const verbose = 'expressive vintage analog synthesizer texture with shimmering reverb, dusty tape saturation, warm harmonic overtones, deep stereo chorus, slow swelling envelopes, cinematic evolving atmosphere and delicate resonant filter movement across the entire phrase with lush wide room ambience and punchy crisp transient articulation';
+  const tags = '128 BPM, G minor, note G2';
+  const plain = tokenize(`${verbose}, ${tags}`);
+  const plainIds = Array.from(plain.inputIds, Number);
+  const tagOnly = tokenize(tags);
+  const tagSeq = Array.from(tagOnly.inputIds, Number).filter((id) => id > 1);
+  const kept = tokenize.withTags(verbose, tags, 64);
+  const keptIds = Array.from(kept.inputIds, Number);
+  const eosIdx = kept.tokenCount - 1;
+  assert.equal(kept.truncated, true);
+  assert.equal(keptIds[eosIdx], 1, 'EOS token immediately follows preserved tags');
+  const tailSlice = keptIds.slice(eosIdx - tagSeq.length, eosIdx);
+  assert.deepEqual(tailSlice, tagSeq, 'musical tags survive 64-token truncation');
+  assert.notDeepEqual(plainIds.slice(63 - tagSeq.length, 63), tagSeq, 'plain truncation would have dropped musical tags');
+
+  // Short prompt with withTags matches tokenize(fullText) bit-for-bit.
+  const shortFull = tokenize('tight drum fill, 120 BPM, G minor');
+  const shortTagged = tokenize.withTags('tight drum fill', '120 BPM, G minor');
+  assert.equal(shortTagged.truncated, false);
+  assert.deepEqual(Array.from(shortTagged.inputIds, Number), Array.from(shortFull.inputIds, Number));
+  assert.deepEqual(Array.from(shortTagged.attentionMask, Number), Array.from(shortFull.attentionMask, Number));
 }
 
 // 7. Job serialization, stale error filtering, and pending export failure recovery.

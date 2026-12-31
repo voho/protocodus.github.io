@@ -4,6 +4,7 @@ export const MAX_SECONDS = 11;
 export const MIN_SECONDS = 0.5;
 export const DEFAULT_BPM = 120;
 export const DEFAULT_SECONDS = 4;
+export const MAX_PROMPT_TOKENS = 64;
 
 export const PRESETS = [
   { label: 'Drum fill', icon: 'drum', prompt: 'tight acoustic drum fill with snappy snare and crisp hi-hat' },
@@ -86,19 +87,55 @@ export function slugify(text, limit = 36) {
     .replace(/-+$/, '') || 'sample';
 }
 
-function hasKey(lower, keyValue) {
+function hasKey(raw, keyValue) {
   if (!keyValue) return false;
   const [root, mode] = keyValue.split(' ');
-  const r = root.toLowerCase().replace('#', '\\#');
-  const m = mode === 'minor' ? '(?:min(?:or)?|m)' : '(?:maj(?:or)?)';
-  const re = new RegExp(`(?:^|[^a-z#])${r}\\s*${m}(?:$|[^a-z])`, 'i');
-  return re.test(lower);
+  const r = root.replace('#', '\\#');
+  if (mode === 'minor') {
+    const full = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*min(?:or)?(?:$|[^a-zA-Z])`, 'i');
+    if (full.test(raw)) return true;
+    // Avoid matching the English verb "am" (e.g. "I am playing guitar") as A minor.
+    const compact = root === 'A'
+      ? new RegExp(`(?:(?:^|[^a-zA-Z#])Am|(?:\\bin\\s+)am)(?:$|[^a-zA-Z])`)
+      : new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*m(?:$|[^a-zA-Z])`, 'i');
+    return compact.test(raw);
+  }
+  const re = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*maj(?:or)?(?:$|[^a-zA-Z])`, 'i');
+  return re.test(raw);
 }
 
-function hasNote(lower, noteValue) {
+const F1_AUTOMOTIVE_RE = /^(?:race|racing|car|cars|engine|engines|grand\s*prix|track|pit|sound|sfx)\b/i;
+const NOTE_PREFIX_RE = /(?:note|pitch|pitched|tuned\s+to)\s*$/i;
+
+function hasNote(raw, noteValue) {
   if (!noteValue) return false;
   const n = noteValue.replace('#', '\\#');
-  return new RegExp(`(?:^|[^a-z#])${n}(?:$|[^a-z0-9])`, 'i').test(lower);
+  const re = new RegExp(`(?:^|[^a-zA-Z#])(${n})(?:$|[^a-zA-Z0-9])`, 'gi');
+  let match;
+  while ((match = re.exec(raw)) !== null) {
+    const tokenStart = match.index + match[0].indexOf(match[1]);
+    const before = raw.slice(0, tokenStart);
+    const after = raw.slice(tokenStart + match[1].length).trimStart();
+    if (noteValue === 'F1' && F1_AUTOMOTIVE_RE.test(after) && !NOTE_PREFIX_RE.test(before)) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+/** Fast pre-model estimate of T5 SentencePiece tokens (includes EOS). */
+export function estimatePromptTokens(text) {
+  const s = String(text || '').trim();
+  if (!s) return 1;
+  const parts = s.match(/[a-zA-Z]+|\d+|[^\s\w]/g) || [];
+  let count = 1; // </s>
+  for (const part of parts) {
+    if (/^\d+$/.test(part)) count += Math.ceil(part.length / 2);
+    else if (/^[a-zA-Z]+$/.test(part)) count += part.length > 7 ? Math.ceil(part.length / 5) : 1;
+    else count += 1;
+  }
+  return count;
 }
 
 /**
@@ -149,16 +186,18 @@ export function composePrompt({
     }
   }
 
-  const lower = raw.toLowerCase();
   const additions = [];
   const tempoForTag = bpmNum ?? (durationMode === 'bars' ? DEFAULT_BPM : null);
-  if (tempoForTag !== null && !/\b\d+(?:\.\d+)?\s*bpm\b/i.test(lower)) {
+  if (tempoForTag !== null && !/\b\d+(?:\.\d+)?\s*bpm\b/i.test(raw)) {
     additions.push(`${Math.round(tempoForTag)} BPM`);
   }
-  if (key && !hasKey(lower, key)) additions.push(key);
-  if (note && !hasNote(lower, note)) additions.push(`note ${note}`);
+  if (key && !hasKey(raw, key)) additions.push(key);
+  if (note && !hasNote(raw, note)) additions.push(`note ${note}`);
 
-  const text = raw ? (additions.length ? `${raw}, ${additions.join(', ')}` : raw) : '';
+  const tagsText = additions.join(', ');
+  const text = raw ? (tagsText ? `${raw}, ${tagsText}` : raw) : '';
+  const approxTokens = estimatePromptTokens(text);
+  const likelyTruncated = Boolean(text) && approxTokens > MAX_PROMPT_TOKENS;
   const targetFrames = Math.round(effectiveSeconds * SR);
   const keyEntry = KEYS.find((item) => item.value === key);
 
@@ -183,6 +222,10 @@ export function composePrompt({
 
   return {
     text,
+    baseText: raw,
+    tagsText,
+    approxTokens,
+    likelyTruncated,
     seconds: effectiveSeconds,
     targetFrames,
     bpm: tempoForTag !== null ? Math.round(tempoForTag) : null,

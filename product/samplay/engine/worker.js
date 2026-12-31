@@ -182,12 +182,14 @@ const loading = () => (engine ||= start().then((sessions) => {
   return sessions;
 }));
 
-async function getConditioning({ ort, cond, tokenize }, promptText, seconds) {
+async function getConditioning({ ort, cond, tokenize }, promptText, seconds, baseText, tagsText) {
   const key = `${promptText}|${seconds.toFixed(4)}`;
   if (condCache.key === key && condCache.cross && condCache.global) {
     return { cross: condCache.cross, global: condCache.global };
   }
-  const { inputIds, attentionMask } = tokenize(promptText);
+  const { inputIds, attentionMask } = tokenize.withTags && baseText !== undefined
+    ? tokenize.withTags(baseText, tagsText)
+    : tokenize(promptText);
   const idsTensor = new ort.Tensor('int64', inputIds, [1, 64]);
   const maskTensor = new ort.Tensor('int64', attentionMask, [1, 64]);
   const secTensor = new ort.Tensor('float32', new Float32Array([seconds]), [1]);
@@ -212,7 +214,7 @@ async function getConditioning({ ort, cond, tokenize }, promptText, seconds) {
 }
 
 /** With `from`, a sample's latent, generates variations of it instead of starting from noise alone. */
-async function generateSamples({ id, promptText, seconds, targetFrames, channelsMode, seeds, from }) {
+async function generateSamples({ id, promptText, baseText, tagsText, seconds, targetFrames, channelsMode, seeds, from }) {
   const ctx = await loading();
   if (activeJob !== id) return;
   const { ort, dit, dec, batched } = ctx;
@@ -226,7 +228,7 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
   const totalSamples = seeds.length;
   const latlen = latentLengthForSeconds(seconds);
 
-  const { cross, global } = await getConditioning(ctx, promptText, seconds);
+  const { cross, global } = await getConditioning(ctx, promptText, seconds, baseText, tagsText);
   if (activeJob !== id) return;
 
   const latents = new Array(totalSamples);

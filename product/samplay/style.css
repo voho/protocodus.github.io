@@ -57,6 +57,7 @@
 .seg button + button { border-left: none; border-radius: 0 var(--radius) var(--radius) 0; }
 .seg button:is(:hover, :focus-visible) { z-index: 1; }
 #control-error { font-weight: 600; color: var(--red); }
+#prompt-note { font-size: 0.875rem; color: #8a5200; }
 #gen-note:not(:empty) { margin-top: 0.2rem; }
 .results-bar h2 { font-size: 1.25rem; margin-right: auto; }
 .sample-row { grid-template-columns: auto 8.75rem minmax(0, 1fr) 7rem; }

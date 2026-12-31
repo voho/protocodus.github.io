@@ -179,6 +179,16 @@ function updateForm() {
   const prompt = $('prompt').value.trim();
 
   $('prompt-summary').textContent = spec.error ? '' : spec.summary;
+  const promptNote = $('prompt-note');
+  if (spec.likelyTruncated) {
+    promptNote.textContent = spec.tagsText
+      ? 'Long prompt — extra words may be trimmed, while tempo, key and note are kept.'
+      : 'Long prompt — words at the end may be trimmed to fit the model limit.';
+    promptNote.hidden = false;
+  } else {
+    promptNote.textContent = '';
+    promptNote.hidden = true;
+  }
   showDuration(spec.seconds);
   $('control-error').textContent = spec.error || '';
   const blocked = !ready || busy || state.saving || !prompt || Boolean(spec.error);
@@ -430,6 +440,8 @@ function generate(sourceIndex) {
     type: 'generate',
     id: state.job.id,
     promptText: spec.text,
+    baseText: spec.baseText,
+    tagsText: spec.tagsText,
     seconds: spec.seconds,
     targetFrames: spec.targetFrames,
     channelsMode: spec.channelsMode,
