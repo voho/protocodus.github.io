@@ -281,121 +281,313 @@ export function tonebalanceTrack(track, cfg, ctx = {}) {
 // 2. Mouth-click / de-crackle
 // ---------------------------------------------------------------------------
 
-const DC_HP_HZ = 2000.0;
-const DC_BLOCK = 64;
-const DC_GUARD_BLOCKS = 6;
-const DC_SIDE_BLOCKS = 15;
-const DC_MAX_SKIRT_BLOCKS = 3;
-const DC_CONTEXT_BLOCKS = 40;
+const DC_LOW_BAND_HZ = [1400.0, 3500.0];
+const DC_HI_HZ = 3500.0;
+const DC_HOP = 32; // 50% overlapping 64-sample windows (0.67 ms hop at 48 kHz)
+const DC_GUARD_HOPS = 12;
+const DC_SIDE_HOPS = 30;
+const DC_MAX_SKIRT_HOPS = 6;
+const DC_CONTEXT_HOPS = 80;
 const DC_LONE_MULT = 30.0;
 const DC_PAD = 512;
+const DC_GAP_MAX_SAMPLES = 256;
 // Mean square of a block that nobody hears (-75 dBFS).
 const DC_AUDIBLE = Math.pow(10.0, -7.5);
 
-export function declickTrack(track, cfg, ctx = {}) {
-  const c = normalizeConfig(cfg);
-  const sr = c.sr;
-  const audio = track.audio;
-  const crest = declickCrest(c);
-  const mix = repairMix(c, 'declick');
-  const nBlocks = Math.floor(audio.length / DC_BLOCK);
-  const reach = DC_GUARD_BLOCKS + DC_SIDE_BLOCKS;
-  if (nBlocks <= 2 * reach || DC_HP_HZ >= sr * 0.45) {
-    ctx.onProgress?.(1);
-    return {
-      audio,
-      log: `declick: ${track.name} — too short, leaving as-is`,
-      metrics: { removedClicks: 0 },
-    };
-  }
-
-  // A click is a burst of treble a few ms long. Voice treble comes in pitch
-  // pulses and consonants, so a click has to tower over the loudest block on
-  // both sides. The release of a T, K or P does that too, with only its faint
-  // hiss after it, so a burst that is louder than the sound around it has to
-  // tower far higher than one that rides on a vowel.
-  const sos = butterworthSos(4, DC_HP_HZ, 'highpass', sr);
-  const energy = filteredEnergy(sos, audio, DC_BLOCK);
-  for (let k = 0; k < nBlocks; k++) energy[k] /= DC_BLOCK;
-  const loud = new Float64Array(nBlocks + 1);
-  const full = blockRms(audio, DC_BLOCK);
-  for (let k = 0; k < nBlocks; k++) loud[k + 1] = loud[k] + full[k] * full[k];
+function dcDetectBand(energy, fullHopSq, nHops, crest) {
+  const reach = DC_GUARD_HOPS + DC_SIDE_HOPS;
+  const loud = new Float64Array(nHops + 1);
+  for (let k = 0; k < nHops; k++) loud[k + 1] = loud[k] + fullHopSq[k];
   const context = (from, to) =>
-    loud[Math.min(nBlocks, Math.max(0, to))] - loud[Math.min(nBlocks, Math.max(0, from))] + 1e-12;
-  ctx.onProgress?.(0.5);
-  ctx.checkAbort?.();
-
+    loud[Math.min(nHops, Math.max(0, to))] - loud[Math.min(nHops, Math.max(0, from))] + 1e-12;
   const sideMax = (from, to) => {
     let m = 0.0;
-    for (let j = Math.max(0, from); j < Math.min(nBlocks, to); j++) {
+    const lo = Math.max(0, from);
+    const hi = Math.min(nHops, to);
+    for (let j = lo; j < hi; j++) {
       if (energy[j] > m) m = energy[j];
     }
     return m;
   };
 
-  let out = null;
-  let count = 0;
-  for (let k = 0; k < nBlocks; k++) {
+  const events = [];
+  for (let k = 0; k < nHops; k++) {
     if (energy[k] < DC_AUDIBLE) continue;
     const ref = Math.max(
-      sideMax(k - reach, k - DC_GUARD_BLOCKS + 1),
-      sideMax(k + DC_GUARD_BLOCKS, k + reach + 1)
+      sideMax(k - reach, k - DC_GUARD_HOPS + 1),
+      sideMax(k + DC_GUARD_HOPS, k + reach + 1)
     );
     if (energy[k] <= crest * ref) continue;
-    const around = Math.min(
-      context(k - DC_GUARD_BLOCKS - DC_CONTEXT_BLOCKS, k - DC_GUARD_BLOCKS),
-      context(k + DC_GUARD_BLOCKS + 1, k + DC_GUARD_BLOCKS + 1 + DC_CONTEXT_BLOCKS)
-    );
-    if (around < energy[k] * DC_CONTEXT_BLOCKS && energy[k] <= crest * DC_LONE_MULT * ref) continue;
+    const aroundBefore = context(k - DC_GUARD_HOPS - DC_CONTEXT_HOPS, k - DC_GUARD_HOPS);
+    const aroundAfter = context(k + DC_GUARD_HOPS + 1, k + DC_GUARD_HOPS + 1 + DC_CONTEXT_HOPS);
+    const around = Math.min(aroundBefore, aroundAfter);
+    if (around < energy[k] * DC_CONTEXT_HOPS) {
+      // On a lone burst or a sharp vowel onset/offset against silence, require a stronger spike
+      // relative to both the band floor and any adjacent loud speech energy.
+      const maxAroundMean = Math.max(aroundBefore, aroundAfter) / DC_CONTEXT_HOPS;
+      const loneRef = Math.max(ref, 0.0015 * maxAroundMean);
+      if (energy[k] <= crest * DC_LONE_MULT * loneRef) continue;
+    }
 
-    // The whole click: its skirts on both sides, down to the surrounding level.
+    // Expand across click skirts down to the surrounding band level.
     let k0 = k;
     let k1 = k;
-    while (k - k0 < DC_MAX_SKIRT_BLOCKS && k0 > 0 && energy[k0 - 1] > ref) k0--;
-    while (k1 - k < DC_MAX_SKIRT_BLOCKS && k1 < nBlocks - 1 && energy[k1 + 1] > ref) k1++;
+    while (k - k0 < DC_MAX_SKIRT_HOPS && k0 > 0 && energy[k0 - 1] > ref) k0--;
+    while (k1 - k < DC_MAX_SKIRT_HOPS && k1 < nHops - 1 && energy[k1 + 1] > ref) k1++;
 
-    const start = Math.max(0, (k0 - 1) * DC_BLOCK - DC_PAD);
-    const end = Math.min(audio.length, (k1 + 2) * DC_BLOCK + DC_PAD);
-    if (out === null) out = Float32Array.from(audio);
+    // Isolated gap click: both sides are much quieter than the click itself and it is brief.
+    const maxAroundMean = Math.max(aroundBefore, aroundAfter) / DC_CONTEXT_HOPS;
+    const spanSamples = (k1 - k0 + 2) * DC_HOP;
+    const isGap = maxAroundMean < energy[k] * 0.04 && spanSamples <= DC_GAP_MAX_SAMPLES;
+    events.push({ k0, k1, ref, isGap });
+    k = k1 + DC_GUARD_HOPS;
+  }
+  return events;
+}
+
+function dcApplyBandDuck(out, audio, sos, energy, events, mix) {
+  for (const ev of events) {
+    const start = Math.max(0, (ev.k0 - 1) * DC_HOP - DC_PAD);
+    const end = Math.min(audio.length, (ev.k1 + 2) * DC_HOP + DC_PAD);
     const seg = out.subarray(start, end);
-    const treble = sosfiltfilt(sos, seg);
-    const gains = new Float32Array(Math.ceil(seg.length / DC_BLOCK)).fill(1.0);
-    for (let j = k0; j <= k1; j++) {
-      gains[Math.floor((j * DC_BLOCK - start) / DC_BLOCK)] = Math.sqrt(Math.min(1.0, ref / energy[j]));
+    const bandSig = sosfiltfilt(sos, seg);
+    const nSegHops = Math.ceil(seg.length / DC_HOP);
+    const gains = new Float32Array(nSegHops).fill(1.0);
+    for (let j = ev.k0; j <= ev.k1; j++) {
+      const idx = Math.floor((j * DC_HOP - start) / DC_HOP);
+      if (idx >= 0 && idx < nSegHops) {
+        const g = Math.sqrt(Math.min(1.0, ev.ref / (energy[j] + 1e-24)));
+        if (g < gains[idx]) gains[idx] = g;
+      }
     }
-    const env = gainToSamples(gains, DC_BLOCK, seg.length);
-    for (let i = 0; i < seg.length; i++) seg[i] -= treble[i] * (1.0 - env[i]) * mix;
-    count++;
-    k = k1 + DC_GUARD_BLOCKS;
+    const env = gainToSamples(gains, DC_HOP, seg.length);
+    for (let i = 0; i < seg.length; i++) {
+      seg[i] -= bandSig[i] * (1.0 - env[i]) * mix;
+    }
+  }
+}
+
+function dcInterpolateGapClick(out, k0, k1, mix) {
+  const n = out.length;
+  const s0 = Math.max(0, k0 * DC_HOP);
+  const s1 = Math.min(n, (k1 + 2) * DC_HOP);
+  const len = s1 - s0;
+  if (len < 4 || s0 < 8 || s1 + 8 > n) return false;
+  let y0 = 0.0;
+  let y1 = 0.0;
+  for (let i = 0; i < 8; i++) {
+    y0 += out[s0 - 1 - i];
+    y1 += out[s1 + i];
+  }
+  y0 /= 8;
+  y1 /= 8;
+  const fade = Math.min(12, len >> 2);
+  for (let i = 0; i < len; i++) {
+    const t = i / (len - 1);
+    const target = y0 + (y1 - y0) * t;
+    let w = mix;
+    if (i < fade) w *= 0.5 - 0.5 * Math.cos((Math.PI * i) / fade);
+    else if (i >= len - fade) w *= 0.5 - 0.5 * Math.cos((Math.PI * (len - 1 - i)) / fade);
+    out[s0 + i] += w * (target - out[s0 + i]);
+  }
+  return true;
+}
+
+function dcCountMergedEvents(eventsA, eventsB) {
+  const all = [...eventsA, ...eventsB].sort((a, b) => a.k0 - b.k0 || a.k1 - b.k1);
+  if (all.length === 0) return [];
+  const merged = [{ k0: all[0].k0, k1: all[0].k1, isGap: all[0].isGap }];
+  for (let i = 1; i < all.length; i++) {
+    const cur = all[i];
+    const last = merged[merged.length - 1];
+    if (cur.k0 <= last.k1 + DC_GUARD_HOPS) {
+      if (cur.k1 > last.k1) last.k1 = cur.k1;
+      last.isGap = last.isGap && cur.isGap;
+    } else {
+      merged.push({ k0: cur.k0, k1: cur.k1, isGap: cur.isGap });
+    }
+  }
+  return merged;
+}
+
+export function declickTrack(track, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  const sr = c.sr;
+  const audio = track.audio;
+  const strength = stageStrength(c, 'declick');
+  const crest = declickCrest(c);
+  const mix = repairMix(c, 'declick');
+  const nSub = Math.floor(audio.length / DC_HOP);
+  const nHops = nSub - 1; // 50% overlapping 64-sample windows stepped by 32 samples
+  const reach = DC_GUARD_HOPS + DC_SIDE_HOPS;
+  if (strength <= 0.0 || mix <= 0.0) {
+    ctx.onProgress?.(1);
+    return {
+      audio,
+      log: `declick: ${track.name} — strength 0, leaving as-is`,
+      metrics: { removedClicks: 0, lowBandClicks: 0, highBandClicks: 0 },
+    };
+  }
+  if (nHops <= 2 * reach || DC_HI_HZ >= sr * 0.45) {
+    ctx.onProgress?.(1);
+    return {
+      audio,
+      log: `declick: ${track.name} — too short, leaving as-is`,
+      metrics: { removedClicks: 0, lowBandClicks: 0, highBandClicks: 0 },
+    };
   }
 
+  // Dual-band 50%-overlapping 64-sample detector (32-sample hop):
+  //  - low-mid (1.4–3.5 kHz) catches mouth "thocks" without dulling bright vowels
+  //  - high band (>3.5 kHz) catches crisp saliva snaps without warming/muddying vowels
+  const sosLow = butterworthSos(4, DC_LOW_BAND_HZ, 'bandpass', sr);
+  const sosHi = butterworthSos(4, DC_HI_HZ, 'highpass', sr);
+  const eLowSub = filteredEnergy(sosLow, audio, DC_HOP);
+  const eHiSub = filteredEnergy(sosHi, audio, DC_HOP);
+  const fullSub = blockRms(audio, DC_HOP);
+  const eLow = new Float64Array(nHops);
+  const eHi = new Float64Array(nHops);
+  const fullHopSq = new Float64Array(nHops);
+  const invWin = 1.0 / (2 * DC_HOP);
+  for (let k = 0; k < nHops; k++) {
+    eLow[k] = (eLowSub[k] + eLowSub[k + 1]) * invWin;
+    eHi[k] = (eHiSub[k] + eHiSub[k + 1]) * invWin;
+    fullHopSq[k] = 0.5 * (fullSub[k] * fullSub[k] + fullSub[k + 1] * fullSub[k + 1]);
+  }
+  ctx.onProgress?.(0.5);
+  ctx.checkAbort?.();
+
+  const evLow = dcDetectBand(eLow, fullHopSq, nHops, crest);
+  const evHi = dcDetectBand(eHi, fullHopSq, nHops, crest);
+  const merged = dcCountMergedEvents(evLow, evHi);
+  if (merged.length === 0) {
+    ctx.onProgress?.(1);
+    return {
+      audio,
+      log: `declick: ${track.name} — no mouth clicks detected`,
+      metrics: { removedClicks: 0, lowBandClicks: 0, highBandClicks: 0 },
+    };
+  }
+
+  const out = Float32Array.from(audio);
+  // Apply dual-band localized ducking on clicks riding on speech/vowels or non-gap clicks.
+  const lowNonGap = evLow.filter((ev) => !merged.some((m) => m.isGap && ev.k0 >= m.k0 && ev.k1 <= m.k1));
+  const hiNonGap = evHi.filter((ev) => !merged.some((m) => m.isGap && ev.k0 >= m.k0 && ev.k1 <= m.k1));
+  if (lowNonGap.length > 0) dcApplyBandDuck(out, audio, sosLow, eLow, lowNonGap, mix);
+  if (hiNonGap.length > 0) dcApplyBandDuck(out, audio, sosHi, eHi, hiNonGap, mix);
+
+  // Clean local interpolation for isolated gap clicks; fall back to dual-band ducking if too close to edge.
+  for (const m of merged) {
+    if (!m.isGap) continue;
+    if (!dcInterpolateGapClick(out, m.k0, m.k1, mix)) {
+      const lFallback = evLow.filter((ev) => ev.k0 >= m.k0 && ev.k1 <= m.k1);
+      const hFallback = evHi.filter((ev) => ev.k0 >= m.k0 && ev.k1 <= m.k1);
+      if (lFallback.length > 0) dcApplyBandDuck(out, audio, sosLow, eLow, lFallback, mix);
+      if (hFallback.length > 0) dcApplyBandDuck(out, audio, sosHi, eHi, hFallback, mix);
+    }
+  }
+
+  const count = merged.length;
   ctx.onProgress?.(1);
   return {
-    audio: out ?? audio,
-    log: count
-      ? `declick: ${track.name} — removed ${count} mouth click(s)`
-      : `declick: ${track.name} — no mouth clicks detected`,
-    metrics: { removedClicks: count },
+    audio: out,
+    log: `declick: ${track.name} — removed ${count} mouth click(s)`,
+    metrics: { removedClicks: count, lowBandClicks: evLow.length, highBandClicks: evHi.length },
   };
 }
 
 // ---------------------------------------------------------------------------
-// 3. De-esser
+// 3. De-esser (multi-subband spectral-focus dynamic de-esser)
 // ---------------------------------------------------------------------------
 
 const DEESS_HOP = 128;
 const DEESS_VOICE_REL_DB = -25.0;
+const DEESS_CENTROID_LO_HZ = 1400.0;
+const DEESS_CENTROID_SPAN_HZ = 1400.0;
+
+function deessDiffRms(audio, hop, nBlocks) {
+  const out = new Float32Array(nBlocks);
+  let prev = 0.0;
+  for (let b = 0; b < nBlocks; b++) {
+    const base = b * hop;
+    let sum = 0.0;
+    for (let i = 0; i < hop; i++) {
+      const x = audio[base + i];
+      const d = x - prev;
+      sum += d * d;
+      prev = x;
+    }
+    out[b] = Math.sqrt(sum / hop + 1e-20);
+  }
+  return out;
+}
+
+function deessSmoothProgramDependent(reductionDb, hopS) {
+  const n = reductionDb.length;
+  const out = new Float32Array(n);
+  const aAtt = Math.exp(-hopS / 0.0025);
+  const aRelFast = Math.exp(-hopS / 0.010);
+  const aRelSlow = Math.exp(-hopS / 0.048);
+  let prev = reductionDb[0];
+  let sustained = 0;
+  const sustainMax = Math.max(1, Math.round(0.09 / hopS));
+  for (let i = 0; i < n; i++) {
+    const g = reductionDb[i];
+    if (g < -0.15) sustained = Math.min(sustainMax, sustained + 1);
+    else sustained = Math.max(0, sustained - 1);
+    let coef;
+    if (g < prev) {
+      coef = aAtt;
+    } else {
+      const t = sustained / sustainMax;
+      coef = aRelFast + (aRelSlow - aRelFast) * t;
+    }
+    prev = coef * prev + (1.0 - coef) * g;
+    out[i] = prev;
+  }
+  return out;
+}
+
+function deessDetectSubband(detRms, fullRms, diffRms, limit, maxDb, sr) {
+  const n = detRms.length;
+  const reduction = new Float32Array(n);
+  const knee = 4.0;
+  const centScale = sr / (2.0 * Math.PI);
+  let nSib = 0;
+  for (let i = 0; i < n; i++) {
+    if (limit <= 0 || detRms[i] < 0.79 * limit) continue;
+    const over = linToDb(detRms[i] / limit);
+    const soft = over > knee / 2 ? over : (over + knee / 2) ** 2 / (2 * knee);
+    const full = Math.max(1e-10, fullRms[i]);
+    const share = linToDb(detRms[i] / full);
+    // Spectral-centroid proxy via first-difference RMS ratio protects bright voiced harmonics.
+    const centroidHz = centScale * (diffRms[i] / full);
+    const harmProtect = clamp((centroidHz - DEESS_CENTROID_LO_HZ) / DEESS_CENTROID_SPAN_HZ, 0.15, 1.0);
+    const shareProtect = clamp((share + 15) / 8, 0, 1);
+    reduction[i] = -Math.min(maxDb, soft) * shareProtect * harmProtect;
+    if (reduction[i] < -0.1) nSib++;
+  }
+  return { reduction, nSib };
+}
 
 export function deessTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const sr = c.sr;
   const audio = track.audio;
+  if (stageStrength(c, 'deess') <= 0.0) {
+    ctx.onProgress?.(1);
+    return {
+      audio,
+      log: `deess: ${track.name} — strength 0, leaving as-is`,
+      metrics: { sibilantBlocks: 0, sibilanceS: 0, subbands: 0 },
+    };
+  }
   if (audio.length < Math.trunc(sr / 10)) {
     ctx.onProgress?.(1);
     return {
       audio,
       log: `deess: ${track.name} — too short, leaving as-is`,
-      metrics: { sibilantBlocks: 0, sibilanceS: 0 },
+      metrics: { sibilantBlocks: 0, sibilanceS: 0, subbands: 0 },
     };
   }
 
@@ -405,7 +597,7 @@ export function deessTrack(track, cfg, ctx = {}) {
     return {
       audio,
       log: `deess: ${track.name} — depth 0 dB, leaving as-is`,
-      metrics: { sibilantBlocks: 0, sibilanceS: 0 },
+      metrics: { sibilantBlocks: 0, sibilanceS: 0, subbands: 0 },
     };
   }
 
@@ -416,59 +608,84 @@ export function deessTrack(track, cfg, ctx = {}) {
     return {
       audio,
       log: `deess: ${track.name} — invalid band (${lo}–${hi} Hz), leaving as-is`,
-      metrics: { sibilantBlocks: 0, sibilanceS: 0 },
+      metrics: { sibilantBlocks: 0, sibilanceS: 0, subbands: 0 },
     };
   }
 
   ctx.checkAbort?.();
-  const sos = butterworthSos(4, [lo, hi], 'bandpass', sr);
-  const band = sosfiltfilt(sos, audio);
-  ctx.onProgress?.(0.5);
+  const totalBand = sosfiltfilt(butterworthSos(4, [lo, hi], 'bandpass', sr), audio);
+  const span = hi - lo;
+  // Complementary zero-phase split (b_0 + ... + b_{K-1} === totalBand) avoids over-subtraction
+  // when adjacent sub-bands both act; overlapping detector bands prevent crossover dips.
+  const nBands = span >= 1800 ? 3 : 2;
+  const cuts = nBands === 3 ? [lo + 0.35 * span, lo + 0.68 * span] : [lo + 0.5 * span];
+  const ov = 0.14 * span;
+
+  const bands = [];
+  let rest = totalBand;
+  for (let b = 0; b < cuts.length; b++) {
+    const lp = sosfiltfilt(butterworthSos(4, cuts[b], 'lowpass', sr), rest);
+    const rem = new Float32Array(rest.length);
+    for (let i = 0; i < rest.length; i++) rem[i] = rest[i] - lp[i];
+    bands.push(lp);
+    rest = rem;
+  }
+  bands.push(rest);
+
+  const detRanges = nBands === 3
+    ? [[lo, Math.min(hi, cuts[0] + ov)], [Math.max(lo, cuts[0] - ov), Math.min(hi, cuts[1] + ov)], [Math.max(lo, cuts[1] - ov), hi]]
+    : [[lo, Math.min(hi, cuts[0] + ov)], [Math.max(lo, cuts[0] - ov), hi]];
+
+  ctx.onProgress?.(0.4);
   ctx.checkAbort?.();
 
-  const bandRms = blockRms(band, DEESS_HOP);
   const fullRms = blockRms(audio, DEESS_HOP);
-  // Every S is mostly treble, so that says nothing. An S is too sharp when it
-  // is loud against this voice's own level: the loud blocks of the track.
+  const diffRms = deessDiffRms(audio, DEESS_HOP, fullRms.length);
   const loudest = percentile(fullRms, 99.0);
   const voiced = fullRms.filter((v) => v > loudest * dbToLin(DEESS_VOICE_REL_DB));
   const voice = voiced.length ? percentile(voiced, 88) : 0;
-  // A persistent high-frequency bed is not a sequence of loud S sounds.
-  const limit = Math.max(voice * dbToLin(deessThresholdDb(c)), 2 * percentile(bandRms, 10));
-  const reduction = new Float32Array(bandRms.length);
-  const knee = 4;
-  let nSib = 0;
-  for (let i = 0; i < bandRms.length; i++) {
-    if (limit <= 0 || bandRms[i] < 0.79 * limit) continue;
-    const over = linToDb(bandRms[i] / limit);
-    const soft = over > knee / 2 ? over : (over + knee / 2) ** 2 / (2 * knee);
-    const share = linToDb(bandRms[i] / Math.max(1e-10, fullRms[i]));
-    // Protect bright vowels with a much stronger body than sibilant band.
-    reduction[i] = -Math.min(maxDb, soft) * clamp((share + 15) / 8, 0, 1);
-    if (reduction[i] < -0.1) nSib++;
+  const threshLin = dbToLin(deessThresholdDb(c));
+  const hopS = DEESS_HOP / sr;
+
+  let out = null;
+  let totalSibBlocks = 0;
+  const subbandBlocks = [];
+  for (let b = 0; b < nBands; b++) {
+    const [dLo, dHi] = detRanges[b];
+    const detEnergy = filteredEnergy(butterworthSos(2, [dLo, dHi], 'bandpass', sr), totalBand, DEESS_HOP);
+    const detRms = new Float32Array(detEnergy.length);
+    for (let i = 0; i < detEnergy.length; i++) detRms[i] = Math.sqrt(detEnergy[i] / DEESS_HOP + 1e-20);
+    const limit = Math.max(voice * threshLin, 2 * percentile(detRms, 10));
+    const { reduction, nSib } = deessDetectSubband(detRms, fullRms, diffRms, limit, maxDb, sr);
+    subbandBlocks.push(nSib);
+    if (nSib === 0) continue;
+
+    // 1-block lookahead so the onset of an S is caught cleanly.
+    for (let i = 0; i + 1 < reduction.length; i++) reduction[i] = Math.min(reduction[i], reduction[i + 1]);
+    const smoothed = deessSmoothProgramDependent(reduction, hopS);
+    const env = gainToSamples(smoothed.map(dbToLin), DEESS_HOP, audio.length);
+    if (out === null) out = Float32Array.from(audio);
+    const sub = bands[b];
+    for (let i = 0; i < audio.length; i++) out[i] -= sub[i] * (1.0 - env[i]);
+    totalSibBlocks = Math.max(totalSibBlocks, nSib);
+    ctx.checkAbort?.();
   }
 
-  if (nSib === 0) {
+  if (out === null) {
     ctx.onProgress?.(1);
     return {
       audio,
       log: `deess: ${track.name} — no excessive sibilance`,
-      metrics: { sibilantBlocks: 0, sibilanceS: 0 },
+      metrics: { sibilantBlocks: 0, sibilanceS: 0, subbands: nBands, subbandBlocks },
     };
   }
 
-  // Start the smooth dB ramp one block before the S. An isolated peak
-  // should not turn into a long dent in the following vowel.
-  for (let i = 0; i + 1 < reduction.length; i++) reduction[i] = Math.min(reduction[i], reduction[i + 1]);
-  const smoothed = smoothGain(reduction, 0.85, 8);
-  const out = gainToSamples(smoothed.map(dbToLin), DEESS_HOP, audio.length);
-  for (let i = 0; i < audio.length; i++) out[i] = audio[i] - band[i] * (1 - out[i]);
-  const sibilanceS = (nSib * DEESS_HOP) / sr;
+  const sibilanceS = (totalSibBlocks * DEESS_HOP) / sr;
   ctx.onProgress?.(1);
   return {
     audio: out,
-    log: `deess: ${track.name} — tamed ${sibilanceS.toFixed(1)} s of sibilance`,
-    metrics: { sibilantBlocks: nSib, sibilanceS },
+    log: `deess: ${track.name} — tamed ${sibilanceS.toFixed(1)} s of sibilance (${nBands} sub-bands)`,
+    metrics: { sibilantBlocks: totalSibBlocks, sibilanceS, subbands: nBands, subbandBlocks },
   };
 }
 
