@@ -1,7 +1,7 @@
 // Podcare: free podcast cleanup in the browser. This file is the interface; the audio work is
 // in dsp/, run by a web worker.
 import {
-  DEFAULT_CONFIG, DEFAULT_STAGE_ORDER, normalizeConfig, decodeWavFallback, readWavFile, downmix,
+  DEFAULT_CONFIG, DEFAULT_STAGE_ORDER, normalizeConfig, decodeAudioDataSafe, decodeWavFallback, readWavFile, downmix,
   denoiseCeilingDb, dfAttenLimDb, levelerRangeDb, effMaxPause,
 } from './dsp/core.js';
 import { STAGE_CATALOG, SIMPLE_GROUPS, PREVIEW_S } from './dsp/pipeline.js';
@@ -260,8 +260,9 @@ async function decode(buffer, name, onProgress) {
   if (!decoded) try {
     // An offline context decodes at the 48 kHz the cleanup works in. A live one would use the
     // sound card's rate, which drops to 16 kHz while a Bluetooth headset has its mic on.
-    const ctx = new OfflineAudioContext(1, 1, 48000);
-    const audio = await ctx.decodeAudioData(buffer);
+    const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const ctx = new OfflineCtx(1, 1, 48000);
+    const audio = await decodeAudioDataSafe(ctx, buffer);
     const channels = audio.numberOfChannels;
     const source = Array.from({ length: channels }, (_, c) => audio.getChannelData(c));
     const { samples, note } = downmix(channels, audio.length, (i, c) => source[c][i]);

@@ -15,15 +15,49 @@ function hasIndex(bytes, start, end, mpeg1, mono) {
     (bytes[start + 36] === 86 && id(start + 36) === 'VBRI');
 }
 
+// Return the offset where a trailing ID3v1 and/or APEv2/APEv1 tag starts, or bytes.length.
+function trailingTagStart(bytes) {
+  let end = bytes.length;
+  if (end >= 128 && bytes[end - 128] === 84 && bytes[end - 127] === 65 && bytes[end - 126] === 71) {
+    end -= 128;
+  }
+  if (end >= 32) {
+    const f = end - 32;
+    const isApe = bytes[f] === 65 && bytes[f + 1] === 80 && bytes[f + 2] === 69 && bytes[f + 3] === 84
+      && bytes[f + 4] === 65 && bytes[f + 5] === 71 && bytes[f + 6] === 69 && bytes[f + 7] === 88;
+    if (isApe) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const version = view.getUint32(f + 8, true);
+      const size = view.getUint32(f + 12, true);
+      const flags = view.getUint32(f + 20, true);
+      // APEv2 flag bit 31 indicates a 32-byte header precedes the tag items (excluded from size).
+      const hasHeader = version >= 2000 && (flags & 0x80000000) !== 0;
+      const tagStart = end - size - (hasHeader ? 32 : 0);
+      if ((version === 1000 || version === 2000) && size >= 32 && tagStart >= 0) {
+        end = tagStart;
+      }
+    }
+  }
+  return end;
+}
+
 export function mp3Info(buffer) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   let p = 0;
-  if (bytes[0] === 73 && bytes[1] === 68 && bytes[2] === 51) {
-    // ID3v2 uses a 28-bit synchsafe length, excluding header and footer.
-    for (let i = 6; i < 10; i++) p = p * 128 + (bytes[i] & 127);
-    p += bytes[3] === 4 && (bytes[5] & 16) ? 20 : 10;
+  // Skip one or more leading ID3v2 tags (28-bit synchsafe size, excluding header and optional footer).
+  while (p + 10 <= bytes.length && bytes[p] === 73 && bytes[p + 1] === 68 && bytes[p + 2] === 51) {
+    if ((bytes[p + 6] | bytes[p + 7] | bytes[p + 8] | bytes[p + 9]) & 0x80) return null;
+    let size = 0;
+    for (let i = 6; i < 10; i++) size = size * 128 + (bytes[p + i] & 127);
+    const hasFooter = bytes[p + 3] === 4 && (bytes[p + 5] & 16);
+    p += size + (hasFooter ? 20 : 10);
   }
+  // Skip bounded zero padding between ID3v2 and the first MPEG sync word.
+  const padLimit = Math.min(bytes.length, p + 4096);
+  while (p < padLimit && bytes[p] === 0) p++;
+  if (p + 4 > bytes.length) return null;
   const start = p;
+  const audioEnd = trailingTagStart(bytes);
   const header = bytes[p + 1] & 0xfe; // ignore optional CRC
   const version = (header >> 3) & 3;
   const rate = (bytes[p + 2] >> 2) & 3;
@@ -32,14 +66,14 @@ export function mp3Info(buffer) {
   const rates = version === 3 ? MPEG1 : MPEG2;
   const multiplier = (version === 3 ? 144000 : 72000) / sr;
   let frames = 0, coded = 0, sum = 0, channels = 1;
-  while (p + 4 <= bytes.length && bytes[p] === 255 && (bytes[p + 1] & 0xfe) === header) {
+  while (p + 4 <= audioEnd && bytes[p] === 255 && (bytes[p + 1] & 0xfe) === header) {
     const flags = bytes[p + 2];
     const mono = (bytes[p + 3] >> 6) === 3;
     const kbps = rates[flags >> 4];
     if (!kbps || ((flags >> 2) & 3) !== rate) break;
     const frame = p;
     p += Math.floor(kbps * multiplier) + ((flags >> 1) & 1);
-    if (p > bytes.length) return null;
+    if (p > audioEnd) return null;
     if (hasIndex(bytes, frame, p, version === 3, mono)) {
       if (frames) return null; // concatenated streams with separate timing tags
     } else {
@@ -51,7 +85,7 @@ export function mp3Info(buffer) {
   }
   // Don't silently decode just a prefix if we met an unexpected frame.
   const id3v1 = p + 128 === bytes.length && bytes[p] === 84 && bytes[p + 1] === 65 && bytes[p + 2] === 71;
-  if (frames < 3 || (p !== bytes.length && !id3v1)) return null;
+  if (frames < 3 || (p !== audioEnd && p !== bytes.length && !id3v1)) return null;
   const capacity = frames * (version === 3 ? 1152 : 576);
   return { bytes: bytes.subarray(start, p), kbps: sum / coded, sr, channels, capacity };
 }

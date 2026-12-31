@@ -2449,14 +2449,55 @@ check('MP3: read the actual average Layer III bitrate, including VBR, tags and p
   const footer = Buffer.alloc(128);
   footer.write('TAG');
   assert.deepEqual(mp3Info(Buffer.concat([tag, stream, footer])).bytes, stream);
+  // Leading zero padding after ID3v2 and stacked ID3v2 tags keep gapless MP3 parsing intact.
+  assert.deepEqual(mp3Info(Buffer.concat([tag, Buffer.alloc(64), stream])).bytes, stream);
+  assert.deepEqual(mp3Info(Buffer.concat([tag, tag, stream])).bytes, stream);
+  // Trailing APEv2 tag (footer-only and header+footer), with or without trailing ID3v1.
+  const makeApe = (payloadBytes, withHeader) => {
+    const size = payloadBytes + 32;
+    const footerBuf = Buffer.alloc(32);
+    footerBuf.write('APETAGEX', 0);
+    footerBuf.writeUInt32LE(2000, 8);
+    footerBuf.writeUInt32LE(size, 12);
+    footerBuf.writeUInt32LE(withHeader ? 0x80000000 : 0, 20);
+    const parts = [];
+    if (withHeader) {
+      const headerBuf = Buffer.alloc(32);
+      headerBuf.write('APETAGEX', 0);
+      headerBuf.writeUInt32LE(2000, 8);
+      headerBuf.writeUInt32LE(size, 12);
+      headerBuf.writeUInt32LE(0xa0000000, 20);
+      parts.push(headerBuf);
+    }
+    parts.push(Buffer.alloc(payloadBytes, 0x41), footerBuf);
+    return Buffer.concat(parts);
+  };
+  assert.deepEqual(mp3Info(Buffer.concat([tag, stream, makeApe(24, false)])).bytes, stream);
+  assert.deepEqual(mp3Info(Buffer.concat([tag, Buffer.alloc(16), stream, makeApe(40, true), footer])).bytes, stream);
+  const badId3 = Buffer.alloc(10);
+  badId3.set([73, 68, 51, 3, 0, 0, 0x80, 0, 0, 0]);
+  assert.equal(mp3Info(Buffer.concat([badId3, stream])), null, 'reject invalid synchsafe ID3v2 size');
   assert.equal(mp3Info(Buffer.concat([stream, Buffer.alloc(18), stream])), null, 'never import just a prefix');
   assert.equal(mp3Info(Buffer.concat([stream, stream])), null, 'leave concatenated streams to the platform');
   const legacy = frame(72, 0x34, 0xf3); // MPEG-2, 24 kHz, 24 kbps
   assert.equal(mp3Info(Buffer.concat([legacy, legacy, legacy])).kbps, 24);
   assert.equal(mp3Info(Buffer.concat([legacy, legacy, legacy])).capacity, 3 * 576);
-  for (const bad of [tag, stream.subarray(0, -1), frame(1024, 0x94), frame(1024, 0x94, 0xf1), Buffer.from('RIFF')]) {
+  for (const bad of [tag, stream.subarray(0, -1), frame(1024, 0x94), frame(1024, 0x94, 0xf1), Buffer.from('RIFF'), Buffer.alloc(0)]) {
     assert.equal(mp3Info(bad), null);
   }
+});
+
+await checkAsync('core: decodeAudioDataSafe handles promise, legacy callback, and Safari null rejections', async () => {
+  const buf = new ArrayBuffer(4);
+  const fakeDecoded = { sampleRate: 48000, numberOfChannels: 1, length: 100 };
+
+  assert.equal(await core.decodeAudioDataSafe({ decodeAudioData: () => Promise.resolve(fakeDecoded) }, buf), fakeDecoded);
+  assert.equal(await core.decodeAudioDataSafe({ decodeAudioData: (_, ok) => { ok(fakeDecoded); } }, buf), fakeDecoded);
+  assert.equal(await core.decodeAudioDataSafe({ decodeAudioData: (_, ok) => { ok(fakeDecoded); return Promise.resolve(fakeDecoded); } }, buf), fakeDecoded);
+  await assert.rejects(() => core.decodeAudioDataSafe({ decodeAudioData: () => Promise.reject(null) }, buf), /Audio decoding failed/);
+  await assert.rejects(() => core.decodeAudioDataSafe({ decodeAudioData: (_, __, fail) => { fail(null); } }, buf), /Audio decoding failed/);
+  await assert.rejects(() => core.decodeAudioDataSafe({ decodeAudioData: () => { throw new Error('detached'); } }, buf), /detached/);
+  await assert.rejects(() => core.decodeAudioDataSafe({ decodeAudioData: (_, ok) => { ok(null); } }, buf), /Empty audio buffer/);
 });
 
 check('MP3: require a real bandwidth edge, extend only noisy consonants and preserve the original', () => {

@@ -1689,3 +1689,29 @@ export async function readWavFile(file, onProgress) {
   if (inverted) await read(true);
   return { samples, sampleRate, channels, note };
 }
+
+/** Decode via promise or legacy callback form, normalizing Safari's null rejections to Error. */
+export function decodeAudioDataSafe(ctx, buffer) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const ok = (decoded) => {
+      if (settled) return;
+      settled = true;
+      if (decoded) resolve(decoded);
+      else reject(new Error('Empty audio buffer'));
+    };
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err instanceof Error ? err : new Error(err ? String(err) : 'Audio decoding failed'));
+    };
+    try {
+      const maybePromise = ctx.decodeAudioData(buffer, ok, fail);
+      if (maybePromise && typeof maybePromise.then === 'function') {
+        maybePromise.then(ok, fail);
+      }
+    } catch (err) {
+      fail(err);
+    }
+  });
+}
