@@ -135,6 +135,7 @@ try {
 
   assert.equal(await page.locator('#format').count(), 0);
   assert.equal(await page.locator('#save-all .file-download').count(), 6);
+  assert.equal(await page.locator('#save-mix .file-download').count(), 6);
   assert.equal(await page.locator('.row .file-download').count(), 24);
   const magic = { wav_16: ['wav', 'RIFF'], wav_24: ['wav', 'RIFF'], wav_32: ['wav', 'RIFF'], flac_16: ['flac', 'fLaC'], mp3_320: ['mp3', '\xff\xfb'], mp3_160: ['mp3', '\xff\xfb'] };
   for (const [format, [extension, start]] of Object.entries(magic)) {
@@ -169,6 +170,22 @@ try {
   await checkBatch(page, 'stemmer', 16);
   await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
+  // Custom mixdown: Mute Vocals -> Instrumental export; mute all -> disabled.
+  await page.locator('.row >> text=Mute').nth(1).click(); // unmute Drums
+  await page.locator('.row >> text=Mute').nth(0).click(); // mute Vocals
+  await page.waitForFunction(() => /Instrumental/.test(document.getElementById('mix-summary').textContent));
+  const [mixDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#save-mix [data-format="wav_24"]'),
+  ]);
+  assert.equal(mixDownload.suggestedFilename(), 'My song - Instrumental.wav');
+  const mixBytes = await readFile(await mixDownload.path());
+  assert.equal(mixBytes.toString('latin1', 0, 4), 'RIFF');
+  assert.equal(mixBytes.readUInt16LE(34), 24);
+  await page.waitForSelector('#save-mix .file-download:enabled');
+  for (let i = 1; i < 4; i++) await page.locator('.row >> text=Mute').nth(i).click();
+  await page.waitForFunction(() => /All stems are muted/.test(document.getElementById('mix-summary').textContent));
+  assert.equal(await page.locator('#save-mix .file-download:disabled').count(), 6, 'mixdown disables when all stems muted');
   // Tiny (< 0.05 s) audio is rejected cleanly instead of hanging #work forever.
   const tiny = Buffer.alloc(44 + 400);
   tiny.write('RIFF', 0); tiny.writeUInt32LE(tiny.length - 8, 4); tiny.write('WAVEfmt ', 8);

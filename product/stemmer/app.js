@@ -1,5 +1,6 @@
 // Stemmer's page. The networks load while a song is being chosen; Split waits for both.
 import { DOWNLOAD } from './engine/files.js';
+import { mixStems } from './engine/export.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
 import { STEM_FORMATS, downloadGroup, updateDownloads } from '/assets/js/audio-downloads.js';
@@ -345,6 +346,7 @@ function mixerChanged() {
   $('play').parentElement.classList.toggle('is-playing', mixer.playing);
   $('play').setAttribute('aria-label', mixer.playing ? 'Pause' : 'Play');
   $('save-all').hidden = !state.stems;
+  $('save-mix').hidden = !state.stems;
   rows.forEach((row, i) => {
     if (!row.mute) return;
     const track = state.stems && mixer.tracks[i];
@@ -353,6 +355,7 @@ function mixerChanged() {
     row.solo.setAttribute('aria-pressed', Boolean(track?.solo));
     row.node.classList.toggle('is-quiet', Boolean(track) && !mixer.audible(track));
   });
+  if (state.stems) renderMixDownloads();
   showTime();
 }
 
@@ -388,8 +391,7 @@ function headroom() {
   return 1 / peak;
 }
 
-function encode(buffer, format, gain) {
-  const channels = [0, 1].map((c) => buffer.getChannelData(c).slice());
+function encodeChannels(channels, format, gain) {
   return new Promise((resolve, reject) => {
     const encoder = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
     encoder.onmessage = ({ data }) => {
@@ -406,13 +408,90 @@ function encode(buffer, format, gain) {
   });
 }
 
+function encode(buffer, format, gain) {
+  return encodeChannels([0, 1].map((c) => buffer.getChannelData(c).slice()), format, gain);
+}
+
 const allDownloads = downloadGroup(STEM_FORMATS, 'all stems', 'download_all', format => save(rows, format));
 $('save-all').append(allDownloads);
+
+const mixDownloads = downloadGroup(STEM_FORMATS, 'current mix', 'download_mix', format => saveMix(format));
+$('save-mix').append(mixDownloads);
+const mixTrackMeta = { buffer: null, sizes: {} };
+let lastMixKey = '';
+
+function audibleRows() {
+  if (!state.stems) return [];
+  return rows.flatMap((row, i) => {
+    const track = mixer.tracks[i];
+    return track && mixer.audible(track) ? [{ row, track }] : [];
+  });
+}
+
+function mixInfo(list) {
+  if (!list.length) return { summary: 'All stems are muted — unmute or solo a stem to export a mix.', suffix: 'Mix' };
+  const names = list.map(({ row }) => row.name);
+  const key = names.join(',');
+  if (list.length === rows.length) return { summary: `All 4 stems (${names.join(', ')})`, suffix: 'Mix' };
+  if (key === 'Vocals') return { summary: 'Acapella (Vocals only)', suffix: 'Acapella' };
+  if (names.length === 3 && !names.includes('Vocals')) return { summary: `Instrumental (${names.join(', ')})`, suffix: 'Instrumental' };
+  return { summary: names.join(' + '), suffix: names.join(' + ') };
+}
+
+function renderMixDownloads() {
+  if (!state.stems || !rows[0]?.buffer) return;
+  const list = audibleRows();
+  const { summary } = mixInfo(list);
+  const key = list.map(({ row, track }) => `${row.name}:${track.level ?? 1}`).join('|');
+  if (mixTrackMeta.buffer !== rows[0].buffer || key !== lastMixKey) {
+    lastMixKey = key;
+    mixTrackMeta.sizes = {};
+  }
+  mixTrackMeta.buffer = rows[0].buffer;
+  $('mix-summary').textContent = summary;
+  updateDownloads(mixDownloads, [mixTrackMeta], state.saving || list.length === 0);
+}
 
 function renderDownloads() {
   if (!state.stems) return;
   for (const row of rows) updateDownloads(row.downloads, [row], state.saving);
   updateDownloads(allDownloads, rows, state.saving);
+  renderMixDownloads();
+}
+
+async function saveMix(format) {
+  const list = audibleRows();
+  if (state.saving || !state.stems || !list.length) return;
+  const type = format.split('_')[0];
+  const { name } = state.song;
+  const { suffix } = mixInfo(list);
+  state.saving = true;
+  renderDownloads();
+  showSplit();
+  mixerChanged();
+  try {
+    $('mixer-note').textContent = `Preparing ${suffix} as ${type.toUpperCase()}…`;
+    const sum = mixStems(list.map(({ row, track }) => ({
+      channels: [0, 1].map((c) => row.buffer.getChannelData(c)),
+      gain: track.level ?? 1,
+    })), format);
+    const bytes = await encodeChannels(sum.channels, format, sum.gain);
+    mixTrackMeta.sizes[format] = { bytes: bytes.byteLength };
+    const url = URL.createObjectURL(new Blob([bytes], { type: { wav: 'audio/wav', flac: 'audio/flac', mp3: 'audio/mpeg' }[type] }));
+    el('a', { href: url, download: `${name} - ${suffix}.${type}` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    track('stemmer_download', { file_extension: type });
+    $('mixer-note').textContent = sum.gain < 1
+      ? `Saved ${suffix}. Turned down ${(-20 * Math.log10(sum.gain)).toFixed(1)} dB to avoid clipping.` : `Saved ${suffix}.`;
+  } catch (error) {
+    $('mixer-note').textContent = '';
+    showError(`The file could not be made: ${error.message}`);
+    track('stemmer_export_error', { file_extension: type });
+  }
+  state.saving = false;
+  renderDownloads();
+  showSplit();
+  mixerChanged();
 }
 
 async function save(list, format) {

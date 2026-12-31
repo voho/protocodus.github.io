@@ -18,6 +18,36 @@ export function effectiveGain(format, gain = 1) {
   return type === 'mp3' ? gain * mp3ScaleForBitrate(detail) : gain;
 }
 
+/** Sums audible stem buffers with optional per-stem linear gains and avoids clipping on non-float formats. */
+export function mixStems(stemList, format = 'wav_24') {
+  if (!stemList.length) throw new Error('No audible stems to mix.');
+  const len = stemList[0].channels[0].length;
+  const out = [new Float32Array(len), new Float32Array(len)];
+  for (const { channels, gain = 1 } of stemList) {
+    if (gain === 0) continue;
+    for (let c = 0; c < 2; c++) {
+      const src = channels[c];
+      const dst = out[c];
+      if (gain === 1) {
+        for (let i = 0; i < len; i++) dst[i] += src[i];
+      } else {
+        for (let i = 0; i < len; i++) dst[i] += src[i] * gain;
+      }
+    }
+  }
+  let peak = 1;
+  if (format !== 'wav_32') {
+    for (let c = 0; c < 2; c++) {
+      const ch = out[c];
+      for (let i = 0; i < len; i++) {
+        const a = Math.abs(ch[i]);
+        if (a > peak) peak = a;
+      }
+    }
+  }
+  return { channels: out, gain: peak > 1 ? 1 / peak : 1 };
+}
+
 export async function encodeStem(channels, sr, format, gain = 1) {
   const [type, detail] = format.split('_');
   const scaled = effectiveGain(format, gain);

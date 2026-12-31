@@ -8,6 +8,8 @@
 .mixer.is-working .row-paper { cursor: progress; }
 .mixer.is-working .row-head { width: 0; }
 .row.is-song { grid-template-columns: 4.5rem minmax(0, 1fr); }
+.save-mix { border-top: 1px solid var(--rule-soft); padding-top: 1.25rem; }
+#mix-summary { margin-top: 0.25rem; }
 
 @media (max-width: 55rem) {
   .row { grid-template-columns: minmax(0, 1fr) auto; }

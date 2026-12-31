@@ -6,7 +6,7 @@ import {
   BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
-import { effectiveGain, encodeStem, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
+import { effectiveGain, encodeStem, mixStems, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
 import { bindDeviceLost, isStaleJobError, loadWeights, makeSepScratch, runPipeline } from '../../product/stemmer/engine/worker.js';
 import { Mixer } from '../../product/stemmer/mixer.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
@@ -337,5 +337,24 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   mixer.dispose();
   assert.ok(changes >= 4);
   if (origSession) Object.defineProperty(globalThis.navigator, 'audioSession', origSession);
+}
+
+// Custom mixdown sums audible stems with per-stem gains and applies headroom on non-float formats.
+{
+  const a = [Float32Array.of(0.7, -0.7, 0.2), Float32Array.of(0.5, -0.5, 0.1)];
+  const b = [Float32Array.of(0.6, -0.6, 0.2), Float32Array.of(0.4, -0.4, 0.1)];
+  const pcmMix = mixStems([{ channels: a, gain: 1 }, { channels: b, gain: 1 }], 'wav_24');
+  assert.ok(Math.abs(pcmMix.channels[0][0] - 1.3) < 1e-6);
+  assert.ok(Math.abs(pcmMix.gain - 1 / 1.3) < 1e-6, 'non-float mixdown normalizes peaks > 1.0');
+  assert.ok(Math.abs(pcmMix.channels[0][0] * pcmMix.gain - 1) < 1e-6, 'normalized peak stays at 0 dBFS');
+
+  const f32Mix = mixStems([{ channels: a, gain: 1 }, { channels: b, gain: 1 }], 'wav_32');
+  assert.equal(f32Mix.gain, 1, 'wav_32 mixdown preserves float headroom');
+
+  const weighted = mixStems([{ channels: a, gain: 0.5 }, { channels: b, gain: 0 }], 'wav_24');
+  assert.equal(weighted.gain, 1, 'quiet mixdown stays unattenuated');
+  assert.ok(Math.abs(weighted.channels[0][0] - 0.35) < 1e-6, 'per-stem gain weighting is exact');
+
+  assert.throws(() => mixStems([], 'wav_24'), /No audible stems/);
 }
 console.log('Stemmer signal and model file checks passed.');
