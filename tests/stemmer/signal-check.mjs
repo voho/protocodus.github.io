@@ -51,6 +51,31 @@ compare('stems', Float32Array.from(applyMasks(masks, spectrum).flat().flatMap((c
       assert.deepEqual(b[s][c], a[s][c], `Uint16 mask path matches float32 exactly (stem ${s} ch ${c})`);
     }
   }
+  // WebGPU FP16 NaN/Infinity mask guard: corrupting any real/imag bin must not leak NaN/Inf into output stems.
+  for (const [planeIdx, bin, badVal] of [[0, 0, NaN], [1, 500, Infinity], [8, 500, NaN], [9, 512, -Infinity], [0, 1024, NaN]]) {
+    const dirtyF32 = f32Quarter.slice();
+    dirtyF32[planeIdx * plane + 400 * BINS + bin] = badVal;
+    const out = applyMasks(dirtyF32, spectrum);
+    for (let s = 0; s < STEMS.length; s++) {
+      for (let c = 0; c < 2; c++) {
+        for (let i = 0; i < out[s][c].length; i++) {
+          if (!Number.isFinite(out[s][c][i])) assert.fail(`non-finite leaked for plane=${planeIdx} bin=${bin} val=${badVal}`);
+        }
+      }
+    }
+  }
+  // Uint16 binary16 NaN (0x7e00) and +Inf (0x7c00) also safely skipped.
+  const dirtyU16 = u16Quarter.slice();
+  dirtyU16[8 * plane + 400 * BINS + 500] = 0x7e00;
+  dirtyU16[1 * plane + 200 * BINS + 300] = 0x7c00;
+  const outU16 = applyMasks(dirtyU16, spectrum);
+  for (let s = 0; s < STEMS.length; s++) {
+    for (let c = 0; c < 2; c++) {
+      for (let i = 0; i < outU16[s][c].length; i++) {
+        if (!Number.isFinite(outU16[s][c][i])) assert.fail('non-finite leaked in Uint16 mask path');
+      }
+    }
+  }
 }
 
 // Chunks that come back unchanged have to join into the same song, whatever its length.

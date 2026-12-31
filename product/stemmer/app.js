@@ -619,9 +619,17 @@ function abSuffix(range) {
   return ` (${tag(range.start)}-${tag(range.end)})`;
 }
 
+function abSubarrays(buffer, range) {
+  const srcLen = buffer.length;
+  const i0 = Math.max(0, Math.min(srcLen, Math.floor(range.start * SR)));
+  const i1 = Math.max(i0, Math.min(srcLen, Math.ceil(range.end * SR)));
+  return [0, 1].map((c) => buffer.getChannelData(c).subarray(i0, i1));
+}
+
 function bufferChannels(buffer, range) {
-  const ch = [0, 1].map((c) => buffer.getChannelData(c));
-  return range ? sliceWithFades(ch, SR, range.start, range.end) : ch.map((d) => d.slice());
+  if (!range) return [0, 1].map((c) => buffer.getChannelData(c).slice());
+  const views = abSubarrays(buffer, range);
+  return sliceWithFades(views, SR, 0, views[0].length / SR);
 }
 
 const MIME_TYPES = { wav: 'audio/wav', flac: 'audio/flac', mp3: 'audio/mpeg' };
@@ -714,10 +722,6 @@ function handleExportError(error, type) {
   track('stemmer_export_error', { file_extension: type });
 }
 
-function copyChannels(buffer) {
-  return [0, 1].map((c) => buffer.getChannelData(c).slice());
-}
-
 const allDownloads = downloadGroup(STEM_FORMATS, 'all stems', 'download_all', format => save(rows, format));
 $('save-all').insertBefore(allDownloads, document.querySelector('#save-all .save-zip'));
 
@@ -756,14 +760,12 @@ function mixInfo(list) {
 
 function abSizeTarget(buffer, abRange) {
   if (!abRange) return null;
-  const srcLen = buffer.length;
-  const i0 = Math.max(0, Math.min(srcLen, Math.floor(abRange.start * SR)));
-  const i1 = Math.max(i0, Math.min(srcLen, Math.ceil(abRange.end * SR)));
+  const views = abSubarrays(buffer, abRange);
   return {
-    length: i1 - i0,
+    length: views[0].length,
     numberOfChannels: 2,
     sampleRate: SR,
-    getChannelData: (c) => buffer.getChannelData(c).subarray(i0, i1),
+    getChannelData: (c) => views[c],
   };
 }
 
@@ -833,16 +835,15 @@ async function saveZip(format) {
   const entries = [];
   beginExport(runner);
   try {
-    const sliced = abRange ? rows.map((row) => bufferChannels(row.buffer, abRange)) : null;
+    // Zero-copy subarray scan keeps all stems sum-coherent without holding 4 sliced copies in RAM.
     const gain = format === 'wav_32' ? 1
-      : abRange ? stemsTruePeakGain(sliced, format)
+      : abRange ? stemsTruePeakGain(rows.map((row) => abSubarrays(row.buffer, abRange)), format)
       : (state.gain ??= headroom());
     for (let i = 0; i < rows.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = rows[i];
       $('mixer-note').textContent = `Packing ${row.name} (${i + 1}/${rows.length}) as ${type.toUpperCase()}…`;
-      const channels = sliced ? sliced[i] : copyChannels(row.buffer);
-      if (sliced) sliced[i] = null;
+      const channels = bufferChannels(row.buffer, abRange);
       const bytes = await runner.encode(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
       if (!abRange) row.sizes[format] = { bytes: bytes.byteLength };
       entries.push({ name: `${name} - ${row.name}${tag}.${type}`, data: bytes });
@@ -901,17 +902,16 @@ async function save(list, format) {
   const runner = createExportRunner();
   beginExport(runner);
   try {
-    const sliced = abRange ? list.map((row) => bufferChannels(row.buffer, abRange)) : null;
+    // Always compute A-B headroom across all 4 stems (zero-copy) so single-stem A-B exports stay sum-coherent.
     const gain = format === 'wav_32' ? 1
-      : abRange ? stemsTruePeakGain(sliced, format)
+      : abRange ? stemsTruePeakGain(rows.map((row) => abSubarrays(row.buffer, abRange)), format)
       : (state.gain ??= headroom());
     for (let i = 0; i < list.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = list[i];
       const count = list.length > 1 ? ` (${i + 1}/${list.length})` : '';
       $('mixer-note').textContent = `Preparing ${row.name}${count} as ${type.toUpperCase()}…`;
-      const channels = sliced ? sliced[i] : copyChannels(row.buffer);
-      if (sliced) sliced[i] = null;
+      const channels = bufferChannels(row.buffer, abRange);
       const bytes = await runner.encode(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
       if (!abRange) row.sizes[format] = { bytes: bytes.byteLength };
       triggerDownload(bytes, `${name} - ${row.name}${tag}.${type}`, MIME_TYPES[type]);

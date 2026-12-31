@@ -661,6 +661,8 @@ function applyMasksDirect(masks, spectrum, result, mrLBase, mrRBase, miLBase, mi
     }
 
     stftFFT.inverseFromBitrev(stftRe, stftIm);
+    // Any non-finite mask bin (e.g. WebGPU FP16 overflow) spreads to bins 0/1; skip the frame so it never poisons OLA.
+    if (!Number.isFinite(stftRe[0]) || !Number.isFinite(stftIm[0]) || !Number.isFinite(stftRe[1]) || !Number.isFinite(stftIm[1])) continue;
     const start = frame * STFT_HOP;
     for (let i = 0; i < NFFT; i++) {
       const w = STFT_WINDOW_INV_N[i];
@@ -722,6 +724,8 @@ function applyMasksU16(masks, lut, spectrum, result, mrLBase, mrRBase, miLBase, 
     }
 
     stftFFT.inverseFromBitrev(stftRe, stftIm);
+    // Any non-finite mask bin (e.g. WebGPU FP16 overflow) spreads to bins 0/1; skip the frame so it never poisons OLA.
+    if (!Number.isFinite(stftRe[0]) || !Number.isFinite(stftIm[0]) || !Number.isFinite(stftRe[1]) || !Number.isFinite(stftIm[1])) continue;
     const start = frame * STFT_HOP;
     for (let i = 0; i < NFFT; i++) {
       const w = STFT_WINDOW_INV_N[i];
