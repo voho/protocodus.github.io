@@ -153,12 +153,12 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 .brand img { display: block; width: 1.75rem; height: 1.75rem; }
 .brand-tool { font-weight: 400; color: var(--night-text-2); }
 .steps ol { display: flex; gap: clamp(1rem, 3vw, 2.25rem); }
-.steps button { display: flex; align-items: center; gap: 0.45rem; height: 3.25rem; border-block: 4px solid transparent; color: var(--night-text-2); }
+.steps button { display: flex; align-items: center; justify-content: center; gap: 0.45rem; min-width: 2.75rem; height: 3.25rem; border-block: 4px solid transparent; color: var(--night-text-2); }
 .steps button:hover:not(:disabled) { color: #fff; border-bottom-color: var(--mint); }
 .steps button:disabled { color: #7c848a; }
 .steps [aria-current] { color: #fff; border-bottom-color: #fff; font-weight: 640; }
 .languages { display: flex; margin-right: -0.5rem; font-size: 0.875rem; }
-.languages button { min-width: 2.25rem; height: 2.75rem; color: var(--night-text-2); }
+.languages button { min-width: 2.75rem; height: 2.75rem; color: var(--night-text-2); }
 .languages button:hover { color: #fff; text-decoration: underline; text-underline-offset: 0.3em; }
 .languages [aria-pressed='true'] { color: #fff; font-weight: 640; }
 
@@ -397,7 +397,8 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .diff::before { content: ''; position: absolute; inset: -0.3rem -0.2rem; } /* easier to press */
 .diff svg { width: 55%; height: 55%; fill: currentColor; }
 .i-diff { fill: none; stroke: currentColor; stroke-width: 2; }
-.diff:hover, .diff.is-on { background: var(--blue); color: #fff; }
+.diff:hover:not(:disabled), .diff.is-on { background: var(--blue); color: #fff; }
+.diff:disabled { background: var(--rule-soft); color: var(--ink-3); opacity: 0.45; cursor: default; }
 .diff.is-on .i-diff, .diff:not(.is-on) .i-pause { display: none; }
 .diff.is-on .i-pause { display: inline; }
 
@@ -466,8 +467,10 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
   .brand { min-height: 2.75rem; }
   .steps { flex-basis: 100%; order: 1; }
   .steps ol { justify-content: space-between; gap: 0.5rem; }
-  .steps button { height: 2.5rem; font-size: 0.9375rem; }
+  .steps button { min-width: 2.75rem; height: 2.75rem; font-size: 0.9375rem; }
   .step-num { display: none; }
+  .strip, .ledger .strip, #transcript-exports .strip-play { --play: 2.75rem; }
+  .diff::before { inset: -0.625rem -0.45rem; }
   .strip:not(.is-pending) { grid-template-columns: var(--play) minmax(0, 1fr) auto; gap: 0.35rem 0.75rem; }
   .ledger .strip:not(.is-pending) { grid-template-columns: var(--play) 1.5rem minmax(0, 1fr) auto; gap: 0.35rem 0.5rem; }
   .strip .strip-paper, .ledger .strip:not(.is-pending) .strip-paper { grid-area: 2 / 1 / auto / -1; }
@@ -511,7 +514,17 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
   .transcript .hint, .transcript-search, .transcript-search input { flex: 1 1 100%; }
   .transcript-search input { order: -1; min-height: 2.75rem; }
   .transcript-search output { flex: 1; }
+  #transcript-exports { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+  #transcript-play { grid-area: 1 / 1; justify-self: start; }
+  #transcript-edit { grid-area: 1 / 2 / auto / -1; justify-self: end; }
+  #transcript-exports .file-download { width: 100%; min-width: 0; padding-inline: 0.45rem; }
   .transcript-text p { grid-template-columns: 1fr; }
+}
+
+@media (pointer: coarse) {
+  .strip, .ledger .strip, #transcript-exports .strip-play { --play: 2.75rem; }
+  .diff::before { inset: -0.625rem -0.45rem; }
+  .steps button { min-width: 2.75rem; min-height: 2.75rem; }
 }
 
 @media (max-width: 26rem) {
@@ -525,9 +538,13 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
 @media (max-width: 23rem) {
   :root { --gutter: 0.75rem; }
   .steps button { font-size: 0.85rem; }
-  .brand { gap: 0.4rem; font-size: 0.9rem; font-stretch: 105%; }
-  .brand img { width: 1.5rem; height: 1.5rem; }
-  .languages button { min-width: 1.75rem; }
+  .brand { gap: 0.3rem; font-size: 0.875rem; font-stretch: 100%; }
+  .brand img { width: 1.35rem; height: 1.35rem; }
+  .languages { margin-right: -0.35rem; }
+  .languages button { min-width: 2.75rem; }
+  #transcript-exports { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #transcript-edit { grid-area: 1 / 2; }
+  #transcript-vtt { grid-column: 1 / -1; }
   .step-head .btn { font-size: 0.875rem; padding-inline: 0.5rem; }
   #wizard-next > [aria-hidden] { display: none; }
   .dropzone-actions .btn { font-size: 0.875rem; }

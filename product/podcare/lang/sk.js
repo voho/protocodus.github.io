@@ -326,6 +326,8 @@ export default {
   'What each step did': 'Čo ktorý krok urobil',
   'Step previews cover the first # seconds.': 'Ukážky krokov pokrývajú prvých # sekúnd.',
   'Hear diff of “{name}”': 'Prehrať len rozdiel kroku „{name}“',
+  'No change in “{name}”': 'V kroku „{name}“ bez zmeny',
+  'No change in this step': 'V tomto kroku bez zmeny',
   '# kbps': '# kb/s',
   '#-bit': '# bitov',
   '#-bit float': '# bitov float',

@@ -1230,16 +1230,34 @@ function addPreview(job, { stageId, audio, sr }) {
     if (original) return loudnessMatch();
     if (!REMOVES.has(stageId)) return [];
     const removedKey = `removed:${stageId}`;
-    const label = t('Hear diff of “{name}”', { name: t(name) });
-    const diff = el('button', { type: 'button', className: 'diff', dataset: { plays: removedKey, analyticsCta: `diff-${stageId}` }, 'aria-label': label, title: label, onClick: () => {
-      if (!player.has(removedKey)) {
-        const removed = Int16Array.from(audio, (v, i) => Math.max(-32767, Math.min(32767, before[i] - v)));
-        player.add(removedKey, {
-          audio: removed, sr, group: 'episode', timeline: player.sources.get(key).timeline, matchTo: 'final', levelOf: key,
-        });
+    let changed = true;
+    if (before && before.length === audio.length) {
+      changed = false;
+      for (let i = 0; i < audio.length; i++) {
+        if (before[i] !== audio[i]) { changed = true; break; }
       }
-      player.toggle(removedKey);
-    } });
+    }
+    const label = changed
+      ? t('Hear diff of “{name}”', { name: t(name) })
+      : t('No change in “{name}”', { name: t(name) });
+    const diff = el('button', {
+      type: 'button',
+      className: 'diff',
+      disabled: !changed,
+      dataset: { plays: removedKey, analyticsCta: `diff-${stageId}` },
+      'aria-label': label,
+      title: changed ? label : t('No change in this step'),
+      onClick: () => {
+        if (!changed) return;
+        if (!player.has(removedKey)) {
+          const removed = Int16Array.from(audio, (v, i) => Math.max(-32767, Math.min(32767, before[i] - v)));
+          player.add(removedKey, {
+            audio: removed, sr, group: 'episode', timeline: player.sources.get(key).timeline, matchTo: 'final', levelOf: key,
+          });
+        }
+        player.toggle(removedKey);
+      },
+    });
     diff.innerHTML = DIFF;
     return [diff];
   };
@@ -1544,27 +1562,42 @@ $('preset-select').addEventListener('change', (e) => {
   const preset = getAllPresets().find((p) => p.id === e.target.value);
   if (preset) usePreset(preset);
 });
-function openPresetDialog(mode, name) {
+let presetDialogTrigger = null;
+function openPresetDialog(mode, name, trigger = document.activeElement) {
+  presetDialogTrigger = trigger;
   $('preset-dialog').dataset.mode = mode;
   $('preset-dialog').hidden = false;
   $('preset-dialog-input').value = name;
   $('preset-dialog-input').select();
 }
-$('preset-save').addEventListener('click', () => openPresetDialog('save', ''));
-$('preset-rename').addEventListener('click', () => openPresetDialog('rename', activePreset().name));
-$('preset-dialog-cancel').addEventListener('click', () => { $('preset-dialog').hidden = true; });
+function closePresetDialog(focusSelect = false) {
+  $('preset-dialog').hidden = true;
+  const target = focusSelect
+    ? $('preset-select')
+    : presetDialogTrigger?.isConnected ? presetDialogTrigger : $('preset-select');
+  presetDialogTrigger = null;
+  target?.focus();
+}
+$('preset-save').addEventListener('click', (e) => openPresetDialog('save', '', e.currentTarget));
+$('preset-rename').addEventListener('click', (e) => openPresetDialog('rename', activePreset().name, e.currentTarget));
+$('preset-dialog-cancel').addEventListener('click', () => closePresetDialog());
+$('preset-dialog').addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  e.preventDefault();
+  closePresetDialog();
+});
 $('preset-dialog').addEventListener('submit', (e) => {
   e.preventDefault();
   presetAction(() => {
     const name = $('preset-dialog-input').value;
     if (e.target.dataset.mode === 'rename') {
       const preset = renameUserPreset(state.presetId, name);
-      e.target.hidden = true;
+      closePresetDialog(true);
       return t('Renamed to “{name}”.', preset);
     }
     const preset = createUserPreset(name, state.config);
     state.presetId = preset.id;
-    e.target.hidden = true;
+    closePresetDialog(true);
     return t('Saved “{name}”.', preset);
   });
 });
@@ -1679,12 +1712,40 @@ for (const format of ['txt', 'srt', 'vtt']) {
   });
 }
 
+const AB_PAIRS = {
+  'demo-before': ['demo-after', 'After'],
+  'demo-after': ['demo-before', 'Before'],
+  'live-before': ['live-after', 'Preview'],
+  'live-after': ['live-before', 'Before'],
+  original: ['final', 'After'],
+  final: ['original', 'Before'],
+};
+
 $('transcript-play').addEventListener('click', () => player.toggle('final'));
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.code !== 'Space' || !player.active) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || !player.active || e.repeat) return;
   if (e.target.closest('input, textarea, select, button, a, summary')) return;
-  e.preventDefault();
-  if (!e.repeat) player.toggle();
+  if (e.code === 'Space') {
+    e.preventDefault();
+    player.toggle();
+    return;
+  }
+  if (e.code === 'KeyB' && !e.shiftKey) {
+    const pair = AB_PAIRS[player.active];
+    if (!pair || !player.has(pair[0])) return;
+    e.preventDefault();
+    const [peer, label] = pair;
+    if (player.playing) {
+      player.play(peer);
+    } else {
+      const at = player.timeOn(peer) ?? 0;
+      player.active = peer;
+      player.position = at;
+      strips.sync();
+      renderPlayback();
+    }
+    $('wizard-announce').textContent = t(label);
+  }
 });
 
 for (let n = 1; n <= 3; n++) $(`step-tab-${n}`).addEventListener('click', () => goToStep(n));

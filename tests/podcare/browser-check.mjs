@@ -436,6 +436,10 @@ try {
 
   current = 'presets';
   await page.locator('#preset-save').click();
+  await page.keyboard.press('Escape');
+  check(await page.locator('#preset-dialog').isHidden() && await page.evaluate(() => document.activeElement.id) === 'preset-save',
+    'Escape closes preset dialog and restores focus to its trigger');
+  await page.locator('#preset-save').click();
   await page.locator('#preset-dialog-input').fill('Kitchen table');
   await page.locator('#preset-dialog button[type="submit"]').click();
   await page.reload({ waitUntil: 'load' });
@@ -589,6 +593,11 @@ try {
   check(await page.locator('#transcript-text .is-spoken').count() === 1, 'the word is marked while another version plays');
   await page.locator('#transcript-play').click();
   check(await page.locator('[data-key="final"].is-playing').count() === 1, 'the finished version plays from the transcript');
+  await page.locator('#transcript-play').evaluate(el => el.blur());
+  await page.keyboard.press('KeyB');
+  check(await page.locator('[data-key="original"].is-playing').count() === 1, 'B switches playback to Before');
+  await page.keyboard.press('KeyB');
+  check(await page.locator('[data-key="final"].is-playing').count() === 1, 'B switches playback back to After');
   await page.locator('#transcript-play').click();
   const paused = await position(page);
   await page.locator('#transcript-query').fill('LÉAVES your');
