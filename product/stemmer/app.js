@@ -42,6 +42,7 @@ const state = {
   job: null, // { id, startedAt, done, count, buffers }
   stems: null,
   saving: false,
+  exportCancel: null,
   gain: null, // what keeps the loudest stem from clipping, worked out once
 };
 let worker;
@@ -524,16 +525,29 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function createExportRunner() {
   let encoder = null;
+  let activeReject = null;
+  let aborted = false;
   const kill = () => {
     encoder?.terminate();
     encoder = null;
+    activeReject = null;
   };
   return {
+    get aborted() { return aborted; },
+    abort() {
+      if (aborted) return;
+      aborted = true;
+      const reject = activeReject;
+      kill();
+      if (reject) reject(new DOMException('Export cancelled', 'AbortError'));
+    },
     encode(channels, format, gain) {
+      if (aborted) return Promise.reject(new DOMException('Export cancelled', 'AbortError'));
       return new Promise((resolve, reject) => {
         if (!encoder) encoder = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
         const w = encoder;
-        const clear = () => { w.onmessage = null; w.onerror = null; w.onmessageerror = null; };
+        activeReject = reject;
+        const clear = () => { w.onmessage = null; w.onerror = null; w.onmessageerror = null; activeReject = null; };
         w.onmessage = ({ data }) => {
           clear();
           if (data.error) reject(new Error(data.error));
@@ -561,6 +575,39 @@ function createExportRunner() {
     },
     close: kill,
   };
+}
+
+function beginExport(runner) {
+  state.saving = true;
+  state.exportCancel = () => {
+    $('cancel-export').disabled = true;
+    runner.abort();
+  };
+  $('cancel-export').hidden = false;
+  $('cancel-export').disabled = false;
+  renderDownloads();
+  showSplit();
+  mixerChanged();
+}
+
+function endExport(runner) {
+  state.exportCancel = null;
+  $('cancel-export').hidden = true;
+  runner.close();
+  state.saving = false;
+  renderDownloads();
+  showSplit();
+  mixerChanged();
+}
+
+function handleExportError(error, type) {
+  if (error?.name === 'AbortError') {
+    $('mixer-note').textContent = 'Export cancelled.';
+    return;
+  }
+  $('mixer-note').textContent = '';
+  showError(`The file could not be made: ${error.message}`);
+  track('stemmer_export_error', { file_extension: type });
 }
 
 function copyChannels(buffer) {
@@ -653,38 +700,31 @@ async function saveZip(format) {
   if (state.saving || !state.stems) return;
   const type = format.split('_')[0];
   const { name } = state.song;
-  state.saving = true;
-  renderDownloads();
-  showSplit();
-  mixerChanged();
   const runner = createExportRunner();
   const entries = [];
+  beginExport(runner);
   try {
     const gain = format === 'wav_32' ? 1 : (state.gain ??= headroom());
     for (let i = 0; i < rows.length; i++) {
+      if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = rows[i];
       $('mixer-note').textContent = `Packing ${row.name} (${i + 1}/${rows.length}) as ${type.toUpperCase()}…`;
       const bytes = await runner.encode(copyChannels(row.buffer), format, gain);
       row.sizes[format] = { bytes: bytes.byteLength };
       entries.push({ name: `${name} - ${row.name}.${type}`, data: bytes });
     }
+    if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     const blob = createZipBlob(entries);
     triggerDownload(blob, `${name} - stems.zip`, 'application/zip');
     track('stemmer_download', { file_extension: 'zip' });
     $('mixer-note').textContent = gain < 1
       ? `Saved ZIP. All stems are ${(-20 * Math.log10(gain)).toFixed(1)} dB quieter, so that the loudest one does not clip.` : 'Saved ZIP.';
   } catch (error) {
-    $('mixer-note').textContent = '';
-    showError(`The file could not be made: ${error.message}`);
-    track('stemmer_export_error', { file_extension: 'zip' });
+    handleExportError(error, 'zip');
   } finally {
-    runner.close();
     entries.length = 0;
+    endExport(runner);
   }
-  state.saving = false;
-  renderDownloads();
-  showSplit();
-  mixerChanged();
 }
 
 async function saveMix(format) {
@@ -693,11 +733,8 @@ async function saveMix(format) {
   const type = format.split('_')[0];
   const { name } = state.song;
   const { suffix } = mixInfo(list);
-  state.saving = true;
-  renderDownloads();
-  showSplit();
-  mixerChanged();
   const runner = createExportRunner();
+  beginExport(runner);
   try {
     $('mixer-note').textContent = `Preparing ${suffix} as ${type.toUpperCase()}…`;
     const sum = mixStems(list.map(({ row, track }) => ({
@@ -705,36 +742,29 @@ async function saveMix(format) {
       gain: track.level ?? 1,
     })), format);
     const bytes = await runner.encode(sum.channels, format, sum.gain);
+    if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     mixTrackMeta.sizes[format] = { bytes: bytes.byteLength };
     triggerDownload(bytes, `${name} - ${suffix}.${type}`, MIME_TYPES[type]);
     track('stemmer_download', { file_extension: type });
     $('mixer-note').textContent = sum.gain < 1
       ? `Saved ${suffix}. Turned down ${(-20 * Math.log10(sum.gain)).toFixed(1)} dB to avoid clipping.` : `Saved ${suffix}.`;
   } catch (error) {
-    $('mixer-note').textContent = '';
-    showError(`The file could not be made: ${error.message}`);
-    track('stemmer_export_error', { file_extension: type });
+    handleExportError(error, type);
   } finally {
-    runner.close();
+    endExport(runner);
   }
-  state.saving = false;
-  renderDownloads();
-  showSplit();
-  mixerChanged();
 }
 
 async function save(list, format) {
   if (state.saving || !state.stems) return;
   const type = format.split('_')[0];
   const { name } = state.song;
-  state.saving = true;
-  renderDownloads();
-  showSplit();
-  mixerChanged();
   const runner = createExportRunner();
+  beginExport(runner);
   try {
     const gain = format === 'wav_32' ? 1 : (state.gain ??= headroom());
     for (let i = 0; i < list.length; i++) {
+      if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = list[i];
       const count = list.length > 1 ? ` (${i + 1}/${list.length})` : '';
       $('mixer-note').textContent = `Preparing ${row.name}${count} as ${type.toUpperCase()}…`;
@@ -747,16 +777,10 @@ async function save(list, format) {
     $('mixer-note').textContent = gain < 1
       ? `Saved. All stems are ${(-20 * Math.log10(gain)).toFixed(1)} dB quieter, so that the loudest one does not clip.` : 'Saved.';
   } catch (error) {
-    $('mixer-note').textContent = '';
-    showError(`The file could not be made: ${error.message}`);
-    track('stemmer_export_error', { file_extension: type });
+    handleExportError(error, type);
   } finally {
-    runner.close();
+    endExport(runner);
   }
-  state.saving = false;
-  renderDownloads();
-  showSplit();
-  mixerChanged();
 }
 
 // ---------------------------------------------------------------------------
@@ -786,6 +810,7 @@ $('loop-out').addEventListener('click', () => mixer.setLoopOut());
 $('loop-clear').addEventListener('click', () => mixer.clearLoop());
 $('speed').addEventListener('change', () => mixer.setRate(Number($('speed').value)));
 $('reset-mix').addEventListener('click', () => mixer.reset());
+$('cancel-export').addEventListener('click', () => state.exportCancel?.());
 $('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
 for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {
   button.addEventListener('click', () => applyMixPreset(button.dataset.mixPreset));

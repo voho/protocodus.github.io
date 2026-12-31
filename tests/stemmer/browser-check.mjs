@@ -207,6 +207,25 @@ try {
   await page.waitForSelector('#save-zip:enabled');
   const zipEvents = (await toolEvents(page, 'stemmer')).filter(([n, p]) => n === 'stemmer_download' && p.file_extension === 'zip');
   assert.equal(zipEvents.length, 1, 'ZIP download is tracked once with file_extension=zip');
+  // Cancel mid-export terminates runner immediately, clears busy state, and shows no error banner.
+  await page.evaluate(() => {
+    window.__origWorkerForCancel = window.Worker;
+    window.__cancelledExportTerminated = 0;
+    window.Worker = class {
+      postMessage() {}
+      terminate() { window.__cancelledExportTerminated++; }
+    };
+  });
+  await page.click('#save-zip');
+  await page.waitForSelector('#cancel-export:not([hidden])');
+  assert.ok((await page.locator('#cancel-export').boundingBox()).height >= 44, 'Cancel export button is >=44px tall');
+  await page.click('#cancel-export');
+  await page.waitForFunction(() => /Export cancelled/.test(document.getElementById('mixer-note').textContent));
+  assert.ok(await page.locator('#cancel-export').isHidden(), 'Cancel export hides after cancellation');
+  assert.ok(await page.locator('#error').isHidden(), 'Cancelling export does not show an error');
+  assert.ok(await page.locator('#save-zip').isEnabled(), 'Download controls re-enable after cancelling export');
+  assert.ok(await page.evaluate(() => window.__cancelledExportTerminated >= 1), 'export Worker is terminated on cancel');
+  await page.evaluate(() => { window.Worker = window.__origWorkerForCancel; });
   await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
   // Custom mixdown: Mute Vocals -> Instrumental export; mute all -> disabled.

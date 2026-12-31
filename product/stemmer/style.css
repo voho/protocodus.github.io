@@ -74,6 +74,12 @@
   font-weight: 560;
 }
 .mix-presets { margin-top: 0.5rem; }
+.mixer-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
 .row.is-quiet .row-paper canvas { opacity: 0.25; }
 .mixer.is-working .row-paper { cursor: progress; }
 .mixer.is-working .row-head { width: 0; }
