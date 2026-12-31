@@ -2,15 +2,14 @@
 // sitemap.xml and llms.txt from the Markdown in news/YYYY/MM/DD/index.md.
 // Run with --check in CI or without it to regenerate.
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-export const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
 // The Markdown the news uses: ## headings, paragraphs, bullet lists, **bold** and [links](/path/).
-export const inline = text => escape(text)
+const inline = text => escape(text)
   .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2">$1</a>')
   .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 
@@ -34,7 +33,7 @@ function parse(path, source) {
 }
 
 // Newest first.
-export function loadNews() {
+function loadNews() {
   const list = path => existsSync(new URL(path, root))
     ? readdirSync(new URL(path, root), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort().reverse() : [];
   return list('news/').flatMap(y => list(`news/${y}/`).flatMap(m => list(`news/${y}/${m}/`).map(d => {
@@ -45,10 +44,10 @@ export function loadNews() {
   })));
 }
 
-export const monthName = entry => `${months[entry.month - 1]} ${entry.year}`;
-export const dateName = entry => `${+entry.day} ${monthName(entry)}`;
-export const time = (entry, text = dateName(entry)) => `<time datetime="${entry.date}">${text}</time>`;
-export const unique = (entries, key) => [...new Map(entries.map(e => [e[key] && key === 'month' ? e.year + e.month : e[key], e])).values()];
+const monthName = entry => `${months[entry.month - 1]} ${entry.year}`;
+const dateName = entry => `${+entry.day} ${monthName(entry)}`;
+const time = (entry, text = dateName(entry)) => `<time datetime="${entry.date}">${text}</time>`;
+const unique = (entries, key) => [...new Map(entries.map(e => [e[key] && key === 'month' ? e.year + e.month : e[key], e])).values()];
 
 // A page shares the picture of the first product, tool or game it links to.
 function socialImage(entry) {
@@ -56,7 +55,7 @@ function socialImage(entry) {
   return ['', ':width', ':height', ':alt'].map(key => html.match(new RegExp(`property="og:image${key}" content="([^"]+)"`))[1]);
 }
 
-export function calendar(entries, year, month, current) {
+function calendar(entries, year, month, current) {
   const days = new Map(entries.filter(e => e.year === year && e.month === month).map(e => [+e.day, e]));
   const first = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7, count = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const cells = [...Array(first).fill(''), ...Array.from({ length: count }, (_, i) => i + 1)];
@@ -82,11 +81,11 @@ const walk = (older, newer, label) => !older && !newer ? '' : `<nav class="news-
           ${newer ? `<a rel="next" href="${newer[0]}"><small>Next →</small>${newer[1]}</a>` : '<span></span>'}
         </nav>`;
 
-export const list = entries => `<ol class="news-list" reversed>
+const list = entries => `<ol class="news-list" reversed>
 ${entries.map(e => `            <li>${time(e)}<h2><a href="/${e.path}">${escape(e.title)}</a></h2><p>${escape(e.summary)}</p></li>`).join('\n')}
           </ol>`;
 
-export const sections = entry => entry.sections.map(s => `<section>
+const sections = entry => entry.sections.map(s => `<section>
             <h2>${escape(s.title)}</h2>
 ${s.notes.map(n => `            <p class="news-note">${inline(n)}</p>\n`).join('')}            <ul>
 ${s.items.map(i => `              <li>${inline(i)}</li>`).join('\n')}
@@ -160,7 +159,7 @@ function views(entries) {
 const nav = [['tools', 'Audio tools', '/#software'], ['products', 'Rack Extensions', '/#products'], ['games', 'Fun', '/#fun'], ['news', 'News', '/news/'], ['contact', 'Contact', '/#contact']];
 const links = (kind, id) => nav.map(([key, text, href]) => `<a href="${href}" class="${kind}-link${key === 'news' ? ' current" aria-current="true' : ''}" data-analytics-cta="${id}_${key}" data-analytics-action="navigate_section">${text}</a>`).join('\n        ');
 
-export function shell({ path, title, description, image, entry, body }) {
+function shell({ path, title, description, image, entry, body }) {
   const url = `https://protocodus.cz/${path}`, [src, width, height, alt] = socialImage(image);
   const schema = entry
     ? { '@context': 'https://schema.org', '@type': 'BlogPosting', headline: entry.title, description: entry.summary, url, datePublished: entry.date, image: src, author: { '@id': 'https://protocodus.cz/#organization' }, publisher: { '@id': 'https://protocodus.cz/#organization' } }
@@ -260,7 +259,7 @@ export function shell({ path, title, description, image, entry, body }) {
 `;
 }
 
-export const home = entries => `    <section class="band home-news" id="news" aria-labelledby="news-title">
+const home = entries => `    <section class="band home-news" id="news" aria-labelledby="news-title">
       <div class="wrap">
         <div class="news-head">
           <h2 class="title" id="news-title">News</h2>
@@ -279,9 +278,9 @@ const between = (text, start, end, content) => {
   return text.slice(0, from + start.length) + '\n' + content + text.slice(text.lastIndexOf('\n', to) + 1);
 };
 
-export const build = (entries, { makeViews = views, makeHome = home } = {}) => {
-  const pages = makeViews(entries), files = new Map(pages.map(p => [p.path + 'index.html', shell(p)]));
-  files.set('index.html', between(read('index.html'), '<!-- news:start -->', '<!-- news:end -->', makeHome(entries)));
+const build = entries => {
+  const pages = views(entries), files = new Map(pages.map(p => [p.path + 'index.html', shell(p)]));
+  files.set('index.html', between(read('index.html'), '<!-- news:start -->', '<!-- news:end -->', home(entries)));
   files.set('sitemap.xml', between(read('sitemap.xml'), '<!-- news:start -->', '<!-- news:end -->',
     pages.map(p => `  <url><loc>https://protocodus.cz/${p.path}</loc><lastmod>${p.image.date}</lastmod></url>\n`).join('')));
   files.set('llms.txt', between(read('llms.txt'), '## News\n', '## Browser Audio Tools',
@@ -289,15 +288,13 @@ export const build = (entries, { makeViews = views, makeHome = home } = {}) => {
   return files;
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const check = process.argv.includes('--check'), entries = loadNews();
-  let stale = 0;
-  for (const [path, content] of build(entries)) {
-    const file = new URL(path, root);
-    if (existsSync(file) && readFileSync(file, 'utf8') === content) continue;
-    stale++;
-    if (!check) writeFileSync(file, content);
-  }
-  if (stale && check) throw new Error(`${stale} news files are stale. Run node scripts/render-news.mjs.`);
-  console.log(`News ${check ? 'check' : 'render'} passed: ${entries.length} days.`);
+const check = process.argv.includes('--check'), entries = loadNews();
+let stale = 0;
+for (const [path, content] of build(entries)) {
+  const file = new URL(path, root);
+  if (existsSync(file) && readFileSync(file, 'utf8') === content) continue;
+  stale++;
+  if (!check) writeFileSync(file, content);
 }
+if (stale && check) throw new Error(`${stale} news files are stale. Run node scripts/render-news.mjs.`);
+console.log(`News ${check ? 'check' : 'render'} passed: ${entries.length} days.`);
