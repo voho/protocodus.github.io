@@ -328,11 +328,21 @@ function showRows(list) {
       };
       row.mute = toggle('muted', 'Mute');
       row.solo = toggle('solo', 'Solo');
+      row.level = el('input', { type: 'range', min: '0', max: '150', step: '1', value: '100' });
+      row.level.setAttribute('aria-label', `${name} volume`);
+      row.level.setAttribute('aria-valuetext', '100%');
+      row.levelOut = el('output', { className: 'num', textContent: '100%' });
+      row.level.addEventListener('input', () => {
+        const track = state.stems && mixer.tracks[at];
+        if (track) mixer.setLevel(track, Number(row.level.value) / 100);
+      });
+      row.levelWrap = el('div', { className: 'row-level' }, row.level, row.levelOut);
       row.sizes = {};
       row.downloads = downloadGroup(STEM_FORMATS, name, 'download_' + name.toLowerCase(), format => save([row], format));
       node.append(el('div', { className: 'row-switches' }, row.mute, row.solo));
     }
     node.append(paper);
+    if (row.levelWrap) node.append(row.levelWrap);
     if (row.downloads) node.append(row.downloads);
     if (whole) row.wave.add(Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)));
     return row;
@@ -347,13 +357,20 @@ function mixerChanged() {
   $('play').setAttribute('aria-label', mixer.playing ? 'Pause' : 'Play');
   $('save-all').hidden = !state.stems;
   $('save-mix').hidden = !state.stems;
+  $('reset-mix').hidden = !state.stems;
+  $('reset-mix').disabled = !state.stems || !mixer.hasChanges();
   rows.forEach((row, i) => {
     if (!row.mute) return;
     const track = state.stems && mixer.tracks[i];
     for (const button of [row.mute, row.solo]) button.disabled = !track;
+    const pct = Math.round((track?.level ?? 1) * 100);
+    row.level.disabled = !track;
+    if (row.level.value !== String(pct)) row.level.value = String(pct);
+    row.level.setAttribute('aria-valuetext', `${pct}%`);
+    row.levelOut.textContent = `${pct}%`;
     row.mute.setAttribute('aria-pressed', Boolean(track?.muted));
     row.solo.setAttribute('aria-pressed', Boolean(track?.solo));
-    row.node.classList.toggle('is-quiet', Boolean(track) && !mixer.audible(track));
+    row.node.classList.toggle('is-quiet', Boolean(track) && (!mixer.audible(track) || pct === 0));
   });
   if (state.stems) renderMixDownloads();
   showTime();
@@ -424,18 +441,23 @@ function audibleRows() {
   if (!state.stems) return [];
   return rows.flatMap((row, i) => {
     const track = mixer.tracks[i];
-    return track && mixer.audible(track) ? [{ row, track }] : [];
+    return track && mixer.audible(track) && (track.level ?? 1) > 0 ? [{ row, track }] : [];
   });
 }
 
 function mixInfo(list) {
   if (!list.length) return { summary: 'All stems are muted — unmute or solo a stem to export a mix.', suffix: 'Mix' };
-  const names = list.map(({ row }) => row.name);
-  const key = names.join(',');
-  if (list.length === rows.length) return { summary: `All 4 stems (${names.join(', ')})`, suffix: 'Mix' };
-  if (key === 'Vocals') return { summary: 'Acapella (Vocals only)', suffix: 'Acapella' };
-  if (names.length === 3 && !names.includes('Vocals')) return { summary: `Instrumental (${names.join(', ')})`, suffix: 'Instrumental' };
-  return { summary: names.join(' + '), suffix: names.join(' + ') };
+  const formatPart = ({ row, track }) => {
+    const pct = Math.round((track.level ?? 1) * 100);
+    return pct === 100 ? row.name : `${row.name} ${pct}%`;
+  };
+  const plainNames = list.map(({ row }) => row.name);
+  const labels = list.map(formatPart);
+  const key = plainNames.join(',');
+  if (list.length === rows.length) return { summary: `All 4 stems (${labels.join(', ')})`, suffix: 'Mix' };
+  if (key === 'Vocals') return { summary: `Acapella (${labels[0]})`, suffix: 'Acapella' };
+  if (plainNames.length === 3 && !plainNames.includes('Vocals')) return { summary: `Instrumental (${labels.join(', ')})`, suffix: 'Instrumental' };
+  return { summary: labels.join(' + '), suffix: plainNames.join(' + ') };
 }
 
 function renderMixDownloads() {
@@ -547,6 +569,7 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
 $('split').addEventListener('click', split);
 $('cancel').addEventListener('click', cancel);
 $('play').addEventListener('click', () => (mixer.playing ? mixer.pause() : mixer.play()));
+$('reset-mix').addEventListener('click', () => mixer.reset());
 $('model-load').addEventListener('click', () => {
   showError('');
   loadModel();

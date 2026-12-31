@@ -186,6 +186,17 @@ try {
   for (let i = 1; i < 4; i++) await page.locator('.row >> text=Mute').nth(i).click();
   await page.waitForFunction(() => /All stems are muted/.test(document.getElementById('mix-summary').textContent));
   assert.equal(await page.locator('#save-mix .file-download:disabled').count(), 6, 'mixdown disables when all stems muted');
+  // Per-stem gain sliders (>=44px touch target) and one-click Reset mix.
+  assert.equal(await page.locator('.row-level input[type="range"]').count(), 4);
+  assert.ok(await page.locator('.row-level input[type="range"]').evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 44)), 'gain sliders are >=44px tall');
+  await page.click('#reset-mix');
+  await page.waitForFunction(() => document.getElementById('reset-mix').disabled && /All 4 stems/.test(document.getElementById('mix-summary').textContent));
+  await page.locator('.row-level input[type="range"]').first().fill('50');
+  await page.waitForFunction(() => /Vocals 50%/.test(document.getElementById('mix-summary').textContent));
+  assert.equal(await page.locator('#reset-mix').isDisabled(), false, 'Reset mix enables after gain change');
+  await page.click('#reset-mix');
+  await page.waitForFunction(() => document.getElementById('reset-mix').disabled);
+  assert.equal(await page.locator('.row-level input[type="range"]').first().inputValue(), '100', 'Reset mix restores gain to 100%');
   // Tiny (< 0.05 s) audio is rejected cleanly instead of hanging #work forever.
   const tiny = Buffer.alloc(44 + 400);
   tiny.write('RIFF', 0); tiny.writeUInt32LE(tiny.length - 8, 4); tiny.write('WAVEfmt ', 8);

@@ -1,7 +1,9 @@
 // Plays the stems of a song together. All start on the same tick of the audio clock, and each has a
 // fader of its own, so that mute and solo never move them apart.
 const FADE_S = 0.012;
+const MAX_LEVEL = 1.5;
 const clampTime = (value, max) => (Number.isFinite(value) ? Math.max(0, Math.min(max, value)) : 0);
+const clampLevel = (value) => (Number.isFinite(value) ? Math.max(0, Math.min(MAX_LEVEL, value)) : 1);
 
 export class Mixer {
   constructor(onChange, AudioContextCtor) {
@@ -45,7 +47,7 @@ export class Mixer {
     this.tracks = buffers.map((buffer) => {
       const gain = this.context.createGain();
       gain.connect(this.context.destination);
-      return { buffer, gain, muted: false, solo: false };
+      return { buffer, gain, muted: false, solo: false, level: 1 };
     });
     this.position = 0;
     this.onChange();
@@ -64,9 +66,39 @@ export class Mixer {
     return this.tracks.some(({ solo }) => solo) ? track.solo : !track.muted;
   }
 
+  targetGain(track) {
+    return this.audible(track) ? clampLevel(track.level ?? 1) : 0;
+  }
+
+  hasChanges() {
+    return this.tracks.some((track) => track.muted || track.solo || Math.abs((track.level ?? 1) - 1) > 1e-4);
+  }
+
+  _syncGains() {
+    const now = this.context.currentTime;
+    for (const track of this.tracks) track.gain.gain.setTargetAtTime(this.targetGain(track), now, FADE_S);
+  }
+
   toggle(track, what) {
     track[what] = !track[what];
-    for (const other of this.tracks) other.gain.gain.setTargetAtTime(this.audible(other) ? 1 : 0, this.context.currentTime, FADE_S);
+    this._syncGains();
+    this.onChange();
+  }
+
+  setLevel(track, level) {
+    track.level = clampLevel(level);
+    track.gain.gain.setTargetAtTime(this.targetGain(track), this.context.currentTime, FADE_S);
+    this.onChange();
+  }
+
+  reset() {
+    if (!this.tracks.length) return;
+    for (const track of this.tracks) {
+      track.muted = false;
+      track.solo = false;
+      track.level = 1;
+    }
+    this._syncGains();
     this.onChange();
   }
 

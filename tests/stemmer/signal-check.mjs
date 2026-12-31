@@ -281,7 +281,7 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
     resume() { return resumeBehavior(); }
     createGain() {
       return {
-        gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+        gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime(v) { this.lastTarget = v; } },
         connect() {},
         disconnect() { disconnects++; },
       };
@@ -334,6 +334,27 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(mixer.playing, false);
   assert.equal(mixer.position, 0);
   assert.ok(disconnects >= beforeEnd + 4, 'onended disconnects source and fade nodes');
+
+  // Per-stem gain clamping, mute/solo preservation, hasChanges(), and reset().
+  assert.equal(mixer.hasChanges(), false, 'fresh mixer has no changes');
+  mixer.setLevel(mixer.tracks[0], 1.8);
+  assert.equal(mixer.tracks[0].level, 1.5, 'gain clamps to 150% max');
+  assert.equal(mixer.tracks[0].gain.gain.lastTarget, 1.5);
+  mixer.setLevel(mixer.tracks[0], -0.5);
+  assert.equal(mixer.tracks[0].level, 0, 'gain clamps to 0% min');
+  mixer.setLevel(mixer.tracks[0], 0.6);
+  mixer.toggle(mixer.tracks[0], 'muted');
+  assert.equal(mixer.tracks[0].gain.gain.lastTarget, 0, 'mute overrides level to 0');
+  mixer.toggle(mixer.tracks[0], 'muted');
+  assert.equal(mixer.tracks[0].gain.gain.lastTarget, 0.6, 'unmute restores custom level');
+  assert.equal(mixer.hasChanges(), true, 'custom level marks mixer changed');
+  mixer.toggle(mixer.tracks[1], 'solo');
+  mixer.reset();
+  assert.equal(mixer.hasChanges(), false, 'reset clears mute, solo, and levels');
+  assert.equal(mixer.tracks[0].level, 1);
+  assert.equal(mixer.tracks[0].gain.gain.lastTarget, 1);
+  assert.equal(mixer.tracks[1].solo, false);
+
   mixer.dispose();
   assert.ok(changes >= 4);
   if (origSession) Object.defineProperty(globalThis.navigator, 'audioSession', origSession);
