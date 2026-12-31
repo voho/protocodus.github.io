@@ -235,10 +235,15 @@ function setChannelsMode(mode) {
 
 function setPitch(semitones) {
   const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, Math.round(semitones))) : 0;
+  const changed = st !== player.semitones;
   $('pitch').value = String(st);
   $('pitch-reset').textContent = `${st > 0 ? '+' : ''}${st} st`;
   player.setPitch(st);
   $('pitch-reset').disabled = !state.samples.some(Boolean) || st === 0;
+  if (changed) {
+    for (const sample of state.samples) if (sample) sample.sizes = {};
+    updateActions();
+  }
 }
 
 function getTrimmedBuffer(sample) {
@@ -952,11 +957,22 @@ function updateActions() {
   $('width-reset').disabled = !hasStereo || state.width === 100;
   $('undo-take').hidden = !state.history.length;
   $('undo-take').disabled = Boolean(state.job) || state.saving;
-  const viewSamples = ready.map((sample) => ({ buffer: getActiveBuffer(sample), sizes: sample.sizes }));
+  const rate = player.rate || 1;
+  const viewBuffer = (sample) => {
+    const active = getActiveBuffer(sample);
+    if (Math.abs(rate - 1) < 1e-6) return active;
+    return {
+      numberOfChannels: active.numberOfChannels,
+      sampleRate: active.sampleRate,
+      length: Math.max(1, Math.round(active.length / rate)),
+      duration: active.duration / rate,
+    };
+  };
+  const viewSamples = ready.map((sample) => ({ buffer: viewBuffer(sample), sizes: sample.sizes }));
   rows.forEach((row, i) => {
     const sample = state.samples[i];
     row.downloads.hidden = !sample;
-    if (sample) updateDownloads(row.downloads, [{ buffer: getActiveBuffer(sample), sizes: sample.sizes }], state.saving);
+    if (sample) updateDownloads(row.downloads, [{ buffer: viewBuffer(sample), sizes: sample.sizes }], state.saving);
   });
   $('save-all').hidden = Boolean(state.job) || ready.length < 2;
   if (!$('save-all').hidden) {
@@ -1030,6 +1046,7 @@ function encodeSample(sample, format) {
     title: sample.prompt || sample.slug || '',
     seed: sample.seed ?? null,
     key: sample.key || '',
+    semitones: player.semitones || 0,
   };
   return new Promise((resolve, reject) => {
     pendingExports.set(id, { resolve, reject });

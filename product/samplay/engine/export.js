@@ -1,36 +1,45 @@
 // Encodes one generated sample as WAV or FLAC off the main thread using Podcare's encoders.
 import { encodeFlac16, encodeWav } from '../../podcare/dsp/master-codec.js';
 import { insertFlacVorbisComment } from './flac-meta.js';
-import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi } from './wav-meta.js';
+import { resamplePitch } from './sampler.js';
+import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi, shiftMidiNote } from './wav-meta.js';
 
 onmessage = ({ data: { id, channels, sr, format, meta } }) => {
   try {
     const [type, detail] = format.split('_');
+    const semitones = Number.isFinite(meta?.semitones) ? Math.max(-12, Math.min(12, Math.round(meta.semitones))) : 0;
+    const rate = semitones !== 0 ? 2 ** (semitones / 12) : 1;
+    const outChannels = semitones !== 0 ? resamplePitch(channels, semitones) : channels;
+    const scaledBpm = Number.isFinite(meta?.bpm) && meta.bpm > 0 ? meta.bpm * rate : null;
+    const validBpm = scaledBpm !== null && scaledBpm >= 40 && scaledBpm <= 240 ? scaledBpm : null;
+    const comment = meta ? formatWavComment({
+      seed: meta.seed,
+      bpm: validBpm ?? meta.bpm,
+      key: meta.key,
+      note: meta.note,
+      semitones,
+    }) : '';
+
     let bytes;
     if (type === 'flac') {
-      bytes = encodeFlac16(channels, sr);
+      bytes = encodeFlac16(outChannels, sr);
       if (meta) {
         bytes = insertFlacVorbisComment(bytes, {
           title: meta.title || '',
           encoder: 'Protocodus Samplay',
-          description: formatWavComment({
-            seed: meta.seed,
-            bpm: meta.bpm,
-            key: meta.key,
-            note: meta.note,
-          }),
+          description: comment,
         });
       }
     } else {
-      bytes = encodeWav(channels, sr, Number(detail));
+      bytes = encodeWav(outChannels, sr, Number(detail));
       if (meta) {
-        const frames = channels[0]?.length || 0;
-        const midiNote = noteToMidi(meta.note);
+        const frames = outChannels[0]?.length || 0;
+        const midiNote = shiftMidiNote(noteToMidi(meta.note), semitones);
         const loop = Boolean(meta.loop);
         const smpl = buildSmplChunk({ sr, frames, loop, midiNote });
         const acid = buildAcidChunk({
-          bpm: meta.bpm,
-          bars: meta.bars,
+          bpm: validBpm,
+          bars: validBpm !== null ? meta.bars : null,
           seconds: frames / Math.max(1, sr),
           loop,
           midiNote,
@@ -38,12 +47,7 @@ onmessage = ({ data: { id, channels, sr, format, meta } }) => {
         const info = buildListInfoChunk({
           title: meta.title || '',
           software: 'Protocodus Samplay',
-          comment: formatWavComment({
-            seed: meta.seed,
-            bpm: meta.bpm,
-            key: meta.key,
-            note: meta.note,
-          }),
+          comment,
         });
         bytes = appendWavChunks(bytes, [smpl, acid, info]);
       }

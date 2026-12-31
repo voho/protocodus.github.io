@@ -7,7 +7,7 @@ import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectP
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
-import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi } from '../../product/samplay/engine/wav-meta.js';
+import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
 import { encodeFlac16, encodeWav } from '../../product/podcare/dsp/master-codec.js';
 import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
@@ -31,6 +31,7 @@ import {
   postprocessAudio,
   postprocessWithLoop,
   randn,
+  resamplePitch,
   resolveSeeds,
   resolveSimilarStep,
   sliceLatent,
@@ -1163,6 +1164,126 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const chained = insertFlacVorbisComment(nonLast, { title: 'Chain' });
   assert.equal(chained[4], 0x00);
   assert.equal(chained[42], 0x04, 'preserves non-last flag when more metadata blocks follow');
+}
+
+// 22. Band-limited windowed-sinc pitch resampling, mono seam-mode lock, and MIDI note shifting.
+{
+  const sr = 44100;
+  const n = 22050; // 0.5 s
+  const tone = [new Float32Array(n), new Float32Array(n)];
+  for (let i = 0; i < n; i++) {
+    const s = 0.6 * Math.sin((2 * Math.PI * 440 * i) / sr);
+    tone[0][i] = s;
+    tone[1][i] = s * 0.5;
+  }
+
+  // 0 st is exact reference identity.
+  assert.equal(resamplePitch(tone, 0), tone, '0 st returns input untouched');
+  assert.equal(resamplePitch(tone, NaN), tone, 'NaN st returns input untouched');
+
+  // Helper: exact zero-crossing frequency estimate between first and last rising crossing in steady middle window.
+  const estFreq = (ch) => {
+    const start = Math.floor(ch.length * 0.2);
+    const end = Math.floor(ch.length * 0.8);
+    let first = -1;
+    let last = -1;
+    let crossings = 0;
+    for (let i = start + 1; i < end; i++) {
+      if (ch[i - 1] < 0 && ch[i] >= 0) {
+        const frac = -ch[i - 1] / (ch[i] - ch[i - 1]);
+        const pos = i - 1 + frac;
+        if (first < 0) first = pos;
+        last = pos;
+        crossings += 1;
+      }
+    }
+    return ((crossings - 1) * sr) / (last - first);
+  };
+  const rmsOf = (ch) => {
+    const start = Math.floor(ch.length * 0.2);
+    const end = Math.floor(ch.length * 0.8);
+    let sum = 0;
+    for (let i = start; i < end; i++) sum += ch[i] * ch[i];
+    return Math.sqrt(sum / (end - start));
+  };
+
+  // +12 st doubles frequency (440 -> 880 Hz), halves length, keeps stereo L/R balance & amplitude.
+  const up = resamplePitch(tone, 12);
+  assert.equal(up[0].length, Math.round(n / 2));
+  assert.ok(Math.abs(estFreq(up[0]) - 880) < 6, `+12 st shifts 440 -> ~880 Hz (got ${estFreq(up[0]).toFixed(1)})`);
+  assert.ok(Math.abs(rmsOf(up[0]) / rmsOf(tone[0]) - 1) < 0.03, '+12 st preserves passband gain');
+  assert.ok(Math.abs(rmsOf(up[0]) / rmsOf(up[1]) - 2.0) < 0.01, '+12 st preserves stereo L/R balance');
+
+  // -12 st halves frequency (440 -> 220 Hz) and doubles length.
+  const down = resamplePitch(tone, -12);
+  assert.equal(down[0].length, n * 2);
+  assert.ok(Math.abs(estFreq(down[0]) - 220) < 3, `-12 st shifts 440 -> ~220 Hz (got ${estFreq(down[0]).toFixed(1)})`);
+  assert.ok(Math.abs(rmsOf(down[0]) / rmsOf(tone[0]) - 1) < 0.03, '-12 st preserves passband gain');
+
+  // Anti-aliasing: 15 kHz sine pitched +12 st must be attenuated > 40 dB (naive linear aliases at ~14.1 kHz).
+  const hi = [new Float32Array(n)];
+  for (let i = 0; i < n; i++) hi[0][i] = 0.8 * Math.sin((2 * Math.PI * 15000 * i) / sr);
+  const hiUp = resamplePitch(hi, 12);
+  const attenDb = 20 * Math.log10(rmsOf(hiUp[0]) / rmsOf(hi[0]));
+  assert.ok(attenDb < -40, `15 kHz pitched +12 st is attenuated > 40 dB (got ${attenDb.toFixed(1)} dB)`);
+
+  // Overshoot safety: near-full-scale transient signal stays <= -0.5 dBFS (0.944).
+  const hotEdge = [Float32Array.from({ length: 4000 }, (_, i) => (i % 16 < 8 ? 0.944 : -0.944))];
+  const hotUp = resamplePitch(hotEdge, 7);
+  let hotPeak = 0;
+  for (const v of hotUp[0]) hotPeak = Math.max(hotPeak, Math.abs(v));
+  assert.ok(hotPeak <= 0.945, `pitched square edge stays <= -0.5 dBFS (peak=${hotPeak})`);
+
+  // Mono fold-down seam-mode lock: base has corr = -0.28 and eL > eR (picks 'left');
+  // tail has L = +0.61*s, R = +0.2*s (Wait: make base corr = -0.28, tail pushes ext corr > -0.25 while R = -s at bLen).
+  const bLen = 8820; // 0.2 s (44 exact cycles of 220 Hz)
+  const xf = Math.round(0.015 * sr); // 662 frames
+  const totalB = bLen + xf + 100;
+  const seamTest = new Float32Array(2 * totalB);
+  for (let i = 0; i < bLen; i++) {
+    const s = Math.sin((2 * Math.PI * 220 * i) / sr);
+    const ortho = Math.cos((2 * Math.PI * 220 * i) / sr);
+    seamTest[i] = 0.62 * s;
+    seamTest[totalB + i] = 0.6 * (-0.28 * s + Math.sqrt(1 - 0.28 ** 2) * ortho);
+  }
+  for (let i = bLen; i < totalB; i++) {
+    const s = Math.sin((2 * Math.PI * 220 * i) / sr);
+    // Strong in-phase tail energy would flip ext's correlation above -0.25 if ext recomputed monoMode.
+    // Make R = +2.5 * s (and L = +0.62 * s) so 'sum' jumps far above 'left' if unlocked!
+    seamTest[i] = 0.62 * s;
+    seamTest[totalB + i] = 2.5 * s;
+  }
+  const { channels: seamMono, loopPatch: seamMonoPatch } = postprocessWithLoop(seamTest, bLen, 'mono', sr);
+  assert.equal(seamMono.length, 1);
+  assert.ok(seamMonoPatch);
+  // Check continuity across the entire 15 ms tail-vs-head seam: locked 'left' keeps exact 0.62 * sin phase!
+  const seamDelta = Math.abs(seamMonoPatch.wrapHead[0][0] - seamMonoPatch.unFadedEnd[0][seamMonoPatch.unFadedEnd[0].length - 1]);
+  const expectedStep = 0.62 * (2 * Math.PI * 220) / sr;
+  assert.ok(seamDelta < expectedStep * 2.0, `mono loop seam stays continuous across correlation flip (delta=${seamDelta.toFixed(5)})`);
+  // Verify tail peak wasn't contaminated by R=2.5 (which 'sum' would average into 1.56!).
+  let headPeak = 0;
+  for (let i = 0; i < seamMonoPatch.wrapHead[0].length; i++) headPeak = Math.max(headPeak, Math.abs(seamMonoPatch.wrapHead[0][i]));
+  assert.ok(headPeak <= 0.945, `locked monoMode keeps tail peak bounded (headPeak=${headPeak.toFixed(4)})`);
+  // Check base level matches locked 'left' channel peak (~0.62), NOT attenuated/scaled by R=2.5 tail!
+  let basePeak = 0;
+  for (let i = 0; i < bLen; i++) basePeak = Math.max(basePeak, Math.abs(seamMono[0][i]));
+  assert.ok(Math.abs(basePeak - 0.62) < 0.02, `locked monoMode preserves base left channel level (basePeak=${basePeak.toFixed(4)})`);
+  // Mid-wrap sample at ~quarter cycle of 220 Hz (i=50): coherent equal-power crossfade of locked 'left'
+  // (0.62*sin) gives ~0.62 * (cos(theta) + sin(theta)) ≈ 0.74, whereas unlocked 'sum' with R=2.5 jumps to 0.944!
+  const theta50 = (Math.PI * 0.5 * 50) / seamMonoPatch.wrapHead[0].length;
+  const expected50 = seamMono[0][50] * (Math.cos(theta50) + Math.sin(theta50));
+  assert.ok(Math.abs(seamMonoPatch.wrapHead[0][50] - expected50) < 0.02,
+    `locked monoMode prevents R=2.5 tail from polluting mono sum (got ${seamMonoPatch.wrapHead[0][50].toFixed(4)}, expected ~${expected50.toFixed(4)})`);
+
+  // MIDI note shifting & pitch comment formatting.
+  assert.equal(shiftMidiNote(60, 0), 60);
+  assert.equal(shiftMidiNote(43, -2), 41);
+  assert.equal(shiftMidiNote(43, 12), 55);
+  assert.equal(shiftMidiNote(5, -12), null, 'out-of-range shifted MIDI note returns null');
+  assert.equal(shiftMidiNote(122, 12), null, 'above-127 shifted MIDI note returns null');
+  assert.equal(shiftMidiNote(null, 3), null);
+  assert.equal(formatWavComment({ seed: 7, bpm: 120, note: 'G2', semitones: 3 }), 'Seed #7 · 120 BPM · G2 · +3 st');
+  assert.equal(formatWavComment({ seed: 7, bpm: 120, note: 'G2', semitones: 0 }), 'Seed #7 · 120 BPM · G2');
 }
 
 console.log('Samplay engine checks passed.');

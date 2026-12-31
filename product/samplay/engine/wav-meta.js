@@ -17,6 +17,14 @@ export function noteToMidi(note) {
   return midi >= 0 && midi <= 127 ? midi : null;
 }
 
+/** Shifts a MIDI note by `semitones`, returning null when missing or out of 0..127 range. */
+export function shiftMidiNote(midiNote, semitones = 0) {
+  if (!Number.isInteger(midiNote) || midiNote < 0 || midiNote > 127) return null;
+  const st = Number.isFinite(semitones) ? Math.round(semitones) : 0;
+  const shifted = midiNote + st;
+  return shifted >= 0 && shifted <= 127 ? shifted : null;
+}
+
 /**
  * Builds a standard MMA RIFF `smpl` chunk (68 bytes with 1 forward loop, 44 bytes root-note only).
  * Returns null when neither `loop` nor a valid `midiNote` is provided.
@@ -123,13 +131,15 @@ export function cleanInfoText(value, maxBytes = 255) {
   return out.trimEnd();
 }
 
-/** Formats a concise `ICMT` summary (seed, BPM, key, note) omitting absent parts. */
-export function formatWavComment({ seed = null, bpm = null, key = '', note = '' } = {}) {
+/** Formats a concise `ICMT` summary (seed, BPM, key, note, pitch) omitting absent parts. */
+export function formatWavComment({ seed = null, bpm = null, key = '', note = '', semitones = 0 } = {}) {
   const parts = [];
   if (Number.isInteger(seed) && seed > 0) parts.push(`Seed #${seed}`);
   if (Number.isFinite(bpm) && bpm > 0) parts.push(`${Math.round(bpm)} BPM`);
   if (key) parts.push(cleanInfoText(key, 32));
   if (note) parts.push(cleanInfoText(note, 16));
+  const st = Number.isFinite(semitones) ? Math.round(semitones) : 0;
+  if (st !== 0) parts.push(`${st > 0 ? '+' : ''}${st} st`);
   return parts.join(' · ');
 }
 

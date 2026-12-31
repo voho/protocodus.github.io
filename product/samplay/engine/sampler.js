@@ -261,7 +261,8 @@ export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'ste
   if (decodedLen < targetFrames + xfade) return { channels, loopPatch: null };
 
   // Process targetFrames + xfade and align using exact peak-leveling gain ratio (works even on silent-end decays).
-  const ext = postprocessCore(rawStereo, targetFrames + xfade, channelsMode, sr);
+  // Reuse base's mono fold-down mode so a boundary L/R correlation never splices summed mono with a single channel.
+  const ext = postprocessCore(rawStereo, targetFrames + xfade, channelsMode, sr, base.monoMode);
   const extended = ext.channels;
   const fadeOut = base.fadeOut;
   const scale = ext.gain > 0 ? base.gain / ext.gain : 1;
@@ -382,6 +383,84 @@ export function applyStereoWidth(channels, width = 1) {
   return [outL, outR];
 }
 
+/**
+ * Band-limited Blackman-windowed sinc pitch resampler (-12..+12 semitones).
+ * Preserves identity at 0 st, attenuates frequencies above the new Nyquist when
+ * pitching up (preventing harsh aliasing), preserves stereo L/R balance, and
+ * guards output peaks under -0.5 dBFS against sinc overshoot clipping.
+ */
+export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK } = {}) {
+  if (!channels?.length || !channels[0]?.length) return channels;
+  const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, semitones)) : 0;
+  if (Math.abs(st) < 1e-6) return channels;
+
+  const rate = 2 ** (st / 12);
+  const inLen = channels[0].length;
+  const outLen = Math.max(1, Math.round(inLen / rate));
+  const halfLobes = 12;
+  const cutoff = rate > 1 ? 0.92 / rate : 1.0;
+  const halfSupport = Math.min(64, Math.ceil(halfLobes / cutoff));
+  const taps = halfSupport * 2 + 1;
+  const phases = 256;
+
+  // Build unit-DC-gain polyphase Blackman-windowed sinc table once per call.
+  const table = new Float32Array(phases * taps);
+  for (let p = 0; p < phases; p++) {
+    const frac = p / phases;
+    const rowOff = p * taps;
+    let sum = 0;
+    for (let k = -halfSupport; k <= halfSupport; k++) {
+      const t = k - frac;
+      const u = t / halfSupport;
+      let w = 0;
+      if (Math.abs(u) < 1) {
+        const win = 0.42 + 0.5 * Math.cos(Math.PI * u) + 0.08 * Math.cos(2 * Math.PI * u);
+        const x = Math.PI * cutoff * t;
+        const sinc = Math.abs(x) < 1e-7 ? cutoff : Math.sin(x) / (Math.PI * t);
+        w = sinc * win;
+      }
+      table[rowOff + k + halfSupport] = w;
+      sum += w;
+    }
+    const inv = sum !== 0 ? 1 / sum : 1;
+    for (let j = 0; j < taps; j++) table[rowOff + j] *= inv;
+  }
+
+  let peak = 0;
+  const outputs = channels.map((input) => {
+    const n = input.length;
+    const out = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * rate;
+      let idx = Math.floor(pos);
+      let phase = Math.round((pos - idx) * phases);
+      if (phase === phases) {
+        idx += 1;
+        phase = 0;
+      }
+      const rowOff = phase * taps;
+      const kMin = Math.max(-halfSupport, -idx);
+      const kMax = Math.min(halfSupport, n - 1 - idx);
+      let acc = 0;
+      for (let k = kMin; k <= kMax; k++) {
+        acc += input[idx + k] * table[rowOff + k + halfSupport];
+      }
+      out[i] = acc;
+      const a = Math.abs(acc);
+      if (a > peak) peak = a;
+    }
+    return out;
+  });
+
+  if (peak > maxPeak) {
+    const gain = maxPeak / peak;
+    for (const out of outputs) {
+      for (let i = 0; i < outLen; i++) out[i] *= gain;
+    }
+  }
+  return outputs;
+}
+
 /** Splices a compact loopPatch onto a one-shot channel array, keeping exact frame count `N`. */
 export function applyLoopPatch(channels, loopPatch) {
   if (!loopPatch?.wrapHead || !loopPatch?.unFadedEnd) return makeSeamlessLoop(channels);
@@ -405,12 +484,13 @@ export function postprocessAudio(rawStereo, targetFrames, channelsMode = 'stereo
   return postprocessCore(rawStereo, targetFrames, channelsMode, sr).channels;
 }
 
-function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR) {
+function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR, forcedMonoMode = null) {
   if (targetFrames <= 0) {
     return {
       channels: channelsMode === 'mono' ? [new Float32Array(0)] : [new Float32Array(0), new Float32Array(0)],
       gain: 1,
       fadeOut: 0,
+      monoMode: null,
     };
   }
   const decodedLen = Math.floor(rawStereo.length / 2);
@@ -449,29 +529,45 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
   }
 
   let channels;
+  let monoMode = null;
   if (channelsMode === 'mono') {
-    // Phase-safe fold-down: if L/R are strongly out of phase, summing cancels the signal.
-    let eL = 0;
-    let eR = 0;
-    let eLR = 0;
-    let midE = 0;
-    for (let i = 0; i < targetFrames; i++) {
-      const l = left[i];
-      const r = right[i];
-      eL += l * l;
-      eR += r * r;
-      eLR += l * r;
-      const m = 0.5 * (l + r);
-      midE += m * m;
-    }
-    const avgE = 0.5 * (eL + eR);
-    const corr = eL > 0 && eR > 0 ? eLR / Math.sqrt(eL * eR) : 0;
-    if (eL > 0 && eR > 0 && (corr < -0.25 || midE < 0.25 * avgE)) {
-      channels = [eL >= eR ? left : right];
-    } else {
+    if (forcedMonoMode === 'left') {
+      monoMode = 'left';
+      channels = [left];
+    } else if (forcedMonoMode === 'right') {
+      monoMode = 'right';
+      channels = [right];
+    } else if (forcedMonoMode === 'sum') {
+      monoMode = 'sum';
       const mono = new Float32Array(targetFrames);
       for (let i = 0; i < targetFrames; i++) mono[i] = 0.5 * (left[i] + right[i]);
       channels = [mono];
+    } else {
+      // Phase-safe fold-down: if L/R are strongly out of phase, summing cancels the signal.
+      let eL = 0;
+      let eR = 0;
+      let eLR = 0;
+      let midE = 0;
+      for (let i = 0; i < targetFrames; i++) {
+        const l = left[i];
+        const r = right[i];
+        eL += l * l;
+        eR += r * r;
+        eLR += l * r;
+        const m = 0.5 * (l + r);
+        midE += m * m;
+      }
+      const avgE = 0.5 * (eL + eR);
+      const corr = eL > 0 && eR > 0 ? eLR / Math.sqrt(eL * eR) : 0;
+      if (eL > 0 && eR > 0 && (corr < -0.25 || midE < 0.25 * avgE)) {
+        monoMode = eL >= eR ? 'left' : 'right';
+        channels = [monoMode === 'left' ? left : right];
+      } else {
+        monoMode = 'sum';
+        const mono = new Float32Array(targetFrames);
+        for (let i = 0; i < targetFrames; i++) mono[i] = 0.5 * (left[i] + right[i]);
+        channels = [mono];
+      }
     }
   } else {
     channels = [left, right];
@@ -522,5 +618,5 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
     }
   }
 
-  return { channels, gain, fadeOut };
+  return { channels, gain, fadeOut, monoMode };
 }
