@@ -106,6 +106,7 @@ export function pingpongStep(x, v, tCurr, tNext, noise) {
 
 /** Computes how many latent frames are needed to decode `seconds` of audio cleanly. */
 export function latentLengthForSeconds(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return 4;
   const needed = Math.ceil((seconds * SR) / DOWNSAMPLING_RATIO) + 2;
   return Math.max(4, Math.min(LATENT_STEPS, needed));
 }
@@ -173,9 +174,28 @@ export function adaptiveLoopXfadeMs(seconds) {
 }
 
 /**
+ * Linked per-sample peak cap for crossfade overlap regions so coherent in-phase sums
+ * (up to +3 dB at theta=pi/4) never clip while preserving exact stereo L/R balance.
+ */
+function capOverlapPeak(channels, len, ceil = TARGET_PEAK) {
+  for (let i = 0; i < len; i++) {
+    let peak = 0;
+    for (let c = 0; c < channels.length; c++) {
+      const a = Math.abs(channels[c][i]);
+      if (a > peak) peak = a;
+    }
+    if (peak > ceil) {
+      const gain = ceil / peak;
+      for (let c = 0; c < channels.length; c++) channels[c][i] *= gain;
+    }
+  }
+}
+
+/**
  * Applies an equal-power loop wrap crossfade preserving exact frame count `N`.
  * When `extraTail` (length >= xfade) is provided, blends post-bar tail over the start
- * (cos² + sin² = 1, zero downbeat shift, continuous across both wrap and crossfade end).
+ * (cos² + sin² = 1, zero downbeat shift, continuous across both wrap and crossfade end)
+ * with linked peak limiting against coherent in-phase clipping.
  * Otherwise applies a smooth cosine seam bridge across the final `xfade` frames.
  */
 export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs } = {}) {
@@ -187,7 +207,7 @@ export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs 
   const xfade = Math.max(2, Math.min(Math.round((effMs / 1000) * sr), Math.floor(n / 4)));
   const hasTail = extraTail && extraTail.length === channels.length && extraTail.every((t) => t.length >= xfade);
 
-  return channels.map((ch, c) => {
+  const outputs = channels.map((ch, c) => {
     const out = ch.slice();
     if (hasTail) {
       const tail = extraTail[c];
@@ -199,11 +219,14 @@ export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs 
       const gap = out[n - 1] - out[0];
       for (let i = 0; i < xfade; i++) {
         const w = 0.5 - 0.5 * Math.cos((Math.PI * (i + 1)) / xfade);
-        out[n - xfade + i] -= gap * w;
+        const v = out[n - xfade + i] - gap * w;
+        out[n - xfade + i] = v > TARGET_PEAK ? TARGET_PEAK : v < -TARGET_PEAK ? -TARGET_PEAK : v;
       }
     }
     return out;
   });
+  if (hasTail) capOverlapPeak(outputs, xfade, TARGET_PEAK);
+  return outputs;
 }
 
 /** Computes exact-length processed audio plus a tiny optional loop crossfade patch (~3–14 KB). */
@@ -241,6 +264,7 @@ export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'ste
     }
     return head;
   });
+  capOverlapPeak(wrapHead, xfade, TARGET_PEAK);
   return { channels, loopPatch: { wrapHead, unFadedEnd } };
 }
 

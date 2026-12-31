@@ -913,4 +913,46 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(longPatch.wrapHead[0].length, Math.round(0.035 * sr), '4.0 s loop uses 35 ms crossfade (0.88%)');
 }
 
+// 19. Torture regression guards: coherent wrap clipping, seam-bridge clipping, and NaN latent length.
+{
+  assert.equal(latentLengthForSeconds(NaN), 4);
+  assert.equal(latentLengthForSeconds(-2), 4);
+  assert.equal(latentLengthForSeconds(0), 4);
+
+  const sr = 44100;
+  // Coherent 808 + 12 kHz stereo signal previously clipped to 1.232 (+1.81 dBFS) in equal-power wrap.
+  const n = sr + 2048;
+  const raw = new Float32Array(2 * n);
+  for (let i = 0; i < n; i++) {
+    const s = 0.6 * Math.sin((2 * Math.PI * 40 * i) / sr) + 0.5 * Math.sin((2 * Math.PI * 12000 * i) / sr);
+    raw[i] = s;
+    raw[n + i] = s * 0.8;
+  }
+  for (const mode of ['stereo', 'mono']) {
+    const { channels, loopPatch } = postprocessWithLoop(raw, sr, mode, sr);
+    const looped = applyLoopPatch(channels, loopPatch);
+    let peak = 0;
+    for (const ch of looped) for (let i = 0; i < ch.length; i++) peak = Math.max(peak, Math.abs(ch[i]));
+    assert.ok(peak <= 0.945, `coherent wrap stays <= -0.5 dBFS (${mode} peak=${peak})`);
+  }
+
+  // makeSeamlessLoop with coherent extraTail also stays <= 0.944.
+  const head = [new Float32Array(2000).fill(0.9), new Float32Array(2000).fill(0.45)];
+  const tail = [new Float32Array(2000).fill(0.9), new Float32Array(2000).fill(0.45)];
+  const wrapped = makeSeamlessLoop(head, sr, { extraTail: tail, xfadeMs: 20 });
+  let wrapPeak = 0;
+  for (const ch of wrapped) for (let i = 0; i < ch.length; i++) wrapPeak = Math.max(wrapPeak, Math.abs(ch[i]));
+  assert.ok(wrapPeak <= 0.945, `makeSeamlessLoop extraTail stays <= -0.5 dBFS (peak=${wrapPeak})`);
+  // Stereo L/R ratio preserved under linked cap.
+  assert.ok(Math.abs(wrapped[0][441] / wrapped[1][441] - 2.0) < 1e-4, 'linked cap preserves stereo L/R balance');
+
+  // Alternating polarity fallback bridge previously peaked at 1.887 (+5.52 dBFS).
+  const alt = new Float32Array([10, -10, -10, 10]);
+  const { channels: altCh } = postprocessWithLoop(alt, 2, 'stereo', sr);
+  const altLoop = makeSeamlessLoop(altCh, sr);
+  let altPeak = 0;
+  for (const ch of altLoop) for (let i = 0; i < ch.length; i++) altPeak = Math.max(altPeak, Math.abs(ch[i]));
+  assert.ok(altPeak <= 0.945, `alternating seam bridge stays <= -0.5 dBFS (peak=${altPeak})`);
+}
+
 console.log('Samplay engine checks passed.');
