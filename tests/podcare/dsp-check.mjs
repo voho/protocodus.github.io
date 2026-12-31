@@ -11,6 +11,7 @@ import * as masterCodec from '../../product/podcare/dsp/master-codec.js';
 import * as pipeline from '../../product/podcare/dsp/pipeline.js';
 import { StudioPlayer } from '../../product/podcare/player.js';
 import { scrub } from '../../product/podcare/strips.js';
+import { analyse as analysePrint } from '../../product/podcare/print.js';
 import { FACTORY_PRESETS } from '../../product/podcare/presets.js';
 import { estimateWithSession, fourier960 } from '../../product/podcare/dsp/dpdfnet.js';
 import { speechScoresWithSession } from '../../product/podcare/dsp/speech-guard.js';
@@ -3302,6 +3303,75 @@ check('strips: scrub handles mouse drag, touch tap, horizontal drag, vertical sc
   scrub(zp, (x) => zs.push(x), () => {});
   zp.emit('pointerdown', { pointerType: 'mouse', clientX: 150 });
   assert.deepEqual(zs, [0]);
+});
+
+check('print: analyse reuses FFT buffers for bit-exact output with Float32/Int16/edge inputs', () => {
+  const nfft = 1024;
+  const rows = 72;
+  const lowHz = 40;
+  const highHz = 12000;
+  const rangeDb = 58;
+  const win = Float64Array.from({ length: nfft }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / nfft));
+
+  const referenceAnalyse = (audio, sr, cols, sampleScale) => {
+    const scale = Number.isFinite(sampleScale) && sampleScale > 0
+      ? sampleScale
+      : (audio instanceof Int16Array ? 1 / 32767 : 1);
+    const levels = new Float32Array(cols * rows);
+    const edges = Array.from({ length: rows + 1 }, (_, r) => (lowHz * (highHz / lowHz) ** (r / rows) * nfft) / sr);
+    const frame = new Float64Array(nfft);
+    const step = audio.length / cols;
+    for (let c = 0; c < cols; c++) {
+      for (const part of [0.25, 0.75]) {
+        const start = Math.round((c + part) * step - nfft / 2);
+        for (let i = 0; i < nfft; i++) frame[i] = (audio[start + i] || 0) * scale * win[i];
+        const { re, im } = core.rfft(frame);
+        for (let r = 0; r < rows; r++) {
+          const from = Math.floor(edges[r]);
+          const to = Math.max(from + 1, Math.floor(edges[r + 1]));
+          let peak = 0;
+          for (let k = from; k < to && k < re.length; k++) peak = Math.max(peak, re[k] * re[k] + im[k] * im[k]);
+          const idx = (rows - 1 - r) * cols + c;
+          levels[idx] = Math.max(levels[idx], peak);
+        }
+      }
+    }
+    const db = levels.map((v) => 10 * Math.log10(v + 1e-12));
+    const sorted = Float32Array.from(db).sort();
+    const loudest = Math.max(sorted[Math.floor(sorted.length * 0.995)], -30);
+    const ink = new Uint8ClampedArray(db.length);
+    for (let i = 0; i < db.length; i++) {
+      const v = Math.max(0, Math.min(1, 1 + (db[i] - loudest) / rangeDb));
+      ink[i] = 255 * v ** 1.5;
+    }
+    return ink;
+  };
+
+  // Float32 voiced + noise signal at 48 kHz
+  const rng = makeRng(42);
+  const sig = voicedHarmonic(SR * 2, 180, 0.25, SR);
+  for (let i = 0; i < sig.length; i++) sig[i] += 0.02 * gauss(rng);
+  const fast = analysePrint(sig, SR, 640);
+  const ref = referenceAnalyse(sig, SR, 640);
+  assert.equal(fast.cols, 640);
+  assert.equal(fast.rows, 72);
+  assert.deepEqual(fast.ink, ref, 'reused-buffer FFT analyse must match rfft reference bit-for-bit');
+
+  // Int16Array with custom scale
+  const pcm = new Int16Array(sig.length);
+  for (let i = 0; i < sig.length; i++) pcm[i] = Math.max(-32767, Math.min(32767, Math.round(sig[i] * 32767)));
+  const fastI16 = analysePrint(pcm, SR, 160, 1 / 32767);
+  const refI16 = referenceAnalyse(pcm, SR, 160, 1 / 32767);
+  assert.deepEqual(fastI16.ink, refI16, 'Int16Array scaled analyse must match reference bit-for-bit');
+
+  // Low sample rate (16 kHz, nyquist < 12 kHz) and empty/short audio
+  const sig16 = sine(8000, 440, 0.3, 16000);
+  assert.deepEqual(analysePrint(sig16, 16000, 64).ink, referenceAnalyse(sig16, 16000, 64));
+  const empty = analysePrint(new Float32Array(0), SR, 32);
+  assert.equal(empty.ink.length, 32 * 72);
+  assert.equal(empty.ink.every((v) => v === 0), true);
+  const tiny = analysePrint(new Float32Array([0.5, -0.5, 0.25]), SR, 16);
+  assert.deepEqual(tiny.ink, referenceAnalyse(new Float32Array([0.5, -0.5, 0.25]), SR, 16));
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
