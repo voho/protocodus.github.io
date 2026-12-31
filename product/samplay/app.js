@@ -116,6 +116,9 @@ function initControls() {
   $('loop').addEventListener('click', () => setLoopMode(!player.loop));
   $('trim-start').addEventListener('click', () => setTrimStart(!state.trimStart));
   $('undo-take').addEventListener('click', restorePreviousTake);
+  $('pitch').addEventListener('input', () => setPitch(Number($('pitch').value)));
+  $('pitch').addEventListener('dblclick', () => setPitch(0));
+  $('pitch-reset').addEventListener('click', () => setPitch(0));
   for (const strength of ['subtle', 'balanced', 'loose']) {
     $(`var-${strength}`).addEventListener('click', () => setSimilarStrength(strength));
   }
@@ -175,6 +178,14 @@ function setChannelsMode(mode) {
   $('ch-stereo').setAttribute('aria-pressed', String(mode === 'stereo'));
   $('ch-mono').setAttribute('aria-pressed', String(mode === 'mono'));
   updateForm();
+}
+
+function setPitch(semitones) {
+  const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, Math.round(semitones))) : 0;
+  $('pitch').value = String(st);
+  $('pitch-reset').textContent = `${st > 0 ? '+' : ''}${st} st`;
+  player.setPitch(st);
+  $('pitch-reset').disabled = !state.samples.some(Boolean) || st === 0;
 }
 
 function setSimilarStrength(strength) {
@@ -693,6 +704,8 @@ function updateActions() {
   const ready = state.samples.filter(Boolean);
   $('loop').disabled = !ready.length;
   $('trim-start').disabled = !ready.length;
+  $('pitch').disabled = !ready.length;
+  $('pitch-reset').disabled = !ready.length || player.semitones === 0;
   $('undo-take').hidden = !state.history.length;
   $('undo-take').disabled = Boolean(state.job) || state.saving;
   const viewSamples = ready.map((sample) => ({ buffer: getActiveBuffer(sample), sizes: sample.sizes }));

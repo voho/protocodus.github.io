@@ -275,6 +275,40 @@ export function trimLeadingSilence(channels, sr = SR, options) {
   });
 }
 
+/**
+ * Mid/Side stereo width adjustment (0 = mono, 1 = original unity, 1.5 = wide).
+ * Preserves mono inputs untouched and caps widened peaks safely under -0.5 dBFS.
+ */
+export function applyStereoWidth(channels, width = 1) {
+  if (!channels || channels.length !== 2) return channels;
+  const w = Number.isFinite(width) ? Math.max(0, Math.min(1.5, width)) : 1;
+  if (Math.abs(w - 1) < 1e-6) return channels;
+  const left = channels[0];
+  const right = channels[1];
+  const n = Math.min(left.length, right.length);
+  const outL = new Float32Array(n);
+  const outR = new Float32Array(n);
+  let peak = 0;
+  for (let i = 0; i < n; i++) {
+    const mid = 0.5 * (left[i] + right[i]);
+    const side = 0.5 * (left[i] - right[i]) * w;
+    const l = mid + side;
+    const r = mid - side;
+    outL[i] = l;
+    outR[i] = r;
+    const a = Math.max(Math.abs(l), Math.abs(r));
+    if (a > peak) peak = a;
+  }
+  if (peak > TARGET_PEAK) {
+    const gain = TARGET_PEAK / peak;
+    for (let i = 0; i < n; i++) {
+      outL[i] *= gain;
+      outR[i] *= gain;
+    }
+  }
+  return [outL, outR];
+}
+
 /** Splices a compact loopPatch onto a one-shot channel array, keeping exact frame count `N`. */
 export function applyLoopPatch(channels, loopPatch) {
   if (!loopPatch?.wrapHead || !loopPatch?.unFadedEnd) return makeSeamlessLoop(channels);

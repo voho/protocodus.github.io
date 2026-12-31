@@ -171,6 +171,11 @@
               <button id="var-loose" type="button" aria-pressed="false" data-strength="loose">Loose</button>
             </div>
           </div>
+          <div class="pitch-control">
+            <label class="field-title" for="pitch">Pitch</label>
+            <input id="pitch" type="range" min="-12" max="12" step="1" value="0" aria-label="Audition pitch in semitones">
+            <button id="pitch-reset" type="button" class="toggle-loop num" title="Reset audition pitch to 0 semitones">0 st</button>
+          </div>
           <button id="undo-take" type="button" class="toggle-loop" hidden><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>Previous take</button>
           <button id="trim-start" type="button" class="toggle-loop" aria-pressed="false"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg>Trim start</button>
           <button id="loop" type="button" class="toggle-loop" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#loop"/></svg>Loop</button>

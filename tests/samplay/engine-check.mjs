@@ -7,13 +7,14 @@ import { createJobQueue, isStaleJobError, rejectPendingMap } from '../../product
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { bindDeviceLost, createDitSession, isOomError, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
-import { SamplePlayer } from '../../product/samplay/player.js';
+import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
 import {
   LATENT_CHANNELS,
   LATENT_STEPS,
   SIMILAR_STRENGTHS,
   addNoise,
   applyLoopPatch,
+  applyStereoWidth,
   createRng,
   estimateTruePeak,
   findLeadingSilenceEnd,
@@ -671,6 +672,63 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.ok(Math.abs(sePatch.wrapHead[0][100]) > 0.85 && Math.abs(sePatch.wrapHead[0][100]) <= 0.945,
     `exact gain ratio matches base and clamps safely on silent bar end (got ${sePatch.wrapHead[0][100]})`);
   assert.equal(seCh[0].length, barLen);
+}
+
+// 14. Audition pitch rate conversion, playhead scaling, and M/S stereo width helper.
+{
+  assert.ok(Math.abs(semitonesToRate(0) - 1.0) < 1e-9);
+  assert.ok(Math.abs(semitonesToRate(12) - 2.0) < 1e-9);
+  assert.ok(Math.abs(semitonesToRate(-12) - 0.5) < 1e-9);
+  assert.equal(semitonesToRate(99), 2.0, 'clamps high semitones to +12');
+  assert.equal(semitonesToRate(-99), 0.5, 'clamps low semitones to -12');
+  assert.equal(semitonesToRate(NaN), 1.0, 'NaN semitones default to 0 st');
+
+  let rateSet = 1;
+  const pitchCtx = {
+    state: 'running',
+    currentTime: 0,
+    destination: {},
+    addEventListener() {},
+    removeEventListener() {},
+    async resume() {},
+    createGain() {
+      return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} };
+    },
+    createBufferSource() {
+      return {
+        buffer: null,
+        loop: false,
+        loopEnd: 0,
+        playbackRate: { value: 1, setValueAtTime(v) { rateSet = v; this.value = v; } },
+        connect() {}, start() {}, stop() {}, disconnect() {}, onended: null,
+      };
+    },
+  };
+  const pitchPlayer = new SamplePlayer(() => {}, { createContext: () => pitchCtx, document: { addEventListener() {}, removeEventListener() {} } });
+  pitchPlayer.setBuffer(0, { duration: 4.0 });
+  pitchPlayer.play(0, 0);
+  pitchPlayer.setPitch(12);
+  assert.equal(rateSet, 2.0);
+  pitchCtx.currentTime = 0.5;
+  assert.ok(Math.abs(pitchPlayer.timeOf(0) - 1.0) < 1e-6, 'playhead advances at 2x when pitched +12 st');
+  pitchPlayer.setPitch(-12);
+  assert.equal(rateSet, 0.5);
+  pitchCtx.currentTime = 1.5;
+  assert.ok(Math.abs(pitchPlayer.timeOf(0) - 1.5) < 1e-6, 'playhead re-anchors cleanly when pitch changes mid-playback');
+  pitchPlayer.dispose();
+
+  // Stereo width M/S helper: mono passthrough, 0% mono fold, 100% identity, 150% widened with peak cap.
+  const mono = [new Float32Array([0.5, -0.5])];
+  assert.equal(applyStereoWidth(mono, 1.5), mono, 'mono input untouched');
+  const stereoIn = [new Float32Array([0.8, 0.2]), new Float32Array([0.2, 0.8])];
+  assert.equal(applyStereoWidth(stereoIn, 1.0), stereoIn, 'width=1 returns identity');
+  const collapsed = applyStereoWidth(stereoIn, 0);
+  assert.ok(Math.abs(collapsed[0][0] - collapsed[1][0]) < 1e-6, 'width=0 collapses to mono');
+  assert.ok(Math.abs(collapsed[0][0] - 0.5) < 1e-6);
+  const wide = applyStereoWidth([new Float32Array([0.9, -0.9]), new Float32Array([-0.9, 0.9])], 1.5);
+  let widePeak = 0;
+  for (const ch of wide) for (const v of ch) widePeak = Math.max(widePeak, Math.abs(v));
+  assert.ok(widePeak <= 0.945, `widened stereo peak capped safely (${widePeak})`);
 }
 
 console.log('Samplay engine checks passed.');

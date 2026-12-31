@@ -1,6 +1,12 @@
 // Plays one of the four generated samples at a time, with optional seamless looping and seek.
 const FADE_S = 0.008;
 
+/** Converts audition semitones (-12..+12) to WebAudio playbackRate. */
+export function semitonesToRate(semitones) {
+  const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, semitones)) : 0;
+  return 2 ** (st / 12);
+}
+
 function setPlaybackAudioSession(nav) {
   try {
     if (nav?.audioSession && nav.audioSession.type !== 'playback') {
@@ -21,6 +27,8 @@ export class SamplePlayer {
     this.playing = false;
     this.position = 0;
     this.loop = false;
+    this.semitones = 0;
+    this.rate = 1;
     this.startedAt = 0;
     this.node = null;
     this.ctx = null;
@@ -60,7 +68,7 @@ export class SamplePlayer {
   _elapsedPosition(index) {
     if (index !== this.activeIndex || !this.ctx) return this.position;
     const duration = this.durationOf(index);
-    const elapsed = Math.max(0, this.ctx.currentTime - this.startedAt);
+    const elapsed = Math.max(0, this.ctx.currentTime - this.startedAt) * this.rate;
     const pos = this.position + elapsed;
     return this.loop && duration > 0 ? pos % duration : Math.min(duration, pos);
   }
@@ -137,6 +145,25 @@ export class SamplePlayer {
     this.onChange();
   }
 
+  setPitch(semitones) {
+    const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, semitones)) : 0;
+    const nextRate = semitonesToRate(st);
+    if (this.playing && this.ctx && !this._interrupted) {
+      this.position = this._elapsedPosition(this.activeIndex);
+      this.startedAt = this.ctx.currentTime;
+    }
+    this.semitones = st;
+    this.rate = nextRate;
+    if (this.node?.source?.playbackRate) {
+      if (typeof this.node.source.playbackRate.setValueAtTime === 'function' && this.ctx) {
+        this.node.source.playbackRate.setValueAtTime(nextRate, this.ctx.currentTime);
+      } else {
+        this.node.source.playbackRate.value = nextRate;
+      }
+    }
+    this.onChange();
+  }
+
   durationOf(index) {
     return this.buffers[index]?.duration || 0;
   }
@@ -181,6 +208,7 @@ export class SamplePlayer {
     source.buffer = buffer;
     source.loop = this.loop;
     source.loopEnd = buffer.duration;
+    if (source.playbackRate) source.playbackRate.value = this.rate;
     source.connect(fade);
     source.start(this.startedAt, this.position);
 
