@@ -127,11 +127,13 @@ function initControls() {
     const action = resolveShortcutAction(event, {
       samples: state.samples,
       activeIndex: player.activeIndex,
+      playing: player.playing,
       loopDisabled: $('loop').disabled,
     });
     if (!action) return;
     event.preventDefault();
     if (action.type === 'toggle') player.toggle(action.index);
+    else if (action.type === 'pause') player.pause();
     else if (action.type === 'loop') setLoopMode(!player.loop);
   });
 
@@ -434,7 +436,9 @@ const receive = {
     $('work').classList.add('is-done');
     $('work-bar').firstElementChild.style.width = '100%';
     $('work-bar').setAttribute('aria-valuenow', '100');
-    $('work-stage').textContent = `Done in ${elapsed.toFixed(1)} s`;
+    const doneMsg = `Done in ${elapsed.toFixed(1)} s`;
+    $('work-stage').textContent = doneMsg;
+    $('work-live').textContent = doneMsg;
     $('work-meta').textContent = '';
     track('samplay_generate', { result: 'complete', duration_seconds: elapsed, method });
     updateActions();
@@ -631,6 +635,14 @@ function showWork() {
         ? `Generating ${count} samples · step ${job.step} of ${job.steps}`
         : `Sample ${job.sample} of ${count} · step ${job.step} of ${job.steps}`;
   $('work-stage').textContent = stageText;
+  if (job.announcedStage !== job.stage) {
+    job.announcedStage = job.stage;
+    $('work-live').textContent = job.stage === 'condition'
+      ? 'Reading prompt'
+      : job.stage === 'decode'
+        ? `Decoding ${count} ${count === 1 ? 'sample' : 'samples'}`
+        : `Generating ${count} ${count === 1 ? 'sample' : 'samples'}`;
+  }
 
   let eta = 0;
   if (job.steadyAt && doneUnits >= 2) {
@@ -654,6 +666,7 @@ function endJob() {
   clearInterval(state.job.timer);
   state.job = null;
   $('work').hidden = true;
+  $('work-live').textContent = '';
 }
 
 function restorePreviousTake() {
@@ -700,13 +713,19 @@ function updatePlayheads() {
       row.time.textContent = '—';
       row.head.style.left = '0%';
       row.paper.setAttribute('aria-valuenow', '0');
+      row.paper.setAttribute('aria-valuetext', 'Empty');
       return;
     }
     const duration = getActiveBuffer(sample).duration;
     const t = active ? player.timeOf(i) : 0;
-    row.time.textContent = `${t.toFixed(1)} / ${duration.toFixed(1)} s`;
+    const tText = t.toFixed(1);
+    const dText = duration.toFixed(1);
+    row.time.textContent = `${tText} / ${dText} s`;
     row.head.style.left = `${duration ? (100 * t) / duration : 0}%`;
-    row.paper.setAttribute('aria-valuenow', t.toFixed(1));
+    if (row.paper.getAttribute('aria-valuenow') !== tText) {
+      row.paper.setAttribute('aria-valuenow', tText);
+      row.paper.setAttribute('aria-valuetext', `${tText} of ${dText} seconds`);
+    }
   });
   cancelAnimationFrame(updatePlayheads.frame);
   if (player.playing) updatePlayheads.frame = requestAnimationFrame(updatePlayheads);

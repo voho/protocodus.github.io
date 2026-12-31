@@ -274,6 +274,11 @@ try {
   await page.keyboard.press('l');
   await page.keyboard.press('2');
   await page.waitForFunction(() => document.querySelectorAll('.sample-row')[1].classList.contains('is-playing'));
+  assert.match(await page.locator('.sample-paper').nth(1).getAttribute('aria-valuetext'), / of \d+\.\d+ seconds$/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelectorAll('.sample-row')[1].classList.contains('is-playing'));
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => document.querySelectorAll('.sample-row')[1].classList.contains('is-playing'));
   await page.keyboard.press('Space');
   await page.waitForFunction(() => !document.querySelectorAll('.sample-row')[1].classList.contains('is-playing'));
 

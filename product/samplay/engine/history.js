@@ -25,12 +25,17 @@ export function popTake(history) {
 /**
  * Resolves global keyboard auditioning shortcuts (outside editable controls/buttons):
  * - Space: toggle active sample, or fall back to the first available sample
+ * - Escape: pause active playback
  * - 1..4: toggle sample slot 1..4
  * - L: toggle loop mode
  */
-export function resolveShortcutAction(event, { samples = [], activeIndex = -1, loopDisabled = false } = {}) {
+export function resolveShortcutAction(event, { samples = [], activeIndex = -1, playing = false, loopDisabled = false } = {}) {
   if (!event || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return null;
   if (event.target?.closest?.('input, textarea, select, button, [contenteditable="true"]')) return null;
+
+  if (event.key === 'Escape' && playing) {
+    return { type: 'pause' };
+  }
 
   if (event.code === 'Space') {
     if (activeIndex >= 0 && samples[activeIndex]) return { type: 'toggle', index: activeIndex };
