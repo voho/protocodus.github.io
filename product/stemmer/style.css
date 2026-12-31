@@ -154,6 +154,25 @@
 .mixer.is-working .row-paper { cursor: progress; }
 .mixer.is-working .row-head { width: 0; }
 .row.is-song { grid-template-columns: 4.5rem minmax(0, 1fr); }
+.ab-export {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding-inline: calc(0.75rem + 1px);
+  font-size: 0.9375rem;
+  font-weight: 560;
+  color: var(--ink);
+  cursor: pointer;
+}
+.ab-export[hidden] { display: none; }
+.ab-export input[type='checkbox'] {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
 .save-mix { border-top: 1px solid var(--rule-soft); padding-top: 1.25rem; }
 #mix-summary { margin-top: 0.25rem; }
 #memory-warning { color: #8a5200; border: 1px solid #d4b483; }

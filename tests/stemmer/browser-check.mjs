@@ -351,8 +351,20 @@ try {
   assert.equal(bandStyle.left, '0%');
   assert.ok(Math.abs(parseFloat(bandStyle.width) - 50) < 1, `loop band spans ~50% (got ${bandStyle.width})`);
   await checkPressedButtons(page);
+  // A–B section export toggle appears when markers are set, slices exported WAV to exact section length, and hides when cleared.
+  assert.ok(await page.locator('#ab-export-wrap').isVisible(), 'A–B export toggle shows when markers are set');
+  assert.ok((await page.locator('#ab-export-wrap').boundingBox()).height >= 44, 'A–B export toggle is >=44px tall');
+  await page.check('#ab-export');
+  await page.waitForFunction(() => /A–B 0:00–0:05/.test(document.getElementById('mix-summary').textContent));
+  const [abMixDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#save-mix [data-format="wav_24"]'),
+  ]);
+  assert.equal(abMixDownload.suggestedFilename(), 'My song - Mix (0m00-0m05).wav');
+  const abBytes = await readFile(await abMixDownload.path());
+  assert.equal(abBytes.readUInt32LE(40), 5 * 44100 * 6, 'A–B WAV export has exact 5 s stereo 24-bit data chunk');
   await page.click('#loop-clear');
-  await page.waitForFunction(() => document.getElementById('loop-clear').hidden && document.getElementById('loop').getAttribute('aria-pressed') === 'false');
+  await page.waitForFunction(() => document.getElementById('loop-clear').hidden && document.getElementById('loop').getAttribute('aria-pressed') === 'false' && document.getElementById('ab-export-wrap').hidden);
   // Quick musician keyboard shortcuts: 1-4 Solo, Shift+1-4 Mute, R Reset, and calm #work-live region.
   assert.equal(await page.getAttribute('#work-stage', 'role'), null, '#work-stage stays non-live');
   assert.equal(await page.getAttribute('#work-live', 'role'), 'status', '#work-live announces stage transitions only');

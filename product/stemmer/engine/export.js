@@ -9,41 +9,104 @@ const MP3_160_HEADROOM = 10 ** (-1 / 20);
 const MP3_320_HEADROOM = 10 ** (-0.5 / 20);
 export const MIX_TRUE_PEAK_CEIL = 10 ** (-0.1 / 20); // -0.1 dBTP
 
-/** Fast 4x Catmull-Rom inter-sample true-peak estimator with bound-skipping for quiet samples. */
+/** Fast 4x Catmull-Rom inter-sample true-peak estimator with block bound-skipping. */
 export function estimateTruePeak(channels) {
   let peak = 0;
+  let hasNonFinite = false;
   for (const ch of channels) {
     const n = ch.length;
     for (let i = 0; i < n; i++) {
-      const a = Math.abs(ch[i]);
-      if (Number.isFinite(a) && a > peak) peak = a;
+      const v = ch[i];
+      const a = v < 0 ? -v : v;
+      if (a > peak) {
+        if (a === Infinity) hasNonFinite = true;
+        else peak = a;
+      } else if (v !== v) {
+        hasNonFinite = true;
+      }
     }
   }
+  if (!peak) return 0;
   const thresh = peak / 1.25;
+  const BLOCK = 64;
   for (const ch of channels) {
     const n = ch.length;
-    for (let i = 1; i < n - 2; i++) {
-      const p0 = ch[i - 1];
-      const p1 = ch[i];
-      const p2 = ch[i + 1];
-      const p3 = ch[i + 2];
-      if (!Number.isFinite(p0) || !Number.isFinite(p1) || !Number.isFinite(p2) || !Number.isFinite(p3)) continue;
-      // Cubic Catmull-Rom cannot exceed 1.25x the local 4-sample max magnitude.
-      if (Math.abs(p0) <= thresh && Math.abs(p1) <= thresh && Math.abs(p2) <= thresh && Math.abs(p3) <= thresh) continue;
-      const c0 = 2 * p1;
-      const c1 = -p0 + p2;
-      const c2 = 2 * p0 - 5 * p1 + 4 * p2 - p3;
-      const c3 = -p0 + 3 * p1 - 3 * p2 + p3;
-      // Evaluate t = 0.25, 0.5, 0.75
-      const v25 = Math.abs(0.5 * (c0 + c1 * 0.25 + c2 * 0.0625 + c3 * 0.015625));
-      if (v25 > peak) peak = v25;
-      const v50 = Math.abs(0.5 * (c0 + c1 * 0.5 + c2 * 0.25 + c3 * 0.125));
-      if (v50 > peak) peak = v50;
-      const v75 = Math.abs(0.5 * (c0 + c1 * 0.75 + c2 * 0.5625 + c3 * 0.421875));
-      if (v75 > peak) peak = v75;
+    if (n < 4) continue;
+    for (let start = 1; start < n - 2; start += BLOCK) {
+      const end = start + BLOCK < n - 2 ? start + BLOCK : n - 2;
+      if (!hasNonFinite) {
+        let hi = 0;
+        const jEnd = end + 2 < n ? end + 2 : n;
+        for (let j = start - 1; j < jEnd; j++) {
+          const v = ch[j];
+          const a = v < 0 ? -v : v;
+          if (a > hi) hi = a;
+        }
+        if (hi <= thresh) continue;
+      }
+      for (let i = start; i < end; i++) {
+        const p0 = ch[i - 1];
+        const p1 = ch[i];
+        const p2 = ch[i + 1];
+        const p3 = ch[i + 2];
+        if (hasNonFinite && (!Number.isFinite(p0) || !Number.isFinite(p1) || !Number.isFinite(p2) || !Number.isFinite(p3))) continue;
+        // Cubic Catmull-Rom cannot exceed 1.25x the local 4-sample max magnitude.
+        const a0 = p0 < 0 ? -p0 : p0;
+        const a1 = p1 < 0 ? -p1 : p1;
+        const a2 = p2 < 0 ? -p2 : p2;
+        const a3 = p3 < 0 ? -p3 : p3;
+        if (a0 <= thresh && a1 <= thresh && a2 <= thresh && a3 <= thresh) continue;
+        const c0 = 2 * p1;
+        const c1 = -p0 + p2;
+        const c2 = 2 * p0 - 5 * p1 + 4 * p2 - p3;
+        const c3 = -p0 + 3 * p1 - 3 * p2 + p3;
+        // Evaluate t = 0.25, 0.5, 0.75
+        let v = 0.5 * (c0 + c1 * 0.25 + c2 * 0.0625 + c3 * 0.015625);
+        if (v < 0) v = -v;
+        if (v > peak) peak = v;
+        v = 0.5 * (c0 + c1 * 0.5 + c2 * 0.25 + c3 * 0.125);
+        if (v < 0) v = -v;
+        if (v > peak) peak = v;
+        v = 0.5 * (c0 + c1 * 0.75 + c2 * 0.5625 + c3 * 0.421875);
+        if (v < 0) v = -v;
+        if (v > peak) peak = v;
+      }
     }
   }
   return peak;
+}
+
+/** Shared -0.1 dBTP gain across stems so individual/batch/ZIP exports never inter-sample clip while staying sum-coherent. */
+export function stemsTruePeakGain(stemChannelsList, format = 'wav_24') {
+  if (format === 'wav_32' || !stemChannelsList?.length) return 1;
+  let maxTp = 0;
+  for (const channels of stemChannelsList) {
+    const tp = estimateTruePeak(channels);
+    if (Number.isFinite(tp) && tp > maxTp) maxTp = tp;
+  }
+  return maxTp > MIX_TRUE_PEAK_CEIL ? MIX_TRUE_PEAK_CEIL / maxTp : 1;
+}
+
+/** Slices [startS, endS] into fresh buffers with click-free raised-cosine (Hann) micro-fades at both edges. */
+export function sliceWithFades(channels, sr, startS, endS, fadeMs = 5) {
+  const srcLen = channels[0]?.length || 0;
+  if (!srcLen || !(sr > 0)) return channels.map(() => new Float32Array(0));
+  const i0 = Number.isFinite(startS) ? Math.max(0, Math.min(srcLen, Math.floor(startS * sr))) : 0;
+  const i1 = Number.isFinite(endS) ? Math.max(i0, Math.min(srcLen, Math.ceil(endS * sr))) : srcLen;
+  const outLen = i1 - i0;
+  const fadeLen = Math.min(Math.floor((sr * Math.max(0, fadeMs)) / 1000), outLen >> 2);
+  const scale = fadeLen > 1 ? Math.PI / (fadeLen - 1) : 0;
+  return channels.map((src) => {
+    const out = src.slice(i0, i1);
+    if (fadeLen > 1) {
+      for (let i = 0; i < fadeLen; i++) {
+        const w = 0.5 * (1 - Math.cos(i * scale));
+        out[i] *= w;
+        out[outLen - 1 - i] *= w;
+      }
+    }
+    return out;
+  });
 }
 
 export function mp3ScaleForBitrate(bitrateKbps) {

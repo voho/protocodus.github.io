@@ -1,6 +1,6 @@
 // Stemmer's page. The networks load while a song is being chosen; Split waits for both.
 import { DOWNLOAD } from './engine/files.js';
-import { mixStems } from './engine/export.js';
+import { mixStems, sliceWithFades, stemsTruePeakGain } from './engine/export.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
 import { BATCH_DOWNLOAD_DELAY_MS, STEM_FORMATS, createZipBlob, downloadGroup, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
@@ -292,7 +292,8 @@ function addChunk({ done, count, from, stems }) {
   const peak = job.peak;
   endJob();
   state.stems = rows.map((row) => row.buffer);
-  state.gain = 1 / peak;
+  // Compute exact 4x Catmull-Rom true-peak gain lazily on first non-wav_32 export.
+  state.gain = null;
   // Release the original decoded AudioBuffer once splitting completes (up to 317 MB for 15 min).
   state.song.buffer = null;
   mixer.load(state.stems);
@@ -486,6 +487,11 @@ function mixerChanged() {
   const hasMarks = mixer.loopStart !== null || mixer.loopEnd !== null;
   $('loop-clear').hidden = !hasMarks;
   $('loop-clear').disabled = working || !hasTracks;
+  const abRange = activeAbRange();
+  $('ab-export-wrap').hidden = !abRange;
+  $('ab-export').disabled = !abRange || state.saving;
+  if (!abRange) $('ab-export').checked = false;
+  else $('ab-export-label').textContent = `Export A–B section only (${clock(abRange.start)}–${clock(abRange.end)})`;
   $('speed').disabled = working || !hasTracks;
   const rateText = String(mixer.rate);
   if ($('speed').value !== rateText) $('speed').value = rateText;
@@ -544,20 +550,33 @@ function showTime() {
 // ---------------------------------------------------------------------------
 // Saving
 // ---------------------------------------------------------------------------
-/** A stem can peak above full scale although the song does not. Only 32-bit float can hold that, so
- * for other formats all four are turned down by the same amount and still add up to the song. */
+/** True-peak gain (-0.1 dBTP) shared across all four stems so they stay sum-coherent without inter-sample clipping. */
 function headroom() {
-  let peak = 1;
-  for (const buffer of state.stems) {
-    for (let c = 0; c < 2; c++) {
-      const data = buffer.getChannelData(c);
-      for (let i = 0; i < data.length; i++) {
-        const v = Math.abs(data[i]);
-        if (Number.isFinite(v) && v > peak) peak = v;
-      }
-    }
-  }
-  return 1 / peak;
+  if (!state.stems?.length) return 1;
+  return stemsTruePeakGain(state.stems.map((buffer) => [0, 1].map((c) => buffer.getChannelData(c))));
+}
+
+function activeAbRange() {
+  const dur = mixer.duration;
+  if (!state.stems || !dur || (mixer.loopStart === null && mixer.loopEnd === null)) return null;
+  const start = mixer.loopStart ?? 0;
+  const end = mixer.loopEnd ?? dur;
+  return end - start >= 0.25 ? { start, end } : null;
+}
+
+function exportAbRange() {
+  return $('ab-export')?.checked ? activeAbRange() : null;
+}
+
+function abSuffix(range) {
+  if (!range) return '';
+  const tag = (s) => `${Math.floor(s / 60)}m${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  return ` (${tag(range.start)}-${tag(range.end)})`;
+}
+
+function bufferChannels(buffer, range) {
+  const ch = [0, 1].map((c) => buffer.getChannelData(c));
+  return range ? sliceWithFades(ch, SR, range.start, range.end) : ch.map((d) => d.slice());
 }
 
 const MIME_TYPES = { wav: 'audio/wav', flac: 'audio/flac', mp3: 'audio/mpeg' };
@@ -693,7 +712,9 @@ function renderMixDownloads() {
   if (!state.stems || !rows[0]?.buffer) return;
   const list = audibleRows();
   const { summary } = mixInfo(list);
-  const key = list.map(({ row, track }) => `${row.name}:${track.level ?? 1}:${track.pan ?? 0}`).join('|');
+  const abRange = exportAbRange();
+  const abKey = abRange ? `${abRange.start.toFixed(2)}-${abRange.end.toFixed(2)}` : '';
+  const key = `${list.map(({ row, track }) => `${row.name}:${track.level ?? 1}:${track.pan ?? 0}`).join('|')}|${abKey}`;
   if (mixTrackMeta.buffer !== rows[0].buffer || key !== lastMixKey) {
     lastMixKey = key;
     mixTrackMeta.sizes = {};
@@ -708,7 +729,7 @@ function renderMixDownloads() {
     button.setAttribute('aria-pressed', String(button.dataset.mixPreset === activePreset));
     button.disabled = state.saving;
   }
-  $('mix-summary').textContent = summary;
+  $('mix-summary').textContent = abRange ? `${summary} · A–B ${clock(abRange.start)}–${clock(abRange.end)}` : summary;
   updateDownloads(mixDownloads, [mixTrackMeta], state.saving || list.length === 0);
 }
 
@@ -744,22 +765,29 @@ async function saveZip(format) {
   if (state.saving || !state.stems) return;
   const type = format.split('_')[0];
   const { name } = state.song;
+  const abRange = exportAbRange();
+  const tag = abSuffix(abRange);
   const runner = createExportRunner();
   const entries = [];
   beginExport(runner);
   try {
-    const gain = format === 'wav_32' ? 1 : (state.gain ??= headroom());
+    const sliced = abRange ? rows.map((row) => bufferChannels(row.buffer, abRange)) : null;
+    const gain = format === 'wav_32' ? 1
+      : abRange ? stemsTruePeakGain(sliced, format)
+      : (state.gain ??= headroom());
     for (let i = 0; i < rows.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = rows[i];
       $('mixer-note').textContent = `Packing ${row.name} (${i + 1}/${rows.length}) as ${type.toUpperCase()}…`;
-      const bytes = await runner.encode(copyChannels(row.buffer), format, gain, { title: `${name} - ${row.name}` });
-      row.sizes[format] = { bytes: bytes.byteLength };
-      entries.push({ name: `${name} - ${row.name}.${type}`, data: bytes });
+      const channels = sliced ? sliced[i] : copyChannels(row.buffer);
+      if (sliced) sliced[i] = null;
+      const bytes = await runner.encode(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
+      if (!abRange) row.sizes[format] = { bytes: bytes.byteLength };
+      entries.push({ name: `${name} - ${row.name}${tag}.${type}`, data: bytes });
     }
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     const blob = createZipBlob(entries);
-    triggerDownload(blob, `${name} - stems.zip`, 'application/zip');
+    triggerDownload(blob, `${name} - stems${tag}.zip`, 'application/zip');
     track('stemmer_download', { file_extension: 'zip' });
     $('mixer-note').textContent = gain < 1
       ? `Saved ZIP. All stems are ${(-20 * Math.log10(gain)).toFixed(1)} dB quieter, so that the loudest one does not clip.` : 'Saved ZIP.';
@@ -777,19 +805,21 @@ async function saveMix(format) {
   const type = format.split('_')[0];
   const { name } = state.song;
   const { suffix } = mixInfo(list);
+  const abRange = exportAbRange();
+  const tag = abSuffix(abRange);
   const runner = createExportRunner();
   beginExport(runner);
   try {
     $('mixer-note').textContent = `Preparing ${suffix} as ${type.toUpperCase()}…`;
     const sum = mixStems(list.map(({ row, track }) => ({
-      channels: [0, 1].map((c) => row.buffer.getChannelData(c)),
+      channels: abRange ? bufferChannels(row.buffer, abRange) : [0, 1].map((c) => row.buffer.getChannelData(c)),
       gain: track.level ?? 1,
       pan: track.pan ?? 0,
     })), format);
-    const bytes = await runner.encode(sum.channels, format, sum.gain, { title: `${name} - ${suffix}` });
+    const bytes = await runner.encode(sum.channels, format, sum.gain, { title: `${name} - ${suffix}${tag}` });
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     mixTrackMeta.sizes[format] = { bytes: bytes.byteLength };
-    triggerDownload(bytes, `${name} - ${suffix}.${type}`, MIME_TYPES[type]);
+    triggerDownload(bytes, `${name} - ${suffix}${tag}.${type}`, MIME_TYPES[type]);
     track('stemmer_download', { file_extension: type });
     $('mixer-note').textContent = sum.gain < 1
       ? `Saved ${suffix}. Turned down ${(-20 * Math.log10(sum.gain)).toFixed(1)} dB to avoid clipping.` : `Saved ${suffix}.`;
@@ -804,18 +834,25 @@ async function save(list, format) {
   if (state.saving || !state.stems) return;
   const type = format.split('_')[0];
   const { name } = state.song;
+  const abRange = exportAbRange();
+  const tag = abSuffix(abRange);
   const runner = createExportRunner();
   beginExport(runner);
   try {
-    const gain = format === 'wav_32' ? 1 : (state.gain ??= headroom());
+    const sliced = abRange ? list.map((row) => bufferChannels(row.buffer, abRange)) : null;
+    const gain = format === 'wav_32' ? 1
+      : abRange ? stemsTruePeakGain(sliced, format)
+      : (state.gain ??= headroom());
     for (let i = 0; i < list.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = list[i];
       const count = list.length > 1 ? ` (${i + 1}/${list.length})` : '';
       $('mixer-note').textContent = `Preparing ${row.name}${count} as ${type.toUpperCase()}…`;
-      const bytes = await runner.encode(copyChannels(row.buffer), format, gain, { title: `${name} - ${row.name}` });
-      row.sizes[format] = { bytes: bytes.byteLength };
-      triggerDownload(bytes, `${name} - ${row.name}.${type}`, MIME_TYPES[type]);
+      const channels = sliced ? sliced[i] : copyChannels(row.buffer);
+      if (sliced) sliced[i] = null;
+      const bytes = await runner.encode(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
+      if (!abRange) row.sizes[format] = { bytes: bytes.byteLength };
+      triggerDownload(bytes, `${name} - ${row.name}${tag}.${type}`, MIME_TYPES[type]);
       track('stemmer_download', { file_extension: type });
       if (i + 1 < list.length) await sleep(BATCH_DOWNLOAD_DELAY_MS);
     }
@@ -878,6 +915,7 @@ shortcutsDialog.addEventListener('close', () => {
   shortcutsReturnFocus = null;
   if (target && typeof target.focus === 'function' && target.isConnected) target.focus();
 });
+$('ab-export').addEventListener('change', () => renderMixDownloads());
 $('cancel-export').addEventListener('click', () => state.exportCancel?.());
 $('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
 for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {

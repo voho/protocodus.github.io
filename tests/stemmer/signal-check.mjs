@@ -6,7 +6,7 @@ import {
   BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
-import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24 } from '../../product/stemmer/engine/export.js';
+import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24, sliceWithFades, stemsTruePeakGain } from '../../product/stemmer/engine/export.js';
 import {
   analyzeChunk, bindDeviceLost, checkAdapterLimits, fetchAssetOnce, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, prefetchConcurrency, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
@@ -718,6 +718,50 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.ok(Math.abs(pHalfR.channels[1][0] - (0.2 + 0.4 * Math.SQRT1_2)) < 1e-6);
 
   assert.throws(() => mixStems([], 'wav_24'), /No audible stems/);
+
+  // Shared true-peak headroom across individual/batch/ZIP stem exports (-0.1 dBTP, sum-coherent).
+  const quietStem = [Float32Array.of(0.2, -0.3, 0.1), Float32Array.of(0.1, -0.2, 0.05)];
+  const hotIspStem = [ispTone, ispTone];
+  assert.equal(stemsTruePeakGain([quietStem], 'wav_24'), 1, 'quiet stems stay unattenuated');
+  assert.equal(stemsTruePeakGain([hotIspStem], 'wav_32'), 1, 'wav_32 preserves floating-point headroom');
+  const sharedGain = stemsTruePeakGain([quietStem, hotIspStem], 'wav_24');
+  assert.ok(sharedGain < 1, 'shared gain catches inter-sample peak overshoot on any stem');
+  assert.ok(estimateTruePeak([ispTone.map((v) => v * sharedGain), ispTone.map((v) => v * sharedGain)]) <= MIX_TRUE_PEAK_CEIL + 1e-5, 'shared gain caps true peak at <= -0.1 dBTP');
+
+  // Block-skipping estimateTruePeak matches naive 4x Catmull-Rom scan including NaN/Infinity handling.
+  const mixedSignal = [
+    Float32Array.from({ length: 500 }, (_, i) => (i > 200 && i < 240 ? 0.92 * Math.sin((i + 0.5) * 1.45) : 0.1 * Math.sin(i * 0.1))),
+    Float32Array.from({ length: 500 }, (_, i) => 0.15 * Math.cos(i * 0.07)),
+  ];
+  const tpFast = estimateTruePeak(mixedSignal);
+  let tpRef = 0;
+  for (const ch of mixedSignal) {
+    for (let i = 0; i < ch.length; i++) if (Math.abs(ch[i]) > tpRef) tpRef = Math.abs(ch[i]);
+    for (let i = 1; i < ch.length - 2; i++) {
+      const p0 = ch[i - 1], p1 = ch[i], p2 = ch[i + 1], p3 = ch[i + 2];
+      const c0 = 2 * p1, c1 = -p0 + p2, c2 = 2 * p0 - 5 * p1 + 4 * p2 - p3, c3 = -p0 + 3 * p1 - 3 * p2 + p3;
+      for (const t of [0.25, 0.5, 0.75]) {
+        tpRef = Math.max(tpRef, Math.abs(0.5 * (c0 + c1 * t + c2 * t * t + c3 * t * t * t)));
+      }
+    }
+  }
+  assert.ok(Math.abs(tpFast - tpRef) < 1e-12, `block-skipping true peak matches reference (${tpFast} vs ${tpRef})`);
+  assert.equal(estimateTruePeak([Float32Array.of(NaN, Infinity, -Infinity)]), 0, 'all non-finite channels return 0');
+
+  // sliceWithFades slices [startS, endS] with click-free C¹ Hann micro-fades without mutating source.
+  const dcSrc = [new Float32Array(44100).fill(0.8), new Float32Array(44100).fill(-0.6)];
+  const sliced = sliceWithFades(dcSrc, 44100, 0.25, 0.75, 5);
+  assert.equal(sliced[0].length, 22050, '0.5 s slice at 44.1 kHz has exact 22050 samples');
+  assert.equal(sliced[0][0], 0, 'fade-in starts at exact 0');
+  assert.equal(sliced[0][sliced[0].length - 1], 0, 'fade-out ends at exact 0');
+  assert.ok(Math.abs(sliced[0][11025] - 0.8) < 1e-6, 'interior samples stay untouched');
+  assert.ok(Math.abs(sliced[1][11025] - (-0.6)) < 1e-6, 'right channel interior stays untouched');
+  assert.equal(dcSrc[0][Math.floor(0.25 * 44100)], Math.fround(0.8), 'source channel is not mutated');
+  const tinySlice = sliceWithFades([new Float32Array(100).fill(1)], 44100, 0, 100 / 44100, 5);
+  assert.equal(tinySlice[0][0], 0, 'tiny slice caps fade length safely');
+  assert.equal(tinySlice[0][50], 1, 'tiny slice interior stays untouched');
+  const nanSlice = sliceWithFades(dcSrc, 44100, NaN, Infinity, 5);
+  assert.equal(nanSlice[0].length, 44100, 'non-finite slice bounds clamp safely to full length');
 
   // RIFF LIST/INFO metadata chunk on WAV exports (even-byte padding, offsets 0..43 untouched).
   const parseRiffChunks = (bytes) => {
