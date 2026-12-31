@@ -8,8 +8,9 @@ under `/news/`, the three latest on the home page, and the news lines of
 ## Each morning
 
 1. Fetch `origin/main` of this repository and of the checkouts beside it:
-   `reason-rack-extensions`, `dsp-product-lib` and `samplibro-public`. A shallow
-   clone must reach back past the commits in `docs/news-state.json`.
+   `reason-rack-extensions` and `dsp-product-lib`. The commits in these three are the
+   only source of news (owner, 2026-12-31). A shallow clone must reach back past the
+   commits in `docs/news-state.json`.
 2. Run `node scripts/news-changes.mjs`. It lists every finished day since the last
    run, however many were missed, and commits that arrived late.
 3. Write one file for each day that has news for users. A day without any gets no
@@ -21,9 +22,9 @@ under `/news/`, the three latest on the home page, and the news lines of
 ## What to write
 
 For musicians and players, not developers: new products, features, fixes they would
-notice, new and changed games and tools, and instruments in progress. The version
-histories on the product pages say it in plain words; start from them, and read the
-commit when they do not cover a change.
+notice, new and changed games and tools, and instruments in progress. Every item
+needs a commit of that day. A changelog helps with the wording, but its dates can
+differ from the commits.
 
 - Be brief: at most ten items a day, one or two sentences each. Leave out small
   fixes on a full day.
