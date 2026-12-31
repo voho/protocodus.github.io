@@ -20,15 +20,52 @@ async function loadOrt(useJspi) {
   return import(useJspi ? '../vendor/ort.jspi.bundle.min.mjs' : '../vendor/ort.webgpu.bundle.min.mjs');
 }
 
-async function load({ path, parts = 1, size }, onBytes) {
+async function loadAsset(url, onBytes, expectedSize, signal) {
+  if (!signal) return modelAsset(url, onBytes, expectedSize);
+  signal.throwIfAborted?.();
+  const valid = (bytes) => bytes.length > 0 && (!expectedSize || bytes.length === expectedSize);
+  let cache;
+  try {
+    cache = await globalThis.caches?.open('podcare-models-v1');
+    const hit = await cache?.match(url.href);
+    if (hit?.ok) {
+      const bytes = new Uint8Array(await hit.arrayBuffer());
+      signal.throwIfAborted?.();
+      if (valid(bytes)) {
+        onBytes?.(bytes.length);
+        return bytes;
+      }
+    }
+  } catch (err) {
+    if (signal.aborted) throw err;
+    cache = null;
+  }
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error(`${url.pathname.split('/').pop()}: HTTP ${response.status}`);
+  const counted = onBytes && response.body ? new Response(response.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      if (signal.aborted) { controller.error(signal.reason); return; }
+      onBytes(chunk.length);
+      controller.enqueue(chunk);
+    },
+  }))) : response;
+  const bytes = new Uint8Array(await counted.arrayBuffer());
+  signal.throwIfAborted?.();
+  if (!valid(bytes)) throw new Error('Incomplete model file');
+  await cache?.put(url.href, new Response(bytes)).catch(() => {});
+  return bytes;
+}
+
+async function load({ path, parts = 1, size }, onBytes, signal) {
   const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
-  if (parts === 1) return modelAsset(url(0), onBytes, size);
+  if (parts === 1) return loadAsset(url(0), onBytes, size, signal);
   const bytes = new Uint8Array(size);
   let next = 0;
   const fetchParts = async () => {
     while (next < parts) {
+      signal?.throwIfAborted?.();
       const part = next++;
-      bytes.set(await modelAsset(url(part), onBytes, Math.min(PART, size - part * PART)), part * PART);
+      bytes.set(await loadAsset(url(part), onBytes, Math.min(PART, size - part * PART), signal), part * PART);
     }
   };
   await Promise.all([fetchParts(), fetchParts(), fetchParts()]);
@@ -36,9 +73,10 @@ async function load({ path, parts = 1, size }, onBytes) {
 }
 
 /** Downloads compressed external weights with 3-way prefetch and streams straight into a single raw Uint8Array. */
-async function loadWeights(meta, onBytes) {
+export async function loadWeights(meta, onBytes, signal) {
   const { path, parts = 1, size, rawSize, encoding } = meta;
-  if (!encoding) return load(meta, onBytes);
+  if (!encoding) return load(meta, onBytes, signal);
+  signal?.throwIfAborted?.();
   const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
   const out = new Uint8Array(rawSize);
   let writeAt = 0;
@@ -57,11 +95,17 @@ async function loadWeights(meta, onBytes) {
   })();
 
   const prefetch = new Array(parts);
-  const startFetch = (p) => modelAsset(url(p), onBytes, Math.min(PART, size - p * PART));
+  const startFetch = (p) => {
+    const promise = loadAsset(url(p), onBytes, Math.min(PART, size - p * PART), signal);
+    promise.catch(() => {});
+    return promise;
+  };
   for (let p = 0; p < Math.min(3, parts); p++) prefetch[p] = startFetch(p);
   try {
     for (let p = 0; p < parts; p++) {
+      signal?.throwIfAborted?.();
       const bytes = await prefetch[p];
+      signal?.throwIfAborted?.();
       prefetch[p] = null;
       if (p + 3 < parts) prefetch[p + 3] = startFetch(p + 3);
       await writer.write(bytes);
@@ -69,6 +113,7 @@ async function loadWeights(meta, onBytes) {
     await writer.close();
     await pumpOut;
   } catch (err) {
+    prefetch.fill(null);
     await writer.abort(err).catch(() => {});
     await pumpOut.catch(() => {});
     throw err;
@@ -92,7 +137,9 @@ function sessionOptions(options) {
   };
 }
 
-function makeSepScratch(wide) {
+// Single masks buffer: flush(prev) finishes applyMasks synchronously before runModel(curr)
+// advances past its first await (encoder.run), saving 26 MB (fp16) / 53 MB (fp32) peak RAM.
+export function makeSepScratch(wide) {
   const Arr = wide ? Float32Array : F16Array;
   return {
     wide,
@@ -100,7 +147,7 @@ function makeSepScratch(wide) {
     specSeg: new Float32Array(4 * SEG_PAD * BINS),
     bandsAll: new Arr(SPEC_DIM * FRAMES * BANDS),
     hSeg: new Arr(SPEC_DIM * SEG_PAD * BANDS),
-    masks: [new Arr(16 * PLANE), new Arr(16 * PLANE)],
+    masks: new Arr(16 * PLANE),
   };
 }
 
@@ -142,19 +189,26 @@ async function start() {
   ort.env.wasm.wasmBinary = wasmBinary;
   ort.env.webgpu.powerPreference = 'high-performance';
 
+  const sepAbort = new AbortController();
   const sepLoad = Promise.all([
-    Promise.all(SEP_STAGES.map((name) => load(FILES[wide ? `${name}Wide` : name], onBytes))),
-    loadWeights(FILES.separatorWeights, onBytes),
+    Promise.all(SEP_STAGES.map((name) => load(FILES[wide ? `${name}Wide` : name], onBytes, sepAbort.signal))),
+    loadWeights(FILES.separatorWeights, onBytes, sepAbort.signal),
   ]);
   sepLoad.catch(() => {});
 
-  const encoder = await ort.InferenceSession.create(
-    encoderGraph,
-    sessionOptions({
-      externalData: [{ path: 'encoder.data', data: encoderWeights }],
-      preferredOutputLocation: Object.fromEntries(RESIDUALS.map((name) => [name, 'gpu-buffer'])),
-    }),
-  );
+  let encoder;
+  try {
+    encoder = await ort.InferenceSession.create(
+      encoderGraph,
+      sessionOptions({
+        externalData: [{ path: 'encoder.data', data: encoderWeights }],
+        preferredOutputLocation: Object.fromEntries(RESIDUALS.map((name) => [name, 'gpu-buffer'])),
+      }),
+    );
+  } catch (err) {
+    sepAbort.abort(err);
+    throw err;
+  }
   encoderGraph = null;
   encoderWeights = null;
 
@@ -176,12 +230,11 @@ async function start() {
   sepGraphs = null;
   separatorWeights = null;
 
-  return { ort, encoder, sep, scratch: makeSepScratch(wide) };
+  return { ort, encoder, sep, wide };
 }
 
-async function runModel({ ort, encoder, sep, scratch }, melData, specData, outSlot) {
-  const { type, specSeg, bandsAll, hSeg } = scratch;
-  const masksOut = scratch.masks[outSlot];
+async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
+  const { type, specSeg, bandsAll, hSeg, masks: masksOut } = scratch;
   const mel = new ort.Tensor('float32', melData, [1, 1, MEL_FRAMES, MELS]);
   const flushGpu = () => ort.env.webgpu.device?.queue?.onSubmittedWorkDone?.();
   let heard;
@@ -414,112 +467,125 @@ function makeBuffers() {
   };
 }
 
-onmessage = async ({ data }) => {
-  job = data.id;
-  if (data.type !== 'split') return;
-  const { id } = data;
-  let { channels } = data;
-  // Support mono songs sent as a single channel without doubling full-song RAM.
-  const mono = channels.length === 1;
-  try {
-    const sessions = await loading();
-    // Never overlap two GPU runs on the same sessions after a fast cancel + re-split.
-    await inFlight;
-    if (job !== id) return;
+// CPU/GPU pipeline: while chunk N executes on the GPU, finish post-processing chunk N-1
+// (synchronously before chunk N leaves its first await) and prepare chunk N+1.
+export async function runPipeline({ count, prepare, startGpu, flush, yieldLoop, isCancelled }) {
+  if (count === 0) return;
+  let curr = prepare(0);
+  let prev = null;
+  for (let index = 0; index < count; index++) {
+    const gpuPromise = startGpu(curr);
 
-    const length = channels[0].length;
-    const joiner = new Joiner(length);
-    const slots = [makeBuffers(), makeBuffers()];
-    const stemBuf = STEMS.map(() => [new Float32Array(CHUNK), new Float32Array(CHUNK)]);
-
-    const prepare = (index) => {
-      const slotId = index & 1;
-      const slot = slots[slotId];
-      const readTargets = mono ? [slot.chunk[0]] : slot.chunk;
-      readChunk(channels, index, readTargets);
-      const { silent, scale } = analyzeChunk(readTargets);
-      if (!silent) {
-        if (scale !== 1) scaleChannels(readTargets, 1 / scale);
-        if (mono) slot.chunk[1].set(slot.chunk[0]);
-        melSpectrogram(slot.chunk, slot.mel);
-        spectrogram(slot.chunk, slot.spec);
-      } else if (mono) {
-        slot.chunk[1].set(slot.chunk[0]);
-      }
-      return { index, slotId, slot, silent, scale, masks: null };
-    };
-
-    const flush = (item) => {
-      let stemsIn;
-      if (item.silent) {
-        stemsIn = STEMS.map(() => item.slot.chunk);
-      } else {
-        stemsIn = applyMasks(item.masks, item.slot.spec, stemBuf);
-        item.masks = null;
-        if (item.scale !== 1) {
-          for (let s = 0; s < stemsIn.length; s++) scaleChannels(stemsIn[s], item.scale);
-        }
-      }
-      const { from, stems } = joiner.add(stemsIn);
-      postMessage(
-        { type: 'chunk', id, done: item.index + 1, count: joiner.count, from, stems },
-        stems.flat().map((channel) => channel.buffer),
-      );
-    };
-
-    if (joiner.count === 0) return;
-
-    // CPU/GPU pipeline: while chunk N executes on the GPU, finish post-processing chunk N-1
-    // (applyMasks + Joiner.add + postMessage) and prepare chunk N+1 (readChunk + mel + spectrogram).
-    let curr = prepare(0);
-    let prev = null;
-    for (let index = 0; index < joiner.count; index++) {
-      let gpuPromise = null;
-      if (!curr.silent) {
-        gpuPromise = runModel(sessions, curr.slot.mel, curr.slot.spec, curr.slotId);
-        inFlight = gpuPromise.then(() => {}, () => {});
-      }
-
-      if (prev) {
-        try {
-          flush(prev);
-        } catch (err) {
-          prev = null;
-          if (gpuPromise) await gpuPromise.catch(() => null);
-          throw err;
-        }
+    if (prev) {
+      try {
+        flush(prev);
+      } catch (err) {
         prev = null;
+        if (gpuPromise) await gpuPromise.catch(() => null);
+        throw err;
       }
-
-      await yieldLoop();
-      if (job !== id) return;
-
-      let next = null;
-      if (index + 1 < joiner.count) {
-        next = prepare(index + 1);
-      }
-
-      if (gpuPromise) {
-        curr.masks = await gpuPromise;
-      }
-      if (job !== id) {
-        curr.masks = null;
-        return;
-      }
-
-      prev = curr;
-      curr = next;
-    }
-
-    if (prev && job === id) {
-      flush(prev);
       prev = null;
     }
-  } catch (error) {
-    postMessage({ type: 'error', message: error?.message || String(error) });
-  } finally {
-    channels = null;
-  }
-};
 
-loading().catch((error) => postMessage({ type: 'error', loading: true, message: error?.message || String(error) }));
+    await yieldLoop();
+    if (isCancelled()) return;
+
+    const next = index + 1 < count ? prepare(index + 1) : null;
+
+    if (gpuPromise) {
+      curr.masks = await gpuPromise;
+    }
+    if (isCancelled()) {
+      curr.masks = null;
+      return;
+    }
+
+    prev = curr;
+    curr = next;
+  }
+
+  if (prev && !isCancelled()) {
+    flush(prev);
+    prev = null;
+  }
+}
+
+if (typeof postMessage === 'function') {
+  onmessage = async ({ data }) => {
+    job = data.id;
+    if (data.type !== 'split') return;
+    const { id } = data;
+    let { channels } = data;
+    // Support mono songs sent as a single channel without doubling full-song RAM.
+    const mono = channels.length === 1;
+    let scratch = null;
+    try {
+      const sessions = await loading();
+      // Never overlap two GPU runs on the same sessions after a fast cancel + re-split.
+      await inFlight;
+      if (job !== id) return;
+
+      const length = channels[0].length;
+      const joiner = new Joiner(length);
+      const slots = [makeBuffers(), makeBuffers()];
+      const stemBuf = STEMS.map(() => [new Float32Array(CHUNK), new Float32Array(CHUNK)]);
+      // Allocate per-split scratch on demand and release in finally (frees 56–110 MB idle RAM).
+      scratch = sessions.wide === undefined ? null : makeSepScratch(sessions.wide);
+
+      const prepare = (index) => {
+        const slot = slots[index & 1];
+        const readTargets = mono ? [slot.chunk[0]] : slot.chunk;
+        readChunk(channels, index, readTargets);
+        const { silent, scale } = analyzeChunk(readTargets);
+        if (!silent) {
+          if (scale !== 1) scaleChannels(readTargets, 1 / scale);
+          if (mono) slot.chunk[1].set(slot.chunk[0]);
+          melSpectrogram(slot.chunk, slot.mel);
+          spectrogram(slot.chunk, slot.spec);
+        } else if (mono) {
+          slot.chunk[1].set(slot.chunk[0]);
+        }
+        return { index, slot, silent, scale, masks: null };
+      };
+
+      const flush = (item) => {
+        let stemsIn;
+        if (item.silent) {
+          stemsIn = STEMS.map(() => item.slot.chunk);
+        } else {
+          stemsIn = applyMasks(item.masks, item.slot.spec, stemBuf);
+          item.masks = null;
+          if (item.scale !== 1) {
+            for (let s = 0; s < stemsIn.length; s++) scaleChannels(stemsIn[s], item.scale);
+          }
+        }
+        const { from, stems } = joiner.add(stemsIn);
+        postMessage(
+          { type: 'chunk', id, done: item.index + 1, count: joiner.count, from, stems },
+          stems.flat().map((channel) => channel.buffer),
+        );
+      };
+
+      await runPipeline({
+        count: joiner.count,
+        prepare,
+        startGpu(item) {
+          if (item.silent) return null;
+          const gpuPromise = runModel(sessions, item.slot.mel, item.slot.spec, scratch);
+          inFlight = gpuPromise.then(() => {}, () => {});
+          return gpuPromise;
+        },
+        flush,
+        yieldLoop,
+        isCancelled: () => job !== id,
+      });
+    } catch (error) {
+      postMessage({ type: 'error', message: error?.message || String(error) });
+    } finally {
+      scratch = null;
+      channels = null;
+    }
+  };
+
+  loading().catch((error) => postMessage({ type: 'error', loading: true, message: error?.message || String(error) }));
+}

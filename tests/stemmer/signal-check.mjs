@@ -3,10 +3,11 @@
 import assert from 'node:assert/strict';
 import { stat, readFile } from 'node:fs/promises';
 import {
-  CHUNK, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
+  BINS, CHUNK, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
 import { effectiveGain, encodeStem, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
+import { loadWeights, makeSepScratch, runPipeline } from '../../product/stemmer/engine/worker.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
 
 // Every tensor is compared at 40 evenly spaced places with what PyTorch gives for the same signal and
@@ -105,5 +106,102 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
     if (Math.abs(val) > wavPeak) wavPeak = Math.abs(val);
   }
   assert.ok(wavPeak / 8388607 > 0.999, 'WAV 24-bit export stays unattenuated');
+}
+
+// Single-buffer masks scratch sizing & non-overlapping pipelined lifecycle.
+{
+  const wide = makeSepScratch(true);
+  const half = makeSepScratch(false);
+  const plane = FRAMES * BINS;
+  assert.ok(wide.masks instanceof Float32Array && wide.masks.length === 16 * plane, 'fp32 scratch uses one masks buffer');
+  assert.ok(ArrayBuffer.isView(half.masks) && half.masks.length === 16 * plane, 'fp16 scratch uses one masks buffer');
+  const bytes = (s) => s.specSeg.byteLength + s.bandsAll.byteLength + s.hSeg.byteLength + s.masks.byteLength;
+  assert.equal(bytes(wide), 110447712, 'fp32 per-split scratch drops from 162.99 MB to 110.45 MB');
+  assert.equal(bytes(half), 55765056, 'fp16 per-split scratch drops from 82.04 MB to 55.77 MB');
+
+  const sharedMasks = new Float32Array(4);
+  const flushed = [];
+  let inFlightGpu = 0;
+  let overlappedPrepare = false;
+  let resolveGpu;
+  const finishGpu = () => {
+    if (resolveGpu) {
+      const done = resolveGpu;
+      resolveGpu = null;
+      done();
+    }
+  };
+  await runPipeline({
+    count: 4,
+    prepare(index) {
+      if (inFlightGpu > 0) overlappedPrepare = true;
+      finishGpu();
+      return { index, masks: null };
+    },
+    async startGpu(item) {
+      inFlightGpu++;
+      await new Promise((resolve) => { resolveGpu = resolve; });
+      sharedMasks.fill(item.index + 10);
+      inFlightGpu--;
+      return sharedMasks;
+    },
+    flush(item) {
+      flushed.push([item.index, item.masks[0]]);
+      item.masks = null;
+    },
+    yieldLoop: async () => {
+      await Promise.resolve();
+      // On the last chunk there is no prepare(count) call, so complete the final GPU job here.
+      if (flushed.length === 3) finishGpu();
+    },
+    isCancelled: () => false,
+  });
+  assert.deepEqual(flushed, [[0, 10], [1, 11], [2, 12], [3, 13]], 'single masks buffer never clobbers pending flush');
+  assert.ok(overlappedPrepare, 'prepare(k+1) still overlaps with GPU execution of chunk k');
+
+  // Cancelled run stops cleanly and never flushes stale chunks.
+  let cancelled = false;
+  const cancelledFlushed = [];
+  await runPipeline({
+    count: 4,
+    prepare: (index) => ({ index, masks: null }),
+    startGpu: async (item) => {
+      if (item.index === 1) cancelled = true;
+      return sharedMasks;
+    },
+    flush: (item) => cancelledFlushed.push(item.index),
+    yieldLoop: () => Promise.resolve(),
+    isCancelled: () => cancelled,
+  });
+  assert.deepEqual(cancelledFlushed, [0], 'cancelled pipeline does not flush cancelled chunk');
+}
+
+// loadWeights aborts in-flight fetches and skips subsequent parts when encoder fails.
+{
+  const origFetch = globalThis.fetch;
+  const origCaches = globalThis.caches;
+  const controller = new AbortController();
+  const seen = [];
+  globalThis.caches = undefined;
+  globalThis.fetch = (url, opts) => {
+    seen.push({ url: String(url), hasSignal: opts?.signal === controller.signal });
+    if (seen.length === 1) controller.abort(new Error('encoder compile failed'));
+    return new Promise((resolve, reject) => {
+      const onAbort = () => reject(opts.signal.reason);
+      if (opts?.signal?.aborted) return onAbort();
+      opts?.signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  };
+  try {
+    await assert.rejects(
+      () => loadWeights({ path: 'model/v2/separator.data.z', parts: 5, size: 5 * PART, rawSize: 100, encoding: 'deflate-raw' }, null, controller.signal),
+      /encoder compile failed/,
+    );
+    assert.ok(seen.length >= 1 && seen.length <= 3, 'abort stops prefetching later parts');
+    assert.ok(seen.every((entry) => entry.hasSignal), 'abort signal is forwarded to fetch');
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.caches = origCaches;
+  }
 }
 console.log('Stemmer signal and model file checks passed.');
