@@ -4,6 +4,7 @@
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
 import { createJobQueue } from './jobs.js';
+import { createDitSession, isOomError, requestWebGpuAdapter, shouldBatchDit } from './runtime.js';
 import {
   addNoise,
   LATENT_CHANNELS,
@@ -95,55 +96,78 @@ async function unzip(bytes) {
 }
 
 async function start() {
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  const adapter = await requestWebGpuAdapter(navigator.gpu);
   if (!adapter) throw new Error('no-gpu');
 
   const wide = !adapter.features.has('shader-f16');
   const useJspi = typeof WebAssembly.Suspending === 'function';
   const runtimeMeta = useJspi ? FILES.runtimeJspi : FILES.runtimeAsyncify;
   const total = DOWNLOAD - FILES.runtimeJspi.size + runtimeMeta.size;
+  const batched = shouldBatchDit({
+    deviceMemory: navigator.deviceMemory,
+    maxBufferSize: adapter.limits?.maxBufferSize,
+    userAgent: navigator.userAgent,
+  });
 
   let loaded = 0;
   const onBytes = (count) => postMessage({ type: 'download', loaded: (loaded += count), total });
 
-  const [ort, runtimeGz, tokenizerGz, condGraph, condData, ditGraph, ditData, decGraph, decData] = await Promise.all([
+  const webgpuEp = [{
+    name: 'webgpu',
+    storageBufferCacheMode: 'lazyRelease',
+    defaultBufferCacheMode: 'lazyRelease',
+    enableMatmulFp32Accumulation: true,
+  }];
+
+  // Load and initialize each network sequentially, dropping raw JS weight buffers
+  // right after InferenceSession.create() to minimize peak mobile/low-RAM memory.
+  let [ort, runtimeGz, tokenizerGz] = await Promise.all([
     loadOrt(useJspi),
     load(runtimeMeta, onBytes),
     load(FILES.tokenizer, onBytes),
-    load(FILES.cond, onBytes),
-    loadWeights(FILES.condWeights, onBytes),
-    load(wide ? FILES.ditWide : FILES.dit, onBytes),
-    loadWeights(FILES.ditWeights, onBytes),
-    // Keep the Oobleck VAE decoder on FP32 compute: FP16 ConvTranspose drifts in phase across
-    // the 2048x upsampling stack on WebGPU (measured cos=0.71 vs FP32's 1.00).
-    load(FILES.decWide, onBytes),
-    loadWeights(FILES.decWeights, onBytes),
   ]);
-
-  postMessage({ type: 'preparing' });
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.wasmBinary = await unzip(runtimeGz);
+  runtimeGz = null;
   ort.env.webgpu.powerPreference = 'high-performance';
 
   const tokenizerJson = JSON.parse(new TextDecoder().decode(await unzip(tokenizerGz)));
+  tokenizerGz = null;
   const tokenize = createTokenizer(tokenizerJson);
 
-  const webgpuEp = [{ name: 'webgpu', storageBufferCacheMode: 'lazyRelease', enableMatmulFp32Accumulation: true }];
   // Benchmarked on WebGPU: cond runs ~25x faster than WASM (17 ms vs 420 ms) with exact 1.000 cosine.
+  let condGraph = await load(FILES.cond, onBytes);
+  let condData = await loadWeights(FILES.condWeights, onBytes);
   const cond = await ort.InferenceSession.create(condGraph, {
     externalData: [{ path: 'cond.data', data: condData }],
     executionProviders: webgpuEp,
   });
-  const dit = await ort.InferenceSession.create(ditGraph, {
-    externalData: [{ path: 'dit.data', data: ditData }],
-    executionProviders: webgpuEp,
+  condGraph = null;
+  condData = null;
+
+  let ditData = await loadWeights(FILES.ditWeights, onBytes);
+  const { session: dit } = await createDitSession(ort, {
+    wide,
+    loadGraph: (meta) => load(meta, onBytes),
+    ditData,
+    webgpuEp,
+    files: FILES,
   });
+  ditData = null;
+
+  // Keep the Oobleck VAE decoder on FP32 compute: FP16 ConvTranspose drifts in phase across
+  // the 2048x upsampling stack on WebGPU (measured cos=0.71 vs FP32's 1.00).
+  let decGraph = await load(FILES.decWide, onBytes);
+  let decData = await loadWeights(FILES.decWeights, onBytes);
+  postMessage({ type: 'preparing' });
   const dec = await ort.InferenceSession.create(decGraph, {
     externalData: [{ path: 'dec.data', data: decData }],
     executionProviders: webgpuEp,
   });
+  decGraph = null;
+  decData = null;
 
-  return { ort, cond, dit, dec, tokenize, batched: true };
+  return { ort, cond, dit, dec, tokenize, batched };
 }
 
 let activeJob = 0;
@@ -206,7 +230,7 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
   if (activeJob !== id) return;
 
   const latents = new Array(totalSamples);
-  if (batched && totalSamples > 1) {
+  const denoiseBatched = async () => {
     // Run all samples together through the DiT (4 are 34% faster on WebGPU than 4 sequential runs).
     const crossBatch = new Float32Array(totalSamples * cross.length);
     const globalBatch = new Float32Array(totalSamples * global.length);
@@ -222,7 +246,7 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
     const globalTensor = new ort.Tensor('float32', globalBatch, [totalSamples, 768]);
     try {
       for (let step = firstStep; step < STEPS; step++) {
-        if (activeJob !== id) return;
+        if (activeJob !== id) return false;
         postMessage({ type: 'progress', id, sample: 0, totalSamples, step: step - firstStep + 1, totalSteps, stage: 'diffuse' });
 
         const tCurr = tt[step];
@@ -256,16 +280,19 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
     for (let i = 0; i < totalSamples; i++) {
       latents[i] = xBatch.subarray(i * LATENT_SIZE, (i + 1) * LATENT_SIZE);
     }
-  } else {
+    return true;
+  };
+
+  const denoiseSequential = async () => {
     const crossTensor = new ort.Tensor('float32', cross, [1, 65, 768]);
     const globalTensor = new ort.Tensor('float32', global, [1, 768]);
     try {
       for (let i = 0; i < totalSamples; i++) {
-        if (activeJob !== id) return;
+        if (activeJob !== id) return false;
         const rng = createRng(seeds[i]);
         let x = initial(rng);
         for (let step = firstStep; step < STEPS; step++) {
-          if (activeJob !== id) return;
+          if (activeJob !== id) return false;
           postMessage({ type: 'progress', id, sample: i + 1, totalSamples, step: step - firstStep + 1, totalSteps, stage: 'diffuse' });
           const tCurr = tt[step];
           const tNext = tt[step + 1];
@@ -289,6 +316,22 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
       crossTensor.dispose();
       globalTensor.dispose();
     }
+    return true;
+  };
+
+  if (batched && totalSamples > 1) {
+    let ok = false;
+    try {
+      ok = await denoiseBatched();
+    } catch (error) {
+      if (activeJob !== id || !isOomError(error)) throw error;
+      ctx.batched = false;
+      latents.fill(undefined);
+      ok = await denoiseSequential();
+    }
+    if (!ok) return;
+  } else if (!(await denoiseSequential())) {
+    return;
   }
 
   // Decode each sample progressively so variation 1 plays immediately while 2–4 finish decoding.
@@ -310,6 +353,7 @@ async function generateSamples({ id, promptText, seconds, targetFrames, channels
 
     if (activeJob !== id) return;
     const latent = latents[sampleIdx].slice();
+    latents[sampleIdx] = null;
     postMessage(
       { type: 'sample', id, index: sampleIdx, seed: seeds[sampleIdx], channels, sr: SR, latent },
       [latent.buffer, ...channels.map((ch) => ch.buffer)],

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { RANDOM_PROMPTS, composePrompt, durationForBars, pickRandomPrompt } from '../../product/samplay/engine/prompt.js';
 import { createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
+import { createDitSession, isOomError, requestWebGpuAdapter, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
 import {
   LATENT_CHANNELS,
   LATENT_STEPS,
@@ -294,6 +295,60 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(count, 2);
   assert.equal(pending.size, 0);
   for (const w of waiters) await assert.rejects(w, /export crashed/);
+}
+
+// 8. WebGPU adapter retry, adaptive batching, and FP16->FP32 DiT fallback.
+{
+  // Adapter retry: high-performance returning null falls back to bare requestAdapter().
+  const calls = [];
+  const fakeAdapter = { features: new Set(['shader-f16']) };
+  const adapter = await requestWebGpuAdapter({
+    async requestAdapter(opts) {
+      calls.push(opts ?? 'bare');
+      return opts ? null : fakeAdapter;
+    },
+  });
+  assert.equal(adapter, fakeAdapter);
+  assert.deepEqual(calls, [{ powerPreference: 'high-performance' }, 'bare']);
+
+  // Missing gpu returns null cleanly.
+  assert.equal(await requestWebGpuAdapter(undefined), null);
+  assert.equal(await requestWebGpuAdapter({ async requestAdapter() { throw new Error('blocked'); } }), null);
+
+  // Adaptive batching: desktop batches; low-RAM, small buffer, and mobile use batch=1.
+  assert.equal(shouldBatchDit({ deviceMemory: 16, maxBufferSize: 1024 ** 3, userAgent: 'Mozilla/5.0 Macintosh' }), true);
+  assert.equal(shouldBatchDit({ deviceMemory: 4, maxBufferSize: 1024 ** 3, userAgent: 'Mozilla/5.0 Linux' }), false);
+  assert.equal(shouldBatchDit({ deviceMemory: 16, maxBufferSize: 256 * 1024 ** 2, userAgent: 'Mozilla/5.0 Macintosh' }), false);
+  assert.equal(shouldBatchDit({ deviceMemory: 8, maxBufferSize: 1024 ** 3, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)' }), false);
+  assert.equal(shouldBatchDit({ deviceMemory: 8, maxBufferSize: 1024 ** 3, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8)' }), false);
+  assert.equal(shouldBatchDit({}), true, 'unknown desktop environment keeps batched speed');
+
+  // OOM error classification.
+  assert.equal(isOomError(new Error('Failed to allocate GPU buffer')), true);
+  assert.equal(isOomError(new Error('WebGPU device lost')), true);
+  assert.equal(isOomError(new Error('HTTP 503')), false);
+
+  // DiT FP16->FP32 fallback.
+  const loaded = [];
+  const fakeSession = { id: 'fp32-dit' };
+  const fakeOrt = {
+    InferenceSession: {
+      async create(graph) {
+        if (graph.name === 'dit.onnx') throw new Error('shader-f16 compile failed');
+        return fakeSession;
+      },
+    },
+  };
+  const result = await createDitSession(fakeOrt, {
+    wide: false,
+    loadGraph: async (meta) => { loaded.push(meta.name); return meta; },
+    ditData: new Uint8Array(8),
+    webgpuEp: [],
+    files: { dit: { name: 'dit.onnx' }, ditWide: { name: 'dit.fp32.onnx' } },
+  });
+  assert.equal(result.session, fakeSession);
+  assert.equal(result.wide, true);
+  assert.deepEqual(loaded, ['dit.onnx', 'dit.fp32.onnx']);
 }
 
 console.log('Samplay engine checks passed.');
