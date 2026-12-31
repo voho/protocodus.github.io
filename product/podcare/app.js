@@ -23,7 +23,7 @@ import { Strips } from './strips.js';
 import { Transcript } from './transcript.js';
 import { mp3Info, readMp3 } from './dsp/mp3-input.js';
 import { localNumber, preferredLanguage, setLanguage, startLanguage, t } from './i18n.js';
-import { audioButton, audioSize, fileButton } from '../../assets/js/audio-downloads.js';
+import { audioButton, audioSize, fileButton, triggerDownload } from '../../assets/js/audio-downloads.js';
 
 startLanguage();
 
@@ -221,14 +221,6 @@ function recordingType() {
 function count(event, params) {
   try { window.protocodusAnalytics?.track(event, params); }
   catch { /* A blocked tag must never interrupt editing or saving. */ }
-}
-
-function triggerDownload(data, filename, type) {
-  const url = URL.createObjectURL(new Blob([data], { type }));
-  const link = el('a', { href: url, download: filename, 'data-analytics-ignore': true });
-  // Keep the private download name out of document-level click handlers.
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
 function baseName() {
@@ -1779,7 +1771,10 @@ function mountDemo() {
   };
   const download = () => {
     const save = button('Download', () => {
-      el('a', { href: './sample/after.mp3', download: 'podcare-sample.mp3', 'data-analytics-ignore': true }).click();
+      const link = el('a', { href: './sample/after.mp3', download: 'podcare-sample.mp3', hidden: true, 'data-analytics-ignore': '' });
+      document.body.appendChild(link);
+      try { link.click(); }
+      finally { link.remove(); }
     }, { className: '', dataset: { analyticsCta: 'download-sample' } });
     fileButton(save, 'MP3', { bytes: 948960 }, { action: t('Download') });
     return [save];
