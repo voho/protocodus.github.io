@@ -9,6 +9,7 @@ import {
   LATENT_STEPS,
   addNoise,
   createRng,
+  estimateTruePeak,
   latentLengthForSeconds,
   pingpongSchedule,
   pingpongStep,
@@ -172,6 +173,65 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   let maxPeak = 0;
   for (const ch of limited) for (const v of ch) maxPeak = Math.max(maxPeak, Math.abs(v));
   assert.ok(maxPeak <= 0.946, `hot audio is pulled under full scale (${maxPeak})`);
+
+  // DC bias at sample 0 is removed immediately without an initial transient impulse.
+  assert.ok(Math.abs(stereo[0][0]) < 1e-4, `mean-centered DC removal avoids start step (start0=${stereo[0][0]})`);
+  const pureDc = new Float32Array(2 * 44100).fill(0.15);
+  const dcOut = postprocessAudio(pureDc, 44100, 'stereo', 44100);
+  let dcMax = 0;
+  for (const ch of dcOut) for (const v of ch) dcMax = Math.max(dcMax, Math.abs(v));
+  assert.ok(dcMax < 1e-5, `pure DC produces zero HPF ringing impulse (max=${dcMax})`);
+
+  // Quiet audio boost is capped (+18 dB = 8x) and pure silence stays silent.
+  const quiet = new Float32Array(2 * 4000);
+  for (let i = 0; i < 4000; i++) {
+    const s = 0.005 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+    quiet[i] = s;
+    quiet[4000 + i] = s;
+  }
+  const boosted = postprocessAudio(quiet, 4000, 'stereo', 44100);
+  let quietPeak = 0;
+  for (const ch of boosted) for (const v of ch) quietPeak = Math.max(quietPeak, Math.abs(v));
+  assert.ok(quietPeak <= 0.042 && quietPeak >= 0.035, `quiet floor boost capped at +18 dB (${quietPeak})`);
+
+  const silent = new Float32Array(2 * 2000);
+  for (let i = 0; i < 2000; i++) {
+    const d = 0.00004 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+    silent[i] = d;
+    silent[2000 + i] = d;
+  }
+  const stayedSilent = postprocessAudio(silent, 2000, 'mono', 44100);
+  let silentPeak = 0;
+  for (const v of stayedSilent[0]) silentPeak = Math.max(silentPeak, Math.abs(v));
+  assert.ok(silentPeak < 0.0001, `digital silence is never boosted (${silentPeak})`);
+
+  // Out-of-phase stereo folds to mono without cancelling the signal.
+  const antiPhase = new Float32Array(2 * 44100);
+  for (let i = 0; i < 44100; i++) {
+    const s = 0.6 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+    antiPhase[i] = s + 0.1;       // DC-biased L
+    antiPhase[44100 + i] = -s + 0.1; // inverted R with same DC bias
+  }
+  const folded = postprocessAudio(antiPhase, 44100, 'mono', 44100);
+  let foldedRms = 0;
+  for (const v of folded[0]) foldedRms += v * v;
+  foldedRms = Math.sqrt(foldedRms / folded[0].length);
+  assert.ok(foldedRms > 0.35, `out-of-phase stereo avoids mono cancellation (rms=${foldedRms})`);
+
+  // Inter-sample true-peak guard pulls high-frequency ISP overshoots below -0.5 dBTP.
+  const isp = new Float32Array(2 * 4000);
+  for (let i = 0; i < 4000; i++) {
+    const y = 1.2 * Math.sin((Math.PI / 2) * i + Math.PI / 4); // sample peak 0.849, true peak > 1.0
+    isp[i] = y;
+    isp[4000 + i] = y;
+  }
+  const ispSafe = postprocessAudio(isp, 4000, 'stereo', 44100);
+  const ispTp = estimateTruePeak(ispSafe[0]);
+  assert.ok(ispTp <= 0.95, `inter-sample true peak pulled under -0.5 dBTP (tp=${ispTp})`);
+
+  // Zero-frame edge case returns empty channel arrays safely.
+  assert.equal(postprocessAudio(new Float32Array(0), 0, 'stereo').length, 2);
+  assert.equal(postprocessAudio(new Float32Array(0), 0, 'mono')[0].length, 0);
 }
 
 // 6. Pure-JS T5 tokenizer matches reference token IDs.
