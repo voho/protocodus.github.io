@@ -352,5 +352,91 @@ check('resonance: dynamic notch cuts harder when ringing is excited than when ab
   assert.ok(onsetCut < -2.0, `dynamic notch attack too slow at +5..25 ms: ${onsetCut.toFixed(2)} dB`);
 });
 
+// ---------------------------------------------------------------------------
+// 5. gate: sliding floor, speech-band sidechain, soft knee, holdMs override
+// ---------------------------------------------------------------------------
+
+check('gate: strength 0 bypass, holdMs override keeps word tails open longer', () => {
+  const rng = makeRng(301);
+  const n = SR * 4;
+  const x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = 0.002 * gauss(rng);
+  x.set(voicedHarmonic(Math.round(0.8 * SR), 160, 0.12), Math.round(0.5 * SR));
+  x.set(voicedHarmonic(Math.round(0.8 * SR), 160, 0.12), Math.round(2.7 * SR));
+
+  const b0 = polish.gateTrack({ name: 'g', audio: x }, core.normalizeConfig({ strength: 0, stageOverrides: { gate: { holdMs: 250 } } }));
+  assert.equal(b0.audio, x, 'strength 0 must return exact same reference');
+
+  const gShort = polish.gateTrack({ name: 'g', audio: x }, core.normalizeConfig({ strength: 1.0, stageOverrides: { gate: { holdMs: 0 } } }));
+  const gLong = polish.gateTrack({ name: 'g', audio: x }, core.normalizeConfig({ strength: 1.0, stageOverrides: { gate: { holdMs: 300 } } }));
+  assert.ok(allFinite(gShort.audio) && allFinite(gLong.audio));
+  // 150..250 ms after speech ends at 1.3 s: short hold already closed, 300 ms hold still open.
+  const win0 = Math.round(1.45 * SR);
+  const win1 = Math.round(1.55 * SR);
+  const dropShort = dbAmp(rms(gShort.audio, win0, win1), rms(x, win0, win1));
+  const dropLong = dbAmp(rms(gLong.audio, win0, win1), rms(x, win0, win1));
+  assert.ok(dropLong > dropShort + 3.0, `holdMs=300 (${dropLong.toFixed(2)} dB) should stay open longer than holdMs=0 (${dropShort.toFixed(2)} dB)`);
+});
+
+check('gate: sliding local noise floor adapts when AC turns on mid-episode', () => {
+  const rng = makeRng(302);
+  const n = SR * 12;
+  const x = new Float32Array(n);
+  // First 6 s: very quiet room (-72 dBFS); last 6 s: AC turns on (-42 dBFS)
+  for (let i = 0; i < n; i++) x[i] = (i < SR * 6 ? 0.00025 : 0.008) * gauss(rng);
+  for (const t of [1.0, 3.5, 7.0, 10.0]) x.set(voicedHarmonic(SR, 155, 0.12), Math.round(t * SR));
+
+  const res = polish.gateTrack({ name: 'ac', audio: x }, core.normalizeConfig({ strength: 0.9 }));
+  assert.ok(allFinite(res.audio));
+  // AC gap at [8.5..9.5s] should still be expanded down despite being 30 dB louder than the early floor.
+  const acDrop = dbAmp(rms(res.audio, Math.round(8.5 * SR), Math.round(9.5 * SR)), rms(x, Math.round(8.5 * SR), Math.round(9.5 * SR)));
+  assert.ok(acDrop < -5.0, `sliding floor failed to gate mid-episode AC noise (${acDrop.toFixed(2)} dB)`);
+});
+
+// ---------------------------------------------------------------------------
+// 6. breath: boundary trim, target-capped ducking, formant/flatness guard
+// ---------------------------------------------------------------------------
+
+check('breath: strength 0 bypass, trims pre-sentence inhale, proportional ducking, protects whispered formant', () => {
+  const rng = makeRng(303);
+  const n = SR * 6;
+  const x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = 0.0005 * gauss(rng);
+  const makeBreath = (len, amp) => {
+    const raw = Float32Array.from({ length: len }, () => gauss(rng));
+    const filt = core.sosfilt(core.butterworthSos(4, [700, 3200], 'bandpass', SR), raw);
+    const sc = amp / (rms(filt) || 1);
+    return Float32Array.from(filt, (v) => v * sc);
+  };
+  // Loud inhale [0.76..0.98s] ending only 20 ms before speech onset at 1.0 s (would be discarded without trim!)
+  const loudB = makeBreath(Math.round(0.22 * SR), 0.08);
+  x.set(loudB, Math.round(0.76 * SR));
+  x.set(voicedHarmonic(Math.round(0.8 * SR), 145, 0.28), Math.round(1.0 * SR));
+  // Soft isolated breath [2.4..2.65s]
+  const softB = makeBreath(Math.round(0.25 * SR), 0.012);
+  x.set(softB, Math.round(2.4 * SR));
+  // Whispered formant-resonant vowel [3.5..3.8s] (sharp F1=750, F2=1950 Hz peaks)
+  const wRaw = Float32Array.from({ length: Math.round(0.30 * SR) }, () => gauss(rng));
+  const wFilt = core.sosfilt([core.rbjPeaking(750, 8, 22, SR), core.rbjPeaking(1950, 8, 18, SR)], wRaw);
+  const wBand = core.sosfilt(core.butterworthSos(2, [500, 4000], 'bandpass', SR), wFilt);
+  const wSc = 0.05 / (rms(wBand) || 1);
+  for (let i = 0; i < wBand.length; i++) x[Math.round(3.5 * SR) + i] += wBand[i] * wSc;
+  x.set(voicedHarmonic(Math.round(0.9 * SR), 150, 0.28), Math.round(4.6 * SR));
+
+  const b0 = polish.breathTrack({ name: 'br', audio: x }, core.normalizeConfig({ strength: 0 }));
+  assert.equal(b0.audio, x, 'strength 0 must return exact same reference');
+
+  const res = polish.breathTrack({ name: 'br', audio: x }, core.normalizeConfig({ strength: 1.0 }));
+  assert.ok(allFinite(res.audio));
+  const loudDrop = dbAmp(rms(res.audio, Math.round(0.78 * SR), Math.round(0.92 * SR)), rms(x, Math.round(0.78 * SR), Math.round(0.92 * SR)));
+  const softDrop = dbAmp(rms(res.audio, Math.round(2.44 * SR), Math.round(2.60 * SR)), rms(x, Math.round(2.44 * SR), Math.round(2.60 * SR)));
+  const whisperDrop = dbAmp(rms(res.audio, Math.round(3.54 * SR), Math.round(3.76 * SR)), rms(x, Math.round(3.54 * SR), Math.round(3.76 * SR)));
+  const onsetDrop = dbAmp(rms(res.audio, Math.round(1.0 * SR), Math.round(1.05 * SR)), rms(x, Math.round(1.0 * SR), Math.round(1.05 * SR)));
+  assert.ok(loudDrop < -6.0, `pre-sentence inhale should be trimmed & ducked (${loudDrop.toFixed(2)} dB)`);
+  assert.ok(softDrop > loudDrop + 2.0, `proportional ducking: soft (${softDrop.toFixed(2)} dB) should be gentler than loud (${loudDrop.toFixed(2)} dB)`);
+  assert.ok(Math.abs(whisperDrop) < 0.3, `whispered formant protected (${whisperDrop.toFixed(2)} dB)`);
+  assert.ok(Math.abs(onsetDrop) < 0.3, `word onset untouched (${onsetDrop.toFixed(2)} dB)`);
+});
+
 console.log(`\npolish-check: ${passed} passed, ${failures.length} failed`);
 if (failures.length > 0) process.exit(1);

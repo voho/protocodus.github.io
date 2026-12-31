@@ -1013,6 +1013,55 @@ export function resonanceTrack(track, cfg, ctx = {}) {
 // ---------------------------------------------------------------------------
 
 const GATE_HOP = 256;
+const GATE_SC_LO_HZ = 200.0;
+const GATE_SC_HI_HZ = 6500.0;
+const GATE_KNEE_DB = 6.0;
+const GATE_RATIO_SLOPE = 1.5; // smooth ~2.5:1 downward expansion below threshold
+const GATE_DEFAULT_HOLD_MS = 120.0;
+
+function gateHoldMs(cfg) {
+  const v = cfg?.stageOverrides?.gate?.holdMs;
+  return Number.isFinite(v) ? clamp(Number(v), 0.0, 400.0) : GATE_DEFAULT_HOLD_MS;
+}
+
+// Fast sliding local noise floor: bucket into ~0.2 s windows, take the 20th percentile
+// over a surrounding ~4 s span, and linearly interpolate per hop. Adapts cleanly when
+// AC/room tone turns on or off mid-episode without latching onto speech.
+function gateSlidingFloor(scRms, hopS) {
+  const n = scRms.length;
+  const globalFloor = percentile(scRms, 10.0);
+  const bucketBlocks = Math.max(1, Math.round(0.2 / hopS));
+  const nBuckets = Math.ceil(n / bucketBlocks);
+  if (nBuckets < 6) return new Float32Array(n).fill(globalFloor);
+
+  const coarse = new Float32Array(nBuckets);
+  for (let b = 0; b < nBuckets; b++) {
+    const lo = b * bucketBlocks;
+    const hi = Math.min(n, lo + bucketBlocks);
+    let m = Infinity;
+    for (let i = lo; i < hi; i++) if (scRms[i] < m) m = scRms[i];
+    coarse[b] = Number.isFinite(m) ? m : globalFloor;
+  }
+
+  const halfWin = Math.max(2, Math.round(2.0 / (bucketBlocks * hopS)));
+  const smoothCoarse = new Float32Array(nBuckets);
+  for (let b = 0; b < nBuckets; b++) {
+    const lo = Math.max(0, b - halfWin);
+    const hi = Math.min(nBuckets, b + halfWin + 1);
+    const slice = coarse.subarray(lo, hi);
+    smoothCoarse[b] = Math.max(1e-10, percentile(slice, 20.0));
+  }
+
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const pos = Math.min(nBuckets - 1, Math.max(0, (i + 0.5) / bucketBlocks - 0.5));
+    const b0 = Math.floor(pos);
+    const b1 = Math.min(nBuckets - 1, b0 + 1);
+    const frac = pos - b0;
+    out[i] = smoothCoarse[b0] + (smoothCoarse[b1] - smoothCoarse[b0]) * frac;
+  }
+  return out;
+}
 
 // Studio can distinguish a soft reply from residual background even
 // when they have the same RMS. Use the neural score to open the gate
@@ -1072,23 +1121,57 @@ export async function gateWithSpeechCheck(track, cfg, ctx = {}) {
 
 export function gateTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
+  const sr = c.sr;
   const audio = track.audio;
+  const maxDepthDb = gateDepthDb(c);
+  if (stageStrength(c, 'gate') <= 0.0 || maxDepthDb <= 0.0) {
+    ctx.onProgress?.(1);
+    return {
+      audio,
+      log: `gate: ${track.name} — depth 0 dB, leaving as-is`,
+      metrics: { bypassed: true, guidedGaps: 0, holdMs: gateHoldMs(c) },
+    };
+  }
+
+  const hopS = GATE_HOP / sr;
   const rms = blockRms(audio, GATE_HOP);
-  // Follow the room floor. After neural cleanup the residual may be tens of dB
-  // below a soft response. A speech detector's foreground threshold is too high.
-  const floor = percentile(rms, 10);
-  const threshold = Math.max(floor * 3, percentile(rms, 90) * dbToLin(-42), dbToLin(-70));
-  const thresh = Math.max(1e-8, Math.min(threshold, percentile(rms, 98) * dbToLin(-14)));
-  const depth = dbToLin(-gateDepthDb(c));
+  // Speech-band-weighted sidechain (200–6500 Hz) prevents sub-bass rumble and HF hiss
+  // from falsely holding the gate open while still reacting cleanly to voice energy.
+  const scHi = Math.min(GATE_SC_HI_HZ, sr * 0.46);
+  const scEnergy = scHi > GATE_SC_LO_HZ
+    ? filteredEnergy(butterworthSos(2, [GATE_SC_LO_HZ, scHi], 'bandpass', sr), audio, GATE_HOP)
+    : null;
+  const scRms = scEnergy
+    ? Float32Array.from(scEnergy, (e) => Math.sqrt(e / GATE_HOP + 1e-20))
+    : rms;
+
+  // Sliding local floor adapts smoothly to mid-episode AC/room-tone changes.
+  const localFloor = gateSlidingFloor(scRms, hopS);
+  const ref90 = percentile(scRms, 90.0);
+  const ref98 = percentile(scRms, 98.0);
+  const minThresh = dbToLin(-70.0);
+  const relThresh = ref90 * dbToLin(-42.0);
+  const capThresh = ref98 * dbToLin(-14.0);
+  const depth = dbToLin(-maxDepthDb);
+  const halfKnee = GATE_KNEE_DB * 0.5;
 
   const gains = new Float32Array(rms.length);
   let allBelow = true;
   for (let i = 0; i < rms.length; i++) {
-    if (rms[i] < thresh) {
-      gains[i] = Math.max(depth, rms[i] / thresh);
-    } else {
+    const rawThresh = Math.max(localFloor[i] * 3.0, relThresh, minThresh);
+    const thresh = Math.max(1e-8, Math.min(rawThresh, capThresh));
+    const overDb = linToDb(Math.max(1e-12, scRms[i]) / thresh);
+    if (overDb >= halfKnee) {
       gains[i] = 1.0;
       allBelow = false;
+    } else if (overDb > -halfKnee) {
+      const d = halfKnee - overDb;
+      const gDb = Math.max(-maxDepthDb, -((d * d) / (2.0 * GATE_KNEE_DB)) * GATE_RATIO_SLOPE);
+      gains[i] = dbToLin(gDb);
+      allBelow = false;
+    } else {
+      const gDb = Math.max(-maxDepthDb, overDb * GATE_RATIO_SLOPE);
+      gains[i] = dbToLin(gDb);
     }
   }
   if (allBelow) {
@@ -1096,40 +1179,57 @@ export function gateTrack(track, cfg, ctx = {}) {
     return {
       audio,
       log: `gate: ${track.name} — threshold above the whole envelope, leaving as-is`,
-      metrics: { bypassed: true },
+      metrics: { bypassed: true, guidedGaps: 0, holdMs: gateHoldMs(c) },
     };
   }
 
   ctx.checkAbort?.();
-  const guided = ctx.speech ? guideGaps(gains, rms, c.sr, ctx.speech, depth) : 0;
+  const guided = ctx.speech ? guideGaps(gains, rms, sr, ctx.speech, depth) : 0;
   // Check only ambiguous frames, at most once every 20 ms. An isolated soft vowel
   // should still open the gate even when there is a much louder voice on this mic.
-  const hop = Math.max(1, Math.round(c.sr * 0.02 / GATE_HOP));
+  const hop = Math.max(1, Math.round(sr * 0.02 / GATE_HOP));
   const frame = new Float32Array(240);
-  const checkAbove = Math.max(1e-5, floor * 1.25);
   for (let i = hop; i < gains.length - hop; i += hop) {
-    if (gains[i] === 1 || rms[i] < checkAbove) continue;
-    if (voicePeriodicity(audio, i * GATE_HOP, frame, c.sr) > 0.25) gains.fill(1, i - hop + 1, i + hop + 1);
+    if (gains[i] === 1 || rms[i] < Math.max(1e-5, localFloor[i] * 1.25)) continue;
+    if (voicePeriodicity(audio, i * GATE_HOP, frame, sr) > 0.25) gains.fill(1, i - hop + 1, i + hop + 1);
   }
-  // Open ahead of the word, so that a soft first consonant is not cut.
-  const lookahead = Math.ceil(c.sr * 0.05 / GATE_HOP);
+  // Adaptive hold time (~120 ms default) before release prevents chatter and choppy word tails.
+  const holdMs = gateHoldMs(c);
+  const holdBlocks = Math.round((holdMs / 1000.0) / hopS);
+  if (holdBlocks > 0) {
+    let held = gains[0];
+    let counter = 0;
+    for (let i = 0; i < gains.length; i++) {
+      if (gains[i] >= held - 1e-4) {
+        held = gains[i];
+        counter = holdBlocks;
+      } else if (counter > 0) {
+        gains[i] = held;
+        counter--;
+      } else {
+        held = gains[i];
+      }
+    }
+  }
+  // Open ahead of the word (~50 ms), so that a soft first consonant is not cut.
+  const lookahead = Math.ceil(sr * 0.05 / GATE_HOP);
   for (let i = 0; i < gains.length; i++) {
     const end = Math.min(gains.length, i + 1 + lookahead);
     for (let j = i + 1; j < end; j++) {
       if (gains[j] > gains[i]) gains[i] = gains[j];
     }
   }
-  // Open fast (~10 ms release), close slow (~160 ms attack).
-  const smoothed = smoothGain(gains, c.sr * 0.16 / GATE_HOP, c.sr * 0.01 / GATE_HOP);
+  // Open fast (~10 ms release), close smoothly (~100 ms attack, paired with hold).
+  const smoothed = smoothGain(gains, sr * 0.10 / GATE_HOP, sr * 0.01 / GATE_HOP);
   const gated = gainToSamples(smoothed, GATE_HOP, audio.length);
   for (let i = 0; i < audio.length; i++) gated[i] *= audio[i];
 
   ctx.onProgress?.(1);
   return {
     audio: gated,
-    log: `gate: ${track.name} — gaps down by up to ${gateDepthDb(c).toFixed(0)} dB` +
+    log: `gate: ${track.name} — gaps down by up to ${maxDepthDb.toFixed(0)} dB (hold ${Math.round(holdMs)} ms)` +
       (ctx.speech ? ' · checked for quiet words' : ''),
-    metrics: { bypassed: false, guidedGaps: guided },
+    metrics: { bypassed: false, guidedGaps: guided, holdMs },
   };
 }
 
@@ -1138,18 +1238,19 @@ export function gateTrack(track, cfg, ctx = {}) {
 // ---------------------------------------------------------------------------
 
 const BR_BLOCK_S = 0.02;
-const BR_MIN_BREATH_S = 0.15;
+const BR_MIN_BREATH_S = 0.14;
 const BR_MAX_BREATH_S = 0.7;
 const BR_VOICED_ZCR = 0.03;
 const BR_MAX_REL_DB = -6.0;
 const BR_AUDIBLE_FLOOR_MULT = 2.0;
 const BR_AUDIBLE_REL_DB = -45.0;
 const BR_SPEECH_REL_DB = -25.0;
+const BR_TARGET_REL_DB = -36.0;
 const BR_ZCR_MIN = 0.05;
 const BR_VOICED_MAX = 0.5;
-// Allow a short stop before a word. An initial fricative can be separated
-// from its vowel by more than two 20 ms frames, especially after denoising.
-const BR_WORD_GUARD_BLOCKS = 5;
+const BR_MIN_SFM = 0.42;
+// Trim ducking windows cleanly away from word boundaries instead of discarding pre-sentence inhales.
+const BR_TRIM_GAP_BLOCKS = 2; // 40 ms
 const BR_HF_HZ = 4500.0;
 
 function brBlockZcr(audio, hop, nBlocks) {
@@ -1184,6 +1285,39 @@ function brRuns(mask) {
   }
   if (inRun) runs.push([start, mask.length]);
   return runs;
+}
+
+// Spectral flatness inside 700–3200 Hz distinguishes broadband breath noise (~0.9+)
+// from formant-resonant whispered vowels and sighs (~0.1–0.35).
+function brSpectralFlatness(seg, sr) {
+  const nfft = 1024;
+  if (seg.length < nfft) return 1.0;
+  const plan = getPackedRfft(nfft);
+  const win = hannWindow(nfft);
+  const frame = new Float64Array(nfft);
+  const nBins = (nfft >> 1) + 1;
+  const power = new Float64Array(nBins);
+  const hop = nfft >> 1;
+  let nf = 0;
+  for (let st = 0; st + nfft <= seg.length; st += hop) {
+    for (let i = 0; i < nfft; i++) frame[i] = seg[st + i] * win[i];
+    packedRfftPower(plan, frame, power, 1.0);
+    nf++;
+  }
+  if (nf === 0) return 1.0;
+  const b0 = Math.max(1, Math.ceil((700.0 * nfft) / sr));
+  const b1 = Math.min(nBins - 1, Math.floor((3200.0 * nfft) / sr));
+  if (b1 <= b0 + 2) return 1.0;
+  let logSum = 0.0;
+  let linSum = 0.0;
+  let cnt = 0;
+  for (let b = b0; b <= b1; b++) {
+    const p = power[b] / nf + 1e-24;
+    logSum += Math.log(p);
+    linSum += p;
+    cnt++;
+  }
+  return Math.exp(logSum / cnt) / (linSum / cnt);
 }
 
 // A quiet word from a thin mic can have almost no fundamental or bass.
@@ -1234,7 +1368,10 @@ function brIsBreath(seg, sr, sosLo, sosMid, sosHi) {
   if (!(voicedRatio < BR_VOICED_MAX)) return false;
 
   const hi = sosfilt(sosHi, seg);
-  return meanSquareEnergy(hi) <= midMeanSq && !containsVoicing(mid, sr);
+  if (meanSquareEnergy(hi) > midMeanSq) return false;
+  if (containsVoicing(mid, sr)) return false;
+  // Formant guard protects whispered words and resonant sighs from being ducked as inhales.
+  return brSpectralFlatness(seg, sr) >= BR_MIN_SFM;
 }
 
 export function breathTrack(track, cfg, ctx = {}) {
@@ -1243,7 +1380,7 @@ export function breathTrack(track, cfg, ctx = {}) {
   const audio = track.audio;
   const depth = breathDepthDb(c);
   const hop = Math.trunc(BR_BLOCK_S * sr);
-  if (depth <= 0.0 || hop <= 0 || audio.length < hop * 4) {
+  if (stageStrength(c, 'breath') <= 0.0 || depth <= 0.0 || hop <= 0 || audio.length < hop * 4) {
     ctx.onProgress?.(1);
     return {
       audio,
@@ -1282,8 +1419,6 @@ export function breathTrack(track, cfg, ctx = {}) {
   const speechThresh = Math.max(audibleThresh, speechRef * dbToLin(BR_SPEECH_REL_DB));
   const maxBreathRms = speechRef * dbToLin(BR_MAX_REL_DB);
 
-  // A run of candidates ends at a quiet block or at speech. A breath is set
-  // off from the words, so speech right next to the run makes it a consonant.
   const candidate = new Uint8Array(nBlocks);
   const speechNear = new Uint8Array(nBlocks);
   for (let i = 0; i < nBlocks; i++) {
@@ -1307,25 +1442,44 @@ export function breathTrack(track, cfg, ctx = {}) {
 
   const gains = new Float32Array(nBlocks);
   gains.fill(1.0);
-  const duck = dbToLin(-depth);
   let count = 0;
+  let maxCutApplied = 0.0;
 
   for (const [i0, i1] of runs) {
-    const durS = (i1 - i0) * BR_BLOCK_S;
+    // Smart word-boundary trimming: trim the ducking window away from neighboring speech
+    // instead of discarding an entire pre-sentence inhale.
+    let t0 = i0;
+    let t1 = i1;
+    for (let j = i0 - 1; j >= Math.max(0, i0 - BR_TRIM_GAP_BLOCKS); j--) {
+      if (speechNear[j]) {
+        t0 = Math.max(t0, j + BR_TRIM_GAP_BLOCKS + 1);
+        break;
+      }
+    }
+    for (let j = i1; j < Math.min(nBlocks, i1 + BR_TRIM_GAP_BLOCKS); j++) {
+      if (speechNear[j]) {
+        t1 = Math.min(t1, j - BR_TRIM_GAP_BLOCKS);
+        break;
+      }
+    }
+    // Also trim internal leading/trailing edge blocks that sit right next to speech.
+    while (t0 < t1 && t0 > 0 && speechNear[t0 - 1]) t0++;
+    while (t1 > t0 && t1 < nBlocks && speechNear[t1]) t1--;
+
+    const durS = (t1 - t0) * BR_BLOCK_S;
     if (durS < BR_MIN_BREATH_S || durS > BR_MAX_BREATH_S) continue;
 
-    const guardLo = Math.max(0, i0 - BR_WORD_GUARD_BLOCKS);
-    const guardHi = Math.min(nBlocks, i1 + BR_WORD_GUARD_BLOCKS);
-    let nearSpeech = false;
-    for (let j = guardLo; j < guardHi; j++) {
-      if (speechNear[j]) nearSpeech = true;
-    }
-    if (nearSpeech) continue;
-
-    const seg = audio.subarray(i0 * hop, i1 * hop);
+    const seg = audio.subarray(t0 * hop, t1 * hop);
     if (!brIsBreath(seg, sr, sosLo, sosMid, sosHi)) continue;
 
-    for (let j = i0; j < i1; j++) gains[j] = duck;
+    // Level-proportional target-capped ducking: loud gasps get full depthDb; soft breaths get gentle trim.
+    const bRms = Math.sqrt(meanSquareEnergy(seg) + 1e-20);
+    const bRelDb = linToDb(bRms / speechRef);
+    const cutDb = clamp(bRelDb - BR_TARGET_REL_DB, 0.0, depth);
+    if (cutDb < 0.25) continue;
+    const duck = dbToLin(-cutDb);
+    for (let j = t0; j < t1; j++) gains[j] = Math.min(gains[j], duck);
+    if (cutDb > maxCutApplied) maxCutApplied = cutDb;
     count++;
   }
 
@@ -1345,8 +1499,8 @@ export function breathTrack(track, cfg, ctx = {}) {
   ctx.onProgress?.(1);
   return {
     audio: out,
-    log: `breath: ${track.name} — ducked ${count} breath(s) by ${Math.round(depth)} dB`,
-    metrics: { duckedCount: count, depthDb: depth },
+    log: `breath: ${track.name} — ducked ${count} breath(s) by up to ${Math.round(maxCutApplied)} dB`,
+    metrics: { duckedCount: count, depthDb: depth, maxCutDb: maxCutApplied },
   };
 }
 
