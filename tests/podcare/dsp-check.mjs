@@ -19,6 +19,7 @@ import { inspectRecording } from '../../product/podcare/dsp/recording.js';
 import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
 import { mp3Info, readMp3 } from '../../product/podcare/dsp/mp3-input.js';
 import { encodeFormat, loadMp3Decoder } from '../../product/podcare/dsp/delivery.js';
+import { createHelperPool, shouldUseHelpers } from '../../product/podcare/dsp/worker.js';
 
 const SR = 48000;
 const EPS = 1e-9;
@@ -2634,6 +2635,107 @@ await checkAsync('pipeline: end-to-end 10s 2-track runs cleanly (neural & spectr
   assert.ok(dnLog && /DeepFilterNet3/.test(dnLog.log) && !/fallback/i.test(dnLog.log), `expected neural DFN3 log, got: ${dnLog?.log}`);
   console.log(`      E2E spectral: ${specMs.toFixed(0)} ms, QC ${resSpec.qc.lufsDualMono.toFixed(1)} LUFS / ${resSpec.qc.truePeakDb.toFixed(1)} dBTP`);
   console.log(`      E2E neural:   ${neuralMs.toFixed(0)} ms, QC ${resNeural.qc.lufsDualMono.toFixed(1)} LUFS / ${resNeural.qc.truePeakDb.toFixed(1)} dBTP`);
+});
+
+await checkAsync('worker: helper pool avoids live spawning, removes crashed helpers, and rejects waiters cleanly', async () => {
+  const short = [{ audio: new Float32Array(4800), sr: 48000 }, { audio: new Float32Array(4800), sr: 48000 }];
+  const long = [{ audio: new Float32Array(48000 * 2000), sr: 48000 }, { audio: new Float32Array(48000 * 2000), sr: 48000 }];
+  assert.equal(shouldUseHelpers(short), true);
+  assert.equal(shouldUseHelpers(short, { live: true }), false, 'live previews must never spawn nested workers');
+  assert.equal(shouldUseHelpers([short[0]]), false, 'single track runs in-worker');
+  assert.equal(shouldUseHelpers(long), false, 'long sessions run in-worker to bound RAM');
+
+  // Startup failure + recovery with healthy helper
+  let created = 0;
+  const made = [];
+  const pool = createHelperPool({
+    concurrency: 4,
+    collectTransfers: () => [],
+    createWorker() {
+      const id = ++created;
+      const w = {
+        id,
+        terminated: false,
+        messages: [],
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        terminate() { this.terminated = true; },
+        postMessage(msg) {
+          this.messages.push(msg);
+          if (msg.type === 'hello') {
+            queueMicrotask(() => {
+              if (id === 1) this.onerror?.({ preventDefault() {}, message: 'startup failed' });
+              else this.onmessage?.({ data: { type: 'ready' } });
+            });
+          }
+        },
+      };
+      made.push(w);
+      return w;
+    },
+  });
+
+  assert.equal(await pool.hire(2), 1, 'only healthy helpers count as alive');
+  assert.equal(made[0].terminated, true, 'failed startup helper is terminated');
+  assert.equal(pool.freeCount(), 1);
+
+  // One normal error reply keeps the helper alive and clears handlers
+  const stage = { id: 'denoise' };
+  const errJob = pool.run(stage, { name: 'A', audio: new Float32Array(16) }, {});
+  made[1].onmessage({ data: { type: 'error', message: 'stage error' } });
+  await assert.rejects(() => errJob, /stage error/);
+  assert.equal(pool.aliveCount(), 1);
+  assert.equal(pool.freeCount(), 1);
+  assert.equal(made[1].onmessage, null);
+
+  // Crash during run with a queued waiter: dead helper is never re-queued and waiter rejects (no hang)
+  const first = pool.run(stage, { name: 'A', audio: new Float32Array(16) }, {});
+  const waiter = pool.run(stage, { name: 'B', audio: new Float32Array(16) }, {});
+  assert.equal(pool.waitingCount(), 1);
+  made[1].onerror({ preventDefault() {}, message: 'worker crashed' });
+  await assert.rejects(() => first, /worker crashed/);
+  await assert.rejects(() => waiter, /worker crashed/);
+  assert.equal(made[1].terminated, true, 'crashed helper must be terminated');
+  assert.equal(pool.aliveCount(), 0);
+  assert.equal(pool.freeCount(), 0, 'crashed helper must never return to free pool');
+  assert.equal(pool.waitingCount(), 0);
+  assert.equal(await pool.hire(2), 0, 'dead pool reports 0 alive so process falls back in-worker');
+  await assert.rejects(() => pool.run(stage, { name: 'C', audio: new Float32Array(16) }, {}), /No helper workers available/);
+
+  // Partial crash (2 alive -> 1 crashes): surviving helper completes queued waiter
+  const workers2 = [];
+  const pool2 = createHelperPool({
+    concurrency: 4,
+    collectTransfers: () => [],
+    createWorker() {
+      const w = {
+        terminated: false,
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        terminate() { this.terminated = true; },
+        postMessage(msg) {
+          if (msg.type === 'hello') queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } }));
+        },
+      };
+      workers2.push(w);
+      return w;
+    },
+  });
+  assert.equal(await pool2.hire(2), 2);
+  const p1 = pool2.run(stage, { name: 'A', audio: new Float32Array(16) }, {});
+  const p2 = pool2.run(stage, { name: 'B', audio: new Float32Array(16) }, {});
+  const p3 = pool2.run(stage, { name: 'C', audio: new Float32Array(16) }, {});
+  assert.equal(pool2.waitingCount(), 1);
+  workers2[1].onerror({ preventDefault() {}, message: 'one died' });
+  await assert.rejects(() => p1, /one died/);
+  workers2[0].onmessage({ data: { type: 'result', result: 'ok-B' } });
+  assert.equal(await p2, 'ok-B');
+  workers2[0].onmessage({ data: { type: 'result', result: 'ok-C' } });
+  assert.equal(await p3, 'ok-C');
+  assert.equal(pool2.aliveCount(), 1);
+  assert.equal(pool2.freeCount(), 1);
 });
 
 await checkAsync('studio: ORT tensors are disposed exactly once on normal and error paths', async () => {

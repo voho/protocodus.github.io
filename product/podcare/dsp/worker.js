@@ -27,69 +27,139 @@ function collectTransferables(arrays) {
 
 
 // Helpers clean the microphones side by side. Each is this same file in a worker of its own.
-const helpers = { all: null, free: [], waiting: [] };
-
 // Side by side, the stages need their working memory at the same time. Too much for long recordings.
 const SIDE_BY_SIDE_MAX_S = 3600;
 
-/** Starts one helper per track, as far as the processor has cores. Resolves to how many there are. */
-function hireHelpers(tracks) {
-  const wanted = Math.min(tracks, 4, (navigator.hardwareConcurrency || 2) - 1);
-  if (wanted < 2 || typeof Worker === 'undefined') return Promise.resolve(0);
-  helpers.all ||= [];
-  while (helpers.all.length < wanted) {
-    helpers.all.push(new Promise((resolve) => {
-      let helper;
-      try {
-        helper = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-      } catch {
-        // Some browsers expose Worker but disallow a second level of workers.
-        resolve(false);
+export function shouldUseHelpers(tracks, { live = false, maxSeconds = SIDE_BY_SIDE_MAX_S } = {}) {
+  if (live || !Array.isArray(tracks) || tracks.length < 2) return false;
+  const seconds = tracks.reduce((sum, t) => sum + t.audio.length / t.sr, 0);
+  return seconds <= maxSeconds;
+}
+
+export function createHelperPool({
+  createWorker,
+  maxWorkers = 4,
+  concurrency = (typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : 2) || 2,
+  collectTransfers = collectTransferables,
+} = {}) {
+  let started = null;
+  const free = [];
+  const waiting = [];
+  const alive = new Set();
+
+  function drop(helper, err) {
+    if (!alive.delete(helper)) return;
+    const idx = free.indexOf(helper);
+    if (idx !== -1) free.splice(idx, 1);
+    helper.onmessage = null;
+    helper.onerror = null;
+    helper.onmessageerror = null;
+    try { helper.terminate?.(); } catch { /* ignore */ }
+    if (!alive.size) {
+      while (waiting.length) {
+        waiting.shift().reject(err || new Error('A worker stopped'));
+      }
+    }
+  }
+
+  /** Starts one helper per track, as far as the processor has cores. Resolves to how many are alive. */
+  function hire(tracks) {
+    const wanted = Math.min(tracks, maxWorkers, concurrency - 1);
+    if (wanted < 2 || !createWorker) return Promise.resolve(alive.size);
+    started ||= [];
+    while (started.length < wanted) {
+      started.push(new Promise((resolve) => {
+        let helper;
+        try {
+          helper = createWorker();
+        } catch {
+          // Some browsers expose Worker but disallow a second level of workers.
+          resolve(false);
+          return;
+        }
+        helper.onmessage = () => {
+          helper.onmessage = null;
+          helper.onerror = null;
+          helper.onmessageerror = null;
+          alive.add(helper);
+          free.push(helper);
+          resolve(true);
+        };
+        // Offline, or in a browser without workers in workers: the stages run here instead.
+        const fail = (event) => {
+          event?.preventDefault?.();
+          helper.onmessage = null;
+          helper.onerror = null;
+          helper.onmessageerror = null;
+          try { helper.terminate?.(); } catch { /* ignore */ }
+          resolve(false);
+        };
+        helper.onerror = fail;
+        helper.onmessageerror = fail;
+        helper.postMessage({ type: 'hello' });
+      }));
+    }
+    return Promise.all(started).then(() => alive.size);
+  }
+
+  async function run(stage, track, cfg, { onProgress, onStatus } = {}) {
+    const helper = free.pop() || await new Promise((resolve, reject) => {
+      if (!alive.size) {
+        reject(new Error('No helper workers available'));
         return;
       }
-      helper.onmessage = () => {
-        helpers.free.push(helper);
-        resolve(true);
-      };
-      // Offline, or in a browser without workers in workers: the stages run here instead.
-      helper.onerror = (event) => {
-        event.preventDefault();
-        helper.terminate();
-        resolve(false);
-      };
-      helper.postMessage({ type: 'hello' });
-    }));
-  }
-  return Promise.all(helpers.all).then((started) => started.filter(Boolean).length);
-}
-
-async function runOnHelper(stage, track, cfg, { onProgress, onStatus }) {
-  const helper = helpers.free.pop() || await new Promise((resolve) => { helpers.waiting.push(resolve); });
-  try {
-    return await new Promise((resolve, reject) => {
-      helper.onmessage = ({ data }) => {
-        if (data.type === 'progress') onProgress(data.progress);
-        else if (data.type === 'status') onStatus(data.text);
-        else if (data.type === 'error') reject(new Error(data.message));
-        else resolve(data.result);
-      };
-      helper.onerror = (event) => {
-        event.preventDefault();
-        reject(new Error(event.message || 'A worker stopped'));
-      };
-      helper.postMessage({ type: 'stage', stageId: stage.id, track, cfg }, collectTransferables([track.audio]));
+      waiting.push({ resolve, reject });
     });
-  } finally {
-    const next = helpers.waiting.shift();
-    if (next) next(helper);
-    else helpers.free.push(helper);
+    let dead = false;
+    try {
+      return await new Promise((resolve, reject) => {
+        helper.onmessage = ({ data }) => {
+          if (data.type === 'progress') onProgress?.(data.progress);
+          else if (data.type === 'status') onStatus?.(data.text);
+          else if (data.type === 'error') reject(new Error(data.message));
+          else resolve(data.result);
+        };
+        const fail = (event) => {
+          event?.preventDefault?.();
+          dead = true;
+          const err = new Error(event?.message || 'A worker stopped');
+          drop(helper, err);
+          reject(err);
+        };
+        helper.onerror = fail;
+        helper.onmessageerror = fail;
+        helper.postMessage({ type: 'stage', stageId: stage.id, track, cfg }, collectTransfers([track.audio]));
+      });
+    } finally {
+      helper.onmessage = null;
+      helper.onerror = null;
+      helper.onmessageerror = null;
+      if (!dead && alive.has(helper)) {
+        const next = waiting.shift();
+        if (next) next.resolve(helper);
+        else free.push(helper);
+      }
+    }
   }
+
+  return {
+    hire,
+    run,
+    aliveCount: () => alive.size,
+    freeCount: () => free.length,
+    waitingCount: () => waiting.length,
+  };
 }
 
-/** With one microphone, a long recording or no helpers, runPipeline runs the stages itself. */
-async function pickRunner(tracks) {
-  const seconds = tracks.reduce((sum, t) => sum + t.audio.length / t.sr, 0);
-  return tracks.length > 1 && seconds <= SIDE_BY_SIDE_MAX_S && await hireHelpers(tracks.length) ? runOnHelper : undefined;
+const helpers = createHelperPool({
+  createWorker: typeof Worker === 'undefined'
+    ? null
+    : () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }),
+});
+
+/** With one microphone, a long recording, live preview or no helpers, runPipeline runs the stages itself. */
+async function pickRunner(tracks, opts) {
+  return shouldUseHelpers(tracks, opts) && await helpers.hire(tracks.length) ? helpers.run : undefined;
 }
 
 async function helpWith({ stageId, track, cfg }) {
@@ -124,7 +194,7 @@ async function runLive({ jobId, passage, tracks, config }) {
       tracks,
       config,
       cache: live.cache,
-      runStage: await pickRunner(tracks),
+      // Live previews are short 5 s snippets: run in-worker to avoid spawning nested WASM heaps.
       onPreview: ({ stageId, audio, sr }) => {
         if (stageId === 'original') self.postMessage({ type: 'liveOriginal', jobId, audio, sr }, [audio.buffer]);
       },
@@ -140,7 +210,7 @@ async function runLive({ jobId, passage, tracks, config }) {
   }
 }
 
-self.addEventListener('message', async (event) => {
+if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') self.addEventListener('message', async (event) => {
   const msg = event.data;
   if (!msg || typeof msg !== 'object') return;
 
