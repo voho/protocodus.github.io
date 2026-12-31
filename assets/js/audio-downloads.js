@@ -122,6 +122,120 @@ export function triggerDownload(data, filename, type = 'application/octet-stream
   }
 }
 
+// Pure-JS STORE (uncompressed) ZIP32 builder with UTF-8 filenames.
+// Appends chunk references directly to Blob parts to avoid doubling peak RAM on mobile.
+const ZIP_LIMIT = 0xffffffff;
+const ZIP_MAX_ENTRIES = 0xffff;
+const UTF8_FLAG = 0x0800;
+let crcTable;
+function getCrcTable() {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      crcTable[i] = c >>> 0;
+    }
+  }
+  return crcTable;
+}
+
+export function crc32(input) {
+  const bytes = input instanceof Uint8Array
+    ? input
+    : ArrayBuffer.isView(input)
+      ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+      : new Uint8Array(input);
+  const table = getCrcTable();
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = table[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function dosDateTime(date = new Date()) {
+  const year = Math.max(1980, Math.min(2107, date.getFullYear()));
+  return {
+    time: ((date.getHours() & 0x1f) << 11) | ((date.getMinutes() & 0x3f) << 5) | ((date.getSeconds() >> 1) & 0x1f),
+    date: (((year - 1980) & 0x7f) << 9) | (((date.getMonth() + 1) & 0x0f) << 5) | (date.getDate() & 0x1f),
+  };
+}
+
+export function createZipBlob(entries, now = new Date()) {
+  if (!Array.isArray(entries)) throw new TypeError('ZIP entries must be an array');
+  if (entries.length > ZIP_MAX_ENTRIES) throw new RangeError('ZIP archive exceeds 65,535 entries');
+  const encoder = new TextEncoder();
+  const stamp = dosDateTime(now);
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  let cdSize = 0;
+
+  for (const entry of entries) {
+    if (!entry?.name) throw new TypeError('ZIP entry requires a name');
+    const nameBytes = encoder.encode(String(entry.name));
+    if (nameBytes.length > ZIP_MAX_ENTRIES) throw new RangeError('ZIP entry name exceeds 65,535 bytes');
+    const data = entry.data instanceof Uint8Array
+      ? entry.data
+      : ArrayBuffer.isView(entry.data)
+        ? new Uint8Array(entry.data.buffer, entry.data.byteOffset, entry.data.byteLength)
+        : new Uint8Array(entry.data);
+    if (data.byteLength > ZIP_LIMIT) throw new RangeError('ZIP entry exceeds 4 GB limit');
+    const localLen = 30 + nameBytes.length + data.byteLength;
+    if (offset + localLen > ZIP_LIMIT) throw new RangeError('ZIP archive exceeds 4 GB limit');
+
+    const checksum = crc32(data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, UTF8_FLAG, true);
+    local.setUint16(8, 0, true);
+    local.setUint16(10, stamp.time, true);
+    local.setUint16(12, stamp.date, true);
+    local.setUint32(14, checksum, true);
+    local.setUint32(18, data.byteLength, true);
+    local.setUint32(22, data.byteLength, true);
+    local.setUint16(26, nameBytes.length, true);
+    local.setUint16(28, 0, true);
+    parts.push(local.buffer, nameBytes, data);
+
+    const cd = new DataView(new ArrayBuffer(46));
+    cd.setUint32(0, 0x02014b50, true);
+    cd.setUint16(4, 20, true);
+    cd.setUint16(6, 20, true);
+    cd.setUint16(8, UTF8_FLAG, true);
+    cd.setUint16(10, 0, true);
+    cd.setUint16(12, stamp.time, true);
+    cd.setUint16(14, stamp.date, true);
+    cd.setUint32(16, checksum, true);
+    cd.setUint32(20, data.byteLength, true);
+    cd.setUint32(24, data.byteLength, true);
+    cd.setUint16(28, nameBytes.length, true);
+    cd.setUint16(30, 0, true);
+    cd.setUint16(32, 0, true);
+    cd.setUint16(34, 0, true);
+    cd.setUint16(36, 0, true);
+    cd.setUint32(38, 0, true);
+    cd.setUint32(42, offset, true);
+    central.push(cd.buffer, nameBytes);
+
+    offset += localLen;
+    cdSize += 46 + nameBytes.length;
+    if (offset + cdSize + 22 > ZIP_LIMIT) throw new RangeError('ZIP archive exceeds 4 GB limit');
+  }
+
+  const eocd = new DataView(new ArrayBuffer(22));
+  eocd.setUint32(0, 0x06054b50, true);
+  eocd.setUint16(4, 0, true);
+  eocd.setUint16(6, 0, true);
+  eocd.setUint16(8, entries.length, true);
+  eocd.setUint16(10, entries.length, true);
+  eocd.setUint32(12, cdSize, true);
+  eocd.setUint32(16, offset, true);
+  eocd.setUint16(20, 0, true);
+
+  return new Blob([...parts, ...central, eocd.buffer], { type: 'application/zip' });
+}
+
 // Keep the same buttons when a download finishes so keyboard focus stays put.
 export function downloadGroup(formats, label, cta, save) {
   const group = document.createElement('div');
