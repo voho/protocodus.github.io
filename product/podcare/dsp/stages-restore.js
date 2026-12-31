@@ -47,7 +47,7 @@ import {
   sosfiltfilt,
 } from './core.js';
 import { denoiseDeepFilterNet3 } from '../vendor/deepfilternet3.js';
-import { mixEstimates } from './denoise-mix.js';
+import { adaptiveLevelEnvelope, applyLevelEnvelope, mixEstimates } from './denoise-mix.js';
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -1728,6 +1728,8 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
   const pSmooth = new Float64Array(nBins);
   const prevGain = new Float64Array(nBins);
   const prevPost = new Float64Array(nBins);
+  const y2Buf = new Float64Array(nBins);
+  const pH1Raw = new Float64Array(nBins);
   for (let k = 0; k < nBins; k++) {
     prevGain[k] = 1.0;
     prevPost[k] = 1.0;
@@ -1740,6 +1742,7 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
 
   const xiFactor = DN_XI_H1 / (1.0 + DN_XI_H1);
   const xiPlus1 = 1.0 + DN_XI_H1;
+  const logMinGain = Math.log(Math.max(minGain, 1e-12));
 
   for (let t = 0; t < nFrames; t++) {
     if ((t & 127) === 0) checkAbort(ctx);
@@ -1757,10 +1760,13 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
         }
       }
     }
+
+    // Pass 1: power, minimum-statistics floor, and raw Gerkmann-Hendriks SPP.
     for (let k = 0; k < nBins; k++) {
       const rr = re[base + k];
       const ii = im[base + k];
       const y2 = rr * rr + ii * ii;
+      y2Buf[k] = y2;
 
       const sm = t === 0 ? y2 : DN_MIN_SMOOTH * smooth[k] + (1.0 - DN_MIN_SMOOTH) * y2;
       smooth[k] = sm;
@@ -1771,32 +1777,40 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
         if (noisePsd[k] < lowest) noisePsd[k] = lowest;
       }
 
-      // 1. Gerkmann-Hendriks (2012) unbiased MMSE SPP noise PSD tracker.
+      const arg = (y2 / noisePsd[k]) * xiFactor;
+      pH1Raw[k] = arg > 700.0 ? 1.0 : 1.0 / (1.0 + xiPlus1 * Math.exp(-arg));
+    }
+
+    // Pass 2: 3-bin frequency-neighborhood SPP smoothing + adaptive decision-directed
+    // alpha_dd (fast consonant onsets) + Cohen OM-LSA spectral gain weighting.
+    for (let k = 0; k < nBins; k++) {
+      const y2 = y2Buf[k];
       const nPsd = noisePsd[k];
-      const gammaRaw = y2 / nPsd;
-      const arg = gammaRaw * xiFactor;
-      let pH1;
-      if (arg > 700.0) {
-        pH1 = 1.0;
-      } else {
-        pH1 = 1.0 / (1.0 + xiPlus1 * Math.exp(-arg));
-      }
+      const pL = pH1Raw[k > 0 ? k - 1 : 0];
+      const pC = pH1Raw[k];
+      const pR = pH1Raw[k + 1 < nBins ? k + 1 : nBins - 1];
+      const pH1 = 0.2 * pL + 0.6 * pC + 0.2 * pR;
+      // Protect sharp narrow speech harmonics (pC > 0.7) from empty neighbor bins in
+      // both noise-PSD tracking and OM-LSA gain weighting, while keeping 3-bin smoothing
+      // on weak/noise bins to suppress isolated musical-noise blips.
+      const harmBlend = pC > 0.7 ? Math.min(1.0, (pC - 0.7) / 0.2) : 0.0;
+      const pGain = pH1 + harmBlend * (pC - pH1);
+
       // Stagnation prevention: avoid locking SPP at 1.0 when noise rises permanently,
       // but cap the upward step multiplicatively so high-SNR sustained vowels aren't absorbed.
-      const ps = DN_ALPHA_P * pSmooth[k] + (1.0 - DN_ALPHA_P) * pH1;
+      const ps = DN_ALPHA_P * pSmooth[k] + (1.0 - DN_ALPHA_P) * pGain;
       pSmooth[k] = ps;
       let estNoise;
-      if (ps > DN_MAX_SPP && pH1 > DN_MAX_SPP) {
+      if (ps > DN_MAX_SPP && pC > DN_MAX_SPP) {
         const rawEst = (1.0 - DN_MAX_SPP) * y2 + DN_MAX_SPP * nPsd;
         const capEst = nPsd * DN_STAG_STEP;
         estNoise = rawEst < capEst ? rawEst : capEst;
       } else {
-        estNoise = (1.0 - pH1) * y2 + pH1 * nPsd;
+        estNoise = (1.0 - pGain) * y2 + pGain * nPsd;
       }
       const nextPsd = Math.max(DN_ALPHA_PSD * nPsd + (1.0 - DN_ALPHA_PSD) * estNoise, 1e-20);
       noisePsd[k] = nextPsd;
 
-      // 2. Ephraim-Malah (1985) MMSE-LSA gain with decision-directed a-priori SNR.
       const postSnr = Math.min(y2 / nextPsd, 1e6);
       const excess = postSnr > 1.0 ? postSnr - 1.0 : 0.0;
       let xi;
@@ -1804,22 +1818,31 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
         xi = DN_ALPHA_DD + (1.0 - DN_ALPHA_DD) * excess;
       } else {
         const pg = prevGain[k];
-        xi = DN_ALPHA_DD * (pg * pg * prevPost[k]) + (1.0 - DN_ALPHA_DD) * excess;
+        const pp = prevPost[k];
+        // Lower alpha_dd briefly on fast consonant/transient onsets so attacks stay crisp.
+        const onset = postSnr > 2.5 * pp && pGain > 0.65
+          ? Math.min(1.0, (postSnr / (2.5 * Math.max(pp, 1.0)) - 1.0) / 3.0)
+          : 0.0;
+        const alphaDd = DN_ALPHA_DD - 0.14 * onset;
+        xi = alphaDd * (pg * pg * pp) + (1.0 - alphaDd) * excess;
       }
       if (xi < DN_XI_MIN) xi = DN_XI_MIN;
 
       const xRatio = xi / (1.0 + xi);
-      // Floor postSnr inside E1(nu) at 1.0 so very low-energy noise bins don't blow up G_LSA.
       const nu = xRatio * (postSnr > 1.0 ? postSnr : 1.0);
-      let g = xRatio * Math.exp(0.5 * expIntE1(nu));
-      if (!Number.isFinite(g) || g > 1.0) g = 1.0;
-      else if (g < minGain) g = minGain;
+      let gH1 = xRatio * Math.exp(0.5 * expIntE1(nu));
+      if (!Number.isFinite(gH1) || gH1 > 1.0) gH1 = 1.0;
+      else if (gH1 < minGain) gH1 = minGain;
 
-      prevGain[k] = g;
+      // Cohen OM-LSA geometric combination strictly bounded within [minGain, 1.0].
+      const g = Math.exp(pGain * Math.log(gH1) + (1.0 - pGain) * logMinGain);
+      const gSafe = !Number.isFinite(g) || g > 1.0 ? 1.0 : g < minGain ? minGain : g;
+
+      prevGain[k] = gSafe;
       prevPost[k] = postSnr;
 
-      re[base + k] = rr * g;
-      im[base + k] = ii * g;
+      re[base + k] *= gSafe;
+      im[base + k] *= gSafe;
     }
   }
 
@@ -1882,10 +1905,12 @@ export async function denoiseTrackNeural(track, cfg, ctx = {}) {
   }
   checkAbort(ctx);
   try {
-    const gain = dfnInputGain(track.audio, c.sr);
+    const env = adaptiveLevelEnvelope(track.audio, c.sr);
+    const modelInput = env ? applyLevelEnvelope(track.audio, env, false) : track.audio;
+    const gain = env ? 1.0 : dfnInputGain(track.audio, c.sr);
     const studio = c.denoiseEngine === 'studio';
     const share = studio ? 0.1 : 0.99;
-    const audio = await denoiseDeepFilterNet3(track.audio, {
+    const audio = await denoiseDeepFilterNet3(modelInput, {
       sr: c.sr,
       attenLimDb: 100, // apply the user's limit once, after comparing the estimates
       gain,
@@ -1893,18 +1918,20 @@ export async function denoiseTrackNeural(track, cfg, ctx = {}) {
       onStatus: ctx.onStatus,
       checkAbort: ctx.checkAbort,
     });
-    const blend = await mixEstimates(track.audio, audio, gain, atten, studio, {
+    const blend = await mixEstimates(modelInput, audio, gain, atten, studio, {
       automatic: !Number.isFinite(c.stageOverrides.denoise?.attenLimDb),
       ...ctx, onProgress: (p) => ctx.onProgress?.(share + (1 - share) * p),
     });
+    if (env) applyLevelEnvelope(audio, env, true);
     const extra = blend.secondPass ? ` + DPDFNet8 (${Math.round(100 * blend.studioWeight)}% average)` : '';
     const before = meanEnergy(track.audio) + 1e-20;
     const after = meanEnergy(audio) + 1e-20;
     const changeDb = 10.0 * Math.log10(after / before);
+    const levelNote = env ? 'adaptive input leveling' : `input ${gain >= 1 ? '+' : ''}${(20.0 * Math.log10(gain)).toFixed(0)} dB for the network`;
     return {
       audio,
-      log: `denoise: ${track.name} — DeepFilterNet3${extra} (neural WASM), atten=${atten.toFixed(0)} dB, input ${gain >= 1 ? '+' : ''}${(20.0 * Math.log10(gain)).toFixed(0)} dB for the network, ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change`,
-      metrics: { attenDb: atten, energyChangeDb: changeDb, ...blend, fallback: false },
+      log: `denoise: ${track.name} — DeepFilterNet3${extra} (neural WASM), atten=${atten.toFixed(0)} dB, ${levelNote}, ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change`,
+      metrics: { attenDb: atten, energyChangeDb: changeDb, ...blend, adaptiveLeveling: Boolean(env), fallback: false },
     };
   } catch (err) {
     if (err && typeof err === 'object' && err.__podcareAbort) {

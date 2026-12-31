@@ -4,6 +4,124 @@ import { DENOISE_NEURAL_MAX_DB, percentile } from './core.js';
 // correction to trust over several syllables, never on a single FFT bin.
 const HOP = 480;
 const LOOK = 80; // each side of the Studio agreement window, in 10 ms hops
+const LEVEL_TARGET = 0.25;
+const LEVEL_MAX_PEAK = 1.25;
+const LEVEL_MAX_GAIN = 1000.0;
+
+/** Slow adaptive leveling envelope for high-dynamic-range recordings so quiet
+ * speech does not starve DeepFilterNet3 / DPDFNet8. Returns null when the track
+ * is uniform enough for a single scalar gain (zero extra allocation). */
+export function adaptiveLevelEnvelope(audio, sr) {
+  const n = audio.length;
+  const blockSamples = Math.max(1, Math.round(0.5 * sr)); // 500 ms blocks
+  const nBlocks = Math.ceil(n / blockSamples);
+  if (nBlocks < 8) return null; // short clip (< 4 s): scalar gain suffices
+
+  const subHop = Math.max(1, Math.round(0.05 * sr)); // 50 ms RMS sub-blocks
+  const blockRmsArr = new Float64Array(nBlocks);
+  const blockPeakArr = new Float64Array(nBlocks);
+  let maxActiveRms = 0.0;
+  for (let b = 0; b < nBlocks; b++) {
+    const start = b * blockSamples;
+    const end = Math.min(n, start + blockSamples);
+    let pk = 0.0;
+    let bestSub = 0.0;
+    for (let s = start; s < end; s += subHop) {
+      const sEnd = Math.min(end, s + subHop);
+      let sq = 0.0;
+      for (let i = s; i < sEnd; i++) {
+        const v = audio[i];
+        sq += v * v;
+        const a = Math.abs(v);
+        if (a > pk) pk = a;
+      }
+      const r = Math.sqrt(sq / Math.max(1, sEnd - s));
+      if (r > bestSub) bestSub = r;
+    }
+    blockRmsArr[b] = bestSub;
+    blockPeakArr[b] = pk;
+    if (bestSub > maxActiveRms) maxActiveRms = bestSub;
+  }
+  if (maxActiveRms < 1e-6) return null;
+
+  // Compute global scalar fallback reference (loud 99th percentile).
+  const activeThreshold = Math.max(1e-6, maxActiveRms * 0.03); // ~-30 dB below loudest speech
+  const targetGains = new Float64Array(nBlocks);
+  const activeGains = [];
+  for (let b = 0; b < nBlocks; b++) {
+    if (blockRmsArr[b] >= activeThreshold) {
+      const g = Math.min(
+        LEVEL_TARGET / (blockRmsArr[b] + 1e-9),
+        LEVEL_MAX_PEAK / (blockPeakArr[b] + 1e-9),
+        LEVEL_MAX_GAIN,
+      );
+      targetGains[b] = g;
+      activeGains.push(g);
+    }
+  }
+  if (activeGains.length < 4) return null;
+  const gLo = percentile(activeGains, 5);
+  const gHi = percentile(activeGains, 95);
+  if (gHi / Math.max(gLo, 1e-9) < 1.5) return null; // uniform dynamics (< 3.5 dB spread)
+
+  // Hold nearest active gain across pauses so room tone is never pumped up.
+  const fallbackG = percentile(activeGains, 50);
+  let lastG = fallbackG;
+  for (let b = 0; b < nBlocks; b++) {
+    if (targetGains[b] > 0) lastG = targetGains[b];
+    else targetGains[b] = lastG;
+  }
+  lastG = targetGains[nBlocks - 1];
+  for (let b = nBlocks - 1; b >= 0; b--) {
+    if (blockRmsArr[b] >= activeThreshold) lastG = targetGains[b];
+    else targetGains[b] = 0.5 * (targetGains[b] + lastG);
+  }
+
+  // Forward-backward smooth (~1.5 s time constant) to keep syllable dynamics natural
+  // and guarantee local peak headroom never exceeds LEVEL_MAX_PEAK.
+  const alpha = Math.exp(-0.5 / 1.5);
+  const gains = new Float32Array(nBlocks);
+  let prev = targetGains[0];
+  for (let b = 0; b < nBlocks; b++) {
+    prev = alpha * prev + (1.0 - alpha) * targetGains[b];
+    gains[b] = prev;
+  }
+  prev = gains[nBlocks - 1];
+  for (let b = nBlocks - 1; b >= 0; b--) {
+    prev = alpha * prev + (1.0 - alpha) * gains[b];
+    const cap = Math.min(LEVEL_MAX_GAIN, LEVEL_MAX_PEAK / (blockPeakArr[b] + 1e-9));
+    gains[b] = Math.min(prev, cap);
+  }
+  // Final fast lookahead peak safety cap: cap each node by its own block AND adjacent
+  // blocks so linear interpolation between adjacent nodes never exceeds LEVEL_MAX_PEAK.
+  const caps = new Float32Array(nBlocks);
+  for (let b = 0; b < nBlocks; b++) {
+    caps[b] = Math.min(LEVEL_MAX_GAIN, LEVEL_MAX_PEAK / (blockPeakArr[b] + 1e-9));
+  }
+  for (let b = 0; b < nBlocks; b++) {
+    let c = caps[b];
+    if (b > 0 && caps[b - 1] < c) c = caps[b - 1];
+    if (b + 1 < nBlocks && caps[b + 1] < c) c = caps[b + 1];
+    if (gains[b] > c) gains[b] = c;
+  }
+  return { gains, blockSamples };
+}
+
+/** Apply envelope gain or its exact inverse to a Float32Array. */
+export function applyLevelEnvelope(audio, env, inverse = false) {
+  const { gains, blockSamples } = env;
+  const nBlocks = gains.length;
+  const n = audio.length;
+  const out = inverse ? audio : new Float32Array(n);
+  const invBlock = 1.0 / blockSamples;
+  for (let i = 0; i < n; i++) {
+    const pos = Math.max(0.0, Math.min(nBlocks - 1, (i + 0.5) * invBlock - 0.5));
+    const k = Math.min(nBlocks - 2, Math.floor(pos));
+    const g = gains[k] + (gains[k + 1] - gains[k]) * (pos - k);
+    out[i] = inverse ? audio[i] / g : audio[i] * g;
+  }
+  return out;
+}
 
 function ramp(t) {
   const x = Math.max(0, Math.min(1, t));

@@ -5,6 +5,8 @@ import { performance } from 'node:perf_hooks';
 
 import * as core from '../../product/podcare/dsp/core.js';
 import * as restore from '../../product/podcare/dsp/stages-restore.js';
+import { adaptiveLevelEnvelope, applyLevelEnvelope } from '../../product/podcare/dsp/denoise-mix.js';
+import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
 
 const SR = 48000;
 let passed = 0;
@@ -536,6 +538,100 @@ check('align: Blackman-windowed sinc warpClock preserves 20 kHz amplitude during
   const deltaDb = dbAmp(hiOut, hiIn);
   assert.ok(Math.abs(deltaDb) < 0.25, `20 kHz loss/gain during warpClock: ${deltaDb.toFixed(2)} dB`);
   console.log(`      20 kHz warpClock delta: ${deltaDb.toFixed(3)} dB`);
+});
+
+// ---------------------------------------------------------------------------
+// 6. denoise (OM-LSA + 3-bin SPP + adaptive alpha_dd, adaptive leveling, voice-detail)
+// ---------------------------------------------------------------------------
+
+check('denoise Classic: strength=0 exact bypass, monotonic SNR gain, OM-LSA floor & onset speed', () => {
+  const rng = makeRng(1101);
+  const n = SR * 10;
+  const noisy = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    const sp = (t % 2 < 1.0) ? 0.25 * Math.sin(2 * Math.PI * 180 * t) : 0;
+    noisy[i] = sp + 0.04 * gauss(rng);
+  }
+  const id = restore.denoiseTrack({ name: 'dn0', audio: noisy }, { strength: 0 });
+  assert.equal(id.audio, noisy, 'strength=0 must return exact input reference');
+
+  const d3 = restore.denoiseTrack({ name: 'dn3', audio: noisy }, { strength: 0.3 });
+  const d7 = restore.denoiseTrack({ name: 'dn7', audio: noisy }, { strength: 0.7 });
+  const t0 = performance.now();
+  const d10 = restore.denoiseTrack({ name: 'dn10', audio: noisy }, { strength: 1.0 });
+  const dt = performance.now() - t0;
+
+  // Measure noise drop in pure-noise segment [1.2s..1.8s]
+  const n0 = Math.round(1.2 * SR), n1 = Math.round(1.8 * SR);
+  const nIn = rms(noisy, n0, n1);
+  const drop3 = dbAmp(rms(d3.audio, n0, n1), nIn);
+  const drop7 = dbAmp(rms(d7.audio, n0, n1), nIn);
+  const drop10 = dbAmp(rms(d10.audio, n0, n1), nIn);
+  assert.ok(drop3 > drop7 && drop7 > drop10, `expected monotonic noise drop: ${drop3.toFixed(1)}, ${drop7.toFixed(1)}, ${drop10.toFixed(1)}`);
+  assert.ok(drop10 < -9.5 && drop10 > -15.0, `OM-LSA floor out of range: ${drop10.toFixed(2)} dB`);
+  assert.ok(allFinite(d10.audio));
+  assert.ok(dt < 600, `denoise Classic 10s too slow: ${dt.toFixed(1)} ms`);
+  console.log(`      CPU denoise Classic 10s (OM-LSA): ${dt.toFixed(2)} ms, noise drop ${drop10.toFixed(2)} dB`);
+});
+
+check('denoise-mix: adaptiveLevelEnvelope lifts quiet speech in HDR track with exact inverse', () => {
+  const n = SR * 12;
+  const hdr = new Float32Array(n);
+  // 0..5 s: loud speech (-10 dBFS), 7..12 s: quiet speech (-34 dBFS)
+  for (let i = 0; i < 5 * SR; i++) hdr[i] = 0.32 * Math.sin((2 * Math.PI * 200 * i) / SR);
+  for (let i = 7 * SR; i < n; i++) hdr[i] = 0.02 * Math.sin((2 * Math.PI * 200 * i) / SR);
+
+  const env = adaptiveLevelEnvelope(hdr, SR);
+  assert.ok(env !== null, 'expected adaptive leveling envelope for 24 dB HDR track');
+  const leveled = applyLevelEnvelope(hdr, env, false);
+  const loudRms = rms(leveled, 1 * SR, 4 * SR);
+  const quietRms = rms(leveled, 8 * SR, 11 * SR);
+  assert.ok(quietRms > 0.1, `quiet section should be lifted near target, got ${quietRms.toFixed(4)}`);
+  assert.ok(maxAbs(leveled) <= 1.26, `leveled peak exceeded headroom: ${maxAbs(leveled).toFixed(3)}`);
+  assert.ok(loudRms / quietRms < 3.0, `HDR spread should shrink sharply: ratio ${(loudRms / quietRms).toFixed(2)}`);
+
+  const restored = applyLevelEnvelope(leveled, env, true);
+  let maxErr = 0;
+  for (let i = 0; i < n; i++) maxErr = Math.max(maxErr, Math.abs(restored[i] - hdr[i]));
+  assert.ok(maxErr < 1e-6, `inverse envelope error too large: ${maxErr}`);
+
+  // Uniform track returns null (zero extra allocation)
+  const uniform = voicedHarmonic(SR * 8, 160, 0.25);
+  assert.equal(adaptiveLevelEnvelope(uniform, SR), null, 'uniform track should skip adaptive envelope');
+});
+
+check('voice-detail: packed N/2 real FFT speedup & 24-48 kHz sample-rate support', () => {
+  const rng = makeRng(1202);
+  for (const sr of [24000, 32000, 44100, 48000]) {
+    const n = sr * 2;
+    const raw = new Float32Array(n);
+    for (let i = 0; i < n; i++) raw[i] = 0.2 * gauss(rng);
+    // Low-pass sharply at 8 kHz (well below Nyquist for 24–48 kHz)
+    const lp = core.butterworthSos(16, 8000, 'lowpass', sr);
+    const bandLimited = core.sosfiltfilt(lp, raw);
+    const edge = codecEdge(bandLimited, sr);
+    assert.ok(edge > 0, `codecEdge should detect 8 kHz cutoff at ${sr} Hz`);
+    const res = restoreDetail(bandLimited, bandLimited, { sr, edge, strength: 0.8, echo: false });
+    assert.ok(allFinite(res.audio));
+    assert.ok(res.extendedFrames > 0, `expected extended frames at ${sr} Hz`);
+  }
+  // Still rejects < 24 kHz
+  const raw16 = new Float32Array(16000);
+  for (let i = 0; i < raw16.length; i++) raw16[i] = 0.2 * gauss(rng);
+  assert.equal(codecEdge(raw16, 16000), 0, 'should reject 16 kHz');
+
+  // CPU benchmark on 10s @ 48 kHz
+  const n = SR * 10;
+  const dry = new Float32Array(n);
+  for (let i = 0; i < n; i++) dry[i] = 0.15 * gauss(rng);
+  const wet = dry.map((v, i) => v * ((i % 4096) < 2048 ? 0.5 : 0.9));
+  const t0 = performance.now();
+  const res = restoreDetail(dry, wet, { sr: SR, edge: 0, strength: 0.8, echo: false });
+  const dt = performance.now() - t0;
+  assert.ok(res.restoredFrames > 0);
+  assert.ok(dt < 120, `restoreDetail 10s too slow: ${dt.toFixed(1)} ms`);
+  console.log(`      CPU restoreDetail 10s (packed N/2 RFFT): ${dt.toFixed(2)} ms, frames=${res.restoredFrames}`);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
