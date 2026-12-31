@@ -8,7 +8,7 @@ import {
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
 import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24 } from '../../product/stemmer/engine/export.js';
 import {
-  analyzeChunk, bindDeviceLost, checkAdapterLimits, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
+  analyzeChunk, bindDeviceLost, checkAdapterLimits, fetchAssetOnce, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, prefetchConcurrency, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
 import { Mixer } from '../../product/stemmer/mixer.js';
 import { WAVE_COLUMNS, scanPeaksInto } from '../../product/stemmer/wave.js';
@@ -232,7 +232,7 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   const seen = [];
   globalThis.caches = undefined;
   globalThis.fetch = (url, opts) => {
-    seen.push({ url: String(url), hasSignal: opts?.signal === controller.signal });
+    seen.push({ url: String(url), hasSignal: opts?.signal instanceof AbortSignal && !opts.signal.aborted });
     if (seen.length === 1) controller.abort(new Error('encoder compile failed'));
     return new Promise((resolve, reject) => {
       const onAbort = () => reject(opts.signal.reason);
@@ -250,6 +250,134 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   } finally {
     globalThis.fetch = origFetch;
     globalThis.caches = origCaches;
+  }
+}
+
+// Non-blocking cache.put, direct getReader() into pre-sized Uint8Array, decoupled sliding-window loadWeights.
+{
+  assert.equal(prefetchConcurrency({ deviceMemory: 4, userAgent: 'Desktop' }), 3, 'low-RAM devices cap concurrency at 3');
+  assert.equal(prefetchConcurrency({ connection: { saveData: true }, deviceMemory: 16, userAgent: 'Desktop' }), 3, 'saveData caps concurrency at 3');
+  assert.equal(prefetchConcurrency({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)' }), 3, 'iPhone caps concurrency at 3');
+  assert.equal(prefetchConcurrency({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)' }), 3, 'Android caps concurrency at 3');
+  assert.equal(prefetchConcurrency({ deviceMemory: 8, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)' }), 5, 'desktop uses concurrency 5');
+
+  const origFetch = globalThis.fetch;
+  const origCaches = globalThis.caches;
+  const origDS = globalThis.DecompressionStream;
+  try {
+    // 1. fetchAssetOnce does not block on a slow/pending cache.put() and streams directly via getReader().
+    let cachePutCalls = 0;
+    let resolveCachePut;
+    const putPromise = new Promise((resolve) => { resolveCachePut = resolve; });
+    globalThis.caches = {
+      open: async () => ({
+        match: async () => undefined,
+        put: () => { cachePutCalls++; return putPromise; },
+      }),
+    };
+    const payload = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]);
+    let progress = 0;
+    globalThis.fetch = async () => new Response(new ReadableStream({
+      start(ctrl) {
+        ctrl.enqueue(payload.subarray(0, 3));
+        ctrl.enqueue(payload.subarray(3));
+        ctrl.close();
+      },
+    }), { status: 200 });
+    const ac = new AbortController();
+    const got = await Promise.race([
+      fetchAssetOnce(new URL('https://example.test/part.bin'), (n) => { progress += n; }, payload.byteLength, ac.signal),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('fetchAssetOnce blocked on cache.put')), 200)),
+    ]);
+    assert.deepEqual(got, payload, 'fetchAssetOnce streams exact bytes via getReader()');
+    assert.equal(progress, payload.byteLength, 'progress callback counts all streamed bytes');
+    assert.equal(cachePutCalls, 1, 'cache.put is initiated in background');
+    resolveCachePut();
+
+    // Size mismatch throws Incomplete model file.
+    globalThis.fetch = async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    await assert.rejects(
+      () => fetchAssetOnce(new URL('https://example.test/short.bin'), null, 8, ac.signal),
+      /Incomplete model file/,
+    );
+
+    // 2. loadWeights decouples network fetches from writer.write() and reassembles out-of-order parts in order.
+    globalThis.caches = undefined;
+    const partSize = 4;
+    const partCount = 6;
+    const partPayloads = Array.from({ length: partCount }, (_, p) => Uint8Array.from([p * 10 + 1, p * 10 + 2, p * 10 + 3, p * 10 + 4]));
+    const expectedOut = Uint8Array.from(partPayloads.flatMap((a) => [...a]));
+    const startedAt = [];
+    const deferred = [];
+    let releaseFirstWrite;
+    const firstWriteGate = new Promise((resolve) => { releaseFirstWrite = resolve; });
+    let writeCount = 0;
+
+    // Mock DecompressionStream whose first write() stays open until we verify part 4 already started fetching.
+    globalThis.DecompressionStream = class {
+      constructor() {
+        const chunks = [];
+        let closed = false;
+        let wakeRead = null;
+        const wake = () => { if (wakeRead) { const fn = wakeRead; wakeRead = null; fn(); } };
+        this.writable = {
+          getWriter: () => ({
+            write: async (chunk) => {
+              writeCount++;
+              chunks.push(chunk.slice());
+              wake();
+              if (writeCount === 1) await firstWriteGate;
+            },
+            close: async () => { closed = true; wake(); },
+            abort: async () => { closed = true; wake(); },
+          }),
+        };
+        this.readable = {
+          getReader: () => ({
+            read: async () => {
+              while (!chunks.length && !closed) {
+                await new Promise((resolve) => { wakeRead = resolve; });
+              }
+              if (!chunks.length) return { done: true, value: undefined };
+              return { done: false, value: chunks.shift() };
+            },
+          }),
+        };
+      }
+    };
+    globalThis.fetch = (url) => {
+      const m = String(url).match(/\.(\d+)$/);
+      const idx = Number(m[1]) - 1;
+      startedAt.push(idx);
+      return new Promise((resolve) => {
+        deferred[idx] = () => resolve(new Response(partPayloads[idx], { status: 200 }));
+      });
+    };
+
+    const meta = { path: 'model/v2/test.data.z', parts: partCount, size: partCount * partSize, rawSize: expectedOut.byteLength, encoding: 'deflate-raw' };
+    const weightsPromise = loadWeights(meta, null, undefined, { concurrency: 4, partSize });
+    // Wait until initial window (0,1,2,3) has started.
+    for (let i = 0; i < 10 && startedAt.length < 4; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(startedAt.slice(0, 4), [0, 1, 2, 3], 'initial window fetches 4 parts in parallel');
+    // Resolve parts out of order: 3, 2, 1, then 0. Part 4 must start while part 0's writer.write() is STILL blocked!
+    deferred[3](); deferred[2](); deferred[1]();
+    await new Promise((r) => setTimeout(r, 15));
+    deferred[0]();
+    for (let i = 0; i < 20 && !startedAt.includes(4); i++) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(startedAt.includes(4), 'part 4 starts fetching without waiting for writer.write(part 0)');
+    assert.ok(!startedAt.includes(5), 'window stays strictly bounded while writer.write(part 0) is blocked');
+    // Resolve part 4 and release blocked write so part 5 runs and everything finishes in order.
+    deferred[4]?.();
+    releaseFirstWrite();
+    for (let i = 0; i < 20 && !startedAt.includes(5); i++) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(startedAt.includes(5), 'part 5 starts once the sliding window advances');
+    deferred[5]?.();
+    const out = await weightsPromise;
+    assert.deepEqual(out, expectedOut, 'out-of-order completions still reassemble strictly in order');
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.caches = origCaches;
+    globalThis.DecompressionStream = origDS;
   }
 }
 
