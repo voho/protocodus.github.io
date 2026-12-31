@@ -98,16 +98,8 @@ function makeFFT(n) {
   }
   const hasFinalR2 = (bits & 1) === 1;
 
-  // Forward FFT (normal order in, normal order out)
-  function forward(re, im) {
-    // Bit-reversal swap
-    for (let i = 0; i < n; i++) {
-      const j = bitrev[i];
-      if (j > i) {
-        let t = re[i]; re[i] = re[j]; re[j] = t;
-        t = im[i]; im[i] = im[j]; im[j] = t;
-      }
-    }
+  // Forward FFT on input already in bit-reversed order (avoids a full swap pass).
+  function forwardFromBitrev(re, im) {
     // Stage size = 4 (twiddle-free; binary bit-rev places mod-4 order as [0, 2, 1, 3])
     for (let i = 0; i < n; i += 4) {
       const r0 = re[i], i0 = im[i];
@@ -183,6 +175,19 @@ function makeFFT(n) {
         re[k] += tr;         im[k] += ti;
       }
     }
+  }
+
+  // Forward FFT (normal order in, normal order out)
+  function forward(re, im) {
+    // Bit-reversal swap
+    for (let i = 0; i < n; i++) {
+      const j = bitrev[i];
+      if (j > i) {
+        let t = re[i]; re[i] = re[j]; re[j] = t;
+        t = im[i]; im[i] = im[j]; im[j] = t;
+      }
+    }
+    forwardFromBitrev(re, im);
   }
 
   // Unscaled inverse FFT on input already in bit-reversed order (avoids a full swap pass).
@@ -274,7 +279,7 @@ function makeFFT(n) {
     inverseFromBitrev(re, im);
   }
 
-  return { forward, inverseUnscaled, inverseFromBitrev, bitrev };
+  return { forward, forwardFromBitrev, inverseUnscaled, inverseFromBitrev, bitrev };
 }
 
 const earFFT = makeFFT(EAR_NFFT);
@@ -519,46 +524,57 @@ export function melSpectrogram([left, right], out) {
 /** Spectrum of a stereo chunk as four planes of frames × bins: left re, left im, right re, right im. */
 export function spectrogram([left, right], out) {
   const result = out || new Float32Array(4 * PLANE);
+  const plane2 = 2 * PLANE;
+  const plane3 = 3 * PLANE;
+  const bitrev = stftFFT.bitrev;
   for (let frame = 0; frame < FRAMES; frame++) {
     const start = frame * STFT_HOP - HALF_NFFT;
     const end = start + NFFT;
     if (start >= 0 && end <= CHUNK) {
-      for (let i = 0; i < NFFT; i++) {
+      let idx = start;
+      for (let i = 0; i < NFFT; i++, idx++) {
         const w = STFT_WINDOW[i];
-        const idx = start + i;
-        stftRe[i] = left[idx] * w;
-        stftIm[i] = right[idx] * w;
+        const j = bitrev[i];
+        stftRe[j] = left[idx] * w;
+        stftIm[j] = right[idx] * w;
       }
     } else {
       for (let i = 0; i < NFFT; i++) {
         const at = mirror(start + i, CHUNK);
         const w = STFT_WINDOW[i];
-        stftRe[i] = left[at] * w;
-        stftIm[i] = right[at] * w;
+        const j = bitrev[i];
+        stftRe[j] = left[at] * w;
+        stftIm[j] = right[at] * w;
       }
     }
     // One transform does both channels: left in the real part, right in the imaginary part.
-    stftFFT.forward(stftRe, stftIm);
+    stftFFT.forwardFromBitrev(stftRe, stftIm);
     const frameOff = frame * BINS;
     // k = 0 (DC)
     result[frameOff] = stftRe[0];
     result[PLANE + frameOff] = 0;
-    result[2 * PLANE + frameOff] = stftIm[0];
-    result[3 * PLANE + frameOff] = 0;
+    result[plane2 + frameOff] = stftIm[0];
+    result[plane3 + frameOff] = 0;
     // k = BINS - 1 (Nyquist)
     const nyq = frameOff + HALF_NFFT;
     result[nyq] = stftRe[HALF_NFFT];
     result[PLANE + nyq] = 0;
-    result[2 * PLANE + nyq] = stftIm[HALF_NFFT];
-    result[3 * PLANE + nyq] = 0;
-    // Interior bins 1..HALF_NFFT-1
-    for (let k = 1; k < HALF_NFFT; k++) {
-      const n = NFFT - k;
-      const at = frameOff + k;
-      result[at] = 0.5 * (stftRe[k] + stftRe[n]);
-      result[PLANE + at] = 0.5 * (stftIm[k] - stftIm[n]);
-      result[2 * PLANE + at] = 0.5 * (stftIm[k] + stftIm[n]);
-      result[3 * PLANE + at] = 0.5 * (stftRe[n] - stftRe[k]);
+    result[plane2 + nyq] = stftIm[HALF_NFFT];
+    result[plane3 + nyq] = 0;
+    // Interior bins 1..HALF_NFFT-1 with sequential plane pointers.
+    let p0 = frameOff + 1;
+    let p1 = PLANE + p0;
+    let p2 = plane2 + p0;
+    let p3 = plane3 + p0;
+    for (let k = 1, n = NFFT - 1; k < HALF_NFFT; k++, n--) {
+      const rk = stftRe[k];
+      const rn = stftRe[n];
+      const ik = stftIm[k];
+      const in_ = stftIm[n];
+      result[p0++] = 0.5 * (rk + rn);
+      result[p1++] = 0.5 * (ik - in_);
+      result[p2++] = 0.5 * (ik + in_);
+      result[p3++] = 0.5 * (rn - rk);
     }
   }
   return result;
@@ -735,13 +751,15 @@ export class Joiner {
     const fadeStart = first ? 0 : Math.min(FADE, validEnd);
     const fadeEnd = last ? validEnd : Math.max(fadeStart, CHUNK - FADE);
     const weight = this.weight;
+    const fadeWin = FADE_WINDOW;
+    const tailBase = CHUNK - 1;
 
     if (!first) {
-      for (let i = 0; i < fadeStart; i++) weight[i] += FADE_WINDOW[i];
+      for (let i = 0; i < fadeStart; i++) weight[i] += fadeWin[i];
     }
     for (let i = fadeStart; i < fadeEnd; i++) weight[i] += 1;
     if (!last) {
-      for (let i = fadeEnd; i < CHUNK; i++) weight[i] += FADE_WINDOW[CHUNK - 1 - i];
+      for (let i = fadeEnd; i < CHUNK; i++) weight[i] += fadeWin[tailBase - i];
     }
 
     for (let s = 0; s < STEMS.length; s++) {
@@ -751,11 +769,11 @@ export class Joiner {
         const dst = stemSum[c];
         const src = stemIn[c];
         if (!first) {
-          for (let i = 0; i < fadeStart; i++) dst[i] += FADE_WINDOW[i] * src[i];
+          for (let i = 0; i < fadeStart; i++) dst[i] += fadeWin[i] * src[i];
         }
         for (let i = fadeStart; i < fadeEnd; i++) dst[i] += src[i];
         if (!last) {
-          for (let i = fadeEnd; i < CHUNK; i++) dst[i] += FADE_WINDOW[CHUNK - 1 - i] * src[i];
+          for (let i = fadeEnd; i < CHUNK; i++) dst[i] += fadeWin[tailBase - i] * src[i];
         }
       }
     }
@@ -768,7 +786,11 @@ export class Joiner {
     const offset = from - start;
 
     const invWeight = invWeightBuf;
-    for (let i = 0; i < outLen; i++) invWeight[i] = 1 / weight[offset + i];
+    if (offset === 0) {
+      for (let i = 0; i < outLen; i++) invWeight[i] = 1 / weight[i];
+    } else {
+      for (let i = 0; i < outLen; i++) invWeight[i] = 1 / weight[offset + i];
+    }
 
     const done = new Array(STEMS.length);
     for (let s = 0; s < STEMS.length; s++) {
@@ -777,15 +799,23 @@ export class Joiner {
       for (let c = 0; c < 2; c++) {
         const channel = stemSum[c];
         const out = new Float32Array(outLen);
-        for (let i = 0; i < outLen; i++) out[i] = channel[offset + i] * invWeight[i];
-        channel.copyWithin(0, HOP);
-        channel.fill(0, HOP);
+        if (offset === 0) {
+          for (let i = 0; i < outLen; i++) out[i] = channel[i] * invWeight[i];
+        } else {
+          for (let i = 0; i < outLen; i++) out[i] = channel[offset + i] * invWeight[i];
+        }
+        if (!isFinalChunk) {
+          channel.copyWithin(0, HOP);
+          channel.fill(0, HOP);
+        }
         outStem[c] = out;
       }
       done[s] = outStem;
     }
-    weight.copyWithin(0, HOP);
-    weight.fill(0, HOP);
+    if (!isFinalChunk) {
+      weight.copyWithin(0, HOP);
+      weight.fill(0, HOP);
+    }
     this.index++;
     return { from, stems: done };
   }
