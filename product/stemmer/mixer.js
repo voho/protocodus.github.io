@@ -13,6 +13,7 @@ export class Mixer {
     this.playing = false;
     this.position = 0;
     this.startedAt = 0;
+    this.rate = 1;
     this.loop = false;
     this.loopStart = null;
     this.loopEnd = null;
@@ -53,6 +54,7 @@ export class Mixer {
       return { buffer, gain, muted: false, solo: false, level: 1 };
     });
     this.position = 0;
+    this.rate = 1;
     this.loop = false;
     this.loopStart = null;
     this.loopEnd = null;
@@ -73,13 +75,31 @@ export class Mixer {
 
   time() {
     if (!this.playing) return clampTime(this.position, this.duration);
-    const raw = this.position + Math.max(0, this.context.currentTime - this.startedAt);
+    const raw = this.position + Math.max(0, this.context.currentTime - this.startedAt) * this.rate;
     const range = this.loopRange();
     if (range && raw >= range.end) {
       const span = Math.max(0.001, range.end - range.start);
       return range.start + ((raw - range.start) % span);
     }
     return Math.min(this.duration, raw);
+  }
+
+  setRate(nextRate) {
+    const clamped = Number.isFinite(nextRate) ? Math.max(0.5, Math.min(1.5, nextRate)) : 1;
+    if (Math.abs(clamped - this.rate) < 1e-4) return;
+    if (this.playing) {
+      // Snapshot song position before updating rate so the playhead never jumps.
+      this.position = this.time();
+      this.startedAt = this.context.currentTime;
+      this.rate = clamped;
+      for (const { source } of this.nodes || []) {
+        if (source.playbackRate?.setValueAtTime) source.playbackRate.setValueAtTime(clamped, this.startedAt);
+        else if (source.playbackRate) source.playbackRate.value = clamped;
+      }
+    } else {
+      this.rate = clamped;
+    }
+    this.onChange();
   }
 
   toggleLoop() {
@@ -178,6 +198,7 @@ export class Mixer {
       fade.connect(gain);
       const source = context.createBufferSource();
       source.buffer = buffer;
+      if (source.playbackRate) source.playbackRate.value = this.rate;
       if (range) {
         source.loop = true;
         source.loopStart = range.start;

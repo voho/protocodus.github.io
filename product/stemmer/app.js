@@ -452,6 +452,9 @@ function mixerChanged() {
   const hasMarks = mixer.loopStart !== null || mixer.loopEnd !== null;
   $('loop-clear').hidden = !hasMarks;
   $('loop-clear').disabled = working || !hasTracks;
+  $('speed').disabled = working || !hasTracks;
+  const rateText = String(mixer.rate);
+  if ($('speed').value !== rateText) $('speed').value = rateText;
   $('save-all').hidden = !state.stems;
   $('save-mix').hidden = !state.stems;
   $('reset-mix').hidden = !state.stems;
@@ -753,6 +756,7 @@ $('loop').addEventListener('click', () => mixer.toggleLoop());
 $('loop-in').addEventListener('click', () => mixer.setLoopIn());
 $('loop-out').addEventListener('click', () => mixer.setLoopOut());
 $('loop-clear').addEventListener('click', () => mixer.clearLoop());
+$('speed').addEventListener('change', () => mixer.setRate(Number($('speed').value)));
 $('reset-mix').addEventListener('click', () => mixer.reset());
 $('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
 document.addEventListener('keydown', (event) => {

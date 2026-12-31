@@ -318,7 +318,12 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
       };
     }
     createBufferSource() {
-      const src = { buffer: null, onended: null, connect() {}, start() {}, stop() {}, disconnect() { disconnects++; } };
+      const src = {
+        buffer: null,
+        onended: null,
+        playbackRate: { value: 1, setValueAtTime(v) { this.value = v; } },
+        connect() {}, start() {}, stop() {}, disconnect() { disconnects++; },
+      };
       this.sources.push(src);
       return src;
     }
@@ -408,6 +413,26 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   mixer.clearLoop();
   assert.equal(mixer.loop, false);
   assert.equal(mixer.loopRange(), null);
+
+  // Playback speed clamping, mid-playback re-anchoring, and rate-scaled time().
+  mixer.setRate(0.25);
+  assert.equal(mixer.rate, 0.5, 'rate clamps to 0.5x min');
+  mixer.setRate(2.5);
+  assert.equal(mixer.rate, 1.5, 'rate clamps to 1.5x max');
+  mixer.setRate(0.5);
+  mixer.play(1.0);
+  const speedSrc = latestCtx.sources.at(-2);
+  assert.equal(speedSrc.playbackRate.value, 0.5);
+  mixer.startedAt = 10.0;
+  latestCtx.currentTime = 14.0; // 4s real @ 0.5x = 2s song -> 3.0s
+  assert.ok(Math.abs(mixer.time() - 3.0) < 1e-6, 'time() scales by playback rate');
+  mixer.setRate(1.5);
+  assert.ok(Math.abs(mixer.position - 3.0) < 1e-6, 'mid-playback rate change re-anchors position');
+  assert.equal(speedSrc.playbackRate.value, 1.5);
+  latestCtx.currentTime = 16.0; // 2s real @ 1.5x = 3s song -> 6.0s
+  assert.ok(Math.abs(mixer.time() - 6.0) < 1e-6, 'time() advances at new rate after change');
+  mixer.load([{ duration: 10 }, { duration: 10 }]);
+  assert.equal(mixer.rate, 1, 'loading a new song resets playback speed to 1x');
 
   mixer.dispose();
   assert.ok(changes >= 4);

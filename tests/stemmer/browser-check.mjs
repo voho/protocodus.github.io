@@ -291,6 +291,11 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.row')[1].querySelector('[aria-label^="Mute"]').getAttribute('aria-pressed') === 'true');
   await page.keyboard.press('r');
   await page.waitForFunction(() => document.getElementById('reset-mix').disabled);
+  // Playback speed selector (>=44px touch target).
+  assert.ok(await page.locator('#speed').evaluate((el) => el.getBoundingClientRect().height >= 44), 'speed control is >=44px tall');
+  await page.selectOption('#speed', '0.75');
+  assert.equal(await page.locator('#speed').inputValue(), '0.75');
+  await page.selectOption('#speed', '1');
   // Tiny (< 0.05 s) audio is rejected cleanly instead of hanging #work forever.
   const tiny = Buffer.alloc(44 + 400);
   tiny.write('RIFF', 0); tiny.writeUInt32LE(tiny.length - 8, 4); tiny.write('WAVEfmt ', 8);
