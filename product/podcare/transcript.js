@@ -576,6 +576,7 @@ export class Transcript {
   }
 
   exportText(format) {
+    if (this.activeEditor) this.activeEditor.commit();
     if (format === 'srt') return subtitles(this.words, this.player.duration('final'));
     if (format === 'vtt') return webvtt(this.words, this.player.duration('final'));
     return [...this.box.querySelectorAll('p > span')].map(p => p.textContent.trim()).join('\n\n') + '\n';

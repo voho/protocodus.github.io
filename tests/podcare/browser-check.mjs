@@ -449,6 +449,8 @@ try {
 
   current = 'presets';
   await page.locator('#preset-save').click();
+  check(await page.evaluate(() => document.activeElement.id) === 'preset-dialog-input',
+    'opening preset dialog focuses the name input immediately');
   await page.keyboard.press('Escape');
   check(await page.locator('#preset-dialog').isHidden() && await page.evaluate(() => document.activeElement.id) === 'preset-save',
     'Escape closes preset dialog and restores focus to its trigger');
@@ -516,6 +518,8 @@ try {
   check(new Set(heights).size === 1, `the steps have rows of different heights: ${heights}`);
   await page.locator('[data-stage="denoise"] .diff').click();
   await page.locator('.diff.is-on').waitFor();
+  check(await page.locator('[data-stage="denoise"] .diff').getAttribute('aria-pressed') === 'true',
+    'active diff audition button reports aria-pressed=true');
   check(await page.locator('.strip.is-active').getAttribute('data-stage') === 'denoise', 'the row that plays is marked');
   await checkLayout(page, 'desktop-4-cleanup');
   await checkDownloadActions(page);
@@ -922,6 +926,8 @@ try {
   check(await czech.locator('html').getAttribute('lang') === 'sk', 'the chosen language is remembered');
   await czech.locator('#track-file-input').setInputFiles(file);
   await czech.locator('#wizard-next').click();
+  check(await czech.locator('#strength').evaluate(el => el.getBoundingClientRect().height >= 44),
+    'strength slider is at least 44px tall on touch devices');
   await czech.locator('#language-cs').click();
   await czech.locator('#language-sk').click();
   check(await czech.locator('#live-before .strip-name').innerText() === 'Vstup' && await czech.locator('#live-before .strip-part').count() === 1, 'changing the language on Settings keeps the preview');

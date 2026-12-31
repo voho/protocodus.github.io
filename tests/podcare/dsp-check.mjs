@@ -13,6 +13,7 @@ import { StudioPlayer } from '../../product/podcare/player.js';
 import { scrub } from '../../product/podcare/strips.js';
 import { analyse as analysePrint } from '../../product/podcare/print.js';
 import { modelAsset } from '../../product/podcare/dsp/model-assets.js';
+import { Transcript } from '../../product/podcare/transcript.js';
 import { FACTORY_PRESETS } from '../../product/podcare/presets.js';
 import { estimateWithSession, fourier960 } from '../../product/podcare/dsp/dpdfnet.js';
 import { speechScoresWithSession } from '../../product/podcare/dsp/speech-guard.js';
@@ -3512,6 +3513,36 @@ check('restore: selectiveDeclip stays active despite an isolated full-scale clic
   cleanSpiked[SR] = 0.95;
   const cleanOut = restore.repairTrack({ name: 'clean-spiked', audio: cleanSpiked }, cfgNoHpf);
   assert.equal(cleanOut.metrics.clipsRepaired, 0, 'clean spiked signal must have 0 false declips');
+});
+
+check('transcript: exportText commits active inline word edit before exporting TXT/SRT/VTT', () => {
+  let committed = 0;
+  const words = [{ text: 'old', start: 0.1, end: 0.6, joined: false, language: 'en' }];
+  const fake = {
+    words,
+    player: { duration: () => 2.0 },
+    box: { querySelectorAll: () => [{ textContent: words[0].text }] },
+    activeEditor: {
+      commit() {
+        committed++;
+        words[0].text = 'updated';
+        this.cleared = true;
+        fake.activeEditor = null;
+      },
+    },
+  };
+  assert.equal(Transcript.prototype.exportText.call(fake, 'txt'), 'updated\n');
+  assert.equal(committed, 1);
+  fake.activeEditor = {
+    commit() {
+      committed++;
+      words[0].text = 'caption';
+      fake.activeEditor = null;
+    },
+  };
+  assert.match(Transcript.prototype.exportText.call(fake, 'srt'), /caption/);
+  assert.equal(committed, 2);
+  assert.match(Transcript.prototype.exportText.call(fake, 'vtt'), /^WEBVTT[\s\S]*caption/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

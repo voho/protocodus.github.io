@@ -801,8 +801,9 @@ function renderParams(meta) {
       range.addEventListener('input', () => { number.value = range.value; });
       range.addEventListener('change', () => { set(Number(range.value)); renderRack(); });
       number.addEventListener('change', () => {
-        const typed = number.value === '' ? shown : Number(number.value);
-        set(Math.max(p.min, Math.min(max, typed)));
+        const raw = number.value.trim();
+        const typed = raw === '' ? shown : Number(raw);
+        set(Number.isFinite(typed) ? Math.max(p.min, Math.min(max, typed)) : shown);
         renderRack();
       });
       control = el('div', { className: 'param-range' }, range, number, el('span', { className: 'param-unit' }, t(p.unit)));
@@ -1246,6 +1247,7 @@ function addPreview(job, { stageId, audio, sr }) {
       type: 'button',
       className: 'diff',
       disabled: !changed,
+      'aria-pressed': 'false',
       dataset: { plays: removedKey, analyticsCta: `diff-${stageId}` },
       'aria-label': label,
       title: changed ? label : t('No change in this step'),
@@ -1430,7 +1432,9 @@ function renderPlayback() {
     count('podcare_demo', { action: 'sample', method: active.slice(5) });
   }
   for (const node of document.querySelectorAll('[data-plays]')) {
-    node.classList.toggle('is-on', playing && node.dataset.plays === active);
+    const on = playing && node.dataset.plays === active;
+    node.classList.toggle('is-on', on);
+    node.setAttribute('aria-pressed', String(on));
   }
   const reading = playing && active === 'final';
   $('transcript-exports').classList.toggle('is-playing', reading);
@@ -1570,8 +1574,10 @@ function openPresetDialog(mode, name, trigger = document.activeElement) {
   presetDialogTrigger = trigger;
   $('preset-dialog').dataset.mode = mode;
   $('preset-dialog').hidden = false;
-  $('preset-dialog-input').value = name;
-  $('preset-dialog-input').select();
+  const input = $('preset-dialog-input');
+  input.value = name;
+  input.focus();
+  input.select();
 }
 function closePresetDialog(focusSelect = false) {
   $('preset-dialog').hidden = true;

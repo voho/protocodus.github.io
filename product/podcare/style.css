@@ -535,6 +535,8 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
   .strip, .ledger .strip, #transcript-exports .strip-play { --play: 2.75rem; }
   .diff::before { inset: -0.625rem -0.45rem; }
   .steps button { min-width: 2.75rem; min-height: 2.75rem; }
+  .btn-text, .protect, .choices label, .mode-switch button, .stage-open { min-height: 2.75rem; }
+  input[type='range'] { height: 2.75rem; }
 }
 
 @media (max-width: 26rem) {
