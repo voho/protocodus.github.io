@@ -26,14 +26,71 @@ export async function modelAsset(url, onBytes, expectedSize) {
   }
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url.pathname.split('/').pop()}: HTTP ${response.status}`);
-  const counted = onBytes && response.body ? new Response(response.body.pipeThrough(new TransformStream({
-    transform(chunk, controller) {
-      onBytes(chunk.length);
-      controller.enqueue(chunk);
-    },
-  }))) : response;
-  const bytes = new Uint8Array(await counted.arrayBuffer());
-  if (!valid(bytes)) throw new Error('Incomplete model file');
-  await cache?.put(url.href, new Response(bytes)).catch(() => {});
+  const hasExpectedSize = Number.isInteger(expectedSize) && expectedSize > 0;
+  let bytes;
+  if (response.body && hasExpectedSize) {
+    // Stream directly into the final buffer to avoid TransformStream + 20 MB double-copy.
+    const out = new Uint8Array(expectedSize);
+    const reader = response.body.getReader();
+    let offset = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const len = value.byteLength;
+        if (len === 0) continue;
+        if (offset + len > expectedSize) {
+          throw new Error('Incomplete model file');
+        }
+        out.set(value, offset);
+        offset += len;
+        onBytes?.(len);
+      }
+    } catch (err) {
+      await reader.cancel().catch(() => {});
+      throw err;
+    } finally {
+      reader.releaseLock?.();
+    }
+    if (offset !== expectedSize) throw new Error('Incomplete model file');
+    bytes = out;
+  } else if (response.body && onBytes) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const len = value.byteLength;
+        if (len === 0) continue;
+        chunks.push(value);
+        total += len;
+        onBytes(len);
+      }
+    } catch (err) {
+      await reader.cancel().catch(() => {});
+      throw err;
+    } finally {
+      reader.releaseLock?.();
+    }
+    bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    if (!valid(bytes)) throw new Error('Incomplete model file');
+  } else {
+    bytes = new Uint8Array(await response.arrayBuffer());
+    if (!valid(bytes)) throw new Error('Incomplete model file');
+    onBytes?.(bytes.length);
+  }
+  // Persist to Cache API off the critical return path.
+  try {
+    cache?.put(url.href, new Response(bytes))?.catch?.(() => {});
+  } catch {
+    // Ignore sync storage failures (quota/private mode).
+  }
   return bytes;
 }

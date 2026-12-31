@@ -12,6 +12,7 @@ import * as pipeline from '../../product/podcare/dsp/pipeline.js';
 import { StudioPlayer } from '../../product/podcare/player.js';
 import { scrub } from '../../product/podcare/strips.js';
 import { analyse as analysePrint } from '../../product/podcare/print.js';
+import { modelAsset } from '../../product/podcare/dsp/model-assets.js';
 import { FACTORY_PRESETS } from '../../product/podcare/presets.js';
 import { estimateWithSession, fourier960 } from '../../product/podcare/dsp/dpdfnet.js';
 import { speechScoresWithSession } from '../../product/podcare/dsp/speech-guard.js';
@@ -3372,6 +3373,109 @@ check('print: analyse reuses FFT buffers for bit-exact output with Float32/Int16
   assert.equal(empty.ink.every((v) => v === 0), true);
   const tiny = analysePrint(new Float32Array([0.5, -0.5, 0.25]), SR, 16);
   assert.deepEqual(tiny.ink, referenceAnalyse(new Float32Array([0.5, -0.5, 0.25]), SR, 16));
+});
+
+await checkAsync('model-assets: streams directly into pre-sized buffer without awaiting cache.put', async () => {
+  const origFetch = globalThis.fetch;
+  const origCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  const makeStreamResponse = (chunks, onCancel) => new Response(new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+    cancel: onCancel,
+  }));
+
+  try {
+    const payload = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    let putStarted = false;
+    let putResolved = false;
+    let cachedUrl = null;
+    let releasePut;
+    const putGate = new Promise((resolve) => { releasePut = resolve; });
+    const cacheStub = {
+      match: async () => undefined,
+      put: (href) => {
+        putStarted = true;
+        cachedUrl = href;
+        return putGate.then(() => { putResolved = true; });
+      },
+    };
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: { open: async () => cacheStub },
+    });
+
+    // 1. Direct pre-sized streaming + non-blocking cache.put()
+    const deltas = [];
+    globalThis.fetch = async () => makeStreamResponse([payload.subarray(0, 4), new Uint8Array(0), payload.subarray(4)]);
+    const got = await modelAsset(new URL('https://example.test/m.bin'), (n) => deltas.push(n), payload.length);
+    assert.deepEqual(got, payload);
+    assert.deepEqual(deltas, [4, 6]);
+    assert.equal(putStarted, true, 'cache.put should be kicked off');
+    assert.equal(cachedUrl, 'https://example.test/m.bin');
+    assert.equal(putResolved, false, 'modelAsset must not await cache.put on the return path');
+    releasePut();
+
+    // 2. Rejected cache.put() must not cause failure or unhandled rejection
+    cacheStub.put = () => Promise.reject(new Error('QuotaExceededError'));
+    const got2 = await modelAsset(new URL('https://example.test/m2.bin'), undefined, payload.length);
+    assert.deepEqual(got2, payload);
+
+    // 3. Underflow throws Incomplete model file
+    globalThis.fetch = async () => makeStreamResponse([payload.subarray(0, 5)]);
+    await assert.rejects(
+      () => modelAsset(new URL('https://example.test/short.bin'), undefined, payload.length),
+      /Incomplete model file/,
+    );
+
+    // 4. Overflow cancels an open stream and throws Incomplete model file
+    let cancelled = false;
+    let pulled = 0;
+    const openChunks = [payload.subarray(0, 6), payload.subarray(0, 6), payload.subarray(0, 6)];
+    globalThis.fetch = async () => new Response(new ReadableStream({
+      pull(controller) {
+        if (pulled < openChunks.length) controller.enqueue(openChunks[pulled++]);
+        // Keep open so cancel() verifies reader teardown on mid-stream overflow.
+      },
+      cancel() { cancelled = true; },
+    }));
+    await assert.rejects(
+      () => modelAsset(new URL('https://example.test/long.bin'), undefined, payload.length),
+      /Incomplete model file/,
+    );
+    assert.equal(cancelled, true, 'overflow stream must be cancelled');
+
+    // 5. Unknown expectedSize streams cleanly with progress deltas
+    const dynDeltas = [];
+    globalThis.fetch = async () => makeStreamResponse([payload.subarray(0, 3), payload.subarray(3)]);
+    const dynGot = await modelAsset(new URL('https://example.test/dyn.bin'), (n) => dynDeltas.push(n));
+    assert.deepEqual(dynGot, payload);
+    assert.deepEqual(dynDeltas, [3, 7]);
+
+    // 6. Response without body falls back cleanly to arrayBuffer()
+    const fbDeltas = [];
+    globalThis.fetch = async () => ({
+      ok: true,
+      body: null,
+      arrayBuffer: async () => payload.slice().buffer,
+    });
+    const fbGot = await modelAsset(new URL('https://example.test/fb.bin'), (n) => fbDeltas.push(n), payload.length);
+    assert.deepEqual(fbGot, payload);
+    assert.deepEqual(fbDeltas, [payload.length]);
+
+    // 7. Cache hit validates size and reports progress
+    const hitDeltas = [];
+    cacheStub.match = async () => new Response(payload);
+    globalThis.fetch = async () => { throw new Error('fetch should not run on cache hit'); };
+    const hitGot = await modelAsset(new URL('https://example.test/hit.bin'), (n) => hitDeltas.push(n), payload.length);
+    assert.deepEqual(hitGot, payload);
+    assert.deepEqual(hitDeltas, [payload.length]);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origCaches) Object.defineProperty(globalThis, 'caches', origCaches);
+    else delete globalThis.caches;
+  }
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
