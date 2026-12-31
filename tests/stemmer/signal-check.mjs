@@ -452,6 +452,13 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.ok(Math.abs(mixer.time() - 3.5) < 1e-6, 'looped time() wraps accurately inside [A, B)');
   mixer.setLoopIn(7.0);
   assert.equal(mixer.loopEnd, null, 'setting A past B clears invalid B');
+  mixer.setLoopIn(3.0);
+  mixer.setLoopOut(6.0);
+  mixer.setLoopIn(NaN);
+  mixer.setLoopOut(NaN);
+  mixer.setLoopIn(Infinity);
+  mixer.setLoopOut(-Infinity);
+  assert.deepEqual(mixer.loopRange(), { start: 3, end: 6 }, 'non-finite loop marker updates are ignored');
   mixer.clearLoop();
   assert.equal(mixer.loop, false);
   assert.equal(mixer.loopRange(), null);
@@ -504,6 +511,14 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(weighted.gain, 1, 'quiet mixdown stays unattenuated');
   assert.ok(Math.abs(weighted.channels[0][0] - 0.35) < 1e-6, 'per-stem gain weighting is exact');
 
+  // Non-finite samples must not silence mixdown or leak NaN/Infinity into output or true-peak estimate.
+  const dirty = [Float32Array.of(NaN, Infinity, -Infinity, 0.5), Float32Array.of(0.5, NaN, Infinity, -Infinity)];
+  assert.equal(estimateTruePeak(dirty), 0.5, 'estimateTruePeak skips non-finite samples and windows');
+  const cleanMix = mixStems([{ channels: dirty, gain: 1 }], 'wav_24');
+  assert.equal(cleanMix.gain, 1, 'non-finite samples never collapse mixdown gain to 0');
+  assert.deepEqual(Array.from(cleanMix.channels[0]), [0, 0, 0, 0.5], 'mixStems sanitizes non-finite samples to 0');
+  assert.deepEqual(Array.from(cleanMix.channels[1]), [0.5, 0, 0, 0], 'mixStems sanitizes non-finite right channel to 0');
+
   assert.throws(() => mixStems([], 'wav_24'), /No audible stems/);
 }
 
@@ -549,5 +564,12 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   runPeak = Math.max(runPeak, scanPeaksInto(peaks, [Float32Array.of(0.4, -0.8), Float32Array.of(0.2, 0.5)], 4, 0));
   runPeak = Math.max(runPeak, scanPeaksInto(peaks, [Float32Array.of(0.1, -1.35), Float32Array.of(0.3, 0.9)], 4, 2));
   assert.ok(Math.abs(1 / runPeak - 1 / 1.35) < 1e-6, 'incremental headroom matches peak > 1.0 exactly');
+
+  // Non-finite samples must not poison scanPeaksInto peak return or column peaks.
+  const dirtyPeaks = new Float32Array(WAVE_COLUMNS);
+  const dirtyMax = scanPeaksInto(dirtyPeaks, [Float32Array.of(NaN, Infinity, -0.5)], 3, 0);
+  assert.equal(dirtyMax, 0.5, 'scanPeaksInto skips NaN and Infinity samples');
+  assert.ok(dirtyPeaks.every((v) => Number.isFinite(v) && v <= 0.5), 'scanPeaksInto keeps all column peaks finite');
+  assert.equal(Math.max(...dirtyPeaks), 0.5, 'scanPeaksInto preserves valid finite peak alongside non-finite samples');
 }
 console.log('Stemmer signal and model file checks passed.');

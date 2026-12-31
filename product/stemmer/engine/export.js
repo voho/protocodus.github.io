@@ -16,7 +16,7 @@ export function estimateTruePeak(channels) {
     const n = ch.length;
     for (let i = 0; i < n; i++) {
       const a = Math.abs(ch[i]);
-      if (a > peak) peak = a;
+      if (Number.isFinite(a) && a > peak) peak = a;
     }
   }
   const thresh = peak / 1.25;
@@ -27,6 +27,7 @@ export function estimateTruePeak(channels) {
       const p1 = ch[i];
       const p2 = ch[i + 1];
       const p3 = ch[i + 2];
+      if (!Number.isFinite(p0) || !Number.isFinite(p1) || !Number.isFinite(p2) || !Number.isFinite(p3)) continue;
       // Cubic Catmull-Rom cannot exceed 1.25x the local 4-sample max magnitude.
       if (Math.abs(p0) <= thresh && Math.abs(p1) <= thresh && Math.abs(p2) <= thresh && Math.abs(p3) <= thresh) continue;
       const c0 = 2 * p1;
@@ -68,15 +69,21 @@ export function mixStems(stemList, format = 'wav_24') {
       const src = channels[c];
       const dst = out[c];
       if (gain === 1) {
-        for (let i = 0; i < len; i++) dst[i] += src[i];
+        for (let i = 0; i < len; i++) {
+          const s = src[i];
+          if (Number.isFinite(s)) dst[i] += s;
+        }
       } else {
-        for (let i = 0; i < len; i++) dst[i] += src[i] * gain;
+        for (let i = 0; i < len; i++) {
+          const s = src[i];
+          if (Number.isFinite(s)) dst[i] += s * gain;
+        }
       }
     }
   }
   if (format !== 'wav_32') {
     const tp = estimateTruePeak(out);
-    if (tp > MIX_TRUE_PEAK_CEIL) {
+    if (Number.isFinite(tp) && tp > MIX_TRUE_PEAK_CEIL) {
       return { channels: out, gain: MIX_TRUE_PEAK_CEIL / tp };
     }
   }

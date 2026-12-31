@@ -109,7 +109,7 @@ export class Mixer {
   }
 
   setLoopIn(at = this.time()) {
-    if (!this.duration) return;
+    if (!Number.isFinite(at) || !this.duration) return;
     this.loopStart = clampTime(at, this.duration);
     if (this.loopEnd !== null && this.loopEnd <= this.loopStart + 0.25) this.loopEnd = null;
     this.loop = true;
@@ -118,7 +118,7 @@ export class Mixer {
   }
 
   setLoopOut(at = this.time()) {
-    if (!this.duration) return;
+    if (!Number.isFinite(at) || !this.duration) return;
     const end = clampTime(at, this.duration);
     this.loopEnd = Math.max(Math.min(0.25, this.duration), end);
     if (this.loopStart === null) this.loopStart = 0;

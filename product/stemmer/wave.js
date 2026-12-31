@@ -37,6 +37,7 @@ export function scanPeaksInto(peaks, channels, length, from = 0) {
       let peak = peaks[col];
       for (let i = i0; i < i1; i++) {
         const v = channel[i];
+        if (!Number.isFinite(v)) continue;
         const level = v < 0 ? -v : v;
         if (level > maxLevel) maxLevel = level;
         if (level > peak) peak = level;
