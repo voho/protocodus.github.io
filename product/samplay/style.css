@@ -85,6 +85,11 @@
   font-size: 0.8125rem;
   font-weight: 580;
 }
+.tool-studio button.pin-btn[aria-pressed='true'] {
+  background: var(--ink-row, var(--ink));
+  border-color: var(--ink-row, var(--ink));
+  color: #fff;
+}
 .tool-studio .sample-row.is-pinned { border-color: var(--ink-row); box-shadow: inset 3px 0 0 var(--ink-row); }
 .tool-studio button.shortcuts-btn { min-width: 2.75rem; min-height: 2.75rem; padding-inline: 0.65rem; font-weight: 700; }
 .shortcuts-dialog {

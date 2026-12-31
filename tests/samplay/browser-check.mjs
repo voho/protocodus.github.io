@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { checkBatch, checkDownloadAlignment, checkFileButtons, checkPressedButtons, toolEvents } from '../helpers/audio-tools.mjs';
+import { checkBatch, checkContrast, checkDownloadAlignment, checkFileButtons, checkPressedButtons, toolEvents } from '../helpers/audio-tools.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const outputDir = resolve(root, 'test-results/samplay');
@@ -326,6 +326,8 @@ try {
   const subsBeforePin = await subs();
   await page.locator('.sample-row .pin-btn').first().click();
   assert.equal(await page.getAttribute('.sample-row .pin-btn >> nth=0', 'aria-pressed'), 'true');
+  await checkContrast(page, ['.pin-btn']);
+  await checkPressedButtons(page);
   assert.equal(await page.innerText('#generate'), 'Generate 3 samples');
   await page.click('#generate');
   await page.waitForSelector('#save-all .file-download:enabled');
