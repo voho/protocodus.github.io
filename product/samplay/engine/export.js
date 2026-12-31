@@ -1,12 +1,25 @@
 // Encodes one generated sample as WAV or FLAC off the main thread using Podcare's encoders.
 import { encodeFlac16, encodeWav } from '../../podcare/dsp/master-codec.js';
+import { appendWavChunks, buildSmplChunk, noteToMidi } from './wav-meta.js';
 
-onmessage = ({ data: { id, channels, sr, format } }) => {
+onmessage = ({ data: { id, channels, sr, format, meta } }) => {
   try {
     const [type, detail] = format.split('_');
-    const bytes = type === 'flac'
-      ? encodeFlac16(channels, sr)
-      : encodeWav(channels, sr, Number(detail));
+    let bytes;
+    if (type === 'flac') {
+      bytes = encodeFlac16(channels, sr);
+    } else {
+      bytes = encodeWav(channels, sr, Number(detail));
+      if (meta) {
+        const smpl = buildSmplChunk({
+          sr,
+          frames: channels[0]?.length || 0,
+          loop: Boolean(meta.loop),
+          midiNote: noteToMidi(meta.note),
+        });
+        if (smpl) bytes = appendWavChunks(bytes, [smpl]);
+      }
+    }
     postMessage({ id, bytes }, [bytes.buffer]);
   } catch (error) {
     postMessage({ id, error: error?.message || String(error) });

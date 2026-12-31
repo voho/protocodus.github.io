@@ -6,6 +6,8 @@ import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationFo
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
+import { appendWavChunks, buildSmplChunk, noteToMidi } from '../../product/samplay/engine/wav-meta.js';
+import { encodeWav } from '../../product/podcare/dsp/master-codec.js';
 import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
 import {
@@ -953,6 +955,42 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   let altPeak = 0;
   for (const ch of altLoop) for (let i = 0; i < ch.length; i++) altPeak = Math.max(altPeak, Math.abs(ch[i]));
   assert.ok(altPeak <= 0.945, `alternating seam bridge stays <= -0.5 dBFS (peak=${altPeak})`);
+}
+
+// 20. WAV smpl loop-point & MIDI root-note chunk builder and RIFF appending.
+{
+  assert.equal(noteToMidi('C4'), 60);
+  assert.equal(noteToMidi('A4'), 69);
+  assert.equal(noteToMidi('G2'), 43);
+  assert.equal(noteToMidi('C#1'), 25);
+  assert.equal(noteToMidi('B♭3'), 58);
+  assert.equal(noteToMidi(''), null);
+  assert.equal(noteToMidi('H2'), null);
+
+  assert.equal(buildSmplChunk({ sr: 44100, frames: 88200, loop: false, midiNote: null }), null);
+
+  const noteOnly = buildSmplChunk({ sr: 44100, frames: 44100, loop: false, midiNote: 43 });
+  assert.equal(noteOnly.byteLength, 44, 'note-only smpl chunk is 44 bytes');
+  assert.equal(new DataView(noteOnly.buffer).getUint32(20, true), 43);
+  assert.equal(new DataView(noteOnly.buffer).getUint32(36, true), 0);
+
+  const smpl = buildSmplChunk({ sr: 44100, frames: 88200, loop: true, midiNote: 43 });
+  assert.equal(smpl.byteLength, 68, 'loop+note smpl chunk is 68 bytes');
+  const wav = encodeWav([new Float32Array(88200), new Float32Array(88200)], 44100, 24);
+  const tagged = appendWavChunks(wav, [smpl]);
+  const dv = new DataView(tagged.buffer, tagged.byteOffset, tagged.byteLength);
+  assert.equal(dv.getUint32(4, true), tagged.byteLength - 8, 'RIFF size updated');
+  assert.equal(dv.getUint16(22, true), 2, 'channels intact at offset 22');
+  assert.equal(dv.getUint32(24, true), 44100, 'sampleRate intact at offset 24');
+  assert.equal(dv.getUint32(40, true), 88200 * 2 * 3, 'data byte size intact at offset 40');
+  const off = wav.byteLength;
+  assert.equal(Buffer.from(tagged.subarray(off, off + 4)).toString('latin1'), 'smpl');
+  assert.equal(dv.getUint32(off + 4, true), 60, 'smpl payload = 36 + 24');
+  assert.equal(dv.getUint32(off + 16, true), Math.round(1e9 / 44100), 'sample period in ns');
+  assert.equal(dv.getUint32(off + 20, true), 43, 'MIDI unity note G2 = 43');
+  assert.equal(dv.getUint32(off + 36, true), 1, '1 loop entry');
+  assert.equal(dv.getUint32(off + 52, true), 0, 'loop start = 0');
+  assert.equal(dv.getUint32(off + 56, true), 88199, 'loop end = frames - 1');
 }
 
 console.log('Samplay engine checks passed.');
