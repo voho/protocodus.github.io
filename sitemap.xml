@@ -45,4 +45,12 @@
   <url><loc>https://protocodus.cz/product/samplibro/</loc><lastmod>2026-12-16</lastmod></url>
   <url><loc>https://protocodus.cz/product/trancera/</loc><lastmod>2026-12-28</lastmod></url>
   <url><loc>https://protocodus.cz/product/youknow/</loc><lastmod>2026-12-31</lastmod></url>
+  <!-- news:start -->
+  <url><loc>https://protocodus.cz/news/</loc><lastmod>2026-12-30</lastmod></url>
+  <url><loc>https://protocodus.cz/news/2026/</loc><lastmod>2026-12-30</lastmod></url>
+  <url><loc>https://protocodus.cz/news/2026/12/</loc><lastmod>2026-12-30</lastmod></url>
+  <url><loc>https://protocodus.cz/news/2026/12/30/</loc><lastmod>2026-12-30</lastmod></url>
+  <url><loc>https://protocodus.cz/news/2026/12/29/</loc><lastmod>2026-12-29</lastmod></url>
+  <url><loc>https://protocodus.cz/news/2026/12/28/</loc><lastmod>2026-12-28</lastmod></url>
+  <!-- news:end -->
 </urlset>

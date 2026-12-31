@@ -26,3 +26,9 @@ devices (owner, 2026-12-22).
   button.
 - Prices, sales and trials are the Shop's: do not print a price that can go
   stale, and do not invent reviews, user numbers or urgency.
+
+## News
+
+The pages under `/news/` and the home page's News section are rendered from
+`news/YYYY/MM/DD/index.md`. Read [docs/news.md](docs/news.md) before writing news: it has
+the daily steps and what must stay private.

@@ -30,6 +30,7 @@ fun/slider/tools/**
 **/AGENTS.md
 **/README.md
 docs/**
+news/**/*.md
 scripts/keyra/**
 scripts/oregana/**
 product/SCREENSHOTS.md

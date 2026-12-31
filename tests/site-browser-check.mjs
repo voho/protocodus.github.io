@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, extname, sep } from 'node:path';
 import { chromium } from 'playwright';
@@ -41,7 +41,9 @@ for (const entry of directories) {
   if (await stat(resolve(root, 'product', entry.name, 'index.html')).catch(() => null)) productRoutes.push(`/product/${entry.name}/`);
 }
 assert.ok(productRoutes.includes('/product/samplibro/'), 'samplibro must be a published product route');
-const allRoutes = ['/', '/fun/', ...productRoutes.sort()];
+// The news list and its latest day.
+const newsDay = (await readFile(resolve(root, 'index.html'), 'utf8')).match(/href="(\/news\/\d{4}\/\d\d\/\d\d\/)"/)[1];
+const allRoutes = ['/', '/fun/', '/news/', newsDay, ...productRoutes.sort()];
 const cases = [
   ...[390, 1440].flatMap(width => allRoutes.map(route => ({ width, route }))),
   ...[320, 768].flatMap(width => ['/', '/product/samplibro/', '/product/acustra/'].map(route => ({ width, route }))),

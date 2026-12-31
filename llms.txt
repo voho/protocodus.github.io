@@ -59,6 +59,15 @@
 - [Remix — Crossfader](https://protocodus.cz/product/remix/): 5U stereo crossfader Rack Extension (free; Shop release `2.0.1`, device `2.0.1f1`; first released 2026-12-16) with six zero-latency mixing algorithms (Gain, Filter, Stereo Arc, Stereo Focus, Duck, Glue), five symmetrical curves with Tension, Sigmoid and Skew, ±12 dB trims, A/B phase invert, live scope, four CV inputs and Gain A/B CV outputs. [Reason Shop](https://www.reasonstudios.com/shop/rack-extension/remix-crossfader/)
 - [Lamer Degrader — Creative Codec Effect](https://protocodus.cz/product/lamer/): Real-time MP3 and Ogg Vorbis codec degrader Rack Extension (Shop release `1.0.0`, 2026-10-21; latest build `2.0.5f1`, 2026-12-27, with a 6U panel, packet loss, Freeze and CV) with 8–256 kbps targets, 1–4 cascaded passes, and dry/wet mix. [Reason Shop](https://www.reasonstudios.com/shop/rack-extension/lamer-degrader/)
 
+## News
+
+- [News: Audio Tools, Rack Devices and Games](https://protocodus.cz/news/)
+- [2026 in Audio Tools, Devices and Games](https://protocodus.cz/news/2026/)
+- [December 2026 News: Audio and Games](https://protocodus.cz/news/2026/12/)
+- [30 December 2026: New builds of YouKnow, Ceres and Press78](https://protocodus.cz/news/2026/12/30/)
+- [29 December 2026: Two new free tools: Stemmer and Samplay](https://protocodus.cz/news/2026/12/29/)
+- [28 December 2026: Snow in Rally Atlas, simpler Podcare downloads](https://protocodus.cz/news/2026/12/28/)
+
 ## Browser Audio Tools
 
 - [Podcare — Free Podcast Cleanup](https://protocodus.cz/product/podcare/) cleans up podcast recordings in the browser, with no upload or account. It reduces hum, noise and echo, repairs clipping and dropouts, lines up and balances microphones, shortens long pauses and sets the loudness (−16, −14 or −23 LUFS). Clear recordings skip unnecessary effects. Use one-click cleanup or preview individual steps. An optional mode keeps audio in sync with video. Download checked WAV, FLAC or MP3 audio. Optional on-device transcription supports automatic detection across 99 languages, a broader model covering over 1,600 languages, and a fast English option. Export a text transcript or SRT subtitles in the spoken language.
