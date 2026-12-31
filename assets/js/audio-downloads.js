@@ -1,30 +1,47 @@
 import { encodeFlac16 } from '../../product/podcare/dsp/master-codec.js';
 
 // Sample a few FLAC blocks instead of encoding a whole recording for a label.
+// Short clips encode once directly for an exact byte count with no 3x copy.
 // Cache only the byte count, and replace estimates with measured sizes on export.
+const FLAC_BLOCK = 4096;
 const estimates = new WeakMap();
 function flacSize(audio, rate) {
   if (!estimates.has(audio)) {
-    const samples = Math.min(4096, audio.length);
-    const channels = Array.from({ length: audio.numberOfChannels || 1 }, (_, index) => {
-      const data = audio.getChannelData ? audio.getChannelData(index) : audio;
-      const excerpt = new Float32Array(samples * 3);
-      for (let i = 0; i < 3; i++) {
-        const start = Math.floor((data.length - samples) * (i + 0.5) / 3);
-        excerpt.set(data.subarray(start, start + samples), i * samples);
-      }
-      return excerpt;
-    });
-    const bytes = encodeFlac16(channels, rate).byteLength;
-    estimates.set(audio, 42 + (bytes - 42) * audio.length / channels[0].length);
+    const chCount = audio.numberOfChannels || 1;
+    const sampleLen = audio.length;
+    if (sampleLen <= FLAC_BLOCK * 3) {
+      const channels = Array.from({ length: chCount }, (_, index) =>
+        audio.getChannelData ? audio.getChannelData(index) : audio);
+      estimates.set(audio, { bytes: encodeFlac16(channels, rate).byteLength });
+    } else {
+      const channels = Array.from({ length: chCount }, (_, index) => {
+        const data = audio.getChannelData ? audio.getChannelData(index) : audio;
+        const excerpt = new Float32Array(FLAC_BLOCK * 3);
+        for (let i = 0; i < 3; i++) {
+          const start = Math.floor((data.length - FLAC_BLOCK) * (i + 0.5) / 3);
+          excerpt.set(data.subarray(start, start + FLAC_BLOCK), i * FLAC_BLOCK);
+        }
+        return excerpt;
+      });
+      const bytes = encodeFlac16(channels, rate).byteLength;
+      estimates.set(audio, { bytes: Math.round(42 + (bytes - 42) * sampleLen / (FLAC_BLOCK * 3)), estimated: true });
+    }
   }
   return estimates.get(audio);
 }
 
-export function audioSize(format, audio, rate = audio.sampleRate) {
+export function audioSize(format, audio, rate = audio?.sampleRate) {
   const bits = Number(format.match(/\d+$/)[0]);
-  if (format.startsWith('flac')) return { bytes: flacSize(audio, rate), estimated: true };
-  if (format.startsWith('mp3')) return { bytes: audio.length / rate * bits * 1000 / 8, estimated: true };
+  const validRate = Number.isFinite(rate) && rate > 0 ? Math.round(rate) : 0;
+  if (!audio?.length) {
+    return format.startsWith('wav') ? { bytes: 0 } : { bytes: 0, estimated: true };
+  }
+  if (format.startsWith('flac')) {
+    return validRate ? { ...flacSize(audio, validRate) } : { bytes: 0, estimated: true };
+  }
+  if (format.startsWith('mp3')) {
+    return { bytes: validRate ? Math.round(audio.length / validRate * bits * 1000 / 8) : 0, estimated: true };
+  }
   return { bytes: 44 + audio.length * (audio.numberOfChannels || 1) * bits / 8 };
 }
 
@@ -32,11 +49,14 @@ function totalSize(sizes) {
   return { bytes: sizes.reduce((n, size) => n + size.bytes, 0), estimated: sizes.some(size => size.estimated) };
 }
 
-function fileSize({ bytes, estimated }) {
-  if (!bytes) return '—';
-  const unit = bytes >= 1e6 ? 'MB' : bytes >= 1000 ? 'KB' : 'B';
-  const value = unit === 'MB' ? (bytes / 1e6).toFixed(1) : unit === 'KB' ? Math.round(bytes / 1000) : bytes;
-  const number = document.documentElement.lang === 'en' ? value : String(value).replace('.', ',');
+function fileSize({ bytes, estimated } = {}) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
+  const rounded = Math.round(bytes);
+  if (rounded <= 0) return '—';
+  const unit = rounded >= 1e6 ? 'MB' : rounded >= 1000 ? 'KB' : 'B';
+  const value = unit === 'MB' ? (rounded / 1e6).toFixed(1) : unit === 'KB' ? Math.round(rounded / 1000) : rounded;
+  const lang = document.documentElement.lang || 'en';
+  const number = lang.startsWith('en') ? value : String(value).replace('.', ',');
   return `${estimated ? '≈' : ''}${number}\u00a0${unit}`;
 }
 
@@ -51,11 +71,12 @@ export function fileButton(button, type, size, { detail = '', action = 'Download
   label.append(name, detail ? ' ' + detail : '');
   const meta = document.createElement('span');
   meta.className = 'format-size num';
-  meta.textContent = fileSize(size);
+  const sizeText = fileSize(size);
+  meta.textContent = sizeText;
   button.replaceChildren(label, meta);
   // Exports also work offline, when a newly inserted external SVG cannot load.
   button.insertAdjacentHTML('afterbegin', '<svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>');
-  button.setAttribute('aria-label', [action, label.textContent, meta.textContent].join(' '));
+  button.setAttribute('aria-label', (sizeText === '—' ? [action, label.textContent] : [action, label.textContent, sizeText]).join(' '));
 }
 
 export function audioButton(button, format, size, action, translate = text => text) {
@@ -93,8 +114,9 @@ export function updateDownloads(group, tracks, saving) {
     const { format } = button.dataset;
     const sizes = tracks.map(track => track.sizes[format] ??= audioSize(format, track.buffer));
     const size = totalSize(sizes);
-    if (button.dataset.size !== fileSize(size)) {
-      button.dataset.size = fileSize(size);
+    const text = fileSize(size);
+    if (button.dataset.size !== text) {
+      button.dataset.size = text;
       audioButton(button, format, size, `${group.getAttribute('aria-label')} as`);
     }
     button.disabled = saving;
