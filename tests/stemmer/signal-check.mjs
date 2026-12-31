@@ -9,6 +9,7 @@ import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
 import { effectiveGain, encodeStem, mixStems, mp3ScaleForBitrate } from '../../product/stemmer/engine/export.js';
 import { bindDeviceLost, isStaleJobError, loadWeights, makeSepScratch, runPipeline } from '../../product/stemmer/engine/worker.js';
 import { Mixer } from '../../product/stemmer/mixer.js';
+import { WAVE_COLUMNS, scanPeaksInto } from '../../product/stemmer/wave.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
 
 // Every tensor is compared at 40 evenly spaced places with what PyTorch gives for the same signal and
@@ -377,5 +378,40 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.ok(Math.abs(weighted.channels[0][0] - 0.35) < 1e-6, 'per-stem gain weighting is exact');
 
   assert.throws(() => mixStems([], 'wav_24'), /No audible stems/);
+}
+
+// Column-slice Wave peak scan matches naive per-sample scan exactly across odd lengths and offsets.
+{
+  const naive = (peaks, channels, length, from = 0) => {
+    const invStep = peaks.length / length;
+    for (let c = 0; c < channels.length; c++) {
+      const ch = channels[c];
+      for (let i = 0; i < ch.length; i++) {
+        let col = Math.floor((from + i) * invStep);
+        if (col >= peaks.length) col = peaks.length - 1;
+        else if (col < 0) continue;
+        const level = Math.abs(ch[i]);
+        if (level > peaks[col]) peaks[col] = level;
+      }
+    }
+  };
+  for (const [length, chunkLen, from] of [
+    [1, 1, 0],
+    [17, 7, 3],
+    [1600, 1600, 0],
+    [1601, 400, 1201],
+    [CHUNK, HOP, HOP],
+    [3 * HOP + 12345, HOP, HOP + 777],
+  ]) {
+    const ch = [
+      Float32Array.from({ length: chunkLen }, (_, i) => Math.sin(i * 0.173) * 0.9),
+      Float32Array.from({ length: chunkLen }, (_, i) => Math.cos(i * 0.089) * 0.8),
+    ];
+    const got = new Float32Array(WAVE_COLUMNS);
+    const exp = new Float32Array(WAVE_COLUMNS);
+    scanPeaksInto(got, ch, length, from);
+    naive(exp, ch, length, from);
+    assert.deepEqual(got, exp, `wave peak scan matches naive for len=${length} chunk=${chunkLen} from=${from}`);
+  }
 }
 console.log('Stemmer signal and model file checks passed.');

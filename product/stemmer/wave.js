@@ -1,37 +1,94 @@
 // The outline of a sound that may still be growing.
-const COLUMNS = 1600;
+export const WAVE_COLUMNS = 1600;
+const MAX_DPR = 2;
+
+/** Scans chunk samples into column peaks using slice bounds (bit-exact with per-sample floor). */
+export function scanPeaksInto(peaks, channels, length, from = 0) {
+  const columns = peaks.length;
+  if (!length || !columns) return;
+  const invStep = columns / length;
+  const step = length / columns;
+  for (let c = 0; c < channels.length; c++) {
+    const channel = channels[c];
+    const len = channel.length;
+    if (!len) continue;
+    let colStart = Math.floor(from * invStep);
+    if (colStart < 0) colStart = 0;
+    else if (colStart >= columns) colStart = columns - 1;
+    let colEnd = Math.floor((from + len - 1) * invStep);
+    if (colEnd < 0) continue;
+    if (colEnd >= columns) colEnd = columns - 1;
+
+    let i0 = Math.max(0, Math.min(len, Math.floor(colStart * step - from)));
+    while (i0 < len && Math.floor((from + i0) * invStep) < colStart) i0++;
+    while (i0 > 0 && Math.floor((from + i0 - 1) * invStep) >= colStart) i0--;
+
+    for (let col = colStart; col <= colEnd; col++) {
+      let i1;
+      if (col === columns - 1) {
+        i1 = len;
+      } else {
+        i1 = Math.max(i0, Math.min(len, Math.ceil((col + 1) * step - from)));
+        while (i1 > i0 && Math.floor((from + i1 - 1) * invStep) > col) i1--;
+        while (i1 < len && Math.floor((from + i1) * invStep) <= col) i1++;
+      }
+      let peak = peaks[col];
+      for (let i = i0; i < i1; i++) {
+        const v = channel[i];
+        const level = v < 0 ? -v : v;
+        if (level > peak) peak = level;
+      }
+      peaks[col] = peak;
+      i0 = i1;
+    }
+  }
+}
 
 export class Wave {
   constructor(canvas, color, length) {
     Object.assign(this, { canvas, color, length });
-    this.peaks = new Float32Array(COLUMNS);
-    this.resize = new ResizeObserver(() => this.draw());
+    this.peaks = new Float32Array(WAVE_COLUMNS);
+    this._raf = 0;
+    this._width = 0;
+    this._height = 0;
+    this._dpr = 0;
+    this.resize = new ResizeObserver(() => {
+      const dpr = Math.min(MAX_DPR, globalThis.devicePixelRatio || 1);
+      const width = Math.round(canvas.clientWidth * dpr);
+      const height = Math.round(canvas.clientHeight * dpr);
+      if (width === this._width && height === this._height && dpr === this._dpr) return;
+      this.scheduleDraw();
+    });
     this.resize.observe(canvas);
   }
 
   /** Reads channels that start `from` samples into the sound. */
   add(channels, from = 0) {
-    const { peaks, length } = this;
-    const invStep = COLUMNS / length;
-    for (let c = 0; c < channels.length; c++) {
-      const channel = channels[c];
-      const len = channel.length;
-      for (let i = 0; i < len; i++) {
-        let column = Math.floor((from + i) * invStep);
-        if (column >= COLUMNS) column = COLUMNS - 1;
-        else if (column < 0) continue;
-        const level = Math.abs(channel[i]);
-        if (level > peaks[column]) peaks[column] = level;
-      }
+    scanPeaksInto(this.peaks, channels, this.length, from);
+    this.scheduleDraw();
+  }
+
+  scheduleDraw() {
+    if (this._raf) return;
+    if (typeof requestAnimationFrame !== 'function') {
+      this.draw();
+      return;
     }
-    this.draw();
+    this._raf = requestAnimationFrame(() => {
+      this._raf = 0;
+      this.draw();
+    });
   }
 
   draw() {
     const { canvas, peaks } = this;
-    const width = Math.round(canvas.clientWidth * devicePixelRatio);
-    const height = Math.round(canvas.clientHeight * devicePixelRatio);
+    const dpr = Math.min(MAX_DPR, globalThis.devicePixelRatio || 1);
+    const width = Math.round(canvas.clientWidth * dpr);
+    const height = Math.round(canvas.clientHeight * dpr);
     if (!width || !height) return;
+    this._width = width;
+    this._height = height;
+    this._dpr = dpr;
     const ctx = canvas.getContext('2d');
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
@@ -40,22 +97,24 @@ export class Wave {
       ctx.clearRect(0, 0, width, height);
     }
     ctx.fillStyle = this.color;
-    const bar = 2 * devicePixelRatio;
-    const gap = devicePixelRatio;
+    const bar = 2 * dpr;
+    const gap = dpr;
     const stride = bar + gap;
     for (let x = 0; x < width; x += stride) {
       let peak = 0;
-      const last = Math.max(1, Math.floor(((x + stride) / width) * COLUMNS));
-      for (let i = Math.floor((x / width) * COLUMNS); i < last && i < COLUMNS; i++) {
+      const last = Math.max(1, Math.floor(((x + stride) / width) * WAVE_COLUMNS));
+      for (let i = Math.floor((x / width) * WAVE_COLUMNS); i < last && i < WAVE_COLUMNS; i++) {
         if (peaks[i] > peak) peak = peaks[i];
       }
       // The square root lifts quiet parts, which are what tells one stem from another.
-      const tall = Math.max(devicePixelRatio, Math.sqrt(Math.min(1, peak)) * height);
+      const tall = Math.max(dpr, Math.sqrt(Math.min(1, peak)) * height);
       ctx.fillRect(x, (height - tall) / 2, bar, tall);
     }
   }
 
   remove() {
+    if (this._raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._raf);
+    this._raf = 0;
     this.resize.disconnect();
   }
 }
