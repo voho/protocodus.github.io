@@ -29,6 +29,23 @@
   color: var(--ink-2);
 }
 #reset-mix { margin-left: auto; }
+.mixer .transport {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding: 0.625rem 0.25rem;
+  margin-inline: -0.25rem;
+  background: var(--paper, #f2f3ef);
+  background: color-mix(in srgb, var(--paper, #f2f3ef) 94%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--rule-soft);
+}
+/* Podcare's .site-header is sticky (3.25rem / 52px) above 56rem and static below. */
+@media not all and (max-width: 56rem) {
+  .mixer .transport { top: var(--header-height, 3.25rem); }
+}
+.row-paper.is-dragging { cursor: ew-resize; }
 .row.is-quiet .row-paper canvas { opacity: 0.25; }
 .mixer.is-working .row-paper { cursor: progress; }
 .mixer.is-working .row-head { width: 0; }

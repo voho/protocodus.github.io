@@ -301,18 +301,82 @@ function showRows(list) {
     paper.setAttribute('aria-label', `Position in ${name}`);
     paper.setAttribute('aria-valuemin', '0');
     paper.setAttribute('aria-valuemax', Math.round(buffer.duration));
-    const press = (event) => {
-      if (state.job || event.button) return;
+    const positionFromClientX = (clientX) => {
       const box = paper.getBoundingClientRect();
-      mixer.play(((event.clientX - box.left) / box.width) * buffer.duration);
+      if (!box.width) return 0;
+      const ratio = Math.max(0, Math.min(1, (clientX - box.left) / box.width));
+      return ratio * buffer.duration;
     };
-    paper.addEventListener('click', press);
+    let drag = null;
+    let suppressClick = false;
+    paper.addEventListener('pointerdown', (event) => {
+      if (state.job || event.button !== 0 || !event.isPrimary) return;
+      drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, captured: false };
+      if (event.pointerType === 'mouse') {
+        try { paper.setPointerCapture(event.pointerId); drag.captured = true; } catch {}
+      }
+    });
+    paper.addEventListener('pointermove', (event) => {
+      if (!drag || event.pointerId !== drag.id || state.job) return;
+      const dx = Math.abs(event.clientX - drag.startX);
+      const dy = Math.abs(event.clientY - drag.startY);
+      if (!drag.moved) {
+        if (dx < 6 || (event.pointerType !== 'mouse' && dy > dx)) return;
+        drag.moved = true;
+        paper.classList.add('is-dragging');
+        if (!drag.captured) {
+          try { paper.setPointerCapture(event.pointerId); drag.captured = true; } catch {}
+        }
+      }
+      mixer.seek(positionFromClientX(event.clientX));
+    });
+    const endDrag = (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      if (drag.captured) {
+        try { paper.releasePointerCapture(event.pointerId); } catch {}
+      }
+      if (drag.moved) {
+        suppressClick = true;
+        mixer.seek(positionFromClientX(event.clientX));
+      }
+      paper.classList.remove('is-dragging');
+      drag = null;
+    };
+    paper.addEventListener('pointerup', endDrag);
+    paper.addEventListener('pointercancel', (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      if (drag.captured) {
+        try { paper.releasePointerCapture(event.pointerId); } catch {}
+      }
+      paper.classList.remove('is-dragging');
+      drag = null;
+    });
+    paper.addEventListener('click', (event) => {
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
+      if (state.job || event.button) return;
+      mixer.play(positionFromClientX(event.clientX));
+    });
     paper.addEventListener('keydown', (event) => {
-      const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[event.key];
-      if (state.job || (!step && event.key !== 'Enter')) return;
-      event.preventDefault();
-      if (step) mixer.seek(mixer.time() + step);
-      else mixer.play();
+      if (state.job) return;
+      const delta = event.shiftKey ? 1 : 5;
+      const step = { ArrowLeft: -delta, ArrowDown: -delta, ArrowRight: delta, ArrowUp: delta }[event.key];
+      if (step) {
+        event.preventDefault();
+        mixer.seek(mixer.time() + step);
+      } else if (event.key === 'Home' || event.key === '0') {
+        event.preventDefault();
+        mixer.seek(0);
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        mixer.seek(buffer.duration);
+      } else if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        if (mixer.playing) mixer.pause();
+        else mixer.play();
+      }
     });
     const node = el('li', { className: `row${whole ? ' is-song' : ''}` }, el('span', { className: 'row-name', textContent: name }));
     node.style.setProperty('--ink-row', color);
@@ -570,6 +634,25 @@ $('split').addEventListener('click', split);
 $('cancel').addEventListener('click', cancel);
 $('play').addEventListener('click', () => (mixer.playing ? mixer.pause() : mixer.play()));
 $('reset-mix').addEventListener('click', () => mixer.reset());
+document.addEventListener('keydown', (event) => {
+  if ($('mixer').hidden || state.job || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.target?.closest?.('input, textarea, select, button, a, [contenteditable], [role="slider"]')) return;
+  if (event.key === ' ') {
+    event.preventDefault();
+    if (mixer.playing) mixer.pause();
+    else mixer.play();
+  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    const delta = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 1 : 5);
+    mixer.seek(mixer.time() + delta);
+  } else if (event.key === 'Home' || event.key === '0') {
+    event.preventDefault();
+    mixer.seek(0);
+  } else if (event.key === 'End') {
+    event.preventDefault();
+    mixer.seek(mixer.duration);
+  }
+});
 $('model-load').addEventListener('click', () => {
   showError('');
   loadModel();

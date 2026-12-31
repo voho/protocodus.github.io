@@ -131,6 +131,8 @@ try {
   assert.deepEqual(await quiet(), [false, true, false, false]);
   await checkPressedButtons(page);
   await checkDownloadAlignment(page, '.row', '.row-paper', '.row-switches');
+  assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.mixer .transport')).top) >= document.querySelector('.site-header').getBoundingClientRect().height), 'desktop sticky transport clears sticky header');
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: resolve(outputDir, 'desktop.png'), fullPage: true });
 
   assert.equal(await page.locator('#format').count(), 0);
@@ -197,6 +199,35 @@ try {
   await page.click('#reset-mix');
   await page.waitForFunction(() => document.getElementById('reset-mix').disabled);
   assert.equal(await page.locator('.row-level input[type="range"]').first().inputValue(), '100', 'Reset mix restores gain to 100%');
+  // Sticky transport bar, pointer-drag waveform scrubbing, and global keyboard shortcuts.
+  const stickyState = await page.locator('.mixer .transport').evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { position: s.position, top: parseFloat(s.top) };
+  });
+  assert.equal(stickyState.position, 'sticky');
+  assert.equal(stickyState.top, 0, 'mobile sticky transport sits at top: 0 when header is static');
+  await page.locator('.row-paper').first().scrollIntoViewIfNeeded();
+  const paperBox = await page.locator('.row-paper').first().boundingBox();
+  await page.mouse.move(paperBox.x + paperBox.width * 0.1, paperBox.y + paperBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(paperBox.x + paperBox.width * 0.6, paperBox.y + paperBox.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForFunction(() => Number(document.querySelector('.row-paper').getAttribute('aria-valuenow')) >= 5);
+  await page.evaluate(() => document.activeElement?.blur?.());
+  if (await page.getAttribute('#play', 'aria-label') === 'Pause') {
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => document.getElementById('play').getAttribute('aria-label') === 'Play');
+  }
+  await page.keyboard.press('0');
+  await page.waitForFunction(() => document.querySelector('.row-paper').getAttribute('aria-valuenow') === '0');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => Number(document.querySelector('.row-paper').getAttribute('aria-valuenow')) === 5);
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.waitForFunction(() => Number(document.querySelector('.row-paper').getAttribute('aria-valuenow')) === 4);
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => document.getElementById('play').getAttribute('aria-label') === 'Pause');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => document.getElementById('play').getAttribute('aria-label') === 'Play');
   // Tiny (< 0.05 s) audio is rejected cleanly instead of hanging #work forever.
   const tiny = Buffer.alloc(44 + 400);
   tiny.write('RIFF', 0); tiny.writeUInt32LE(tiny.length - 8, 4); tiny.write('WAVEfmt ', 8);
