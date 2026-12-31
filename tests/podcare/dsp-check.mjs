@@ -1212,6 +1212,114 @@ check('player: switching between versions accounts for early audio, a pause edit
   assert.equal(player.timeOn('aligned'), 11);
 });
 
+await checkAsync('player: chunked Int16 metering parity, iOS interruption/resume recovery, NaN guards, and rAF cleanup', async () => {
+  // 1. Chunked Int16 metering matches direct Float32 measureLoudness within 0.01 dB
+  const pcm16 = Int16Array.from({ length: SR * 3 }, (_, i) => Math.round(12000 * Math.sin(2 * Math.PI * 440 * i / SR)));
+  const float32 = Float32Array.from(pcm16, v => v / 32767);
+  const direct = masterCodec.measureLoudness(float32, SR);
+  const player = new StudioPlayer({ onChange() {}, onTime() {} });
+  player.add('preview', { audio: pcm16, sr: SR });
+  const level = player._level('preview');
+  const expectedLevel = 10 ** (direct.lufsDualMono / 20);
+  const expectedPeak = 10 ** (direct.truePeakDb / 20);
+  assert.ok(Math.abs(20 * Math.log10(level.level / expectedLevel)) < 0.01, 'Int16 chunked LUFS parity');
+  assert.ok(Math.abs(20 * Math.log10(level.peak / expectedPeak)) < 0.01, 'Int16 chunked true-peak parity');
+
+  // Empty Int16Array never throws or produces NaN
+  player.add('empty', { audio: new Int16Array(0), sr: SR });
+  assert.deepEqual(player._level('empty'), { level: 0, peak: 0 });
+
+  // 2. iOS Safari interrupted state snapshots playhead, cancels rAF, handles rejected resume(), sets audioSession
+  const prevWindow = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+  const origSession = Object.getOwnPropertyDescriptor(globalThis.navigator, 'audioSession');
+  const cancelled = [];
+  let nextFrame = 1;
+  let stateListener = null;
+  let changes = 0;
+  let rejectResume = false;
+  const fakeSession = { type: 'auto' };
+  const fakeCtx = {
+    currentTime: 10,
+    state: 'running',
+    addEventListener(type, fn) { if (type === 'statechange') stateListener = fn; },
+    resume() {
+      if (rejectResume) return Promise.reject(new Error('not allowed'));
+      this.state = 'running';
+      return Promise.resolve();
+    },
+    close() { this.closed = true; },
+    createBuffer(channels, length) {
+      const pcm = new Float32Array(length);
+      return { length, getChannelData() { return pcm; } };
+    },
+    createBufferSource() {
+      return {
+        connect() {}, disconnect() { this.disconnected = true; },
+        stop() { this.stopped = true; }, start() {},
+      };
+    },
+    createGain() {
+      return { connect() {}, gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} } };
+    },
+  };
+  try {
+    globalThis.window = { AudioContext: function FakeCtx() { return fakeCtx; } };
+    globalThis.requestAnimationFrame = () => nextFrame++;
+    globalThis.cancelAnimationFrame = (id) => cancelled.push(id);
+    Object.defineProperty(globalThis.navigator, 'audioSession', { configurable: true, value: fakeSession });
+
+    const p = new StudioPlayer({ onChange() { changes++; }, onTime() {} });
+    p.add('a', { audio: float32, sr: SR });
+    p.play('a', 0.5);
+    assert.equal(fakeSession.type, 'playback');
+    assert.equal(p.playing, true);
+    assert.equal(p.frame, 1);
+
+    // NaN seek/play guards leave playhead finite
+    p.seek(NaN);
+    assert.equal(p.position, 0.5);
+    p.play('a', Infinity);
+    assert.equal(p.position, 0.5);
+
+    // Simulate OS interruption after 0.75 s
+    fakeCtx.currentTime = 10.75;
+    fakeCtx.state = 'interrupted';
+    const changesBefore = changes;
+    stateListener();
+    assert.equal(p.playing, false);
+    assert.ok(Math.abs(p.position - 1.25) < 1e-6, 'playhead snapshotted before pause');
+    assert.equal(p.frame, null);
+    assert.ok(cancelled.length >= 1, 'rAF cancelled on interruption');
+    assert.ok(changes > changesBefore);
+
+    // Rejected resume() pauses cleanly without unhandled rejection
+    rejectResume = true;
+    p.play('a');
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(p.playing, false);
+    assert.equal(p.frame, null);
+
+    // Removing active source cancels rAF
+    rejectResume = false;
+    p.play('a');
+    const frameBeforeRemove = p.frame;
+    p.remove((k) => k === 'a');
+    assert.equal(p.frame, null);
+    assert.ok(cancelled.includes(frameBeforeRemove));
+    p.dispose();
+    assert.equal(fakeCtx.closed, true);
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCaf;
+    if (origSession) Object.defineProperty(globalThis.navigator, 'audioSession', origSession);
+    else delete globalThis.navigator.audioSession;
+  }
+});
+
 check('restore: alignSession corrects clock drift, and only when it can be measured', () => {
   const cfg = core.normalizeConfig({});
   const rng = makeRng(7);

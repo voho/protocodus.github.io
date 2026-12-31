@@ -4,12 +4,21 @@
 // place. A sound's timeline is 'raw' (the recording's own clock), 'aligned', 'cut' (after long pauses were
 // shortened) or 'final' (an intro was added too), and the time map converts between them.
 
-import { measureLoudness } from './dsp/master-codec.js';
+import { measureLoudness, verifyChunks } from './dsp/master-codec.js';
 
 const FADE_S = 0.012;
 const MATCH_LIMIT = 10;
 const WINDOW_S = 30;
 const COMPARISON = { 'demo-after': 'demo-before', 'live-after': 'live-before', final: 'original' };
+
+function* int16Chunks(pcm) {
+  const scratch = new Float32Array(65536);
+  for (let pos = 0; pos < pcm.length; pos += scratch.length) {
+    const count = Math.min(scratch.length, pcm.length - pos);
+    for (let i = 0; i < count; i++) scratch[i] = pcm[pos + i] / 32767;
+    yield scratch.subarray(0, count);
+  }
+}
 
 export function formatTime(seconds) {
   const s = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
@@ -36,6 +45,8 @@ export class StudioPlayer {
     this.ctx = null;
     this.voice = null; // { nodes, gain, startedAt, offset }
     this.buffers = new Map();
+    this.frame = null;
+    this._onVisibility = null;
   }
 
   /**
@@ -62,6 +73,7 @@ export class StudioPlayer {
     for (const key of [...this.sources.keys()]) {
       if (!match(key)) continue;
       if (key === this.active) {
+        this._stopTick();
         this._silence();
         this.playing = false;
         this.active = null;
@@ -170,7 +182,8 @@ export class StudioPlayer {
 
   play(key, at) {
     if (!this.sources.has(key)) return;
-    const t = at ?? (key === this.active ? this.position : this.timeOn(key) ?? 0);
+    const safeAt = Number.isFinite(at) ? at : undefined;
+    const t = safeAt ?? (key === this.active ? this.position : this.timeOn(key) ?? 0);
     this.active = key;
     this.position = t >= this.duration() - 0.05 ? 0 : Math.max(0, t);
     this.playing = true;
@@ -183,12 +196,13 @@ export class StudioPlayer {
     if (!this.playing) return;
     this.position = this.time();
     this.playing = false;
+    this._stopTick();
     this._silence();
     this.onChange();
   }
 
   seek(t) {
-    if (!this.active) return;
+    if (!this.active || !Number.isFinite(t)) return;
     this.position = Math.max(0, Math.min(this.duration(), t));
     if (this.playing) this._start();
     this.onTime();
@@ -225,18 +239,89 @@ export class StudioPlayer {
     const source = this.sources.get(key);
     if (!source) return { level: 0, peak: 0 };
     if (!source.level) {
-      const pcm = source.audio instanceof Int16Array
-        ? Float32Array.from(source.audio, v => v / 32767) : source.audio;
-      source.level = levelOfMeter(measureLoudness(pcm, source.sr));
+      const meter = source.audio instanceof Int16Array
+        ? verifyChunks(int16Chunks(source.audio), source.sr, {}, source.audio.length)
+        : measureLoudness(source.audio, source.sr);
+      source.level = levelOfMeter(meter);
     }
     return source.level;
   }
 
+  _setPlaybackSession() {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.audioSession && navigator.audioSession.type !== 'playback') {
+        navigator.audioSession.type = 'playback';
+      }
+    } catch { /* Unavailable or locked by OS policy. */ }
+  }
+
+  _pauseFromInterruption() {
+    if (!this.playing) return;
+    this.position = this.time();
+    this.playing = false;
+    this._stopTick();
+    this._silence();
+    this.onChange();
+  }
+
+  _handleStateChange() {
+    const state = this.ctx?.state;
+    if (this.playing && (state === 'interrupted' || state === 'suspended')) {
+      this._pauseFromInterruption();
+    }
+  }
+
+  _resumeSafely() {
+    if (!this.ctx || this.ctx.state === 'running') return;
+    try {
+      const result = this.ctx.resume?.();
+      if (result && typeof result.catch === 'function') {
+        result.catch(() => this._pauseFromInterruption());
+      }
+    } catch {
+      this._pauseFromInterruption();
+    }
+  }
+
+  _bindContext(ctx) {
+    const onState = () => this._handleStateChange();
+    if (typeof ctx.addEventListener === 'function') ctx.addEventListener('statechange', onState);
+    else ctx.onstatechange = onState;
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !this._onVisibility) {
+      this._onVisibility = () => {
+        if (document.visibilityState === 'visible' && this.playing && this.ctx && this.ctx.state !== 'running') {
+          this._resumeSafely();
+        }
+      };
+      document.addEventListener('visibilitychange', this._onVisibility);
+    }
+  }
+
   /** Browsers allow sound only from a click, so call this before waiting for anything. */
   unlock() {
-    this.ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+    this._setPlaybackSession();
+    if (!this.ctx) {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      this._bindContext(this.ctx);
+    }
     // Resumes after a phone call or a locked screen too, not only the first time.
-    if (this.ctx.state !== 'running') this.ctx.resume();
+    if (this.ctx.state !== 'running') this._resumeSafely();
+  }
+
+  dispose() {
+    this._stopTick();
+    this._silence();
+    this.playing = false;
+    if (this._onVisibility && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this._onVisibility);
+      this._onVisibility = null;
+    }
+    this.buffers.clear();
+    this.sources.clear();
+    this.active = null;
+    this.position = 0;
+    try { this.ctx?.close?.(); } catch { /* ignore */ }
+    this.ctx = null;
   }
 
   _buffer(source, start, end) {
@@ -282,12 +367,14 @@ export class StudioPlayer {
       pos = end === audio.length && loops ? 0 : end;
       node.onended = () => {
         nodes.delete(node);
+        try { node.disconnect?.(); } catch { /* ignore */ }
         if (this.voice !== voice) return;
         queueNext();
         if (nodes.size) return;
         this.playing = false;
         this.position = 0;
         this.voice = null;
+        this._stopTick();
         this.onChange();
       };
       return node;
@@ -323,10 +410,21 @@ export class StudioPlayer {
     for (const node of voice.nodes) node.stop(now + FADE_S * 2);
   }
 
+  _stopTick() {
+    if (this.frame !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.frame);
+    }
+    this.frame = null;
+  }
+
   _tick() {
-    cancelAnimationFrame(this.frame);
+    this._stopTick();
+    if (typeof requestAnimationFrame !== 'function') return;
     const step = () => {
-      if (!this.playing) return;
+      if (!this.playing) {
+        this.frame = null;
+        return;
+      }
       this.onTime();
       this.frame = requestAnimationFrame(step);
     };
