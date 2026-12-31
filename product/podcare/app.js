@@ -499,9 +499,15 @@ function activePreset() {
 }
 
 function presetConfig(preset) {
-  // A built-in sound leaves the chosen delivery rate and video timing alone.
+  // Keep the chosen delivery rate and video timing unless a built-in preset explicitly sets them.
   const { nocut, outSr } = state.config;
-  return { ...preset.config, ...(preset.factory ? { nocut, outSr } : {}) };
+  const keep = preset.factory
+    ? {
+      ...(preset.config.nocut === undefined ? { nocut } : {}),
+      ...(preset.config.outSr === undefined ? { outSr } : {}),
+    }
+    : {};
+  return { ...preset.config, ...keep };
 }
 
 function renderPresets() {

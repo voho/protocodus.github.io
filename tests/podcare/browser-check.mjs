@@ -467,7 +467,7 @@ try {
   check(await page.locator('#preset-select option:checked').innerText() === 'Kitchen table', 'an edited preset can be saved');
   await page.locator('#preset-delete').click();
   check(await page.locator('#preset-select option:checked').innerText() === 'Balanced', 'a deleted preset gives way to the first one');
-  check(await page.locator('#preset-select option').count() === 3, 'there are three presets to start with');
+  check(await page.locator('#preset-select option').count() === 8, 'there are eight presets to start with');
 
   // State saved by an older version: a preset and steps that no longer exist.
   await page.evaluate(() => {
