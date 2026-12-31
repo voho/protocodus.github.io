@@ -3545,6 +3545,71 @@ check('transcript: exportText commits active inline word edit before exporting T
   assert.match(Transcript.prototype.exportText.call(fake, 'vtt'), /^WEBVTT[\s\S]*caption/);
 });
 
+await checkAsync('player: long-scrub reuses window buffer, disconnects faded gain nodes, and ignores empty audio', async () => {
+  const player = new StudioPlayer({ onChange() {}, onTime() {} });
+  let buffersCreated = 0;
+  let gainsDisconnected = 0;
+  const starts = [];
+  player.ctx = {
+    currentTime: 10, state: 'running',
+    createBuffer(channels, length) {
+      buffersCreated++;
+      const pcm = new Float32Array(length);
+      return { length, getChannelData() { return pcm; } };
+    },
+    createBufferSource() {
+      return {
+        connect() {}, disconnect() {}, stop() {},
+        start(t, off = 0) { starts.push({ t, off, len: this.buffer.length }); },
+      };
+    },
+    createGain() {
+      return {
+        connect() {},
+        disconnect() { gainsDisconnected++; },
+        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+      };
+    },
+  };
+  const sr = 8000;
+  const audio = Float32Array.from({ length: 120 * sr }, (_, i) => Math.sin(i * 0.05));
+  player.add('ep', { audio, sr });
+  player.active = 'ep';
+  player.playing = true;
+  player.position = 10;
+  player._start();
+  assert.equal(buffersCreated, 2, 'initial long start allocates first + queued window');
+  assert.equal(starts[0].off, 0);
+  // Seek inside [10, 40) window -> reuses both cached 30s AudioBuffers (0 allocations!)
+  const beforeHit = buffersCreated;
+  starts.length = 0;
+  player.seek(15);
+  assert.equal(buffersCreated - beforeHit, 0, 'in-window seek must reuse both cached 30s AudioBuffers');
+  approx(starts[0].off, 5, 1e-8);
+  approx(starts[1].t, 10 + 25, 1e-8);
+  approx(starts[1].off, 0, 1e-8);
+  // Wait for _silence() fade timer to disconnect faded GainNode
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(gainsDisconnected >= 1, 'faded GainNode must be disconnected after _silence()');
+  // Replacing source invalidates long window cache (replaces cached buffers cleanly)
+  const prevWin = player._longWinBufs.values().next().value?.buffer;
+  player.add('ep', { audio, sr });
+  const nextWin = player._longWinBufs.values().next().value?.buffer;
+  assert.notEqual(nextWin, prevWin, 'replacing active source must invalidate cached long window buffers');
+  player.remove((k) => k === 'ep');
+  assert.equal(player._longWinBufs.size, 0, 'removing active source must clear long window cache');
+  // Empty audio stops cleanly without calling createBuffer
+  const beforeEmpty = buffersCreated;
+  player.add('empty', { audio: new Float32Array(0), sr });
+  player.active = 'empty';
+  player.playing = true;
+  player._start();
+  assert.equal(player.playing, false);
+  assert.equal(buffersCreated, beforeEmpty);
+  player.dispose();
+  assert.equal(player._fadeTimers.size, 0);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

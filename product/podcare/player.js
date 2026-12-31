@@ -45,6 +45,9 @@ export class StudioPlayer {
     this.ctx = null;
     this.voice = null; // { nodes, gain, startedAt, offset }
     this.buffers = new Map();
+    this._longWinKey = null;
+    this._longWinBufs = new Map();
+    this._fadeTimers = new Set();
     this.frame = null;
     this._onVisibility = null;
   }
@@ -61,6 +64,7 @@ export class StudioPlayer {
       ? scale
       : (audio instanceof Int16Array ? 1 / 32767 : 1);
     this.buffers.delete(key);
+    if (this._longWinKey === key) this._clearLongWins();
     this.sources.set(key, { audio, sr, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr,
       scale: sampleScale, level: meter && levelOfMeter(meter) });
     if (wasActive) {
@@ -84,6 +88,7 @@ export class StudioPlayer {
       }
       this.sources.delete(key);
       this.buffers.delete(key);
+      if (this._longWinKey === key) this._clearLongWins();
     }
     this.onChange();
   }
@@ -207,7 +212,7 @@ export class StudioPlayer {
   seek(t) {
     if (!this.active || !Number.isFinite(t)) return;
     this.position = Math.max(0, Math.min(this.duration(), t));
-    if (this.playing) this._start();
+    if (this.playing) this._start(true);
     this.onTime();
   }
 
@@ -320,6 +325,9 @@ export class StudioPlayer {
       this._onVisibility = null;
     }
     this.buffers.clear();
+    this._clearLongWins();
+    for (const timer of this._fadeTimers) clearTimeout(timer);
+    this._fadeTimers.clear();
     this.sources.clear();
     this.active = null;
     this.position = 0;
@@ -339,12 +347,28 @@ export class StudioPlayer {
     return buffer;
   }
 
-  _start() {
+  _clearLongWins() {
+    this._longWinKey = null;
+    this._longWinBufs.clear();
+  }
+
+  _start(reuseWindow = false) {
     this.unlock();
     const source = this.sources.get(this.active);
     const { audio, sr, loops } = source;
+    if (!audio.length) {
+      this._silence();
+      this.playing = false;
+      this.position = 0;
+      this._stopTick();
+      return;
+    }
     const window = sr * WINDOW_S;
     const long = audio.length > 3 * window;
+    if (long && this._longWinKey !== this.active) {
+      this._clearLongWins();
+      this._longWinKey = this.active;
+    }
     const level = this._gain();
     const gain = this.ctx.createGain();
     gain.connect(this.ctx.destination);
@@ -353,54 +377,78 @@ export class StudioPlayer {
     let pos = long ? Math.min(audio.length - 1, Math.round(this.position * sr)) : 0;
     const offset = long ? pos / sr : this.position;
     const voice = { nodes, gain, offset };
+    const findLongWin = (at) => {
+      for (const entry of this._longWinBufs.values()) {
+        if (at >= entry.start && at < entry.end) return entry;
+      }
+      return null;
+    };
+    const cacheLongWin = (entry) => {
+      this._longWinBufs.delete(entry.start);
+      this._longWinBufs.set(entry.start, entry);
+      if (this._longWinBufs.size > 2) this._longWinBufs.delete(this._longWinBufs.keys().next().value);
+    };
     const prepare = () => {
-      const end = Math.min(audio.length, long ? pos + window : audio.length);
       const node = this.ctx.createBufferSource();
-      let buffer = this.buffers.get(this.active);
-      if (!buffer) buffer = this._buffer(source, pos, end);
-      if (!long) {
-        // Keep only the most recent A/B pair, even when auditioning every stage.
-        this.buffers.delete(this.active);
-        this.buffers.set(this.active, buffer);
-        if (this.buffers.size > 2) this.buffers.delete(this.buffers.keys().next().value);
+      let buffer;
+      let bufEnd;
+      let bufOffset = 0;
+      const hit = long && reuseWindow ? findLongWin(pos) : null;
+      if (hit) {
+        buffer = hit.buffer;
+        bufEnd = hit.end;
+        bufOffset = pos - hit.start;
+      } else {
+        const bufStart = pos;
+        bufEnd = Math.min(audio.length, long ? pos + window : audio.length);
+        buffer = !long ? this.buffers.get(this.active) : null;
+        if (!buffer) buffer = this._buffer(source, bufStart, bufEnd);
+        if (long) cacheLongWin({ start: bufStart, end: bufEnd, buffer });
+        if (!long) {
+          // Keep only the most recent A/B pair, even when auditioning every stage.
+          this.buffers.delete(this.active);
+          this.buffers.set(this.active, buffer);
+          if (this.buffers.size > 2) this.buffers.delete(this.buffers.keys().next().value);
+        }
       }
       node.buffer = buffer;
       node.loop = !long && loops;
       node.connect(gain);
       nodes.add(node);
-      pos = end === audio.length && loops ? 0 : end;
+      pos = bufEnd === audio.length && loops ? 0 : bufEnd;
       node.onended = () => {
         nodes.delete(node);
         try { node.disconnect?.(); } catch { /* ignore */ }
         if (this.voice !== voice) return;
         queueNext();
         if (nodes.size) return;
+        try { voice.gain.disconnect?.(); } catch { /* ignore */ }
         this.playing = false;
         this.position = 0;
         this.voice = null;
         this._stopTick();
         this.onChange();
       };
-      return node;
+      return { node, bufOffset };
     };
     // Two scheduled buffers cover long episodes. Schedule in sample frames
     // on the audio clock, independent of UI timers or tab visibility.
     let queued = 0;
     const queueNext = () => {
       if (!long || pos === audio.length) return;
-      const next = prepare();
-      next.start(voice.startedAt + queued / sr);
-      queued += next.buffer.length;
+      const { node: next, bufOffset: nextOff } = prepare();
+      next.start(voice.startedAt + queued / sr, nextOff / sr);
+      queued += next.buffer.length - nextOff;
     };
-    const first = prepare();
-    queued = first.buffer.length;
+    const { node: first, bufOffset } = prepare();
+    queued = first.buffer.length - (long ? bufOffset : 0);
     this._silence();
     const now = this.ctx.currentTime;
     this.voice = voice;
     voice.startedAt = now;
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(level, now + FADE_S);
-    first.start(now, long ? 0 : offset);
+    first.start(now, long ? bufOffset / sr : offset);
     queueNext();
   }
 
@@ -411,7 +459,18 @@ export class StudioPlayer {
     const now = this.ctx.currentTime;
     voice.gain.gain.cancelScheduledValues(now);
     voice.gain.gain.setTargetAtTime(0, now, FADE_S / 3);
-    for (const node of voice.nodes) node.stop(now + FADE_S * 2);
+    for (const node of voice.nodes) {
+      try { node.stop(now + FADE_S * 2); } catch { /* already ended or unstarted */ }
+    }
+    const timer = setTimeout(() => {
+      this._fadeTimers.delete(timer);
+      for (const node of voice.nodes) {
+        try { node.disconnect?.(); } catch { /* ignore */ }
+      }
+      voice.nodes.clear();
+      try { voice.gain.disconnect?.(); } catch { /* ignore */ }
+    }, Math.ceil(FADE_S * 3000));
+    this._fadeTimers.add(timer);
   }
 
   _stopTick() {
