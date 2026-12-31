@@ -322,11 +322,21 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.row')[1].querySelector('[aria-label^="Mute"]').getAttribute('aria-pressed') === 'true');
   await page.keyboard.press('r');
   await page.waitForFunction(() => document.getElementById('reset-mix').disabled);
-  // Playback speed selector (>=44px touch target).
+  // Playback speed selector (>=44px touch target) and Mono audition check (shortcut M).
   assert.ok(await page.locator('#speed').evaluate((el) => el.getBoundingClientRect().height >= 44), 'speed control is >=44px tall');
   await page.selectOption('#speed', '0.75');
   assert.equal(await page.locator('#speed').inputValue(), '0.75');
   await page.selectOption('#speed', '1');
+  assert.ok(await page.locator('#mono').evaluate((el) => el.getBoundingClientRect().height >= 44), 'mono button is >=44px tall');
+  assert.equal(await page.getAttribute('#mono', 'aria-pressed'), 'false');
+  await page.keyboard.press('m');
+  await page.waitForFunction(() => document.getElementById('mono').getAttribute('aria-pressed') === 'true');
+  await checkPressedButtons(page);
+  await page.click('#mono');
+  await page.waitForFunction(() => document.getElementById('mono').getAttribute('aria-pressed') === 'false');
+  await page.setViewportSize({ width: 320, height: 568 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'zero horizontal overflow at 320px with Mono button');
+  await page.setViewportSize({ width: 1280, height: 900 });
   // Tiny (< 0.05 s) audio is rejected cleanly instead of hanging #work forever.
   const tiny = Buffer.alloc(44 + 400);
   tiny.write('RIFF', 0); tiny.writeUInt32LE(tiny.length - 8, 4); tiny.write('WAVEfmt ', 8);

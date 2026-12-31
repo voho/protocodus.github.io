@@ -14,9 +14,11 @@ export class Mixer {
     this.position = 0;
     this.startedAt = 0;
     this.rate = 1;
+    this.mono = false;
     this.loop = false;
     this.loopStart = null;
     this.loopEnd = null;
+    this.bus = null;
     this.nodes = null;
     this._onStateChange = () => this._handleStateChange();
   }
@@ -43,14 +45,43 @@ export class Mixer {
     }
   }
 
+  _ensureBus() {
+    if (!this.bus) {
+      this.bus = this.context.createGain();
+      this._syncMono();
+      this.bus.connect(this.context.destination);
+    }
+    return this.bus;
+  }
+
+  _syncMono() {
+    if (!this.bus) return;
+    if (this.mono) {
+      this.bus.channelCount = 1;
+      this.bus.channelCountMode = 'explicit';
+      this.bus.channelInterpretation = 'speakers';
+    } else {
+      this.bus.channelCount = 2;
+      this.bus.channelCountMode = 'max';
+      this.bus.channelInterpretation = 'speakers';
+    }
+  }
+
+  toggleMono() {
+    this.mono = !this.mono;
+    this._syncMono();
+    this.onChange();
+  }
+
   load(buffers) {
     this.pause();
     for (const { gain } of this.tracks) {
       try { gain.disconnect(); } catch {}
     }
+    const bus = this._ensureBus();
     this.tracks = buffers.map((buffer) => {
       const gain = this.context.createGain();
-      gain.connect(this.context.destination);
+      gain.connect(bus);
       return { buffer, gain, muted: false, solo: false, level: 1 };
     });
     this.position = 0;
@@ -260,6 +291,11 @@ export class Mixer {
       try { gain.disconnect(); } catch {}
     }
     this.tracks = [];
+    if (this.bus) {
+      try { this.bus.disconnect(); } catch {}
+      this.bus = null;
+    }
+    this.mono = false;
     this.ctx?.removeEventListener?.('statechange', this._onStateChange);
   }
 

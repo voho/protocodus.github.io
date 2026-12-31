@@ -456,6 +456,8 @@ function mixerChanged() {
   $('speed').disabled = working || !hasTracks;
   const rateText = String(mixer.rate);
   if ($('speed').value !== rateText) $('speed').value = rateText;
+  $('mono').disabled = working || !hasTracks;
+  $('mono').setAttribute('aria-pressed', String(mixer.mono));
   $('save-all').hidden = !state.stems;
   $('save-mix').hidden = !state.stems;
   $('reset-mix').hidden = !state.stems;
@@ -809,6 +811,7 @@ $('loop-in').addEventListener('click', () => mixer.setLoopIn());
 $('loop-out').addEventListener('click', () => mixer.setLoopOut());
 $('loop-clear').addEventListener('click', () => mixer.clearLoop());
 $('speed').addEventListener('change', () => mixer.setRate(Number($('speed').value)));
+$('mono').addEventListener('click', () => mixer.toggleMono());
 $('reset-mix').addEventListener('click', () => mixer.reset());
 $('cancel-export').addEventListener('click', () => state.exportCancel?.());
 $('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
@@ -825,6 +828,9 @@ document.addEventListener('keydown', (event) => {
   } else if (event.key === 'l' || event.key === 'L') {
     event.preventDefault();
     mixer.toggleLoop();
+  } else if (event.key === 'm' || event.key === 'M') {
+    event.preventDefault();
+    mixer.toggleMono();
   } else if (event.key === '[') {
     event.preventDefault();
     mixer.setLoopIn();

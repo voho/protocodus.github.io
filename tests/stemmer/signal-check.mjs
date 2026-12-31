@@ -502,7 +502,23 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   mixer.load([{ duration: 10 }, { duration: 10 }]);
   assert.equal(mixer.rate, 1, 'loading a new song resets playback speed to 1x');
 
+  // Mono audition check toggles master bus channelCount 2 <-> 1 without touching exports.
+  assert.equal(mixer.mono, false);
+  assert.equal(mixer.bus.channelCount, 2);
+  assert.equal(mixer.bus.channelCountMode, 'max');
+  mixer.toggleMono();
+  assert.equal(mixer.mono, true);
+  assert.equal(mixer.bus.channelCount, 1);
+  assert.equal(mixer.bus.channelCountMode, 'explicit');
+  assert.equal(mixer.bus.channelInterpretation, 'speakers');
+  mixer.toggleMono();
+  assert.equal(mixer.mono, false);
+  assert.equal(mixer.bus.channelCount, 2);
+  assert.equal(mixer.bus.channelCountMode, 'max');
+
   mixer.dispose();
+  assert.equal(mixer.bus, null, 'dispose releases master bus node');
+  assert.equal(mixer.mono, false, 'dispose resets mono check');
   assert.ok(changes >= 4);
   if (origSession) Object.defineProperty(globalThis.navigator, 'audioSession', origSession);
 }
