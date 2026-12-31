@@ -6,7 +6,7 @@ import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationFo
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
-import { appendWavChunks, buildSmplChunk, noteToMidi } from '../../product/samplay/engine/wav-meta.js';
+import { appendWavChunks, buildAcidChunk, buildSmplChunk, noteToMidi } from '../../product/samplay/engine/wav-meta.js';
 import { encodeWav } from '../../product/podcare/dsp/master-codec.js';
 import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
@@ -991,6 +991,35 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(dv.getUint32(off + 36, true), 1, '1 loop entry');
   assert.equal(dv.getUint32(off + 52, true), 0, 'loop start = 0');
   assert.equal(dv.getUint32(off + 56, true), 88199, 'loop end = frames - 1');
+
+  // acid tempo/beat chunk + odd-length base WAV even-byte padding.
+  assert.equal(buildAcidChunk({ bpm: null }), null);
+  assert.equal(buildAcidChunk({ bpm: 25 }), null);
+  const acid = buildAcidChunk({ bpm: 120, bars: 2, seconds: 4, loop: true, midiNote: 43 });
+  assert.equal(acid.byteLength, 32, 'acid chunk is 32 bytes');
+  const adv = new DataView(acid.buffer);
+  assert.equal(Buffer.from(acid.subarray(0, 4)).toString('latin1'), 'acid');
+  assert.equal(adv.getUint32(4, true), 24, 'acid payload = 24 bytes');
+  assert.equal(adv.getUint32(8, true), 0x02, 'loop + root-note flags');
+  assert.equal(adv.getUint16(12, true), 43, 'root note G2 = 43');
+  assert.equal(adv.getUint32(20, true), 8, '2 bars = 8 beats');
+  assert.equal(adv.getUint16(24, true), 4, '4/4 denominator');
+  assert.equal(adv.getUint16(26, true), 4, '4/4 numerator');
+  assert.equal(adv.getFloat32(28, true), 120, 'tempo = 120 BPM');
+
+  const acidShot = buildAcidChunk({ bpm: 95, bars: null, seconds: 2.5, loop: false, midiNote: null });
+  assert.equal(new DataView(acidShot.buffer).getUint32(8, true), 0x01, 'one-shot flag set when not looping');
+
+  // Odd-frame 24-bit mono WAV has odd byteLength -> padded by 1 byte before appended chunk.
+  const oddWav = encodeWav([new Float32Array(3)], 44100, 24);
+  assert.equal(oddWav.byteLength & 1, 1, '3-frame 24-bit mono WAV is odd length');
+  const padded = appendWavChunks(oddWav, [smpl, acid]);
+  const pdv = new DataView(padded.buffer, padded.byteOffset, padded.byteLength);
+  const smplOff = oddWav.byteLength + 1;
+  assert.equal(smplOff & 1, 0, 'appended chunk starts on even byte offset');
+  assert.equal(Buffer.from(padded.subarray(smplOff, smplOff + 4)).toString('latin1'), 'smpl');
+  assert.equal(Buffer.from(padded.subarray(smplOff + 68, smplOff + 72)).toString('latin1'), 'acid');
+  assert.equal(pdv.getUint32(4, true), padded.byteLength - 8, 'RIFF size includes pad + smpl + acid');
 }
 
 console.log('Samplay engine checks passed.');

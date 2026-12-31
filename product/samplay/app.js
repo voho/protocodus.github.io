@@ -473,6 +473,8 @@ const receive = {
       slug: state.job.slug,
       channelsMode: channels.length === 1 ? 'mono' : 'stereo',
       seconds: state.job.seconds,
+      bpm: state.job.bpm,
+      bars: state.job.bars,
       note: state.job.note,
       sr,
     };
@@ -687,6 +689,8 @@ function generate(sourceIndex) {
     slug: spec.slug,
     channelsMode: spec.channelsMode,
     seconds: spec.seconds,
+    bpm: spec.bpm,
+    bars: spec.bars,
     note: spec.note,
     targetFrames: spec.targetFrames,
   };
@@ -931,7 +935,12 @@ function encodeSample(sample, format) {
   const id = ++exportSeq;
   const sourceBuffer = getRenderedBuffer(sample, { forLoop: player.loop });
   const channels = Array.from({ length: sourceBuffer.numberOfChannels }, (_, c) => sourceBuffer.getChannelData(c).slice());
-  const meta = { loop: player.loop, note: sample.note || '' };
+  const meta = {
+    loop: player.loop,
+    note: sample.note || '',
+    bpm: sample.bpm ?? null,
+    bars: sample.bars ?? null,
+  };
   return new Promise((resolve, reject) => {
     pendingExports.set(id, { resolve, reject });
     try {

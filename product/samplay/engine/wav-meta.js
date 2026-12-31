@@ -56,7 +56,35 @@ export function buildSmplChunk({ sr = 44100, frames = 0, loop = false, midiNote 
   return buf;
 }
 
-/** Appends extra RIFF subchunks after `data` without shifting offsets 0..43, updating `riffSize`. */
+/**
+ * Builds a standard 32-byte RIFF `acid` tempo/beat chunk for DAW auto-warp & beat sync.
+ * Returns null when no valid BPM (40..240) is provided.
+ */
+export function buildAcidChunk({ bpm = null, bars = null, seconds = 0, loop = false, midiNote = null } = {}) {
+  if (!Number.isFinite(bpm) || bpm < 40 || bpm > 240) return null;
+  const hasNote = Number.isInteger(midiNote) && midiNote >= 0 && midiNote <= 127;
+  const flags = (loop ? 0x00 : 0x01) | (hasNote ? 0x02 : 0x00);
+  const numBeats = Number.isFinite(bars) && bars > 0
+    ? Math.max(1, Math.round(bars * 4))
+    : Math.max(1, Math.round((Math.max(0, seconds) * bpm) / 60));
+
+  const buf = new Uint8Array(32);
+  const view = new DataView(buf.buffer);
+  // 'acid' chunk header (8 + 24 bytes)
+  buf[0] = 0x61; buf[1] = 0x63; buf[2] = 0x69; buf[3] = 0x64;
+  view.setUint32(4, 24, true);
+  view.setUint32(8, flags, true);
+  view.setUint16(12, hasNote ? midiNote : 60, true);
+  view.setUint16(14, 0x8000, true);
+  view.setFloat32(16, 0, true);
+  view.setUint32(20, numBeats, true);
+  view.setUint16(24, 4, true); // meter denominator (4/4)
+  view.setUint16(26, 4, true); // meter numerator (4/4)
+  view.setFloat32(28, bpm, true);
+  return buf;
+}
+
+/** Appends extra RIFF subchunks after `data` (even-byte padded) without shifting offsets 0..43. */
 export function appendWavChunks(wavBytes, chunks) {
   const valid = (chunks || []).filter((c) => c && c.byteLength > 0);
   if (!valid.length || wavBytes.byteLength < 12) return wavBytes;
@@ -64,11 +92,12 @@ export function appendWavChunks(wavBytes, chunks) {
   // Verify 'RIFF' ... 'WAVE'
   if (view.getUint32(0, false) !== 0x52494646 || view.getUint32(8, false) !== 0x57415645) return wavBytes;
 
-  let extra = 0;
+  const basePad = wavBytes.byteLength & 1;
+  let extra = basePad;
   for (const c of valid) extra += c.byteLength + (c.byteLength & 1);
   const out = new Uint8Array(wavBytes.byteLength + extra);
   out.set(wavBytes, 0);
-  let pos = wavBytes.byteLength;
+  let pos = wavBytes.byteLength + basePad;
   for (const c of valid) {
     out.set(c, pos);
     pos += c.byteLength + (c.byteLength & 1);
