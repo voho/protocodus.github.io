@@ -230,6 +230,18 @@ try {
   assert.ok(await page.locator('.row-level input[type="range"]').evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 44)), 'gain sliders are >=44px tall');
   await page.click('#reset-mix');
   await page.waitForFunction(() => document.getElementById('reset-mix').disabled && /All 4 stems/.test(document.getElementById('mix-summary').textContent));
+  // 1-click mix preset pills (>=44px, live aria-pressed sync with Mute/Solo).
+  assert.ok(await page.locator('#mix-presets button').evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 44)), 'mix presets are >=44px tall');
+  await page.click('#mix-presets [data-mix-preset="instrumental"]');
+  await page.waitForFunction(() => /Instrumental/.test(document.getElementById('mix-summary').textContent)
+    && document.querySelector('[data-mix-preset="instrumental"]').getAttribute('aria-pressed') === 'true');
+  await checkPressedButtons(page);
+  await page.click('#mix-presets [data-mix-preset="acapella"]');
+  await page.waitForFunction(() => /Acapella/.test(document.getElementById('mix-summary').textContent)
+    && document.querySelector('[data-mix-preset="acapella"]').getAttribute('aria-pressed') === 'true');
+  await page.click('#mix-presets [data-mix-preset="full"]');
+  await page.waitForFunction(() => /All 4 stems/.test(document.getElementById('mix-summary').textContent)
+    && document.querySelector('[data-mix-preset="full"]').getAttribute('aria-pressed') === 'true');
   await page.locator('.row-level input[type="range"]').first().fill('50');
   await page.waitForFunction(() => /Vocals 50%/.test(document.getElementById('mix-summary').textContent));
   assert.equal(await page.locator('#reset-mix').isDisabled(), false, 'Reset mix enables after gain change');

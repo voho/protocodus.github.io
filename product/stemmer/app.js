@@ -608,8 +608,36 @@ function renderMixDownloads() {
     mixTrackMeta.sizes = {};
   }
   mixTrackMeta.buffer = rows[0].buffer;
+  const plainNames = list.map(({ row }) => row.name);
+  const activePreset = plainNames.length === rows.length ? 'full'
+    : plainNames.length === 3 && !plainNames.includes('Vocals') ? 'instrumental'
+    : plainNames.length === 1 && plainNames[0] === 'Vocals' ? 'acapella'
+    : '';
+  for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.mixPreset === activePreset));
+    button.disabled = state.saving;
+  }
   $('mix-summary').textContent = summary;
   updateDownloads(mixDownloads, [mixTrackMeta], state.saving || list.length === 0);
+}
+
+function applyMixPreset(preset) {
+  if (!state.stems || !mixer.tracks.length || state.saving) return;
+  const vocalsIdx = rows.findIndex((row) => row.name === 'Vocals');
+  mixer.tracks.forEach((track, i) => {
+    if (preset === 'full') {
+      track.muted = false;
+      track.solo = false;
+    } else if (preset === 'instrumental') {
+      track.muted = i === vocalsIdx;
+      track.solo = false;
+    } else if (preset === 'acapella') {
+      track.muted = false;
+      track.solo = i === vocalsIdx;
+    }
+  });
+  mixer._syncGains();
+  mixer.onChange();
 }
 
 function renderDownloads() {
@@ -759,6 +787,9 @@ $('loop-clear').addEventListener('click', () => mixer.clearLoop());
 $('speed').addEventListener('change', () => mixer.setRate(Number($('speed').value)));
 $('reset-mix').addEventListener('click', () => mixer.reset());
 $('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
+for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {
+  button.addEventListener('click', () => applyMixPreset(button.dataset.mixPreset));
+}
 document.addEventListener('keydown', (event) => {
   if ($('mixer').hidden || state.job || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.target?.closest?.('input, textarea, select, button, a, [contenteditable], [role="slider"]')) return;

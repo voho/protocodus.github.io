@@ -161,6 +161,11 @@
         </div>
         <div id="save-mix" class="save-all save-mix" hidden>
           <h3>Download current mix</h3>
+          <div id="mix-presets" class="tool-examples mix-presets" role="group" aria-label="Quick mix presets">
+            <button type="button" class="sample-chip" data-mix-preset="full" data-cta="mix_preset_full" aria-pressed="true">Full</button>
+            <button type="button" class="sample-chip" data-mix-preset="instrumental" data-cta="mix_preset_instrumental" aria-pressed="false">Instrumental</button>
+            <button type="button" class="sample-chip" data-mix-preset="acapella" data-cta="mix_preset_acapella" aria-pressed="false">Acapella</button>
+          </div>
           <p id="mix-summary" class="hint" role="status"></p>
         </div>
         <p id="mixer-note" class="hint" role="status"></p>
