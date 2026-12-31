@@ -1148,13 +1148,13 @@ class BitWriter {
 
   writeBits(val, count) {
     // Write `count` bits (1 <= count <= 32) from MSB of lower `count` bits of val.
-    let v = val;
+    const v = val >>> 0;
     let remaining = count;
     while (remaining > 0) {
       const space = 8 - this.bits;
       const take = remaining < space ? remaining : space;
       const shift = remaining - take;
-      const chunk = Math.floor(v / 2 ** shift) & ((1 << take) - 1);
+      const chunk = (v >>> shift) & ((1 << take) - 1);
       this.acc = (this.acc << take) | chunk;
       this.bits += take;
       remaining -= take;
@@ -1197,12 +1197,55 @@ class BitWriter {
   }
 
   writeRice(u, k) {
-    const q = Math.floor(u / 2 ** k);
-    this.writeZeros(q);
-    this.writeBits(1, 1);
-    if (k > 0) {
-      this.writeBits(u & ((1 << k) - 1), k);
+    // Integer unary quotient + stop bit + k-bit remainder (0 <= k <= 14, u >= 0).
+    let q = u >>> k;
+    let acc = this.acc;
+    let bits = this.bits;
+    if (q > 0) {
+      const fill = 8 - bits;
+      if (q < fill) {
+        acc <<= q;
+        bits += q;
+      } else {
+        this.ensure(1 + ((q - fill) >>> 3));
+        this.buf[this.byteLen++] = acc << fill;
+        q -= fill;
+        while (q >= 8) {
+          this.buf[this.byteLen++] = 0;
+          q -= 8;
+        }
+        acc = 0;
+        bits = q;
+      }
     }
+    acc = (acc << 1) | 1;
+    bits++;
+    if (bits === 8) {
+      this.ensure(1);
+      this.buf[this.byteLen++] = acc;
+      acc = 0;
+      bits = 0;
+    }
+    if (k > 0) {
+      let rem = k;
+      const low = u & ((1 << k) - 1);
+      while (rem > 0) {
+        const space = 8 - bits;
+        const take = rem < space ? rem : space;
+        const shift = rem - take;
+        acc = (acc << take) | ((low >>> shift) & ((1 << take) - 1));
+        bits += take;
+        rem -= take;
+        if (bits === 8) {
+          this.ensure(1);
+          this.buf[this.byteLen++] = acc;
+          acc = 0;
+          bits = 0;
+        }
+      }
+    }
+    this.acc = acc;
+    this.bits = bits;
   }
 
   alignToByte() {
@@ -1270,35 +1313,46 @@ function flacSampleRateCode(sr) {
 }
 
 function computeFixedResidual(pcm, start, n, order, out) {
-  let absSum = 0.0;
-  let maxU = 0;
   const count = n - order;
-  for (let i = 0; i < count; i++) {
-    const p = start + order + i;
-    let r;
-    if (order === 0) r = pcm[p];
-    else if (order === 1) r = pcm[p] - pcm[p - 1];
-    else if (order === 2) r = pcm[p] - 2 * pcm[p - 1] + pcm[p - 2];
-    else if (order === 3) r = pcm[p] - 3 * pcm[p - 1] + 3 * pcm[p - 2] - pcm[p - 3];
-    else r = pcm[p] - 4 * pcm[p - 1] + 6 * pcm[p - 2] - 4 * pcm[p - 3] + pcm[p - 4];
-
-    const u = r >= 0 ? r * 2 : -r * 2 - 1;
-    out[i] = u;
-    absSum += u;
-    if (u > maxU) maxU = u;
+  const base = start + order;
+  if (order === 0) {
+    for (let i = 0; i < count; i++) {
+      const r = pcm[base + i];
+      out[i] = r >= 0 ? r << 1 : -(r << 1) - 1;
+    }
+  } else if (order === 1) {
+    for (let i = 0; i < count; i++) {
+      const p = base + i;
+      const r = pcm[p] - pcm[p - 1];
+      out[i] = r >= 0 ? r << 1 : -(r << 1) - 1;
+    }
+  } else if (order === 2) {
+    for (let i = 0; i < count; i++) {
+      const p = base + i;
+      const r = pcm[p] - 2 * pcm[p - 1] + pcm[p - 2];
+      out[i] = r >= 0 ? r << 1 : -(r << 1) - 1;
+    }
+  } else if (order === 3) {
+    for (let i = 0; i < count; i++) {
+      const p = base + i;
+      const r = pcm[p] - 3 * pcm[p - 1] + 3 * pcm[p - 2] - pcm[p - 3];
+      out[i] = r >= 0 ? r << 1 : -(r << 1) - 1;
+    }
+  } else {
+    for (let i = 0; i < count; i++) {
+      const p = base + i;
+      const r = pcm[p] - 4 * pcm[p - 1] + 6 * pcm[p - 2] - 4 * pcm[p - 3] + pcm[p - 4];
+      out[i] = r >= 0 ? r << 1 : -(r << 1) - 1;
+    }
   }
-  return { absSum, maxU, count };
+  return count;
 }
 
 function bestRiceParam(resU, start, count) {
   if (count === 0) return { k: 0, bits: 0 };
-  let sum = 0.0;
-  let maxU = 0;
-  for (let i = 0; i < count; i++) {
-    const u = resU[start + i];
-    sum += u;
-    if (u > maxU) maxU = u;
-  }
+  const end = start + count;
+  let sum = 0;
+  for (let i = start; i < end; i++) sum += resU[i];
   // Analytic starting estimate from mean mapped residual
   const mean = sum / count;
   let k0 = mean > 0.5 ? Math.round(Math.log2(mean * 0.69314718)) : 0;
@@ -1309,16 +1363,18 @@ function bestRiceParam(resU, start, count) {
   const lo = Math.max(0, k0 - 2);
   const hi = Math.min(14, k0 + 2);
   for (let k = lo; k <= hi; k++) {
-    const scale = 2 ** k;
-    let maxQ = 0;
     let bits = 4 + count * (1 + k);
-    for (let i = 0; i < count; i++) {
-      const q = Math.floor(resU[start + i] / scale);
+    let feasible = true;
+    for (let i = start; i < end; i++) {
+      const q = resU[i] >>> k;
+      // Avoid pathological unary runs; fall back to verbatim if maxQ > 512
+      if (q > 512) {
+        feasible = false;
+        break;
+      }
       bits += q;
-      if (q > maxQ) maxQ = q;
     }
-    // Avoid pathological unary runs; fall back to verbatim if maxQ is huge
-    if (maxQ <= 512 && bits < bestBits) {
+    if (feasible && bits < bestBits) {
       bestBits = bits;
       bestK = k;
     }
@@ -1373,8 +1429,9 @@ export function encodeFlac16(audio, sr, inspectPcm) {
   for (let i = 0; i < 16; i++) bw.writeByte(md5[i]);
 
   const srCode = flacSampleRateCode(sr);
-  const resBuf = new Float64Array(BLOCK_SIZE);
-  const bestResBuf = new Float64Array(BLOCK_SIZE);
+  // Fixed order 0..4 zigzag residuals on 16-bit PCM stay <= 1,048,576 (fits cleanly in Int32).
+  const resBuf = new Int32Array(BLOCK_SIZE);
+  const bestResBuf = new Int32Array(BLOCK_SIZE);
   let frameIndex = 0;
 
   for (let offset = 0; offset < nSamples; offset += BLOCK_SIZE) {
@@ -1430,8 +1487,9 @@ export function encodeFlac16(audio, sr, inspectPcm) {
 
         const maxOrder = Math.min(4, n - 1);
         for (let order = 0; order <= maxOrder; order++) {
-          const { count } = computeFixedResidual(pcm, offset, n, order, resBuf);
+          const count = computeFixedResidual(pcm, offset, n, order, resBuf);
           if (count <= 0) continue;
+          let copiedOrder = false;
 
           // Try partition orders 0..3 where n % (1 << p) === 0 and (n >> p) > order
           const maxPartOrder = n === BLOCK_SIZE ? 3 : 0;
@@ -1461,7 +1519,10 @@ export function encodeFlac16(audio, sr, inspectPcm) {
               bestOrder = order;
               bestPartOrder = pOrder;
               bestKs = ks;
-              bestResBuf.set(resBuf.subarray(0, count));
+              if (!copiedOrder) {
+                bestResBuf.set(resBuf.subarray(0, count));
+                copiedOrder = true;
+              }
             }
           }
         }
