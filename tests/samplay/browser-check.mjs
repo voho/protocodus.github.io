@@ -177,6 +177,7 @@ try {
   assert.match(await page.innerText('#save-all [data-format="flac_16"]'), /≈.*[KM]B$/);
 
   // Playback, loop toggle, and a waveform click that plays the whole sample from its start.
+  assert.ok(await page.locator('#width').isEnabled(), 'stereo width enabled for stereo samples');
   await page.click('#loop');
   assert.equal(await page.getAttribute('#loop', 'aria-pressed'), 'true');
   await checkPressedButtons(page);
@@ -225,6 +226,7 @@ try {
   assert.match(await page.textContent('#prompt-summary'), /mono$/);
   await page.click('#generate');
   await page.waitForSelector('#save-all .file-download:enabled');
+  assert.ok(await page.locator('#width').isDisabled(), 'stereo width disabled for mono samples');
 
   const [wavMono] = await Promise.all([
     page.waitForEvent('download'),

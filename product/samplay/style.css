@@ -67,7 +67,7 @@
 .variation-control .seg button { min-height: 2.75rem; padding-inline: 0.7rem; }
 .pitch-control { display: flex; align-items: center; gap: 0.45rem; flex-wrap: nowrap; }
 .pitch-control input[type="range"] { width: clamp(5rem, 12vw, 7.5rem); min-height: 2.75rem; accent-color: var(--blue); cursor: pointer; }
-.pitch-control #pitch-reset { min-height: 2.75rem; min-width: 3.75rem; padding-inline: 0.5rem; font-size: 0.8125rem; }
+.pitch-control #pitch-reset, .pitch-control #width-reset { min-height: 2.75rem; min-width: 3.75rem; padding-inline: 0.5rem; font-size: 0.8125rem; }
 .save-zip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
 .save-zip select { min-height: 2.75rem; background-color: #fff; }
 .save-zip button { min-height: 2.75rem; padding: 0.5rem 0.9rem; background: #fff; border: 1px solid var(--rule-strong); border-radius: 8px; font-weight: 580; }
