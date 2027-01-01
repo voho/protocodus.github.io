@@ -1192,7 +1192,8 @@ export function createRetro(THREE, renderer) {
     if (color) rayMat.uniforms.uSunColor.value.copy(color);
     // The lens flares only for a sun that is inside the frame
     const inFrame = x > 0 && x < 1 && y > 0 && y < 1;
-    material.uniforms.uFlare.value = inFrame ? GRADE.flare * Math.min(1, strength) : 0;
+    // `|| 0`: the detail check runs this against a config from before the flare
+    material.uniforms.uFlare.value = inFrame ? (GRADE.flare || 0) * Math.min(1, strength) : 0;
     material.uniforms.uFlareSun.value.set(x, y);
     if (color) material.uniforms.uFlareColor.value.copy(color);
   }
