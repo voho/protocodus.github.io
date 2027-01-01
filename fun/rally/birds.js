@@ -86,7 +86,15 @@ export function makeBirds(scene, route) {
         if (uniforms.uFlown.value > gone) flying = mesh.visible = false;
         return;
       }
-      const next = spots.filter((d) => (d - distance) * onward > (d === perched ? -30 : 130)).sort((a, b) => (a - b) * onward)[0];
+      let next, best = Infinity;
+      for (let i = 0; i < spots.length; i++) {
+        const d = spots[i];
+        const ahead = (d - distance) * onward;
+        if (ahead > (d === perched ? -30 : 130) && ahead < best) {
+          best = ahead;
+          next = d;
+        }
+      }
       if (next !== undefined && next !== perched) perch(next, onward);
       mesh.visible = next !== undefined && Math.abs(next - distance) < 260;
       flying = mesh.visible && Math.hypot(car.x - middle.x, car.z - middle.z) < 20 + Math.abs(car.speed) * 0.75;
