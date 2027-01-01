@@ -126,6 +126,9 @@ function applySetup() {
   car = paint(car, painted[car.id]);
 }
 applySetup();
+// What the driver's own finishes add up to.
+let career = { finishes: 0, metres: 0, top: 0, jump: 0 };
+for (const [key, value] of Object.entries(read('career', {}) ?? {})) if (key in career && Number.isFinite(value) && value > 0) career[key] = value;
 let muted = read('muted', false) === true;
 let records = read('records', {});
 if (!records || typeof records !== 'object' || Array.isArray(records)) records = {};
@@ -561,8 +564,41 @@ function record(dir, id = condition.id, s = stage) {
 const currentBest = () => (mode !== 'daily' ? record(reverse) : daily.date === today ? daily : null);
 const yesterday = () => dailySeed(new Date(Date.now() - 864e5));
 const currentStreak = () => (daily.date === today || daily.date === yesterday() ? daily.streak : 0);
+// Every medal there is to win on a stage: six kinds of weather, forward over reverse.
+function medalRows(s) {
+  let won = 0;
+  const rows = [false, true].map((dir) => `<span>${CONDITIONS.map(({ id }) => {
+    const r = record(dir, id, s), m = r && medalFor(r.time, medalTimes(s.id, dir, id, r.car));
+    if (m) won++;
+    return `<i class="medal ${m ? m.id : r ? 'finished' : 'open'}"></i>`;
+  }).join('')}</span>`).join('');
+  return { rows, won };
+}
+function renderCareer() {
+  const count = { gold: 0, silver: 0, bronze: 0 };
+  for (const s of STAGES) for (const dir of [false, true]) for (const { id } of CONDITIONS) {
+    const r = record(dir, id, s), m = r && medalFor(r.time, medalTimes(s.id, dir, id, r.car));
+    if (m) count[m.id]++;
+  }
+  const medals = count.gold + count.silver + count.bronze, all = STAGES.length * CONDITIONS.length * 2;
+  const wins = RALLIES.reduce((n, r) => n + LEVELS.filter((l) => trophies[slotOf(r, l)] === 1).length, 0);
+  const titles = LEVELS.filter((l) => trophies['season.' + l.id] === 1).map((l) => l.name);
+  const tiles = [
+    ['Medals', `${medals}<small> of ${all}</small>`, ['gold', 'silver', 'bronze'].map((id) => `${medal(id)}${count[id]}`).join(' ')],
+    ['Rally wins', wins, titles.length ? `${titles.join(', ')} champion` : 'Win all three rallies at one level for the title'],
+    ['Stages finished', career.finishes, `${(career.metres / 1000).toFixed(1)} km against the clock`],
+    ['Top speed', career.top ? `${Math.round(career.top * 3.6)}<small> km/h</small>` : '—', career.jump > 1 ? `Longest jump ${Math.round(career.jump)} m` : 'No jump yet'],
+  ];
+  $('career').innerHTML = tiles.map(([name, value, note]) => `<div><dt>${name}</dt><dd>${value}</dd><dd class="career-note">${note}</dd></div>`).join('');
+}
 function renderRecords() {
-  $('records-stage').innerHTML = stageButtons(choice.stage);
+  renderCareer();
+  $('records-stage').innerHTML = STAGES.map((s) => {
+    const { rows, won } = medalRows(s);
+    return `<button data-stage="${s.id}" aria-pressed="${s === choice.stage}" aria-label="${s.name}, ${won} of ${CONDITIONS.length * 2} medals">
+      <i class="flag ${s.flag}" aria-hidden="true"></i><span class="medal-name">${s.name}</span><span class="medal-rows" aria-hidden="true">${rows}</span>
+    </button>`;
+  }).join('');
   $('records').innerHTML = CONDITIONS.map(
     (c) => `<article class="record"><img src="${pictureOf(choice.stage, c, '-small')}" width="480" height="270" alt="" loading="lazy"><strong>${c.name}</strong>${[false, true]
       .map((dir) => {
@@ -636,7 +672,7 @@ async function prepareGhost(signal) {
   return createGhost({ ...pick, trace: step.value.trace });
 }
 
-function finish(time, splits, trace, damage, { autopiloted, reweathered }) {
+function finish(time, splits, trace, damage, { autopiloted, reweathered, top, jump }) {
   const old = currentBest();
   if (autopiloted || reweathered) {
     const [title, reason, remedy] = autopiloted
@@ -647,6 +683,8 @@ function finish(time, splits, trace, damage, { autopiloted, reweathered }) {
       report: `<p class="medal-line"><b>${title}</b><span>${reason}, so this time does not count.${mode === 'rally' ? ' ' + remedy : ''}</span></p>`,
     };
   }
+  career = { finishes: career.finishes + 1, metres: career.metres + route.length, top: Math.max(career.top, top), jump: Math.max(career.jump, jump) };
+  save('career', career);
   const best = !old || time < old.time;
   const run = { time, car: car.id, splits }, ghostRun = { time, car: car.id, trace: encodeTrace(trace) };
   if (mode === 'daily' && best) {

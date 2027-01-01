@@ -378,7 +378,7 @@ export async function startRace({
     const times = [...splits, elapsed];
     const sectorDurations = route.sectors.map((_, i) => times[i] - (times[i - 1] ?? 0));
     recordTrace(trace, state);
-    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents }, { autopiloted, reweathered });
+    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents }, { autopiloted, reweathered, top: facts.top, jump: facts.jump });
     track('game_end', { result: 'win', duration_seconds: Math.round(elapsed) });
     renderHud();
     $('run-facts').innerHTML = [

@@ -1359,6 +1359,87 @@ svg:not(.symbols) {
   font-variant-numeric: tabular-nums;
   color: #f8f2e4;
 }
+.career {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 22px 0 26px;
+}
+.career > div {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.career dt {
+  font: var(--label);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.career dd {
+  margin: 6px 0 0;
+  font: var(--headline);
+  font-size: clamp(30px, 3vw, 44px);
+  font-variant-numeric: tabular-nums;
+  color: #f8f2e4;
+}
+.career dd small {
+  font-size: 0.5em;
+  color: var(--muted);
+}
+.career .career-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font: 500 13px/1.35 Inter, sans-serif;
+  color: var(--muted);
+}
+.stage-choice.medal-map {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.medal-map button {
+  min-height: 58px;
+}
+.medal-map .medal-name {
+  flex: 1;
+  min-width: 0;
+}
+.medal-rows {
+  display: grid;
+  gap: 3px;
+  flex: none;
+}
+.medal-rows span {
+  display: flex;
+  gap: 3px;
+}
+.medal-rows .medal {
+  width: 9px;
+  height: 9px;
+  box-shadow: none;
+}
+.medal.open {
+  box-shadow: inset 0 0 0 1.5px currentColor;
+  opacity: 0.32;
+}
+.medal.finished {
+  background: currentColor;
+  opacity: 0.38;
+}
+@media (max-width: 1100px) {
+  .career,
+  .stage-choice.medal-map {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .stage-choice.medal-map {
+    grid-template-columns: 1fr;
+  }
+}
 .skip-start {
   position: fixed;
   left: 14px;
