@@ -37,6 +37,7 @@ export const GOALS = [
   { id: 'pops-5', text: 'Pop 5 jumps right on the lip', on: 'pop', need: 5, sum: true },
   { id: 'powder-100', text: 'Ride a 100 m line through the powder', on: 'powder', need: 100, unit: 'm' },
   { id: 'score-10', text: 'Score 10,000 in one run', on: 'score', need: 10000 },
+  { id: 'snowmen-row', text: 'Ride through 3 snowmen in a row', on: 'snowmenRow', need: 3 },
   { id: 'yeti', text: 'Shake off the yeti', on: 'yeti', need: 1, once: true },
   { id: 'groomer', text: 'Jump over the piste groomer', on: 'groomer', need: 1, once: true },
   { id: 'spin-540', text: 'Land a 540', on: 'spin', need: 540, once: true },

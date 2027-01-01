@@ -690,6 +690,7 @@ const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) 
   audio.chime(row);
   input.rumble(0.45, 0.2, 140);
   goal('snowman');
+  goal('snowmenRow', inRow);
 });
 if (snowmen) scene.add(snowmen.mesh);
 
