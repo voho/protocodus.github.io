@@ -3123,6 +3123,8 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(inCmEnd.text, 'warm pad in cm', 'end-of-phrase "in cm" IS recognized as C minor');
   const inCmPunct = composePrompt({ prompt: 'pad in cm, soft attack', key: 'C minor', durationMode: 'seconds', seconds: 3 });
   assert.equal(inCmPunct.text, 'pad in cm, soft attack', 'punctuated "in cm," IS recognized as C minor');
+  const hyphenBpm = composePrompt({ prompt: 'drum fill 120-bpm', durationMode: 'bars', bars: 1, bpm: 120 });
+  assert.equal(hyphenBpm.text, 'drum fill 120-bpm', 'hyphenated "120-bpm" is not duplicated');
 }
 
 console.log('Samplay engine checks passed.');

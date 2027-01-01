@@ -294,7 +294,7 @@ export function composePrompt({
   const tempoForTag = bpmInt ?? (durationMode === 'bars' ? DEFAULT_BPM : null);
   if (tempoForTag !== null) {
     const targetBpm = Math.round(tempoForTag);
-    const hasSameBpm = Array.from(raw.matchAll(/\b(\d+(?:\.\d+)?)\s*bpm\b/gi))
+    const hasSameBpm = Array.from(raw.matchAll(/\b(\d+(?:\.\d+)?)[\s\u2011\u2013\u2014-]*bpm\b/gi))
       .some((m) => Math.round(Number(m[1])) === targetBpm);
     if (!hasSameBpm) additions.push(`${targetBpm} BPM`);
   }
