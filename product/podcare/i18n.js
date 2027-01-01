@@ -20,8 +20,11 @@ export function t(text, names) {
     const numbers = text.match(NUMBER) || [];
     out = dictionary[text.replace(NUMBER, '#')]?.replace(/#/g, () => localNumber(numbers.shift())) ?? text;
   }
-  return names ? out.replace(/\{(\w+)\}/g, (match, name) =>
-    Object.prototype.hasOwnProperty.call(names, name) && names[name] !== undefined ? names[name] : match) : out;
+  return names ? out.replace(/\{(\w+)\}/g, (match, name) => {
+    if (!(name in names)) return match;
+    const val = names[name];
+    return typeof val === 'string' || typeof val === 'number' ? val : match;
+  }) : out;
 }
 
 export function localNumber(text) {

@@ -71,7 +71,7 @@ export function subtitleCues(words, duration) {
   if (!words?.length) return [];
   const hasDur = Number.isFinite(duration) && duration > 0;
   const durS = hasDur ? duration : 0;
-  const maxEnd = hasDur ? Math.round(durS * 1000) : 0;
+  const maxEnd = hasDur ? Math.max(1, Math.round(durS * 1000)) : 0;
   const cues = [];
   let lastEnd = 0;
   for (let i = 0; i < words.length;) {
@@ -119,12 +119,22 @@ export function subtitleCues(words, duration) {
     const idealEnd = Math.max(start + 800, Math.round(end * 1000) + 150);
     const limit = nextLimit > start
       ? nextLimit
-      : maxEnd > 0
-        ? Math.max(start + 1, Math.min(maxEnd, Math.max(start + 200, Math.round(end * 1000))))
-        : idealEnd;
-    lastEnd = Math.max(start + 1, Math.min(limit, idealEnd));
+      : nextWord
+        ? start + 1
+        : maxEnd > 0
+          ? Math.max(start + 1, Math.min(maxEnd, Math.max(start + 200, Math.round(end * 1000))))
+          : idealEnd;
     const balanced = lines.length === 2 && !hasJoined ? balanceTwoLines(cueWords, lines) : lines;
-    cues.push({ startMs: start, endMs: lastEnd, text: balanced.join('\n') });
+    const cueText = balanced.join('\n');
+    if (maxEnd > 0 && start >= maxEnd && cues.length > 0) {
+      cues[cues.length - 1].text += '\n' + cueText;
+      continue;
+    }
+    const endMs = maxEnd > 0
+      ? Math.min(maxEnd, Math.max(start + 1, Math.min(limit, idealEnd)))
+      : Math.max(start + 1, Math.min(limit, idealEnd));
+    lastEnd = endMs;
+    cues.push({ startMs: start, endMs, text: cueText });
   }
   return cues;
 }
@@ -231,6 +241,7 @@ export class Transcript {
       this._showMatch();
     });
     $('query').addEventListener('keydown', (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key !== 'Enter' || !event.shiftKey) return;
       event.preventDefault();
       this._step(-1);
@@ -643,6 +654,7 @@ export class Transcript {
     };
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Enter') {
         event.preventDefault();
         finish(true, true);
@@ -694,7 +706,7 @@ export class Transcript {
   _key(event) {
     const { words } = this;
     const from = Number(event.target.dataset.word);
-    if (Number.isNaN(from) || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (Number.isNaN(from) || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Enter') {
       if (this.editing) this._editWord(from);
       else this._play(from);

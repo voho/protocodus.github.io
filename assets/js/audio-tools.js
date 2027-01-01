@@ -272,7 +272,21 @@ export function bindShortcutsDialog(dialog, { trigger = null, closeButton = null
   const onTrigger = () => open(trigger);
   const onCloseBtn = () => close();
   const onBackdrop = (event) => {
-    if (!disposed && event.target === dialog) close();
+    if (disposed || event.target !== dialog) return;
+    if (event.detail > 0 && typeof dialog.getBoundingClientRect === 'function') {
+      const rect = dialog.getBoundingClientRect();
+      if (
+        Number.isFinite(event.clientX)
+        && Number.isFinite(event.clientY)
+        && event.clientX >= rect.left
+        && event.clientX <= rect.right
+        && event.clientY >= rect.top
+        && event.clientY <= rect.bottom
+      ) {
+        return;
+      }
+    }
+    close();
   };
   const onClose = () => { if (!disposed) restoreFocus(); };
   trigger?.addEventListener?.('click', onTrigger);

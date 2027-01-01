@@ -564,5 +564,85 @@ check('leveler: strength 0 bypass, windowS override, noise-floor caps positive b
   assert.ok(nRes.metrics.maxDb < w1.metrics.maxDb - 1.5, `noisy floor should cap boost: noisy +${nRes.metrics.maxDb.toFixed(2)} dB vs clean +${w1.metrics.maxDb.toFixed(2)} dB`);
 });
 
+check('crosstalkGains: sharedPath stays time-aligned with xtSpectra hop across non-48 kHz sample rates', () => {
+  for (const sr of [16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000]) {
+    const rng = makeRng(701 + sr);
+    const n = Math.round(22 * sr);
+    const host = new Float32Array(n);
+    const guest = new Float32Array(n);
+    const d = Math.round(0.005 * sr);
+    for (let i = Math.round(20 * sr); i < Math.round(21.8 * sr); i++) host[i] = 0.3 * (rng() * 2 - 1);
+    for (let i = d; i < n; i++) guest[i] = 0.125 * host[i - d];
+    const res = polish.crosstalkGains([{ name: 'h', audio: host }, { name: 'g', audio: guest }], sr, 15);
+    assert.ok(res !== null, `crosstalkGains missed -18 dB delayed bleed at sr=${sr}`);
+    const quietSlice = res.gains[1].subarray(Math.floor(20.5 * sr / res.hop), Math.floor(21.5 * sr / res.hop));
+    const minGain = Math.min(...quietSlice);
+    assert.ok(minGain < -10, `expected strong attenuation at sr=${sr}, got ${minGain.toFixed(2)} dB`);
+  }
+});
+
+check('declick: scales hop and gap-click limits with sample rate', () => {
+  const changed = {};
+  for (const sr of [16000, 24000, 48000, 96000]) {
+    const rng = makeRng(801);
+    const n = sr;
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) x[i] = 0.1 * Math.sin((2 * Math.PI * 220 * i) / sr);
+    const cAt = Math.round(0.5 * sr);
+    const cLen = Math.max(1, Math.round(0.0001 * sr));
+    for (let i = 0; i < cLen; i++) x[cAt + i] += 0.6;
+    const res = polish.declickTrack({ name: 'dc', audio: x }, core.normalizeConfig({ sr, strength: 0.8 }));
+    assert.ok(allFinite(res.audio));
+    assert.equal(res.metrics.removedClicks, 1, `expected 1 click removed at sr=${sr}`);
+    assert.ok(Math.abs(res.audio[cAt]) < 0.35, `click peak not reduced at sr=${sr}: ${Math.abs(res.audio[cAt])}`);
+
+    // 10 ms noise burst in silence: verify consistent handling across SRs (no 96 kHz miss)
+    const burst = new Float32Array(2 * sr);
+    const len = Math.round(0.01 * sr);
+    for (let i = 0; i < len; i++) burst[sr + i] = 0.25 * (rng() * 2 - 1);
+    const bRes = polish.declickTrack({ name: 'b', audio: burst }, core.normalizeConfig({ sr, strength: 0.8 }));
+    changed[sr] = bRes.metrics.removedClicks;
+  }
+  assert.equal(changed[96000], changed[48000], `96 kHz burst handling (${changed[96000]}) diverged from 48 kHz (${changed[48000]})`);
+  assert.equal(changed[16000], changed[48000], `16 kHz burst handling (${changed[16000]}) diverged from 48 kHz (${changed[48000]})`);
+});
+
+check('bh-r4: tightenTrack uses actual hop/sr at 22.05 kHz without drift', () => {
+  const sr = 22050;
+  const durS = 60;
+  const x = new Float32Array(sr * durS);
+  // Alternating 5 s speech / 5 s silence
+  for (let i = 0; i < x.length; i++) {
+    const t = i / sr;
+    if (Math.floor(t / 5) % 2 === 0) x[i] = 0.2 * Math.sin(2 * Math.PI * 180 * t);
+  }
+  const res = polish.tightenTrack({ name: 't22', audio: x }, core.normalizeConfig({ sr, strength: 0.8, leadTrailS: 0 }));
+  assert.ok(res.metrics.cuts.length >= 4);
+  const lastCut = res.metrics.cuts.at(-1);
+  // Last speech ends at 55.0 s; trailing cut must start near 55.15 s, not drifted by 0.23%
+  assert.ok(Math.abs(lastCut.start - 55.15) < 0.08, `unexpected drifted cut start ${lastCut.start.toFixed(3)} s`);
+});
+
+check('bh-r6b: declick gapMaxSamples preserves exact 8-hop limit at 16/22.05/88.2 kHz', () => {
+  for (const sr of [16000, 22050, 88200]) {
+    const hop = Math.max(8, Math.round(32 * (sr / 48000)));
+    const x = new Float32Array(sr);
+    // Hop-aligned 6-hop windowed 2.4 kHz click burst spans 8 hops with filter skirts:
+    // gap-interpolated to silence (<-300 dB) with exact 8-hop limit, missed (>-27 dB) with 7-hop rounding.
+    const start = Math.floor((sr * 0.4) / hop) * hop;
+    const len = 6 * hop;
+    for (let i = 0; i < len; i++) {
+      x[start + i] = 0.5 * Math.sin((2 * Math.PI * 2400 * i) / sr) * Math.sin((Math.PI * i) / (len - 1));
+    }
+    const res = polish.declickTrack({ name: 'g', audio: x }, core.normalizeConfig({ sr, strength: 1.0 }));
+    assert.ok(allFinite(res.audio));
+    assert.ok(res.metrics.removedClicks >= 1, `expected click caught at sr=${sr}, got ${res.metrics.removedClicks}`);
+    let eIn = 0, eOut = 0;
+    for (let i = start; i < start + len; i++) { eIn += x[i] * x[i]; eOut += res.audio[i] * res.audio[i]; }
+    const db = 10 * Math.log10((eOut + 1e-30) / eIn);
+    assert.ok(db < -60, `expected 8-hop gap interpolation (<-60 dB) at sr=${sr}, got ${db.toFixed(1)} dB`);
+  }
+});
+
 console.log(`\npolish-check: ${passed} passed, ${failures.length} failed`);
 if (failures.length > 0) process.exit(1);

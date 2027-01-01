@@ -25,6 +25,7 @@ export class Mixer {
     this.bus = null;
     this.nodes = null;
     this._awaitingResume = false;
+    this._ended = false;
     this._pendingTimers = new Set();
     this._pendingNodes = new Set();
     this._unbindRecovery = null;
@@ -39,6 +40,8 @@ export class Mixer {
       const gain = this.ctx.createGain();
       const panner = typeof this.ctx.createStereoPanner === 'function' ? this.ctx.createStereoPanner() : null;
       if (panner) {
+        panner.channelCount = 2;
+        panner.channelCountMode = 'explicit';
         gain.connect(panner);
         panner.connect(bus);
       } else {
@@ -146,6 +149,8 @@ export class Mixer {
       const gain = this.context.createGain();
       const panner = typeof this.context.createStereoPanner === 'function' ? this.context.createStereoPanner() : null;
       if (panner) {
+        panner.channelCount = 2;
+        panner.channelCountMode = 'explicit';
         gain.connect(panner);
         panner.connect(bus);
       } else {
@@ -158,6 +163,7 @@ export class Mixer {
     this.loop = false;
     this.loopStart = null;
     this.loopEnd = null;
+    this._ended = false;
     this.onChange();
   }
 
@@ -345,6 +351,7 @@ export class Mixer {
     try {
       for (const { buffer, gain } of this.tracks) {
         const fade = context.createGain();
+        fade.gain.value = 0;
         fade.gain.setValueAtTime(0, this.startedAt);
         fade.gain.linearRampToValueAtTime(1, this.startedAt + FADE_S);
         fade.connect(gain);
@@ -380,10 +387,12 @@ export class Mixer {
       this._awaitingResume = false;
       this._disconnectNodes(nodes);
       this.playing = false;
+      this._ended = true;
       this.position = 0;
       this.onChange();
     };
     this.playing = true;
+    this._ended = false;
     this._awaitingResume = context.state === 'suspended';
     try {
       const resumed = context.state !== 'running' ? unlockAudioContext(context) : context.resume?.();
@@ -425,14 +434,23 @@ export class Mixer {
     if (!this.playing) return;
     this.position = this.time();
     this.playing = false;
+    this._ended = false;
     this._stop();
     this.onChange();
   }
 
   seek(to) {
     if (!Number.isFinite(to)) return;
-    if (this.playing) this.play(to);
-    else {
+    if (this.playing) {
+      if (!this.loopRange() && this.duration > 0 && to >= this.duration - 0.05) {
+        this.position = this.duration;
+        this.playing = false;
+        this._stop();
+        this.onChange();
+        return;
+      }
+      this.play(to);
+    } else {
       this.position = clampTime(to, this.duration);
       this.onChange();
     }
@@ -466,6 +484,7 @@ export class Mixer {
     this.loopStart = null;
     this.loopEnd = null;
     this.mono = false;
+    this._ended = false;
     this._awaitingResume = false;
     this._unbindRecovery?.();
     this._unbindRecovery = null;

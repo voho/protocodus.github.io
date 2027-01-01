@@ -5287,6 +5287,248 @@ await checkAsync('wave13c: worker-offloaded profile, DN_CHUNK_S=60 continuity, r
   assert.match(appSrc, /setTimeout\(\(\) => \{\s*if \(state\.reading \|\| state\.job\) return;\s*const idx = state\.tracks\.indexOf\(targetTrack\);/);
 });
 
+await checkAsync('bh-r2: reading-state guards on moveTrack/clear/relabel, normalized deess bounds, paused KeyB sync, preset import catch', async () => {
+  const { readFileSync } = await import('node:fs');
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /function moveTrack\(index, delta\)\s*\{\s*if \(state\.reading \|\| state\.job\) return;/);
+  assert.match(appSrc, /\$\('clear-tracks'\)\.addEventListener\('click', \(\) => \{\s*if \(state\.reading \|\| state\.job\) return;/);
+  assert.match(appSrc, /const mark = \(disabled\) => \(state\.reading && !disabled \? \{ reading: '' \} : \{\}\);/);
+  assert.match(appSrc, /if \(state\.reading\) \{\s*for \(const control of \[\$\('transcript-language'\), \$\('transcript-write'\)\]\)/);
+  assert.match(appSrc, /const value = isSetting \? normalizeConfig\(config\)\[p\.key\] : p\.autoFn\(normalizeConfig\(config\)\);/);
+  assert.match(appSrc, /if \(p\.key === 'deessLoHz' \|\| p\.key === 'deessHiHz'\)/);
+  assert.match(appSrc, /player\.active = peer;\s*player\.position = at;\s*player\.onChange\(\);/);
+  assert.match(appSrc, /try \{ text = await file\.text\(\); \}\s*catch \{/);
+});
+
+await checkAsync('bh-r2: createHelperPool.terminate terminates booting workers awaiting ready', async () => {
+  const { createHelperPool } = await import('../../product/podcare/dsp/worker.js');
+  const created = [];
+  const pool = createHelperPool({
+    maxWorkers: 2,
+    concurrency: 4,
+    createWorker: () => {
+      const w = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        terminated: false,
+        postMessage() {
+          setTimeout(() => this.onmessage?.({ data: { type: 'ready' } }), 5);
+        },
+        terminate() {
+          this.terminated = true;
+        },
+      };
+      created.push(w);
+      return w;
+    },
+  });
+  const hireP = pool.hire(2);
+  pool.terminate();
+  const alive = await hireP;
+  assert.equal(alive, 0, 'terminate during hire must return 0 alive helpers');
+  assert.equal(pool.aliveCount(), 0);
+  assert.equal(created.length, 2);
+  assert.ok(created.every((w) => w.terminated), 'every booting helper must be terminated');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(pool.aliveCount(), 0, 'late ready message must not revive terminated helper');
+});
+
+check('bh-r2: StudioPlayer.timeOn clamps negative intro-to-raw mapping with positive leadS', () => {
+  const p = new StudioPlayer({ onChange() {}, onTime() {} });
+  p.setTimeMap({ leadS: 0.5, introS: 5, cuts: [{ start: 10, end: 15, shift: 5 }] });
+  p.add('original', { audio: new Float32Array(200), sr: 10, group: 'episode', timeline: 'raw' });
+  p.add('final', { audio: new Float32Array(200), sr: 10, group: 'episode', timeline: 'final' });
+  p.active = 'final';
+  p.position = 2; // inside intro
+  assert.equal(p.timeOn('original'), 0, 'timeOn must clamp to [0, duration] instead of returning -leadS');
+  p.position = 25; // past end
+  assert.equal(p.timeOn('original'), 20, 'timeOn must clamp to peer duration');
+});
+
+check('bh-r3: decodeWavFallback verifies EXTENSIBLE base GUID and handles RF64 data-before-fmt', () => {
+  const put = (v, o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+
+  // 1. Valid WAVE_FORMAT_EXTENSIBLE PCM GUID succeeds; bogus GUID tail rejects
+  const makeExt = (validTail) => {
+    const buf = new ArrayBuffer(44 + 24 + 8);
+    const v = new DataView(buf);
+    put(v, 0, 'RIFF'); v.setUint32(4, buf.byteLength - 8, true); put(v, 8, 'WAVE');
+    put(v, 12, 'fmt '); v.setUint32(16, 40, true);
+    v.setUint16(20, 0xfffe, true); v.setUint16(22, 1, true); v.setUint32(24, 48000, true);
+    v.setUint32(28, 96000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    v.setUint16(36, 22, true); v.setUint16(38, 16, true); v.setUint32(40, 0, true);
+    v.setUint16(44, 1, true);
+    if (validTail) {
+      v.setUint16(46, 0, true);
+      v.setUint32(48, 0x00100000, true);
+      v.setUint32(52, 0xaa000080, true);
+      v.setUint32(56, 0x719b3800, true);
+    } else {
+      for (let i = 46; i < 60; i++) v.setUint8(i, 0xaa);
+    }
+    put(v, 60, 'data'); v.setUint32(64, 8, true);
+    return buf;
+  };
+  assert.equal(core.decodeWavFallback(makeExt(true)).samples.length, 4);
+  assert.throws(() => core.decodeWavFallback(makeExt(false)), /Unsupported WAV format/);
+
+  // 2. RF64 with ds64 + data (0xffffffff) BEFORE fmt parses fmt cleanly
+  const rf = new ArrayBuffer(12 + 36 + 16 + 24);
+  const rv = new DataView(rf);
+  put(rv, 0, 'RF64'); rv.setUint32(4, 0xffffffff, true); put(rv, 8, 'WAVE');
+  put(rv, 12, 'ds64'); rv.setUint32(16, 28, true);
+  rv.setBigUint64(20, BigInt(rf.byteLength - 8), true);
+  rv.setBigUint64(28, 8n, true);
+  put(rv, 48, 'data'); rv.setUint32(52, 0xffffffff, true);
+  put(rv, 64, 'fmt '); rv.setUint32(68, 16, true);
+  rv.setUint16(72, 1, true); rv.setUint16(74, 1, true); rv.setUint32(76, 48000, true);
+  rv.setUint32(80, 96000, true); rv.setUint16(84, 2, true); rv.setUint16(86, 16, true);
+  assert.equal(core.decodeWavFallback(rf).samples.length, 4);
+});
+
+await checkAsync('bh-r4-s2: i18n File.name interpolation, runLive leadS trim, preset rename target capture', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { t } = await import('../../product/podcare/i18n.js');
+
+  // 1. Prototype-inherited File.name must interpolate while prototype methods stay ignored
+  const fakeFile = Object.create({ name: 'episode.wav' });
+  assert.equal(t('Reading {name}', fakeFile), 'Reading episode.wav');
+  assert.equal(t('Opening {name}…', fakeFile), 'Opening episode.wav…');
+  assert.equal(t('Hello {toString}', fakeFile), 'Hello {toString}');
+  assert.equal(t('Hello {name}', { name: undefined }), 'Hello {name}');
+  if (typeof File !== 'undefined') {
+    const f = new File([], 'show.wav');
+    assert.equal(t('Reading {name}', f), 'Reading show.wav');
+  }
+
+  // 2. runLive trims aligned leadS so live-after matches live-before length
+  const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
+  assert.match(workerSrc, /const \{ outputAudio, outputSr, timeline, inputDurationS \} = await runPipeline/);
+  assert.match(workerSrc, /const lead = Math\.round\(\(timeline\?\.leadS \|\| 0\) \* outputSr\);/);
+  assert.match(workerSrc, /outputAudio\.slice\(lead, Math\.min\(outputAudio\.length, lead \+ targetLen\)\)/);
+
+  // 3. preset rename captures target ID and closes dialog when switching presets
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /let presetDialogTargetId = null;/);
+  assert.match(appSrc, /renameUserPreset\(presetDialogTargetId, name\)/);
+  assert.match(appSrc, /if \(!\$\('preset-dialog'\)\.hidden\) closePresetDialog\(true\);/);
+});
+
+await checkAsync('bh-r4c: IME isComposing/keyCode 229 and modifier/contenteditable keyboard guards', async () => {
+  const { readFileSync } = await import('node:fs');
+  const transcriptSrc = readFileSync(new URL('../../product/podcare/transcript.js', import.meta.url), 'utf8');
+  assert.match(transcriptSrc, /\$\('query'\)\.addEventListener\('keydown', \(event\) => \{\s*if \(event\.isComposing \|\| event\.keyCode === 229\) return;/);
+  assert.match(transcriptSrc, /input\.addEventListener\('keydown', \(event\) => \{\s*event\.stopPropagation\(\);\s*if \(event\.isComposing \|\| event\.keyCode === 229\) return;/);
+  assert.match(transcriptSrc, /_key\(event\) \{[\s\S]*?event\.isComposing \|\| event\.keyCode === 229 \|\| event\.ctrlKey \|\| event\.metaKey \|\| event\.altKey/);
+
+  const stripsSrc = readFileSync(new URL('../../product/podcare/strips.js', import.meta.url), 'utf8');
+  assert.match(stripsSrc, /paper\.addEventListener\('keydown', \(event\) => \{\s*if \(event\.ctrlKey \|\| event\.metaKey \|\| event\.altKey\) return;/);
+
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /\$\('preset-dialog'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.isComposing \|\| e\.keyCode === 229\) return;/);
+  assert.match(appSrc, /document\.querySelector\('\.mode-switch'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey\) return;/);
+  assert.match(appSrc, /document\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.isComposing \|\| e\.keyCode === 229 \|\| e\.metaKey \|\| e\.ctrlKey \|\| e\.altKey \|\| !player\.active\) return;/);
+  assert.match(appSrc, /summary, \[contenteditable\]/);
+});
+
+await checkAsync('bh-r4c-s1: pipeline cache preserves align leadS, NFC baseName, Space repeat, half-dB LUFS & 0 dBTP i18n', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { runPipeline, STAGE_CATALOG } = await import('../../product/podcare/dsp/pipeline.js');
+  const { normalizeConfig } = await import('../../product/podcare/dsp/core.js');
+  const cs = (await import('../../product/podcare/lang/cs.js')).default;
+  const sk = (await import('../../product/podcare/lang/sk.js')).default;
+
+  // 1. Cached align stage must preserve stageLogs entry & timeline.leadS when downstream loudness changes
+  const sr = 48000;
+  const shared = new Float32Array(sr * 2.5);
+  for (let i = 0; i < shared.length; i++) {
+    const t = i / sr;
+    shared[i] = 0.3 * (0.5 + 0.5 * Math.sin(2 * Math.PI * 3.1 * t)) * (Math.sin(2 * Math.PI * 160 * t) + 0.5 * Math.sin(2 * Math.PI * 320 * t));
+  }
+  const host = new Float32Array(sr * 4);
+  host.set(shared, Math.round(sr * 0.4));
+  const guest = new Float32Array(sr * 4);
+  for (let i = 0; i < Math.round(sr * 0.4); i++) guest[i] = 0.2 * Math.sin(2 * Math.PI * 280 * i / sr);
+  guest.set(shared.map((x) => x * 0.5), Math.round(sr * 1.0));
+  const cache = [];
+  const cfg1 = { denoiseMode: 'classic', denoise: false, dereverb: false, declip: false, dethump: false, dehum: false, dropouts: false, align: true, tighten: false, lufs: -16 };
+  const r1 = await runPipeline({ tracks: [{ name: 'host', audio: host, sr }, { name: 'guest', audio: guest, sr }], config: cfg1, cache });
+  assert.ok(r1.timeline.leadS > 0.5, `expected leadS > 0.5 on first run, got ${r1.timeline.leadS}`);
+  const r2 = await runPipeline({ tracks: [{ name: 'host', audio: host, sr }, { name: 'guest', audio: guest, sr }], config: { ...cfg1, lufs: -14 }, cache });
+  assert.equal(r2.timeline.leadS, r1.timeline.leadS, 'cached align stage must keep timeline.leadS when lufs changes');
+
+  // 2. master describe preserves half-dB loudness targets
+  const masterStage = STAGE_CATALOG.find((s) => s.id === 'master');
+  assert.equal(masterStage.describe(normalizeConfig({ master: true, lufs: -16.5, truePeakDb: -1 })), '-16.5 LUFS, peaks under -1.0 dBTP');
+  assert.equal(masterStage.describe(normalizeConfig({ master: true, lufs: -16, truePeakDb: 0 })), '-16 LUFS, peaks under 0.0 dBTP');
+
+  // 3. cs/sk dictionaries translate 0.0 dBTP master description and peak warning
+  for (const [lang, dict] of [['cs', cs], ['sk', sk]]) {
+    assert.ok(dict['-# LUFS, peaks under # dBTP'], `${lang} missing 0 dBTP master description`);
+    assert.ok(dict['true peak # dBTP exceeds the # dBTP ceiling'], `${lang} missing 0 dBTP peak warning`);
+  }
+
+  // 4. baseName normalizes NFD + keeps combining marks, Space calls preventDefault on repeat, half-dB lufs in app.js
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /\.normalize\('NFC'\)/);
+  assert.match(appSrc, /\[\^\\p\{L\}\\p\{M\}\\p\{N\}\._-\]\+\/gu/);
+  assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*if \(e\.target\.closest\('button'\)\) return;\s*e\.preventDefault\(\);\s*if \(!e\.repeat\) player\.toggle\(\);\s*return;\s*\}\s*if \(e\.repeat\) return;/);
+  assert.equal((appSrc.match(/decimal\((?:c|config)\.lufs, Number\.isInteger\((?:c|config)\.lufs\) \? 0 : 1\)/g) || []).length, 2);
+});
+
+await checkAsync('bh-r5a: button-focused KeyB, download restoreFocus, strength autocomplete=off, leaked mouse capture guard', async () => {
+  const { readFileSync } = await import('node:fs');
+
+  // 1. Orphan mouse capture release when buttons === 0
+  const captured = new Set();
+  const handlers = new Map();
+  const paper = {
+    getBoundingClientRect: () => ({ left: 0, width: 100 }),
+    addEventListener: (type, fn) => handlers.set(type, fn),
+    setPointerCapture: (id) => captured.add(id),
+    releasePointerCapture: (id) => captured.delete(id),
+    hasPointerCapture: (id) => captured.has(id),
+  };
+  const moves = [];
+  scrub(paper, () => {}, (x) => moves.push(x));
+  handlers.get('pointerdown')({ button: 0, pointerId: 7, pointerType: 'mouse', clientX: 20, buttons: 1 });
+  assert.equal(captured.has(7), true);
+  handlers.get('pointermove')({ pointerId: 7, pointerType: 'mouse', clientX: 50, buttons: 0 });
+  assert.equal(captured.has(7), false, 'leaked mouse capture must release when buttons === 0');
+  assert.deepEqual(moves, [], 'leaked mouse capture with buttons === 0 must not scrub');
+
+  // Synthetic PointerEvent sequence where buttons defaults to 0 on pointerdown must still scrub
+  handlers.get('pointerdown')({ button: 0, pointerId: 8, pointerType: 'mouse', clientX: 20, buttons: 0 });
+  handlers.get('pointermove')({ pointerId: 8, pointerType: 'mouse', clientX: 60, buttons: 0 });
+  assert.equal(captured.has(8), true, 'synthetic mouse drag with buttons: 0 must stay captured');
+  assert.deepEqual(moves, [0.6], 'synthetic mouse drag with buttons: 0 must still scrub');
+
+  // 2. Button-focused KeyB allowed (Space stays native on buttons) & downloadResult restores focus
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /if \(e\.target\.closest\('input, textarea, select, a, summary, \[contenteditable\]'\)\) return;/);
+  assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*if \(e\.target\.closest\('button'\)\) return;\s*e\.preventDefault\(\);/);
+  assert.match(appSrc, /const restoreFocus = document\.activeElement;/);
+  assert.match(appSrc, /if \(restoreFocus\?\.isConnected && !restoreFocus\.disabled && document\.activeElement === document\.body\)/);
+
+  // 3. #strength range disables Firefox reload/bfcache form-state restore
+  const html = readFileSync(new URL('../../product/podcare/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="strength"[^>]*autocomplete="off"/);
+});
+
+await checkAsync('bh-r6b: finishJob renderTracks, usePreset focus, reading mark on base-disabled buttons, runLive tail trim', async () => {
+  const { readFileSync } = await import('node:fs');
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /function finishJob\(result\)[\s\S]*?state\.job = null;\s*renderTracks\(\);/);
+  assert.match(appSrc, /function usePreset\(preset\) \{\s*if \(!\$\('preset-dialog'\)\.hidden\) closePresetDialog\(true\);/);
+  assert.match(appSrc, /const mark = \(disabled\) => \(state\.reading && !disabled \? \{ reading: '' \} : \{\}\);/);
+  assert.match(appSrc, /const upBaseDisabled = i === 0 \|\| Boolean\(state\.job\);/);
+  assert.match(appSrc, /const downBaseDisabled = i === tracks\.length - 1 \|\| Boolean\(state\.job\);/);
+
+  const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
+  assert.match(workerSrc, /const liveAudio = \(lead > 0 \|\| outputAudio\.length > targetLen\) && targetLen > 0/);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

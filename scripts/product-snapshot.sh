@@ -13,5 +13,10 @@ shared=External/ProtocodusDSP
 shared_revision=$(git -C "$checkout" rev-parse "$revision:$shared")
 mkdir -p "$destination"
 git -C "$checkout" archive "$revision:Products/$product" Source/DSP LICENSE THIRD_PARTY_NOTICES.md "$@" | tar -xC "$destination"
+if [[ $product == Oregana ]]; then
+    # The organ and Churech share the nave. Take the alias from the
+    # same product tree as the organ, just as its CMake build does.
+    git -C "$checkout" archive "$revision:Products/Churech" Source/DSP/Nave.h | tar -xC "$destination"
+fi
 mkdir -p "$destination/$shared"
 git -C "$checkout/$shared" archive "$shared_revision" Source/ProtocodusDSP LICENSE THIRD_PARTY_NOTICES.md | tar -xC "$destination/$shared"

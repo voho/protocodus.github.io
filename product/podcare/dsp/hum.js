@@ -463,6 +463,15 @@ export function dehumTrack(track, cfg, ctx = {}) {
     },
   );
   if (!found.size) return empty;
+  // Never inject estimated sinusoids into muted digital-silence gaps (>= 5 ms of exact zeros).
+  const muteMin = Math.max(1, Math.round(0.005 * c.sr));
+  for (let i = 0; i < track.audio.length; ) {
+    if (track.audio[i] !== 0) { i++; continue; }
+    let j = i + 1;
+    while (j < track.audio.length && track.audio[j] === 0) j++;
+    if (j - i >= muteMin) audio.fill(0, i, j);
+    i = j;
+  }
   // A faint line can be detectable well below the speech. Ignore it on
   // clean takes unless it reaches an audible level relative to the voice.
   if (track.clear) {

@@ -75,8 +75,9 @@ export function swapTake(history, currentSamples, limit = 2) {
  * - ?: toggle keyboard shortcuts dialog
  */
 export function resolveShortcutAction(event, { samples = [], activeIndex = -1, playing = false, loopDisabled = false } = {}) {
-  if (!event || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return null;
-  if (event.target?.closest?.('input, textarea, select, button, [contenteditable]:not([contenteditable="false"])')) return null;
+  if (!event || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.keyCode === 229) return null;
+  if (event.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return null;
+  if (event.code === 'Space' && event.target?.closest?.('button')) return null;
 
   if (event.key === '?') {
     return { type: 'help' };
@@ -129,7 +130,7 @@ export function formatWidthText(percent) {
  * - Enter: toggle play/pause
  */
 export function resolveWaveformKey(event, currentTime = 0, duration = 0) {
-  if (!event || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return null;
+  if (!event || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.keyCode === 229) return null;
   const dur = Number.isFinite(duration) && duration > 0 ? duration : 0;
   const cur = Number.isFinite(currentTime) ? Math.max(0, Math.min(dur, currentTime)) : 0;
   if (event.key === 'Enter') return { type: 'toggle' };

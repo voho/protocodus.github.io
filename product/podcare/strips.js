@@ -22,6 +22,7 @@ export function scrub(paper, start, move) {
     try { paper.setPointerCapture?.(id); } catch { /* synthetic or already-ended pointer */ }
   };
   let touch = null;
+  let sawButtons = false;
   let rafId = null;
   let pendingX = null;
   const cancelRaf = () => {
@@ -54,6 +55,7 @@ export function scrub(paper, start, move) {
   paper.addEventListener('pointerdown', (event) => {
     if (event.button) return;
     if (event.pointerType === 'mouse') {
+      sawButtons = Boolean(event.buttons);
       capture(event.pointerId);
       cancelRaf();
       start(at(event));
@@ -65,7 +67,16 @@ export function scrub(paper, start, move) {
   });
   paper.addEventListener('pointermove', (event) => {
     if (event.pointerType === 'mouse') {
-      if (paper.hasPointerCapture?.(event.pointerId)) scheduleMove(at(event));
+      if (paper.hasPointerCapture?.(event.pointerId)) {
+        if (event.buttons) sawButtons = true;
+        else if (sawButtons && event.buttons === 0) {
+          sawButtons = false;
+          cancelRaf();
+          release(event.pointerId);
+          return;
+        }
+        scheduleMove(at(event));
+      }
       return;
     }
     if (!touch || event.pointerId !== touch.id || touch.cancelled) return;
@@ -87,6 +98,7 @@ export function scrub(paper, start, move) {
   });
   paper.addEventListener('pointerup', (event) => {
     if (event.pointerType === 'mouse') {
+      sawButtons = false;
       flushRaf();
       release(event.pointerId);
       return;
@@ -100,6 +112,7 @@ export function scrub(paper, start, move) {
   });
   paper.addEventListener('pointercancel', (event) => {
     if (event.pointerType === 'mouse') {
+      sawButtons = false;
       cancelRaf();
       release(event.pointerId);
       return;
@@ -112,6 +125,7 @@ export function scrub(paper, start, move) {
   });
   paper.addEventListener('lostpointercapture', (event) => {
     if (event.pointerType === 'mouse') {
+      sawButtons = false;
       cancelRaf();
       return;
     }
@@ -214,6 +228,7 @@ export class Strips {
       );
     strip.cancelScrub = cancelScrub;
     paper.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const delta = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[event.key];
       if (!delta && event.key !== 'Home' && event.key !== 'End') return;
       event.preventDefault();

@@ -18,6 +18,12 @@ candidates are identified separately. All channel videos are recorded in
 [`product/DEMOS.json`](product/DEMOS.json). Run `node scripts/import-demos.mjs` after
 changing a recording and `node scripts/render-media.mjs` after changing either file.
 
+The [browser instruments](/fun/) play the native models for [Keyra](scripts/keyra/README.md),
+[Oregana](scripts/oregana/README.md), [Streng](scripts/streng/README.md) and
+[YouKnow](scripts/youknow/README.md). To check them against the product library,
+fetch its main branch and run `node tests/player-sources.mjs /path/to/dsp-product-lib`.
+Each player records both DSP revisions in its own `dsp/SOURCE.txt`.
+
 The [6 November release audit](docs/reason-shop-status.md) records accepted
 device versions, public Shop pages and the remaining publication blockers.
 
@@ -124,4 +130,3 @@ Slider is a 3D sliding-block puzzle in the Rush Hour family: a little one in a c
 - Drag a piece, or tap one end to send it that way as far as it goes. On a keyboard, arrows pick a piece, Enter takes hold and lets go. The first hint shows which piece to move, the second one where to.
 - The workshop of Slider is `fun/slider/js/workshop.js`: the board is drawn piece by piece, the fewest moves are worked out after every stroke, and a board without a way out cannot be played.
 - Checks: `node fun/slider/tests/puzzle-check.mjs` (every board solved in the moves it says), `node fun/slider/tests/interaction-check.mjs`, `node fun/slider/tests/workshop-check.mjs` and `node fun/slider/tests/board-render-check.mjs`.
-

@@ -143,7 +143,8 @@ export function createTokenizer(json) {
     const cap = Number.isFinite(maxLength) && maxLength >= 1 ? Math.floor(maxLength) : MAX_LENGTH;
     const base = String(baseText ?? '').trim().replace(/\s+/g, ' ');
     const tags = String(tagsText ?? '').trim().replace(/\s+/g, ' ');
-    const full = base ? (tags ? `${base}, ${tags}` : base) : tags;
+    const baseNoTrail = base.replace(/[,;\s]+$/, '');
+    const full = base ? (tags ? (baseNoTrail ? `${baseNoTrail}, ${tags}` : tags) : base) : tags;
     const fullIds = encodeIds(full);
     if (fullIds.length < cap || !tags || !base) {
       return packIds(fullIds, cap);

@@ -904,32 +904,32 @@
     ]
   },
   "furry": {
-    "engine": "0.2.2",
-    "intro": "One drum break dry, expanded and compressed, matched for loudness: listen to the snare tail and the quiet hits before it. The last four clips play a phrase dry, then through Furry.",
+    "engine": "1.0.0",
+    "intro": "Hear one drum break dry, expanded and compressed at matched loudness. Listen to the snare tail and the quiet hits before it. The next four clips play a phrase dry, then through Furry.",
     "tracks": [
       {
         "title": "Original break",
         "note": "Dry",
         "file": "furry-dry.mp3",
-        "sha256": "bcb7337437c364e37365b87c603b83edf10abfdd046f441b5afc9e157a8b0ffd",
+        "sha256": "4e8cfb2fadca7677dff14c3e2f3e766848daf86f03937b4e7ea06bc49d771728",
         "seconds": 5.6,
-        "peaks": "qha64a7zna7543222bqmg9yja95474rha6597yka754nd95brmg9vmc86494rhb6497wlb7542221brng8wnb7nfc7sha6498zja8nga542arng9woa86474"
+        "peaks": "qha64a7zna7643222brmg9yka95474rha6597yka753nd95brmg9umc86494rha6497wlb7543221brng9wna7nfc7sha6498zia8mga542armg9woa86474"
       },
       {
         "title": "Expansion",
         "note": "Tension −70, Color 20",
         "file": "furry-expand.mp3",
-        "sha256": "f91aff8681bf63495851fcecf583ac6b52756351c591f03a12a99351726876ed",
+        "sha256": "f1c0cb35b84aa1208a1e388cfd4a9640e64b0e6fc9cd8dd681b27de855ecd1f8",
         "seconds": 5.6,
-        "peaks": "nb42232zk633210104pka3yi643221ob43333zh6321h7425oj93vj833231ob42232wi632110104qj93vl64ib52pb42233zh63ka41205oj93xm633221"
+        "peaks": "nb42232yk633210104pja3yi633221ob43333zh6321h7425oj93vk733231ob42232wi632110104qj93wl63ib52pb42233zg63ja41205oj93xk633221"
       },
       {
         "title": "Compression",
         "note": "Tension +70, Color 20",
         "file": "furry-compress.mp3",
-        "sha256": "bb5cb806b641e834f662b66c8fa2e9e1721b8532ba5f168979782cf2e23f2b19",
+        "sha256": "649b10d5d874ebf874268f434d4cfb11f941c1de5739406a0c8674daa5833ece",
         "seconds": 5.6,
-        "peaks": "vupmbomytljha9877qvvsnypkmhalewtpmbnjtqljhcwtojpwurnxsljkandxtqlbnlzqmkfa9876tvusnxsjjtqpkwtplbmmxqkktspld9nvusnxvjkibie"
+        "peaks": "wvqmcpmyumjia9877qvvsozploh9lewuqmbnjtrmjidvtojpvurnxsmkk9ndxurlbnlzrmkga9875uuusnxskjurqlwuqlbmmxqllutpldaovvtoywlkibie"
       },
       {
         "title": "Breakbeat, crushed in parallel",
@@ -947,10 +947,10 @@
         ],
         "file": "03-breakbeat-crushed-in-parallel.mp3",
         "seconds": 9.5,
-        "peaks": "zrgdcfexsiyefi9zukfb98ebbzvhgazj998zygm7zzgbabcbzjzsab9zysnggfhgriqteihetmhfeeegeftlhhdtedddtoljcssgeeffsrjskeedts000000",
-        "gain_db": 0.3,
-        "source_sha256": "45823cc2a3cc79dc54ba361ceb3c6f141c4c1a88b6eb572a435567e30d930324",
-        "sha256": "f7e66f27e7605d0913a1ce76742b4bf897ac4c0410a0bf5a721defec881b574d"
+        "peaks": "yrgdceewshydfi9ytjeb98dbbyuggazj998yxgl7yygb9bbbyizs9b8yyzskigihuksvfjhdwojgeeegefvniiewedddwqmkcwvhfeffwukwlefdwv000000",
+        "gain_db": -0.4,
+        "source_sha256": "3c7643736b07da3f28bd6524ceb2be1cce08469b22bdb33135f2722a40fc115b",
+        "sha256": "93edb3f766a9f7885717a5ef2816ae22d2e14498a5778d6736bca1da41c2f160"
       },
       {
         "title": "Voice brought forward",
@@ -968,10 +968,10 @@
         ],
         "file": "04-voice-brought-forward.mp3",
         "seconds": 9.5,
-        "peaks": "6fpyzuztyroqmknkhikhihghgihjhijkgjfffffdjbfehmjjjlnnmijiicimrspsornkmkkljihjhihiiiijiiiijiihhggghifggikjjjllljjiii000000",
+        "peaks": "6fpyzuztyroqmknkhikhihghgihjhijkgjfffffdjbfehmjjjlnnmijii7dlsurvqupmpmmmkjikiiiihiiiiiiiiihgffffghefehjhhhkkkihhhg000000",
         "gain_db": -3.1,
-        "source_sha256": "dfa49742fbca441fd2bfed5c135eedb5db5b5715447fa2bef4c8f298619e5971",
-        "sha256": "db681df9a2ca5538809aa3ebca9795fa34ce5e0c1c21756493aabe617f4d0e50"
+        "source_sha256": "5799d42270176ee12b48cf5a71283a81191ff2ca81051fe481920963b9f20156",
+        "sha256": "70110de2311f7a837e1b8589d4ce7131440464872dfb42f22eae4e7f53f4ef0f"
       },
       {
         "title": "Bass evened out",
@@ -989,10 +989,10 @@
         ],
         "file": "05-bass-evened-out.mp3",
         "seconds": 9.5,
-        "peaks": "xjhg210gdcam51wddc410debb2000zjhh310gdcbo51xefe5100gcc60mmhgc421fddgf83nedd410edcc1000ohgf421fddch73oeee621dedd600000000",
+        "peaks": "xjhg210gdcam51wddc410debb2000zjhh310gdcbo51xefe5100gcc60qrkhc522gdchf83oddd510dcbb1000pigf522fdcbi73qeee721decc600000000",
         "gain_db": 0,
-        "source_sha256": "8483a433695b68f616c1c1953bbfd14c49abfbd699e0d796945529a5c5060f8e",
-        "sha256": "f7e37cba242bbe3e003f4a0ee3d8da088df91b6626fbdc3756d0bb48dac42a06"
+        "source_sha256": "08e0e06d5b3062afdefb96e22c12e3e94c30a853d663f031105abc3cfb7a183e",
+        "sha256": "e8ff32baecdc246311b843794e6db38976e1d6ee29e0c7219577e47c9a40644b"
       },
       {
         "title": "Guitar into hot diodes",
@@ -1010,10 +1010,10 @@
         ],
         "file": "06-guitar-into-hot-diodes.mp3",
         "seconds": 9.5,
-        "peaks": "zuqnolkihffgfccccbbaa9887776cfca8gdeeiedacbbafda9omjhkifixupollkihffgfccccbbaa9897776gcc9gfedeiedacbbafda9omjgkidc000000",
+        "peaks": "zuqnolkihffgfccccbbaa9887776cfca8gdeeiedacbbafda9omjhkifhtronlkjihffgfccccbbaa9897777fcc9gfedeiedacbbafda9nligkidc000000",
         "gain_db": -1.1,
-        "source_sha256": "324d222dbaa6321b26df806c583b8c57c33326380a1403db58706321296c4f38",
-        "sha256": "caf11b9187cd4850d52a9e1be86153cf88dce0615c65a81c8020ca6c7083c8d7"
+        "source_sha256": "8d0c2d74d99c3f5471ab702df4d432912c9541a0be1a72f4a7f93922a4f61f04",
+        "sha256": "4ee5a7ee7c55a59c5d62ba203f889114ea8aea8311883510163dd64b24676f52"
       }
     ]
   },
@@ -2680,7 +2680,7 @@
     ]
   },
   "streng": {
-    "engine": "0.54.1",
+    "engine": "0.56.0",
     "intro": "All eight factory patches, from a solo violin to a symphonic section.",
     "tracks": [
       {
@@ -2688,80 +2688,80 @@
         "source": "dsp-product-lib/Products/Streng/Docs/audio/01-solo-violin.wav",
         "file": "01-solo-violin.mp3",
         "seconds": 10.8,
-        "peaks": "llkmnpnkhjiiitspmlkkloonllquuruovuzuusonopqomlqnqlpomkllqrlklmlmlonkjgijjjjtsnmorplmmnqrqppokb53211100000000000000000000",
-        "gain_db": 0.1,
-        "source_sha256": "40874f28d26bf3caf286e4ac6066540f525618e34c081e616de5c7c0890f64bf",
-        "sha256": "ee79e63e796b8429662d03621e4379142dd03acb2227cee3cc8b392e96aaaeeb"
+        "peaks": "llkmmoljhhhiitqqnkkkmoonmlrnusuqvuztusimqprqomsprmqqnlnnrtllmmnmnnmlkjkllkrsonnoqqmmlnrrqqqokb53211100000000000000000000",
+        "gain_db": 0.2,
+        "source_sha256": "054edb6fcf9717a82f3bab398c3cc00f53bc89f2742db981526f894f3e8090a6",
+        "sha256": "1bbca8f8821c54d11a798e16241a971d792215b96046291b391dd779146d39bf"
       },
       {
         "title": "Solo Viola Legato",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/02-solo-viola-legato.wav",
         "file": "02-solo-viola-legato.mp3",
         "seconds": 10.9,
-        "peaks": "llklnmkhhhiijjhiiiklmnomlkklmnllxzxppqqloopolnfgffghdfeiilljijkjhedccffghfgeghgiigfgghiiiihegb98655433222211111111111000",
+        "peaks": "lmklmmkhhhihjjgiihllmnomlkklmnmlwzxpqqqloopplnggfgghefeiilljijkjhfecdfghhfgfghhijgfgfijiiihegb98655433222221111111111100",
         "gain_db": -0.5,
-        "source_sha256": "b932c6fa15fc27f5947de04135b831c4ba8d78e6c57380103e9c2a240cde4911",
-        "sha256": "f32b70d72845a752a6c9dacf4090e8f53e843c8fed537c4dbd1e39dbbec9f264"
+        "source_sha256": "eb5bf89261b106d5552a405cc31743ee1249eadea2454ed1fd8aa5e94d76ec9a",
+        "sha256": "2717b2f4295e5842195bf49753a91bc372f7a7f96838e439db3f3451d7d2c647"
       },
       {
         "title": "Solo Cello",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/03-solo-cello.wav",
         "file": "03-solo-cello.mp3",
         "seconds": 10.9,
-        "peaks": "opsrutspoonnppnstvtqrtrqqorzutsrqrpporrnpqpphhijihihhgghqrqqoqqqpomlnlmlmjljhihlkhjiijlkjkiggb77754222211111000000000000",
-        "gain_db": -1.7,
-        "source_sha256": "9e16c2a059df2101bed0fcc41c54326d75811952c8313a3b4330304d6c85c460",
-        "sha256": "d6e7fa0447857bc3b4a1313f92ecfcc625a20ff10dae73378db165d9af275137"
+        "peaks": "rtwvzywssrrrttqxyyutvwttsrvwzxvvsvtssvuqtusslmlmlllkkijluvvwtvvvttrpsopqqnpoklknnklklloomnljkd88764332211111100000000000",
+        "gain_db": -1.9,
+        "source_sha256": "500c5f9b38998ee6c0d6945147068136f6f2fb92931013f70a9e86f2d3669e96",
+        "sha256": "d803f7600f0487d554132aa0dc6b3f81910560de636a5a85241aad47f909256e"
       },
       {
         "title": "Chamber Quartet",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/04-chamber-quartet.wav",
         "file": "04-chamber-quartet.mp3",
         "seconds": 11.1,
-        "peaks": "6dhjknnrsvttvyxxussqpoqmefhlonpqrvqtnroqqoqtsutiglnpupzvusutuutwwrvuxtfcgkkrrvsymtpqsuuusvtopnk8532211110000000000000000",
-        "gain_db": 3,
-        "source_sha256": "cc8e5d4ff81fe6a083ff6a68c58188a014b1b870e808d0b6f8ceb0c8780f7f06",
-        "sha256": "831547521772556761e59472f7750cd96ba690729afd9facd381c933d1504408"
+        "peaks": "6enoorpnrmsponrpvqtvtrvudgkjlssvryzwztwuvvsvvvtbdggjkljkljllonopmmmplmhehmnpspqqtsnotrqqpmppqpd5311100000000000000000000",
+        "gain_db": 3.2,
+        "source_sha256": "57c1473406289794a0b77cafb49c2a25192a31c9aa3ff608608ae4f4eaa093fa",
+        "sha256": "8b0cb290b61006285f3ad404824e3990afd8a1a0695850a3a49576975bdf522b"
       },
       {
         "title": "Con Sordino Violins",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/05-con-sordino-violins.wav",
         "file": "05-con-sordino-violins.mp3",
         "seconds": 11,
-        "peaks": "478bda9eieiottqoorqmmkmpvttuktwuuzylsyzrozzwnwrldekkdjgjkhlkiljnmfiieiiejngonkolnktjmknknonhffed653321111100000000000000",
-        "gain_db": 4.2,
-        "source_sha256": "9ec5435e1aab1294c021d33dca4064090777a8671e8275f6f93e906e993fe519",
-        "sha256": "03a0943b2de588227b83986ffde43d62dc163c5942d6ed73e1ecec9cc39d3886"
+        "peaks": "3589a9bccdikgimnnokkkiminjprnorytsxuopuozzrrusqhecghihihmmjfhhkolkhhgjijkliklnjlkrjmlqnknkklmhhc544222111110000000000000",
+        "gain_db": 2.9,
+        "source_sha256": "9450661230de488edfe73348500c5d9aa1e49a1a8a9562c617e55be5f0c08a90",
+        "sha256": "94de5aaafce0e3b4e463458844fb793134f89f9731b0d326435e4ab83fe86bab"
       },
       {
         "title": "Symphonic Violins",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/06-symphonic-violins.wav",
         "file": "06-symphonic-violins.mp3",
         "seconds": 10.4,
-        "peaks": "elknsyzxrnrzxyzyqyyurtsuqqrlllkmjjjnrhihiilkmljkjimljpjkjpljnpnpspopkigjmqlkmjkkmkkmkpkpnnlokeb9655333322211111111100000",
+        "peaks": "clnlnpossovuqzxrxvxqtuuqsnqqmkollnllklkiljlokkkinjmpqlnjlmnmormporsmijjjjnjlopnnnlqlnnosnmmnlfa7755543322222111111111000",
         "gain_db": 3.5,
-        "source_sha256": "a59e42d04be9d846952cd8b9eab79a7cab2e3d552a73c6b81b5eb4a800c21769",
-        "sha256": "8c522b441311af4b8964e0ea48590dadfa3237f41a2d08dd7dbcd7b2532736f5"
+        "source_sha256": "1c42d00251623d7d724bb4c7b80db00b722a745270c46722cfb96408b4b1f96b",
+        "sha256": "7acf0f7fb59a3bc658328eb4216cb416c8daa50a04a7fc0b9e5d2906396b8ec7"
       },
       {
         "title": "Marcato Cellos",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/07-marcato-cellos.wav",
         "file": "07-marcato-cellos.mp3",
         "seconds": 9.8,
-        "peaks": "jkpttsspsszwutnhpmhlkmkkmlkkliewxvtssrkoqmpkkjlrmlllmoovstpljnrtpmnrrnolhinohghedfgejlojnm955532221111000000000000000000",
-        "gain_db": 2.5,
-        "source_sha256": "d09d11a9b49638f4b91d73a82c6bee89138f88f42824deff768e231455a1030a",
-        "sha256": "5ec72fb9f8d7f0c91e91bd9b001ab60ec73922bc418940f95c09a9f6c5d96af3"
+        "peaks": "lvrttrritzwttrpjsnojjnnpvpmnnkeouuwtqoivvvstqonoropllhtutssrqrzytrqorivxsttonlqhifehggfiijda8643321111110000000000000000",
+        "gain_db": 1.2,
+        "source_sha256": "e2148d88b2ed3cdc4b7a89bb3dbe5e95e2b1adcc6d4dcc5afcb94aaa427a01f8",
+        "sha256": "7999a70014eea94daae6a82109950b8803deabe747a68d36d46c7fb9c3c5242c"
       },
       {
         "title": "Pizzicato Strings",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/08-pizzicato-strings.wav",
         "file": "08-pizzicato-strings.mp3",
         "seconds": 8.8,
-        "peaks": "kgcmqiatpb9lf9npa5jkhdkh9jqjbsvikmkfilb8f55dea8421bffb6554zsf6653rlcb8329lfd8742211ba66411100000000000000000000000000000",
-        "gain_db": 2.1,
-        "source_sha256": "e5876175c323982a52109da28493d86c24658c8be81d027b230910074ae2151b",
-        "sha256": "2717ec7d3cf005ad44f0003a094a13f03311fabe233b2194043e25cf805d9755"
+        "peaks": "vsfpqicred9ed4rqb9mg88of7jjkczzliiaadqmkm73bfe7321cf854221qrme733igb8743xrlida75322dd96411100000000000000000000000000000",
+        "gain_db": 2.4,
+        "source_sha256": "c47077e35ad2597df33df02283cb887f7c3e35fefe57f2c6e70dde2a2c313d79",
+        "sha256": "1a570739cc64f685cb41cd0c0c0bb4a0ffe5a0808bcbbc439c8d7079cb7b780e"
       }
     ]
   },

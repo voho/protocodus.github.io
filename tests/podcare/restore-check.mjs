@@ -737,5 +737,82 @@ check('dereverb: CPU benchmark (10s reverberant track @ 48 kHz)', () => {
   console.log(`      CPU dereverb 10s (Cholesky WPE + sub-band DD Wiener): ${dt.toFixed(2)} ms, tail drop ${dropDb.toFixed(2)} dB`);
 });
 
+check('denoise: rising noise adapts within same physical time at 16 kHz and 24 kHz as 48 kHz', () => {
+  for (const sr of [16000, 24000, 48000, 96000]) {
+    const rng = makeRng(901);
+    const n = 12 * sr;
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) x[i] = (i / sr < 3 ? 0.001 : 0.05) * (rng() * 2 - 1);
+    const res = restore.denoiseTrack({ name: 'rise', audio: x }, { sr, strength: 0.8 });
+    assert.ok(allFinite(res.audio));
+    const rmsDb = (a, t0, t1) => {
+      let s = 0;
+      const i0 = Math.round(t0 * sr), i1 = Math.round(t1 * sr);
+      for (let i = i0; i < i1; i++) s += a[i] * a[i];
+      return 10 * Math.log10(s / (i1 - i0) + 1e-20);
+    };
+    const delta = rmsDb(res.audio, 7, 9) - rmsDb(x, 7, 9);
+    assert.ok(delta < -6.0, `expected >6 dB noise reduction by 7–9 s at sr=${sr}, got ${delta.toFixed(2)} dB`);
+  }
+});
+
+check('bh-r4: dehum preserves exact-zero muted gaps instead of injecting sinusoid', () => {
+  const sr = 48000;
+  const x = new Float32Array(sr * 3);
+  for (let i = 0; i < x.length; i++) {
+    const t = i / sr;
+    x[i] = 0.02 * Math.sin(2 * Math.PI * 50 * t) + 0.01 * Math.sin(2 * Math.PI * 150 * t) + 0.1 * Math.sin(2 * Math.PI * 440 * t);
+  }
+  x.fill(0, Math.round(1.0 * sr), Math.round(1.2 * sr));
+  const res = restore.dehumTrack({ name: 'mute', audio: x }, { sr, strength: 0.8 });
+  assert.ok(res.metrics.harmonics.length >= 2);
+  let peakMute = 0;
+  for (let i = Math.round(1.0 * sr); i < Math.round(1.2 * sr); i++) {
+    peakMute = Math.max(peakMute, Math.abs(res.audio[i]));
+  }
+  assert.equal(peakMute, 0, `expected exact zero in muted gap, got ${peakMute}`);
+});
+
+check('bh-r4: classic denoise adapts normally after leading digital silence', () => {
+  const sr = 48000;
+  const rng = makeRng(941);
+  const x = new Float32Array(sr * 4);
+  const lead = Math.round(0.05 * sr);
+  for (let i = lead; i < x.length; i++) x[i] = 0.05 * (rng() * 2 - 1);
+  const res = restore.denoiseTrack({ name: 'lead0', audio: x }, { sr, strength: 0.8 });
+  assert.ok(allFinite(res.audio));
+  let eIn = 0, eOut = 0;
+  for (let i = sr; i < 2 * sr; i++) { eIn += x[i] * x[i]; eOut += res.audio[i] * res.audio[i]; }
+  const deltaDb = 10 * Math.log10(eOut / eIn);
+  assert.ok(deltaDb < -6.0, `expected >6 dB reduction in 1–2 s after leading zeros, got ${deltaDb.toFixed(2)} dB`);
+});
+
+check('bh-r4: restoreDropoutsTrack stays finite at EOF when resampled fill is 1 sample short', () => {
+  const sr = 48000;
+  const rng = makeRng(942);
+  const x = Float32Array.from({ length: 96000 }, () => 0.1 * (rng() * 2 - 1));
+  x.fill(0, 95516, 95996);
+  const res = restore.restoreDropoutsTrack({ name: 'eof', audio: x }, { sr, strength: 0.8 });
+  assert.ok(res.metrics.gapsFilled >= 1);
+  assert.ok(allFinite(res.audio), 'dropout repair at EOF must not emit NaN');
+});
+
+check('bh-r6b: classic denoise adapts normally after >=2.5 s leading digital silence', () => {
+  const sr = 48000;
+  const rng = makeRng(961);
+  const x = new Float32Array(sr * 6);
+  const lead = Math.round(2.5 * sr);
+  for (let i = lead; i < x.length; i++) x[i] = 0.05 * (rng() * 2 - 1);
+  const res = restore.denoiseTrack({ name: 'lead25', audio: x }, { sr, strength: 0.8 });
+  assert.ok(allFinite(res.audio));
+  let eIn = 0, eOut = 0;
+  for (let i = Math.round(3.5 * sr); i < Math.round(4.5 * sr); i++) {
+    eIn += x[i] * x[i];
+    eOut += res.audio[i] * res.audio[i];
+  }
+  const deltaDb = 10 * Math.log10(eOut / eIn);
+  assert.ok(deltaDb < -6.0, `expected >6 dB reduction after 2.5 s leading zeros, got ${deltaDb.toFixed(2)} dB`);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exitCode = 1;

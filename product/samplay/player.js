@@ -123,6 +123,7 @@ export class SamplePlayer {
       this._stopNode();
       this.onChange();
     } else if (ctx.state === 'running') {
+      if (this._interrupted && this.playing) this.startedAt = ctx.currentTime;
       this._interrupted = false;
       this.onChange();
     }
@@ -158,7 +159,9 @@ export class SamplePlayer {
     this.loop = next;
     if (this.node) {
       const target = this._bufferFor(this.activeIndex);
-      if (target && this.node.source.buffer !== target && this.playing) {
+      const wrappedSameBuf = !this.loop && this.playing && this.ctx && target
+        && (this.position + Math.max(0, this.ctx.currentTime - this.startedAt) * this.rate) >= target.duration;
+      if (target && this.playing && (this.node.source.buffer !== target || wrappedSameBuf)) {
         this.play(this.activeIndex, currentAt);
         return;
       }
@@ -250,6 +253,8 @@ export class SamplePlayer {
     let source;
     try {
       fade = context.createGain();
+      fade.gain.value = 0;
+      fade.gain.setValueAtTime(0, now);
       fade.gain.setValueAtTime(0, this.startedAt);
       fade.gain.linearRampToValueAtTime(1, this.startedAt + FADE_S);
       fade.connect(context.destination);
@@ -328,8 +333,16 @@ export class SamplePlayer {
     if (!duration) return;
     const safeTo = Number.isFinite(to) ? to : 0;
     const clamped = Math.max(0, Math.min(duration, safeTo));
+    const endGuard = Math.max(0, duration - 0.03);
     if (this.activeIndex === index && this.playing) {
-      this.play(index, clamped);
+      if (!this.loop && clamped >= endGuard) {
+        this._stopNode();
+        this.playing = false;
+        this.position = clamped;
+        this.onChange();
+      } else {
+        this.play(index, clamped);
+      }
     } else {
       if (this.playing) this._stopNode();
       this.playing = false;

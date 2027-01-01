@@ -77,6 +77,121 @@ const { TP_H1, TP_H2, TP_H3, TP_INV_L1 } = (() => {
   return { TP_H1: phases[0], TP_H2: phases[1], TP_H3: phases[2], TP_INV_L1: 1 / maxL1 };
 })();
 
+function scanChannelTruePeak(ch, evalStart, evalEnd, initialPeak, scanSamples) {
+  const n = ch.length;
+  let peak = initialPeak;
+  if (evalEnd <= evalStart || n === 0) return peak;
+  if (scanSamples) {
+    for (let i = evalStart; i < evalEnd; i++) {
+      const v = ch[i];
+      const a = v < 0 ? -v : v;
+      if (a > peak && a !== Infinity) peak = a;
+    }
+  }
+  if (!peak || n < 2) return peak;
+  let thresh = peak * TP_INV_L1;
+  const h1 = TP_H1;
+  const h2 = TP_H2;
+  const h3 = TP_H3;
+  const BLOCK = 64;
+  for (let start = evalStart; start < evalEnd; start += BLOCK) {
+    const end = start + BLOCK < evalEnd ? start + BLOCK : evalEnd;
+    let hi = 0;
+    let blockDirty = false;
+    const jStart = start - (TP_HALF - 1) > 0 ? start - (TP_HALF - 1) : 0;
+    const jEnd = end + TP_HALF < n ? end + TP_HALF : n;
+    for (let j = jStart; j < jEnd; j++) {
+      const v = ch[j];
+      const a = v < 0 ? -v : v;
+      if (a > hi) {
+        if (a === Infinity) blockDirty = true;
+        else hi = a;
+      } else if (v !== v) {
+        blockDirty = true;
+      }
+    }
+    if (!blockDirty && hi <= thresh) continue;
+    if (!blockDirty) {
+      const fastStart = start > TP_HALF - 1 ? start : TP_HALF - 1;
+      const fastEnd = end < n - TP_HALF ? end : n - TP_HALF;
+      // Edge samples (clamped extension keeps exact DC gain on short buffers).
+      for (let i = start; i < fastStart && i < end; i++) {
+        const base = i - (TP_HALF - 1);
+        let a = 0, b = 0, d = 0;
+        for (let k = 0; k < TP_TAPS; k++) {
+          const idx = base + k;
+          const s = ch[idx < 0 ? 0 : idx >= n ? n - 1 : idx];
+          a += h1[k] * s;
+          b += h2[k] * s;
+          d += h3[k] * s;
+        }
+        if (a < 0) a = -a;
+        if (b < 0) b = -b;
+        if (d < 0) d = -d;
+        const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
+        if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
+      }
+      // Interior symmetric 6-tap loop (h2 is symmetric, h3 is exact reverse of h1).
+      for (let i = fastStart; i < fastEnd; i++) {
+        const base = i - (TP_HALF - 1);
+        const last = base + TP_TAPS - 1;
+        let a = 0, b = 0, d = 0;
+        for (let j = 0; j < TP_HALF; j++) {
+          const sL = ch[base + j];
+          const sR = ch[last - j];
+          const w1 = h1[j];
+          const w3 = h3[j];
+          a += w1 * sL + w3 * sR;
+          b += h2[j] * (sL + sR);
+          d += w3 * sL + w1 * sR;
+        }
+        if (a < 0) a = -a;
+        if (b < 0) b = -b;
+        if (d < 0) d = -d;
+        const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
+        if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
+      }
+      for (let i = fastEnd > start ? fastEnd : start; i < end; i++) {
+        const base = i - (TP_HALF - 1);
+        let a = 0, b = 0, d = 0;
+        for (let k = 0; k < TP_TAPS; k++) {
+          const idx = base + k;
+          const s = ch[idx < 0 ? 0 : idx >= n ? n - 1 : idx];
+          a += h1[k] * s;
+          b += h2[k] * s;
+          d += h3[k] * s;
+        }
+        if (a < 0) a = -a;
+        if (b < 0) b = -b;
+        if (d < 0) d = -d;
+        const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
+        if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
+      }
+    } else {
+      for (let i = start; i < end; i++) {
+        const base = i - (TP_HALF - 1);
+        let a = 0, b = 0, d = 0;
+        let clean = true;
+        for (let k = 0; k < TP_TAPS; k++) {
+          const idx = base + k;
+          const s = ch[idx < 0 ? 0 : idx >= n ? n - 1 : idx];
+          if (!Number.isFinite(s)) { clean = false; break; }
+          a += h1[k] * s;
+          b += h2[k] * s;
+          d += h3[k] * s;
+        }
+        if (!clean) continue;
+        if (a < 0) a = -a;
+        if (b < 0) b = -b;
+        if (d < 0) d = -d;
+        const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
+        if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
+      }
+    }
+  }
+  return peak;
+}
+
 /** Fast 4x polyphase Kaiser-sinc inter-sample true-peak estimator with L1-norm block-skipping and non-finite isolation. */
 export function estimateTruePeak(channels, initialPeak = -1) {
   let peak = initialPeak;
@@ -92,110 +207,9 @@ export function estimateTruePeak(channels, initialPeak = -1) {
     }
   }
   if (!peak) return 0;
-  let thresh = peak * TP_INV_L1;
-  const h1 = TP_H1;
-  const h2 = TP_H2;
-  const h3 = TP_H3;
-  const BLOCK = 64;
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
-    const n = ch.length;
-    if (n < 2) continue;
-    for (let start = 0; start < n; start += BLOCK) {
-      const end = start + BLOCK < n ? start + BLOCK : n;
-      let hi = 0;
-      let blockDirty = false;
-      const jStart = start - (TP_HALF - 1) > 0 ? start - (TP_HALF - 1) : 0;
-      const jEnd = end + TP_HALF < n ? end + TP_HALF : n;
-      for (let j = jStart; j < jEnd; j++) {
-        const v = ch[j];
-        const a = v < 0 ? -v : v;
-        if (a > hi) {
-          if (a === Infinity) blockDirty = true;
-          else hi = a;
-        } else if (v !== v) {
-          blockDirty = true;
-        }
-      }
-      if (!blockDirty && hi <= thresh) continue;
-      if (!blockDirty) {
-        const fastStart = start > TP_HALF - 1 ? start : TP_HALF - 1;
-        const fastEnd = end < n - TP_HALF ? end : n - TP_HALF;
-        // Edge samples (clamped extension keeps exact DC gain on short buffers).
-        for (let i = start; i < fastStart && i < end; i++) {
-          const base = i - (TP_HALF - 1);
-          let a = 0, b = 0, d = 0;
-          for (let k = 0; k < TP_TAPS; k++) {
-            const idx = base + k;
-            const s = ch[idx < 0 ? 0 : idx >= n ? n - 1 : idx];
-            a += h1[k] * s;
-            b += h2[k] * s;
-            d += h3[k] * s;
-          }
-          if (a < 0) a = -a;
-          if (b < 0) b = -b;
-          if (d < 0) d = -d;
-          const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
-          if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
-        }
-        // Interior symmetric 6-tap loop (h2 is symmetric, h3 is exact reverse of h1).
-        for (let i = fastStart; i < fastEnd; i++) {
-          const base = i - (TP_HALF - 1);
-          const last = base + TP_TAPS - 1;
-          let a = 0, b = 0, d = 0;
-          for (let j = 0; j < TP_HALF; j++) {
-            const sL = ch[base + j];
-            const sR = ch[last - j];
-            const w1 = h1[j];
-            const w3 = h3[j];
-            a += w1 * sL + w3 * sR;
-            b += h2[j] * (sL + sR);
-            d += w3 * sL + w1 * sR;
-          }
-          if (a < 0) a = -a;
-          if (b < 0) b = -b;
-          if (d < 0) d = -d;
-          const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
-          if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
-        }
-        for (let i = fastEnd > start ? fastEnd : start; i < end; i++) {
-          const base = i - (TP_HALF - 1);
-          let a = 0, b = 0, d = 0;
-          for (let k = 0; k < TP_TAPS; k++) {
-            const idx = base + k;
-            const s = ch[idx < 0 ? 0 : idx >= n ? n - 1 : idx];
-            a += h1[k] * s;
-            b += h2[k] * s;
-            d += h3[k] * s;
-          }
-          if (a < 0) a = -a;
-          if (b < 0) b = -b;
-          if (d < 0) d = -d;
-          const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
-          if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
-        }
-      } else {
-        for (let i = start; i < end; i++) {
-          const base = i - (TP_HALF - 1);
-          let a = 0, b = 0, d = 0;
-          let clean = true;
-          for (let k = 0; k < TP_TAPS; k++) {
-            const idx = base + k;
-            const s = ch[idx < 0 ? 0 : idx >= n ? n - 1 : idx];
-            if (!Number.isFinite(s)) { clean = false; break; }
-            a += h1[k] * s;
-            b += h2[k] * s;
-            d += h3[k] * s;
-          }
-          if (!clean) continue;
-          if (a < 0) a = -a;
-          if (b < 0) b = -b;
-          if (d < 0) d = -d;
-          const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
-          if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
-        }
-      }
-    }
+    peak = scanChannelTruePeak(ch, 0, ch.length, peak, false);
   }
   return peak;
 }
@@ -237,6 +251,10 @@ export function downmixToStereo(channels) {
     // 5.1: FL, FR, C, LFE, SL, SR (Web Audio speaker order)
     add(outL, channels[0], 1); add(outL, channels[2], sq); add(outL, channels[3], 0.5); add(outL, channels[4], sq);
     add(outR, channels[1], 1); add(outR, channels[2], sq); add(outR, channels[3], 0.5); add(outR, channels[5], sq);
+  } else if (count === 7) {
+    // 6.1: FL, FR, C, LFE, BC, SL, SR
+    add(outL, channels[0], 1); add(outL, channels[2], sq); add(outL, channels[3], 0.5); add(outL, channels[4], sq); add(outL, channels[5], sq);
+    add(outR, channels[1], 1); add(outR, channels[2], sq); add(outR, channels[3], 0.5); add(outR, channels[4], sq); add(outR, channels[6], sq);
   } else if (count === 8) {
     // 7.1: FL, FR, C, LFE, BL, BR, SL, SR
     add(outL, channels[0], 1); add(outL, channels[2], sq); add(outL, channels[3], 0.5); add(outL, channels[4], sq); add(outL, channels[6], sq);
@@ -257,10 +275,12 @@ export function downmixToStereo(channels) {
   }
   let peak = 0;
   for (let i = 0; i < len; i++) {
+    if (!Number.isFinite(outL[i])) outL[i] = 0;
+    if (!Number.isFinite(outR[i])) outR[i] = 0;
     const aL = Math.abs(outL[i]);
     const aR = Math.abs(outR[i]);
-    if (Number.isFinite(aL) && aL > peak) peak = aL;
-    if (Number.isFinite(aR) && aR > peak) peak = aR;
+    if (aL > peak) peak = aL;
+    if (aR > peak) peak = aR;
   }
   if (peak > 1) {
     const s = 1 / peak;
@@ -325,7 +345,7 @@ export async function stemsTruePeakGainAsync(sources, format = 'wav_24', {
             ? ch
             : ch.subarray(rStart + winStart, rStart + winEnd);
         }
-        const tp = estimateTruePeak([view], maxTp > 0 ? maxTp : -1);
+        const tp = scanChannelTruePeak(view, off - winStart, end - winStart, maxTp, true);
         if (Number.isFinite(tp) && tp > maxTp) maxTp = tp;
         if (end < spanLen) await yieldFn();
       }
@@ -431,7 +451,7 @@ function accumulateStem(out, channels, gain, p, maxLen, sanitize) {
       }
     }
   };
-  if (p === 0) {
+  if (p === 0 && !isMono) {
     if (sanitize) {
       if (gain === 1) {
         for (let i = 0; i < len; i++) {

@@ -1,6 +1,6 @@
 // Required Notice: Copyright (c) 2026 Protocodus (https://protocodus.cz)
 #include "controls.h"
-#include "product.h"
+#include "YouKnowProductConfiguration.h"
 #include "ProtocodusDSP/Dynamics/OutputStage.h"
 #include <array>
 
@@ -20,7 +20,7 @@ protocodus::dsp::dynamics::OutputStage<2> output;
 
 void apply() {
     auto snapshot = panel;
-    web::YouKnowProduct::applyTo(snapshot);
+    youknow::ProductConfiguration::applyTo(snapshot);
     synth->setParameters(snapshot);
 }
 }
@@ -28,7 +28,7 @@ void apply() {
 
 EXPORTED(init) int init(double sampleRate) {
     synth = new youknow::YouKnowEngine();
-    const bool configured = web::YouKnowProduct::configureBeforePrepare(*synth);
+    const bool configured = youknow::ProductConfiguration::configureBeforePrepare(*synth);
     synth->prepare(sampleRate, blockSize, 1);
     output.Prepare(sampleRate, {}, protocodus::dsp::dynamics::kTruePeakLimiter);
     panel = web::withPreset(web::newSession(), 0);

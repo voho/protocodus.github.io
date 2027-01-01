@@ -429,7 +429,7 @@ const DC_GAP_MAX_SAMPLES = 256;
 // Mean square of a block that nobody hears (-75 dBFS).
 const DC_AUDIBLE = Math.pow(10.0, -7.5);
 
-function dcDetectBand(energy, fullHopSq, nHops, crest) {
+function dcDetectBand(energy, fullHopSq, nHops, crest, hop = DC_HOP, gapMaxSamples = DC_GAP_MAX_SAMPLES) {
   const reach = DC_GUARD_HOPS + DC_SIDE_HOPS;
   const loud = new Float64Array(nHops + 1);
   for (let k = 0; k < nHops; k++) loud[k + 1] = loud[k] + fullHopSq[k];
@@ -472,40 +472,40 @@ function dcDetectBand(energy, fullHopSq, nHops, crest) {
 
     // Isolated gap click: both sides are much quieter than the click itself and it is brief.
     const maxAroundMean = Math.max(aroundBefore, aroundAfter) / DC_CONTEXT_HOPS;
-    const spanSamples = (k1 - k0 + 2) * DC_HOP;
-    const isGap = maxAroundMean < energy[k] * 0.04 && spanSamples <= DC_GAP_MAX_SAMPLES;
+    const spanSamples = (k1 - k0 + 2) * hop;
+    const isGap = maxAroundMean < energy[k] * 0.04 && spanSamples <= gapMaxSamples;
     events.push({ k0, k1, ref, isGap });
     k = k1 + DC_GUARD_HOPS;
   }
   return events;
 }
 
-function dcApplyBandDuck(out, audio, sos, energy, events, mix) {
+function dcApplyBandDuck(out, audio, sos, energy, events, mix, hop = DC_HOP, pad = DC_PAD) {
   for (const ev of events) {
-    const start = Math.max(0, (ev.k0 - 1) * DC_HOP - DC_PAD);
-    const end = Math.min(audio.length, (ev.k1 + 2) * DC_HOP + DC_PAD);
+    const start = Math.max(0, (ev.k0 - 1) * hop - pad);
+    const end = Math.min(audio.length, (ev.k1 + 2) * hop + pad);
     const seg = out.subarray(start, end);
     const bandSig = sosfiltfilt(sos, seg);
-    const nSegHops = Math.ceil(seg.length / DC_HOP);
+    const nSegHops = Math.ceil(seg.length / hop);
     const gains = new Float32Array(nSegHops).fill(1.0);
     for (let j = ev.k0; j <= ev.k1; j++) {
-      const idx = Math.floor((j * DC_HOP - start) / DC_HOP);
+      const idx = Math.floor((j * hop - start) / hop);
       if (idx >= 0 && idx < nSegHops) {
         const g = Math.sqrt(Math.min(1.0, ev.ref / (energy[j] + 1e-24)));
         if (g < gains[idx]) gains[idx] = g;
       }
     }
-    const env = gainToSamples(gains, DC_HOP, seg.length);
+    const env = gainToSamples(gains, hop, seg.length);
     for (let i = 0; i < seg.length; i++) {
       seg[i] -= bandSig[i] * (1.0 - env[i]) * mix;
     }
   }
 }
 
-function dcInterpolateGapClick(out, k0, k1, mix) {
+function dcInterpolateGapClick(out, k0, k1, mix, hop = DC_HOP) {
   const n = out.length;
-  const s0 = Math.max(0, k0 * DC_HOP);
-  const s1 = Math.min(n, (k1 + 2) * DC_HOP);
+  const s0 = Math.max(0, k0 * hop);
+  const s1 = Math.min(n, (k1 + 2) * hop);
   const len = s1 - s0;
   if (len < 4 || s0 < 8 || s1 + 8 > n) return false;
   let y0 = 0.0;
@@ -552,8 +552,12 @@ export function declickTrack(track, cfg, ctx = {}) {
   const strength = stageStrength(c, 'declick');
   const crest = declickCrest(c);
   const mix = repairMix(c, 'declick');
-  const nSub = Math.floor(audio.length / DC_HOP);
-  const nHops = nSub - 1; // 50% overlapping 64-sample windows stepped by 32 samples
+  const srScale = sr / 48000;
+  const hop = Math.max(8, Math.round(DC_HOP * srScale));
+  const pad = Math.round(DC_PAD * srScale);
+  const gapMaxSamples = (DC_GAP_MAX_SAMPLES / DC_HOP) * hop;
+  const nSub = Math.floor(audio.length / hop);
+  const nHops = nSub - 1; // 50% overlapping windows stepped by hop samples (0.67 ms at 48 kHz)
   const reach = DC_GUARD_HOPS + DC_SIDE_HOPS;
   if (strength <= 0.0 || mix <= 0.0) {
     ctx.onProgress?.(1);
@@ -577,13 +581,13 @@ export function declickTrack(track, cfg, ctx = {}) {
   //  - high band (>3.5 kHz) catches crisp saliva snaps without warming/muddying vowels
   const sosLow = butterworthSos(4, DC_LOW_BAND_HZ, 'bandpass', sr);
   const sosHi = butterworthSos(4, DC_HI_HZ, 'highpass', sr);
-  const eLowSub = filteredEnergy(sosLow, audio, DC_HOP);
-  const eHiSub = filteredEnergy(sosHi, audio, DC_HOP);
-  const fullSub = blockRms(audio, DC_HOP);
+  const eLowSub = filteredEnergy(sosLow, audio, hop);
+  const eHiSub = filteredEnergy(sosHi, audio, hop);
+  const fullSub = blockRms(audio, hop);
   const eLow = new Float64Array(nHops);
   const eHi = new Float64Array(nHops);
   const fullHopSq = new Float64Array(nHops);
-  const invWin = 1.0 / (2 * DC_HOP);
+  const invWin = 1.0 / (2 * hop);
   for (let k = 0; k < nHops; k++) {
     eLow[k] = (eLowSub[k] + eLowSub[k + 1]) * invWin;
     eHi[k] = (eHiSub[k] + eHiSub[k + 1]) * invWin;
@@ -592,8 +596,8 @@ export function declickTrack(track, cfg, ctx = {}) {
   ctx.onProgress?.(0.5);
   ctx.checkAbort?.();
 
-  const evLow = dcDetectBand(eLow, fullHopSq, nHops, crest);
-  const evHi = dcDetectBand(eHi, fullHopSq, nHops, crest);
+  const evLow = dcDetectBand(eLow, fullHopSq, nHops, crest, hop, gapMaxSamples);
+  const evHi = dcDetectBand(eHi, fullHopSq, nHops, crest, hop, gapMaxSamples);
   const merged = dcCountMergedEvents(evLow, evHi);
   if (merged.length === 0) {
     ctx.onProgress?.(1);
@@ -619,23 +623,23 @@ export function declickTrack(track, cfg, ctx = {}) {
   };
   const lowNonGap = splitNonGap(evLow);
   const hiNonGap = splitNonGap(evHi);
-  if (lowNonGap.length > 0) dcApplyBandDuck(out, audio, sosLow, eLow, lowNonGap, mix);
-  if (hiNonGap.length > 0) dcApplyBandDuck(out, audio, sosHi, eHi, hiNonGap, mix);
+  if (lowNonGap.length > 0) dcApplyBandDuck(out, audio, sosLow, eLow, lowNonGap, mix, hop, pad);
+  if (hiNonGap.length > 0) dcApplyBandDuck(out, audio, sosHi, eHi, hiNonGap, mix, hop, pad);
 
   // Clean local interpolation for isolated gap clicks; fall back to dual-band ducking if too close to edge.
   let li = 0;
   let hi = 0;
   for (const m of merged) {
     if (!m.isGap) continue;
-    if (!dcInterpolateGapClick(out, m.k0, m.k1, mix)) {
+    if (!dcInterpolateGapClick(out, m.k0, m.k1, mix, hop)) {
       while (li < evLow.length && evLow[li].k0 < m.k0) li++;
       const lFallback = [];
       for (let j = li; j < evLow.length && evLow[j].k1 <= m.k1; j++) lFallback.push(evLow[j]);
       while (hi < evHi.length && evHi[hi].k0 < m.k0) hi++;
       const hFallback = [];
       for (let j = hi; j < evHi.length && evHi[j].k1 <= m.k1; j++) hFallback.push(evHi[j]);
-      if (lFallback.length > 0) dcApplyBandDuck(out, audio, sosLow, eLow, lFallback, mix);
-      if (hFallback.length > 0) dcApplyBandDuck(out, audio, sosHi, eHi, hFallback, mix);
+      if (lFallback.length > 0) dcApplyBandDuck(out, audio, sosLow, eLow, lFallback, mix, hop, pad);
+      if (hFallback.length > 0) dcApplyBandDuck(out, audio, sosHi, eHi, hFallback, mix, hop, pad);
     }
   }
 
@@ -1668,7 +1672,7 @@ function xtSpectra(tracks, sr, from, to, visit) {
 // Correlate pre-emphasized signals at 8 kHz, testing both polarities and
 // +/- 50 ms, also covering unshifted video takes. Averaging signed correlations rejects unrelated voices, even
 // with similar pitch, while keeping an inverted or slightly delayed leak.
-function sharedPath(a, b, sr, times, candidates) {
+function sharedPath(a, b, sr, times, candidates, hop = XT_HOP * Math.max(1, Math.round(sr / XT_SR))) {
   const step = Math.max(1, Math.round(sr / 8000));
   const radius = Math.round(0.05 * sr / step);
   const width = Math.round(0.06 * sr / step);
@@ -1687,7 +1691,7 @@ function sharedPath(a, b, sr, times, candidates) {
   let valid = 0;
   for (let k = 0; k < n; k++) {
     const b0 = times[candidates[Math.floor((k + 0.5) * candidates.length / n)]];
-    const start = Math.round((b0 + 0.5) * sr / 100 - size * step / 2);
+    const start = Math.round((b0 + 0.5) * hop - size * step / 2);
     if (start < 0 || start + size * step > Math.min(a.length, b.length)) continue;
     let prevA = 0, prevB = 0, aa = 0;
     for (let j = 0; j < size; j++) {
@@ -1788,7 +1792,7 @@ function xtBleed(tracks, sr, nBlocks) {
       }
     }
     if (blocks.length < XT_MIN_BLOCKS || percentile(diffs, XT_BLEED_PERCENTILE) < XT_MIN_BLEED_DB) return null;
-    if (!sharedPath(tracks[k].audio, tracks[t].audio, sr, times, blocks)) return null;
+    if (!sharedPath(tracks[k].audio, tracks[t].audio, sr, times, blocks, XT_HOP * Math.max(1, Math.round(sr / XT_SR)))) return null;
     const raw = new Float32Array(nBins);
     const ratios = new Float32Array(blocks.length);
     for (let b = 0; b < nBins; b++) {
@@ -2300,7 +2304,7 @@ function proposeCuts(track, c) {
     if (containsVoicing(audio.subarray(from * hop, to * hop), sr)) speech.fill(1, from, to);
   }
 
-  return findPauseCuts(speech, SIL_BLOCK_S, n / sr, {
+  return findPauseCuts(speech, hop / sr, n / sr, {
     maxPauseS: effMaxPause(c),
     targetPauseS: effTargetPause(c),
     leadTrailS: c.leadTrailS,

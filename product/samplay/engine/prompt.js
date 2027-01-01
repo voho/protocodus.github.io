@@ -30,12 +30,21 @@ function hasStandaloneWord(text, word) {
 }
 
 function stripPhrase(text, phrase) {
-  const re = new RegExp(`\\s*,?\\s*${escapeRegExp(phrase)}\\s*,?`, 'gi');
+  const esc = escapeRegExp(phrase);
   return String(text || '')
-    .replace(re, ', ')
+    .replace(new RegExp(`\\s*\\(\\s*${esc}\\s*\\)`, 'gi'), '')
+    .replace(new RegExp(`\\s*,\\s*${esc}\\s*(?=;)`, 'gi'), '')
+    .replace(new RegExp(`\\s*,\\s*${esc}\\s*,`, 'gi'), ', ')
+    .replace(new RegExp(`(?:\\s*,\\s*|\\s+[—–-]\\s*|\\s*[—–]\\s*)${esc}(?=$|[^a-z0-9-])`, 'gi'), '')
+    .replace(new RegExp(`^\\s*${esc}\\s*[,;]\\s*`, 'gi'), '')
+    .replace(new RegExp(`(?:^|(?<=[^a-z0-9-]))${esc}(?=$|[^a-z0-9-])`, 'gi'), '')
+    .replace(/\(\s*,\s*/g, '(')
+    .replace(/;\s*,\s*/g, '; ')
     .replace(/\s*,\s*(?:,\s*)+/g, ', ')
-    .replace(/^[,\s]+|[,\s]+$/g, '')
-    .replace(/\s{2,}/g, ' ');
+    .replace(/\s+([,;:!?]|\.(?!\d))/g, '$1')
+    .replace(/^[,\s;]+|[,\s;]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 function dedupePhrase(prompt, phrase) {
@@ -52,7 +61,7 @@ function dedupePhrase(prompt, phrase) {
 export function hasModifier(prompt, phrase) {
   if (!phrase) return false;
   const s = String(prompt || '');
-  const re = new RegExp(`(?:^|[,;\\s])${escapeRegExp(phrase)}(?:$|[,;\\s])`, 'i');
+  const re = new RegExp(`(?:^|[^a-z0-9-])${escapeRegExp(phrase)}(?:$|[^a-z0-9-])`, 'i');
   if (re.test(s)) return true;
   const mod = MODIFIERS.find((m) => m.phrase.toLowerCase() === String(phrase).toLowerCase());
   return Boolean(mod && mod.words.every((w) => hasStandaloneWord(s, w)));
@@ -62,7 +71,7 @@ export function hasModifier(prompt, phrase) {
 export function toggleModifier(prompt, phrase) {
   const current = String(prompt || '').trim();
   if (!phrase) return current;
-  const re = new RegExp(`(?:^|[,;\\s])${escapeRegExp(phrase)}(?:$|[,;\\s])`, 'i');
+  const re = new RegExp(`(?:^|[^a-z0-9-])${escapeRegExp(phrase)}(?:$|[^a-z0-9-])`, 'i');
   if (re.test(current)) {
     return stripPhrase(current, phrase);
   }
@@ -73,12 +82,23 @@ export function toggleModifier(prompt, phrase) {
     for (let i = 1; i < mod.words.length; i++) {
       candidates.push(mod.words.filter((__, j) => j !== i).join(' '));
     }
-    candidates.push('wide', 'dry', 'close-miked', 'punchy decay', 'warm analog', 'warm saturation', 'analog saturation');
+    candidates.push(...mod.words, 'punchy decay', 'warm analog', 'warm saturation', 'analog saturation');
+    let best = null;
     for (const tail of candidates) {
-      const tailRe = new RegExp(`,\\s*${escapeRegExp(tail)}\\s*$`, 'i');
-      if (tailRe.test(current)) return current.replace(tailRe, '').trim();
+      const tailRe = new RegExp(`,\\s*${escapeRegExp(tail)}(?=\\s*(?:,|$))`, 'gi');
+      for (const m of current.matchAll(tailRe)) {
+        const rest = (current.slice(0, m.index) + current.slice(m.index + m[0].length))
+          .replace(/\s*,\s*(?:,\s*)+/g, ', ')
+          .replace(/^[,\s]+|[,\s]+$/g, '')
+          .trim();
+        if (hasModifier(rest, phrase)) continue;
+        if (!best || m.index > best.index || (m.index === best.index && m[0].length > best.len)) {
+          best = { index: m.index, len: m[0].length, rest };
+        }
+      }
     }
-    return stripPhrase(current, mod.words[0]);
+    if (best) return best.rest;
+    return current;
   }
   const addition = dedupePhrase(current, phrase);
   if (!addition) return current;
@@ -170,28 +190,28 @@ function hasKey(raw, keyValue) {
   const [root, mode] = keyValue.split(' ');
   const r = root.replace('#', '\\#');
   if (mode === 'minor') {
-    const full = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*min(?:or)?(?:$|[^a-zA-Z])`, 'i');
+    const full = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*[-–—]?\\s*min(?:or)?(?:$|[^a-zA-Z])`, 'i');
     if (full.test(norm)) return true;
     // Match compact minor notation cleanly:
     // - Sharp roots (e.g. "f#m", "c#m") never collide with prose/units/genres (unlike "ebm"), so keep case-insensitive.
     // - Other roots require uppercase root + lowercase 'm' (or explicit "in <root>m"), and
-    //   "in fm" only matches at end-of-phrase / before punctuation so "in fm pads/synthesizer" never drops F minor.
+    //   "in fm" / "in am" / "in cm" only match at end-of-phrase / before punctuation so "in fm pads" / "in am radio" / "in cm" units never drop the key.
     const rLower = root.toLowerCase().replace('#', '\\#');
     let compact;
     if (root.includes('#')) {
       compact = new RegExp(`(?:^|[^a-zA-Z#])${r}m(?:$|[^a-zA-Z])`, 'i');
-    } else if (root === 'F') {
-      compact = /(?:(?:^|[^a-zA-Z#])Fm(?:$|[^a-zA-Z])|(?:\bin\s+)fm(?=$|[,.;:!?]))/;
+    } else if (root === 'F' || root === 'A' || root === 'C') {
+      compact = new RegExp(`(?:(?:^|[^a-zA-Z#])${r}m(?:$|[^a-zA-Z])|(?:\\bin\\s+)${rLower}m(?=$|[,.;:!?]))`);
     } else {
       compact = new RegExp(`(?:(?:^|[^a-zA-Z#])${r}m|(?:\\bin\\s+)${rLower}m)(?:$|[^a-zA-Z])`);
     }
     return compact.test(norm);
   }
-  const re = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*maj(?:or)?(?:$|[^a-zA-Z])`, 'i');
+  const re = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*[-–—]?\\s*maj(?:or)?(?:$|[^a-zA-Z])`, 'i');
   return re.test(norm);
 }
 
-const F1_AUTOMOTIVE_RE = /^(?:race|racing|car|cars|engine|engines|grand\s*prix|track|pit|sound|sfx)\b/i;
+const F1_AUTOMOTIVE_RE = /^[\s\u2011\u2013\u2014-]*(?:race|racing|car|cars|engine|engines|grand\s*prix|track|pit|sound|sfx)\b/i;
 const NOTE_PREFIX_RE = /(?:note|pitch|pitched|tuned\s+to)\s*$/i;
 
 function hasNote(raw, noteValue) {
@@ -278,14 +298,18 @@ export function composePrompt({
 
   const additions = [];
   const tempoForTag = bpmInt ?? (durationMode === 'bars' ? DEFAULT_BPM : null);
-  if (tempoForTag !== null && !/\b\d+(?:\.\d+)?\s*bpm\b/i.test(raw)) {
-    additions.push(`${Math.round(tempoForTag)} BPM`);
+  if (tempoForTag !== null) {
+    const targetBpm = Math.round(tempoForTag);
+    const hasSameBpm = Array.from(raw.matchAll(/\b(\d+(?:\.\d+)?)[\s\u2011\u2013\u2014-]*bpm\b/gi))
+      .some((m) => Math.round(Number(m[1])) === targetBpm);
+    if (!hasSameBpm) additions.push(`${targetBpm} BPM`);
   }
   if (key && !hasKey(raw, key)) additions.push(key);
   if (note && !hasNote(raw, note)) additions.push(`note ${note}`);
 
   const tagsText = additions.join(', ');
-  const text = raw ? (tagsText ? `${raw}, ${tagsText}` : raw) : '';
+  const baseNoTrail = raw.replace(/[,;\s]+$/, '');
+  const text = raw ? (tagsText ? (baseNoTrail ? `${baseNoTrail}, ${tagsText}` : tagsText) : raw) : '';
   const approxTokens = estimatePromptTokens(text);
   const likelyTruncated = Boolean(text) && approxTokens > MAX_PROMPT_TOKENS;
   const targetFrames = Math.round(effectiveSeconds * SR);

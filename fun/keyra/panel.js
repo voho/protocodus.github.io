@@ -1,6 +1,6 @@
 // Keyra's factory programs set the voicing and microphone blend. The player's
 // output, tuning, mechanical level, microphone polarity and pedals persist.
-const voicing = ['hammer', 'age', 'detune', 'stretch', 'dynamics', 'tuning', 'mechanics'];
+const voicing = ['hammer', 'softHammer', 'age', 'detune', 'stretch', 'dynamics', 'tuning', 'mechanics'];
 const cabinet = ['lid', 'soundboard', 'sympathetic', 'duplex', 'room', 'width', 'felt', 'mute'];
 const mechanicsExponent = Math.log(0.175 / 2) / Math.log(0.4);
 

@@ -30,6 +30,9 @@ int main(int argc, char** argv) {
             if (!(std::cin >> id >> value)) return 1;
             if (id == "width") parameters.width = value;
             else if (id == "tuning") parameters.tuning = value;
+            else if (id == "micUnder") parameters.mic[keyra::model::micUnder] = value;
+            else if (id == "invertUnder") parameters.invert[keyra::model::micUnder] = value >= .5f;
+            else if (id == "softHammer") parameters.softHammer = value;
             else if (id == "micTube") parameters.mic[keyra::model::micTube] = value;
             else if (id == "preparation") parameters.preparation = static_cast<keyra::model::Preparation>(static_cast<int>(value));
             else if (id == "temperament") parameters.temperament = static_cast<keyra::model::Temperament>(static_cast<int>(value));

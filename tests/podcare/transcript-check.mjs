@@ -715,6 +715,37 @@ export async function checkTranscript() {
       else delete globalThis.navigator.onLine;
     }
   }
+
+  // Round 2 regression: colliding rounded-ms cue boundaries must never exceed duration.
+  {
+    const cues = subtitleCues([
+      { text: 'A.', start: 0.1, end: 0.1004, language: 'en' },
+      { text: 'B.', start: 0.1004, end: 0.1008, language: 'en' },
+      { text: 'C.', start: 0.1008, end: 0.2, language: 'en' },
+    ], 0.2);
+    assert.equal(cues.length, 3);
+    assert.equal(cues[0].startMs, 100);
+    assert.equal(cues[0].endMs, 101);
+    assert.equal(cues[1].startMs, 101);
+    assert.equal(cues[1].endMs, 102);
+    assert.equal(cues[2].startMs, 102);
+    assert.equal(cues[2].endMs, 200);
+    for (let i = 0; i < cues.length; i++) {
+      assert.ok(cues[i].endMs <= 200, `cue ${i} endMs ${cues[i].endMs} exceeded 200 ms`);
+      assert.ok(cues[i].endMs > cues[i].startMs);
+      if (i > 0) assert.ok(cues[i].startMs >= cues[i - 1].endMs);
+    }
+
+    // Extreme collision right at EOF (many cues packed inside 2 ms) still stays <= maxEnd.
+    const packed = subtitleCues(Array.from({ length: 10 }, (_, k) => ({
+      text: `W${k}.`, start: 0.199, end: 0.2, language: 'en',
+    })), 0.2);
+    for (const cue of packed) assert.ok(cue.endMs <= 200 && cue.endMs > cue.startMs);
+
+    // Sub-millisecond positive duration must not disable the EOF cap (was endMs: 800).
+    const tiny = subtitleCues([{ text: 'Hi.', start: 0, end: 0.0004, language: 'en' }], 0.0004);
+    assert.deepEqual(tiny, [{ startMs: 0, endMs: 1, text: 'Hi.' }]);
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

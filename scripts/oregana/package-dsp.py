@@ -10,7 +10,7 @@ import sys
 # The module is ordinary, correct JS on browsers without asm.js acceleration.
 # Match the audited generated bodies independently of Binaryen’s function numbers.
 PIPE_KERNELS = {
-    "2eff25cf3a62eb16beaf1b2e636251463538af0fc70536337f7e8e70f0d119c4": "renderFlue",
+    "643d2d4865636d4e2ba7dcbf23a00db1288a5f68793331170f9c72079a89bc6e": "renderFlue",
     "e8fd1caa3296f169869f5e452ea6c6146df7b50f8d116763b03e9995781fe256": "renderReed",
 }
 

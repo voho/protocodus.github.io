@@ -24,6 +24,7 @@ const tests = [
   ] },
   { name: 'Distant Hall, microphones, tuning and modulation', rate: 96000, block: 128, score: [
     ['setControl', 'tuning', 442], ['setPreset', 7], ['setControl', 'micTube', 0.3],
+    ['setControl', 'micUnder', 0.48], ['setControl', 'invertUnder', 1], ['setControl', 'softHammer', -0.75],
     ['noteOn', 24, 91, 16], ['noteOn', 66, 68, 16], ['noteOn', 84, 104, 16], ['render', 11027],
     ['pitchBend', -0.5, 16], ['controlChange', 1, 25, 16], ['setControl', 'width', 0.5], ['render', 6163],
     ['allKeysUp'], ['render', 14153]

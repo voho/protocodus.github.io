@@ -121,7 +121,8 @@ export class StudioPlayer {
     if (!from || !to || from.group !== to.group) return null;
     const t = this.time();
     if (from.timeline === to.timeline) return t;
-    return this._fromRaw(this._toRaw(t, from.timeline), to.timeline);
+    const mapped = this._fromRaw(this._toRaw(t, from.timeline), to.timeline);
+    return Math.max(0, Math.min(to.duration, mapped));
   }
 
   _fromRaw(t, timeline) {

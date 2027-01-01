@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
-import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, hasModifier, pickRandomPrompt, toggleModifier } from '../../product/samplay/engine/prompt.js';
+import { MAX_PROMPT_TOKENS, MODIFIERS, PRESETS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, hasModifier, pickRandomPrompt, toggleModifier } from '../../product/samplay/engine/prompt.js';
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey, swapTake } from '../../product/samplay/engine/history.js';
 import { Wave, computeWavePeaks } from '../../product/samplay/wave.js';
@@ -2884,6 +2884,425 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.match(appSrc13, /if \(!keepError\) showError\(''\);/, 'loadModel preserves visible error when keepError is true');
   assert.match(appSrc13, /loadModel\(\{ keepError: Boolean\(crashed\) \}\)/, 'startup auto-load preserves export crash message');
   assert.doesNotMatch(appSrc13, /finally\s*\{[\s\S]{0,120}working\(null\);/, 'saveZip/saveSamples finally blocks do not blindly clear working(null)');
+}
+
+// Round 1 bug-hunt regressions: linked stereo peak limiting in loop paths, modifier punctuation/prose safety,
+// `in am` / dash key parsing, and trailing comma dedupe in composePrompt + tokenize.withTags.
+{
+  // 1. makeSeamlessLoop (no-tail path) preserves stereo L/R balance when seam bridge hits TARGET_PEAK.
+  const nLoop = 4410;
+  const sL = new Float32Array(nLoop).fill(0.8);
+  const sR = new Float32Array(nLoop).fill(0.4);
+  sL[0] = 0.9; sR[0] = 0.45;
+  sL[nLoop - 1] = -0.9; sR[nLoop - 1] = -0.45;
+  const [oL, oR] = makeSeamlessLoop([sL, sR], 44100, { xfadeMs: 10 });
+  for (let i = nLoop - 441; i < nLoop; i++) {
+    assert.ok(Math.abs(oL[i]) <= 0.9441 && Math.abs(oR[i]) <= 0.9441, `seam bridge stays <= TARGET_PEAK at ${i}`);
+    if (Math.abs(oL[i]) > 0.2) {
+      assert.ok(Math.abs(oR[i] / oL[i] - 0.5) < 1e-4, `makeSeamlessLoop preserves L/R balance at ${i} (ratio=${oR[i] / oL[i]})`);
+    }
+  }
+
+  // 2. postprocessWithLoop preserves stereo L/R balance in unFadedEnd and scaledTail/wrapHead.
+  const srLoop = 44100;
+  const framesLoop = 4410;
+  const extraLoop = 2000;
+  const rawEndSpike = new Float32Array(2 * (framesLoop + extraLoop));
+  const rawTailSpike = new Float32Array(2 * (framesLoop + extraLoop));
+  for (let i = 0; i < framesLoop + extraLoop; i++) {
+    const base = 0.2 * Math.sin((2 * Math.PI * 100 * i) / srLoop);
+    const endSpike = i >= framesLoop - 100 && i < framesLoop ? 0.8 : base;
+    rawEndSpike[i] = endSpike;
+    rawEndSpike[framesLoop + extraLoop + i] = endSpike * 0.5;
+    const tailSpike = i >= framesLoop && i < framesLoop + 100 ? 0.8 : base;
+    rawTailSpike[i] = tailSpike;
+    rawTailSpike[framesLoop + extraLoop + i] = tailSpike * 0.5;
+  }
+  const ppEnd = postprocessWithLoop(rawEndSpike, framesLoop, 'stereo', srLoop);
+  const endLen = ppEnd.loopPatch.unFadedEnd[0].length;
+  const eL = ppEnd.loopPatch.unFadedEnd[0][endLen - 50];
+  const eR = ppEnd.loopPatch.unFadedEnd[1][endLen - 50];
+  assert.ok(Math.abs(eL) <= 0.9441 && Math.abs(eR) <= 0.9441, 'unFadedEnd stays <= TARGET_PEAK');
+  assert.ok(Math.abs(eR / eL - 0.5) < 1e-4, `unFadedEnd preserves stereo balance (ratio=${eR / eL})`);
+
+  const ppTail = postprocessWithLoop(rawTailSpike, framesLoop, 'stereo', srLoop);
+  const wL = ppTail.loopPatch.wrapHead[0][10];
+  const wR = ppTail.loopPatch.wrapHead[1][10];
+  assert.ok(Math.abs(wL) <= 0.9441 && Math.abs(wR) <= 0.9441, 'wrapHead stays <= TARGET_PEAK');
+  assert.ok(Math.abs(wR / wL - 0.5) < 1e-3, `wrapHead/scaledTail preserves stereo balance (ratio=${wR / wL})`);
+
+  // 3. hasModifier / toggleModifier / stripPhrase handle punctuation, parens, inline prose, and scattered words.
+  assert.equal(hasModifier('foo (bar baz)', 'bar baz'), true);
+  assert.equal(toggleModifier('warm pad, wide stereo image.', 'wide stereo image'), 'warm pad.');
+  assert.equal(toggleModifier('tight drum fill (dry close-miked)', 'dry close-miked'), 'tight drum fill');
+  assert.equal(toggleModifier('kick drum, warm analog saturation!', 'warm analog saturation'), 'kick drum!');
+  assert.equal(toggleModifier('bass with tight punchy decay.', 'tight punchy decay'), 'bass with.');
+  assert.equal(toggleModifier('a dry close-miked snare', 'dry close-miked'), 'a snare');
+  assert.equal(toggleModifier('pad, dry close-miked; reverb', 'dry close-miked'), 'pad; reverb');
+  assert.equal(toggleModifier('warm pad — dry close-miked', 'dry close-miked'), 'warm pad');
+  // Scattered modifier words in user prose must not be deleted on toggle off.
+  assert.equal(toggleModifier('wide stereo reverb', 'wide stereo image'), 'wide stereo reverb');
+  assert.equal(toggleModifier('close-miked dry snare', 'dry close-miked'), 'close-miked dry snare');
+  assert.equal(toggleModifier('warm tape saturation with analog grit', 'warm analog saturation'), 'warm tape saturation with analog grit');
+  assert.equal(toggleModifier('tight snare with punchy decay', 'tight punchy decay'), 'tight snare with punchy decay');
+
+  // 4. hasKey guards "in am" radio/band prose, recognizes hyphen/en-dash separators, and avoids double commas.
+  const amRadio = composePrompt({ prompt: 'radio ad in am band', key: 'A minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(amRadio.text, 'radio ad in am band, A minor', '"in am band" must not suppress A minor');
+  const amRadio2 = composePrompt({ prompt: 'kick in am radio', key: 'A minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(amRadio2.text, 'kick in am radio, A minor', '"in am radio" must not suppress A minor');
+  const inAmEnd = composePrompt({ prompt: 'warm pad in am', key: 'A minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inAmEnd.text, 'warm pad in am', 'end-of-phrase "in am" IS recognized as A minor');
+  const inAmPunct = composePrompt({ prompt: 'warm pad in am, 120 BPM', key: 'A minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inAmPunct.text, 'warm pad in am, 120 BPM', 'punctuated "in am," IS recognized as A minor');
+  const enDashKey = composePrompt({ prompt: 'pad in F–minor', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(enDashKey.text, 'pad in F–minor', 'en-dash "F–minor" recognized in hasKey');
+  const hyphenKey = composePrompt({ prompt: 'pad in F-minor', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(hyphenKey.text, 'pad in F-minor', 'hyphen "F-minor" recognized in hasKey');
+  const flatDashKey = composePrompt({ prompt: 'horn in B♭–major', key: 'Bb major', durationMode: 'seconds', seconds: 3 });
+  assert.equal(flatDashKey.text, 'horn in B♭–major', 'unicode flat + en-dash major recognized in hasKey');
+  const trailCommaPrompt = composePrompt({ prompt: 'warm pad,', bpm: 120, durationMode: 'seconds', seconds: 3 });
+  assert.equal(trailCommaPrompt.text, 'warm pad, 120 BPM', 'trailing comma does not produce double comma');
+  const trailSemiPrompt = composePrompt({ prompt: 'warm pad; ', bpm: 120, durationMode: 'seconds', seconds: 3 });
+  assert.equal(trailSemiPrompt.text, 'warm pad, 120 BPM', 'trailing semicolon does not produce ";,"');
+
+  // 5. tokenize.withTags strips trailing comma/semicolon before joining tags on the non-truncated path too.
+  const tokRef = createTokenizer({
+    model: {
+      unk_id: 2,
+      vocab: [
+        ['<pad>', 0], ['</s>', 0], ['<unk>', 0],
+        ['\u2581', -1], ['\u2581warm', -1], ['\u2581pad', -1], [',', -1],
+        ['\u2581120', -1], ['\u2581BPM', -1],
+      ],
+    },
+  });
+  const taggedTrail = tokRef.withTags('warm pad,', '120 BPM', 64);
+  const taggedClean = tokRef('warm pad, 120 BPM', 64);
+  assert.deepEqual(Array.from(taggedTrail.inputIds), Array.from(taggedClean.inputIds), 'withTags strips trailing comma on short prompts');
+}
+
+// Round 2 bug-hunt regressions: SamplePlayer.setLoop(false) after wrap on same buffer,
+// errorCode instance-reference parity, generate() buffer release, and widthRaf cancellation before loop/export.
+{
+  let now = 10;
+  const mockCtx = {
+    state: 'running',
+    destination: {},
+    get currentTime() { return now; },
+    addEventListener() {},
+    removeEventListener() {},
+    createGain: () => ({
+      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, cancelAndHoldAtTime() {} },
+      connect() {},
+      disconnect() {},
+    }),
+    createBufferSource: () => ({
+      buffer: null,
+      loop: false,
+      loopEnd: 0,
+      playbackRate: { value: 1, setValueAtTime() {} },
+      onended: null,
+      connect() {},
+      disconnect() {},
+      start() {},
+      stop() {},
+    }),
+  };
+  const sameBuf = { duration: 4.0, length: 176400, sampleRate: 44100, numberOfChannels: 2 };
+  const wrapPlayer = new SamplePlayer(() => {}, { createContext: () => mockCtx });
+  wrapPlayer.setBuffer(0, sameBuf, sameBuf);
+  wrapPlayer.setLoop(true);
+  wrapPlayer.play(0, 3.9);
+  now = 10.015 + 0.5; // wrapped past 4.0 -> 0.4
+  assert.ok(Math.abs(wrapPlayer.timeOf(0) - 0.4) < 1e-6);
+  wrapPlayer.setLoop(false);
+  assert.equal(wrapPlayer.node.source.loop, false);
+  assert.ok(Math.abs(wrapPlayer.timeOf(0) - 0.4) < 1e-6, `setLoop(false) after wrap resets playhead to 0.4 (got ${wrapPlayer.timeOf(0)})`);
+  wrapPlayer.dispose();
+
+  const appSrcR2 = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(appSrcR2, /errorCode\s*=\s*\(message\)\s*=>\s*[\s\S]{0,160}instance reference/, 'errorCode matches instance reference to enable light mode');
+  assert.match(appSrcR2, /if \(!state\.samples\[i\]\) \{\s*player\.buffers\[i\] = null;\s*player\.loopBuffers\[i\] = null;\s*\}/, 'generate() releases player buffers for cleared slots');
+  assert.match(appSrcR2, /function setLoopMode\(enabled\) \{\s*if \(state\.saving\) return;\s*cancelWidthRaf\(\);/, 'setLoopMode cancels pending widthRaf');
+  assert.match(appSrcR2, /async function saveZip\(format\) \{[\s\S]{0,260}if \(widthRaf\) \{\s*cancelWidthRaf\(\);\s*syncStereoBuffers\(\{ activeOnly: true \}\);/, 'saveZip flushes pending widthRaf before locking state.saving');
+  assert.match(appSrcR2, /async function saveSamples\(format, onlyIndex\) \{[\s\S]{0,300}if \(widthRaf\) \{\s*cancelWidthRaf\(\);\s*syncStereoBuffers\(\{ activeOnly: true \}\);/, 'saveSamples flushes pending widthRaf before locking state.saving');
+}
+
+// Round 3 bug-hunt regressions: formatWavComment omits whitespace/control-only key and note fields.
+{
+  assert.equal(formatWavComment({ seed: 7, bpm: NaN, key: '   ', note: '\n\t\x00', semitones: -0 }), 'Seed #7');
+  assert.equal(formatWavComment({ seed: 7, bpm: 120, key: '\x1f\x7f', note: 'G2', semitones: 0 }), 'Seed #7 · 120 BPM · G2');
+}
+
+// Round 4 Slice 3 bug-hunt regressions (#245): all 7 confirmed Samplay bugs.
+{
+  // 1. composePrompt appends target BPM when prompt mentions a DIFFERENT BPM (skips only matching BPM).
+  const mismatchBpm = composePrompt({ prompt: 'boom bap break 90 BPM', bpm: 120, durationMode: 'bars', bars: 2 });
+  assert.equal(mismatchBpm.text, 'boom bap break 90 BPM, 120 BPM', 'different BPM in prompt does not suppress selected BPM');
+  const matchBpm = composePrompt({ prompt: 'boom bap break 120 BPM', bpm: 120, durationMode: 'bars', bars: 2 });
+  assert.equal(matchBpm.text, 'boom bap break 120 BPM', 'matching BPM in prompt is not duplicated');
+  const roundMatchBpm = composePrompt({ prompt: 'groove 120.4 BPM', bpm: 120, durationMode: 'seconds', seconds: 2 });
+  assert.equal(roundMatchBpm.text, 'groove 120.4 BPM', 'rounded matching BPM is not duplicated');
+
+  // 2. Deduped tone chips toggle off cleanly even after another chip is appended after them.
+  for (const item of [...PRESETS, ...RANDOM_PROMPTS]) {
+    for (let a = 0; a < MODIFIERS.length; a++) {
+      for (let b = 0; b < MODIFIERS.length; b++) {
+        if (a === b) continue;
+        const afterA = toggleModifier(item.prompt, MODIFIERS[a].phrase);
+        const afterB = toggleModifier(afterA, MODIFIERS[b].phrase);
+        const afterOffA = toggleModifier(afterB, MODIFIERS[a].phrase);
+        assert.equal(
+          hasModifier(afterOffA, MODIFIERS[a].phrase),
+          false,
+          `${MODIFIERS[a].id} must toggle off after ${MODIFIERS[b].id} on "${item.prompt}" (got "${afterOffA}")`,
+        );
+      }
+    }
+  }
+
+  // 3. SamplePlayer.seek() to end while playing stops at end instead of restarting from 0 when !loop.
+  let nowSeek = 10;
+  const seekCtx = {
+    state: 'running',
+    destination: {},
+    get currentTime() { return nowSeek; },
+    addEventListener() {},
+    removeEventListener() {},
+    createGain: () => ({
+      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, cancelAndHoldAtTime() {} },
+      connect() {},
+      disconnect() {},
+    }),
+    createBufferSource: () => ({
+      buffer: null,
+      loop: false,
+      loopEnd: 0,
+      playbackRate: { value: 1, setValueAtTime() {} },
+      onended: null,
+      connect() {},
+      disconnect() {},
+      start() {},
+      stop() {},
+    }),
+  };
+  const seekPlayer = new SamplePlayer(() => {}, { createContext: () => seekCtx });
+  seekPlayer.setBuffer(0, { duration: 4.0, length: 176400, sampleRate: 44100, numberOfChannels: 2 });
+  seekPlayer.play(0, 0.5);
+  assert.equal(seekPlayer.playing, true);
+  seekPlayer.seek(0, 4.0);
+  assert.equal(seekPlayer.playing, false, 'seek to end stops playback when !loop');
+  assert.equal(seekPlayer.position, 4.0, 'seek to end keeps playhead at end');
+  seekPlayer.play(0, 0.5);
+  seekPlayer.setLoop(true);
+  seekPlayer.seek(0, 4.0);
+  assert.equal(seekPlayer.playing, true, 'seek to end wraps and continues when loop=true');
+  assert.equal(seekPlayer.position, 0, 'loop seek to duration wraps to 0');
+  seekPlayer.dispose();
+
+  // 4. app.js invariants: NETWORK_ERROR_RE includes Load failed, pointermove mouse-buttons guard,
+  //    locked-seed dedupe against pinned samples, and sequential diffusion progress/ETA via calcDoneUnits.
+  const appSrcR4 = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(appSrcR4, /NETWORK_ERROR_RE\s*=\s*\/.*Load failed.*\/i/, 'NETWORK_ERROR_RE classifies Safari Load failed as network');
+  assert.match(appSrcR4, /if \(event\.pointerType === 'mouse' && !event\.buttons\) \{\s*endDrag\(event, true\);\s*return;\s*\}/, 'pointermove cancels orphan mouse drag when no button is held');
+  assert.match(appSrcR4, /const usedSeeds = new Set\([\s\S]{0,320}\.map\(\(s\) => s\.seed\)/, 'generate() excludes kept/pinned seeds');
+  assert.match(appSrcR4, /function calcDoneUnits\(job\)/, 'showWork uses unified calcDoneUnits for batched and sequential diffusion');
+  assert.match(appSrcR4, /state\.job\.steadyUnits = calcDoneUnits\(state\.job\);/, 'ETA anchors steadyUnits from calcDoneUnits');
+}
+
+// Round 4b stress regressions: hyphenated "F1-car" and "in cm" unit collision guards.
+{
+  const f1Hyphen = composePrompt({ prompt: 'F1-car engine revving', note: 'F1', durationMode: 'seconds', seconds: 3 });
+  assert.equal(f1Hyphen.text, 'F1-car engine revving, note F1', '"F1-car" must not suppress note F1');
+  const f1DashNote = composePrompt({ prompt: 'bass hit note F1-car', note: 'F1', durationMode: 'seconds', seconds: 3 });
+  assert.equal(f1DashNote.text, 'bass hit note F1-car', 'explicit "note F1" still recognized before automotive word');
+  const inCmUnit = composePrompt({ prompt: 'measured in cm wood block', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inCmUnit.text, 'measured in cm wood block, C minor', '"in cm wood block" must not suppress C minor');
+  const inCmEnd = composePrompt({ prompt: 'warm pad in cm', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inCmEnd.text, 'warm pad in cm', 'end-of-phrase "in cm" IS recognized as C minor');
+  const inCmPunct = composePrompt({ prompt: 'pad in cm, soft attack', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inCmPunct.text, 'pad in cm, soft attack', 'punctuated "in cm," IS recognized as C minor');
+  const hyphenBpm = composePrompt({ prompt: 'drum fill 120-bpm', durationMode: 'bars', bars: 1, bpm: 120 });
+  assert.equal(hyphenBpm.text, 'drum fill 120-bpm', 'hyphenated "120-bpm" is not duplicated');
+}
+
+// Round 4c IME (keyCode === 229) and shortcuts-dialog modifier guards.
+{
+  assert.equal(resolveShortcutAction({ key: '?', keyCode: 229 }, {}), null, 'IME keyCode 229 ignored by resolveShortcutAction');
+  assert.equal(resolveShortcutAction({ code: 'Space', key: ' ', keyCode: 229 }, { samples: [{}], activeIndex: 0 }), null);
+  assert.equal(resolveWaveformKey({ key: 'Enter', keyCode: 229 }, 0, 4), null, 'IME keyCode 229 ignored by resolveWaveformKey');
+  assert.equal(resolveWaveformKey({ key: 'ArrowRight', keyCode: 229 }, 0, 4), null);
+  const appSrcR4c = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(appSrcR4c, /event\.key === 'Enter' && !event\.shiftKey && !event\.isComposing && event\.keyCode !== 229/, '#prompt Enter guards IME keyCode 229');
+  assert.match(appSrcR4c, /if \(!event\.isComposing && event\.keyCode !== 229 && !event\.metaKey && !event\.ctrlKey && !event\.altKey/, 'shortcuts dialog close guards IME and modifier keys');
+}
+
+// Round 4c Slice 2 (#278): all 8 verified Samplay bugs.
+{
+  // 1. toggleModifier removes the rightmost appended deduped suffix, preserving user prose words.
+  for (const [base, modIdx, expected] of [
+    ['ambient pad, close-miked', 0, 'ambient pad, close-miked'],
+    ['ambient pad, stereo', 1, 'ambient pad, stereo'],
+    ['ambient pad, saturation', 2, 'ambient pad, saturation'],
+    ['ambient pad, decay', 3, 'ambient pad, decay'],
+  ]) {
+    const on = toggleModifier(base, MODIFIERS[modIdx].phrase);
+    const off = toggleModifier(on, MODIFIERS[modIdx].phrase);
+    assert.equal(off, expected, `${MODIFIERS[modIdx].id} round-trip preserves user word in "${base}"`);
+    const withAnother = toggleModifier(on, MODIFIERS[(modIdx + 1) % 4].phrase);
+    const offAfter = toggleModifier(withAnother, MODIFIERS[modIdx].phrase);
+    assert.equal(hasModifier(offAfter, MODIFIERS[modIdx].phrase), false);
+    assert.ok(offAfter.startsWith(expected), `${MODIFIERS[modIdx].id} off after another chip preserves user word (got "${offAfter}")`);
+  }
+
+  // 2. resolveShortcutAction allows Esc/1-4/L/? on focused buttons while still blocking Space.
+  const btnTarget = { closest: (sel) => (sel.split(',').some((s) => s.trim() === 'button') ? {} : null) };
+  const sArr = [{ id: 'a' }, { id: 'b' }];
+  assert.equal(resolveShortcutAction({ code: 'Space', target: btnTarget }, { samples: sArr, activeIndex: 0 }), null, 'Space on button stays native');
+  assert.deepEqual(resolveShortcutAction({ key: 'Escape', target: btnTarget }, { samples: sArr, playing: true }), { type: 'pause' }, 'Esc pauses when Play button focused');
+  assert.deepEqual(resolveShortcutAction({ key: '2', target: btnTarget }, { samples: sArr }), { type: 'toggle', index: 1 }, '1-4 work when button focused');
+  assert.deepEqual(resolveShortcutAction({ key: 'l', target: btnTarget }, { samples: sArr, loopDisabled: false }), { type: 'loop' }, 'L works when button focused');
+  assert.deepEqual(resolveShortcutAction({ key: '?', target: btnTarget }, { samples: sArr }), { type: 'help' }, '? works when button focused');
+
+  // 3. SamplePlayer._handleVisibility resets startedAt when resuming from interrupted before statechange.
+  let visNow = 10;
+  let onVis = null;
+  const visDoc = {
+    visibilityState: 'visible',
+    addEventListener(type, fn) { if (type === 'visibilitychange') onVis = fn; },
+    removeEventListener() {},
+  };
+  const visCtx = {
+    state: 'running',
+    destination: {},
+    get currentTime() { return visNow; },
+    addEventListener() {},
+    removeEventListener() {},
+    resume() { visCtx.state = 'running'; return Promise.resolve(); },
+    createGain: () => ({
+      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, cancelAndHoldAtTime() {} },
+      connect() {},
+      disconnect() {},
+    }),
+    createBufferSource: () => ({
+      buffer: null,
+      loop: false,
+      loopEnd: 0,
+      playbackRate: { value: 1, setValueAtTime() {} },
+      onended: null,
+      connect() {},
+      disconnect() {},
+      start() {},
+      stop() {},
+    }),
+  };
+  const visPlayer = new SamplePlayer(() => {}, { createContext: () => visCtx, document: visDoc });
+  visPlayer.setBuffer(0, { duration: 4.0, length: 176400, sampleRate: 44100, numberOfChannels: 2 });
+  visPlayer.play(0, 0);
+  visNow = 11.015;
+  visPlayer._interrupted = true;
+  visPlayer.position = 1.0;
+  visCtx.state = 'suspended';
+  visNow = 20.0; // clock jumped while interrupted
+  await visPlayer._handleVisibility();
+  assert.equal(visPlayer._interrupted, false);
+  assert.equal(visPlayer.startedAt, 20.0, 'visibility resume resets startedAt when clearing _interrupted');
+  assert.ok(Math.abs(visPlayer.timeOf(0) - 1.0) < 1e-6, `playhead stays at 1.0 instead of jumping (got ${visPlayer.timeOf(0)})`);
+  visPlayer.dispose();
+
+  // 4. app.js & index.html invariants for #278 items 1, 5, 6, 7, 8.
+  const appSrcS2 = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  const htmlSrcS2 = await readFile(new URL('../../product/samplay/index.html', import.meta.url), 'utf8');
+  assert.match(appSrcS2, /if \(labelEl\.textContent !== nextLabel\) labelEl\.textContent = nextLabel;/, 'generate-label writes only when changed (Safari blur/click fix)');
+  assert.match(appSrcS2, /bpm: bpmEl\.validity\?\.badInput \? NaN : bpmEl\.value\.trim\(\)/, 'badInput BPM surfaces validation error instead of defaulting to Auto');
+  assert.match(htmlSrcS2, /<input id="pitch"[^>]*autocomplete="off"/, '#pitch disables Firefox bfcache/reload restore');
+  assert.match(htmlSrcS2, /<input id="width"[^>]*autocomplete="off"/, '#width disables Firefox bfcache/reload restore');
+  const restoreMatches = appSrcS2.match(/const restoreFocus = document\.activeElement;/g) || [];
+  assert.equal(restoreMatches.length, 2, 'saveZip and saveSamples capture restoreFocus before disabling download button');
+  assert.match(appSrcS2, /if \(!event\.repeat\) shortcuts\.close\(\);/, 'shortcuts dialog close ignores held key repeat');
+  assert.match(appSrcS2, /event\.preventDefault\(\);\s*if \(event\.repeat\) return;\s*if \(action\.type === 'toggle'\)/, 'global shortcuts preventDefault and ignore key repeat');
+  assert.match(appSrcS2, /else if \(!event\.repeat\) player\.toggle\(i\);/, 'waveform Enter ignores key repeat');
+}
+
+// Round 5a sister-bug regressions: Firefox input stream classification, start-delay gain=0, worker activeJob cleanup.
+{
+  const appSrcR5a = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  const workerSrcR5a = await readFile(new URL('../../product/samplay/engine/worker.js', import.meta.url), 'utf8');
+  assert.match(appSrcR5a, /NETWORK_ERROR_RE\s*=\s*\/.*input stream.*\/i/, 'NETWORK_ERROR_RE classifies Firefox input stream as network');
+  assert.match(workerSrcR5a, /finally \{\s*if \(activeJob === id\) activeJob = 0;\s*\}/, 'worker clears activeJob on completion/error');
+
+  let gainInit = -1;
+  const gainEvents = [];
+  const gCtx = {
+    state: 'running',
+    destination: {},
+    currentTime: 5,
+    addEventListener() {},
+    removeEventListener() {},
+    createGain: () => ({
+      gain: {
+        set value(v) { gainInit = v; },
+        get value() { return gainInit; },
+        setValueAtTime(v, t) { gainEvents.push(['set', v, t]); },
+        linearRampToValueAtTime(v, t) { gainEvents.push(['lin', v, t]); },
+        setTargetAtTime() {},
+        cancelScheduledValues() {},
+        cancelAndHoldAtTime() {},
+      },
+      connect() {},
+      disconnect() {},
+    }),
+    createBufferSource: () => ({
+      buffer: null,
+      loop: false,
+      loopEnd: 0,
+      playbackRate: { value: 1, setValueAtTime() {} },
+      onended: null,
+      connect() {},
+      disconnect() {},
+      start() {},
+      stop() {},
+    }),
+  };
+  const gPlayer = new SamplePlayer(() => {}, { createContext: () => gCtx });
+  gPlayer.setBuffer(0, { duration: 2.0, length: 88200, sampleRate: 44100, numberOfChannels: 2 });
+  gPlayer.play(0, 0);
+  assert.equal(gainInit, 0, 'fade.gain.value initialized to 0 before scheduling ramp');
+  assert.deepEqual(gainEvents[0], ['set', 0, 5], 'fade.gain pinned to 0 at now during start delay');
+  gPlayer.dispose();
+}
+
+// Round 6b diff-review regressions (#308): all 5 Samplay findings.
+{
+  // 1. Single-word deduped modifier suffixes (warm/analog/tight/punchy) toggle off cleanly.
+  for (const [base, modIdx] of [
+    ['synth analog and saturation pad', 2],
+    ['synth punchy and decay pad', 3],
+    ['warm analog synth pad', 2],
+    ['tight punchy drum loop', 3],
+    ['wide ambient wash', 1],
+    ['dry vocal chop', 0],
+  ]) {
+    const on = toggleModifier(base, MODIFIERS[modIdx].phrase);
+    assert.equal(hasModifier(on, MODIFIERS[modIdx].phrase), true, `${MODIFIERS[modIdx].id} on "${base}"`);
+    const off = toggleModifier(on, MODIFIERS[modIdx].phrase);
+    assert.equal(off, base, `${MODIFIERS[modIdx].id} round-trip restores "${base}" (got "${off}")`);
+  }
+
+  // 2. stripPhrase preserves decimal point space and avoids "(," / ";," artifacts.
+  assert.equal(toggleModifier('hit with .5 s tail, dry close-miked', 'dry close-miked'), 'hit with .5 s tail');
+  assert.equal(toggleModifier('(dry close-miked, roomy)', 'dry close-miked'), '(roomy)');
+  assert.equal(toggleModifier('pad; dry close-miked, roomy', 'dry close-miked'), 'pad; roomy');
+  assert.equal(toggleModifier('; dry close-miked, roomy', 'dry close-miked'), 'roomy');
+
+  // 3. app.js invariants: pinLabel guarded write, drag.resume scrub recovery, spec-scoped usedSeeds.
+  const appSrcR6b = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(appSrcR6b, /if \(row\.pinLabel\.textContent !== nextPinText\) row\.pinLabel\.textContent = nextPinText;/, 'pinLabel writes only when changed (Safari blur/click fix)');
+  assert.match(appSrcR6b, /drag\.stoppedAtEnd = false;/, 'scrub drag tracks stoppedAtEnd instead of unconditional resume');
+  assert.match(appSrcR6b, /if \(drag\.stoppedAtEnd && !player\.playing && pos < endGuard\) \{\s*drag\.stoppedAtEnd = false;\s*player\.play\(i, pos\);/, 'dragging back from EOF resumes only when scrub stopped playback at EOF');
+  assert.doesNotMatch(appSrcR6b, /drag\.resume/, 'no unconditional drag.resume that overrides mid-drag Space pause');
+  assert.match(appSrcR6b, /s\.prompt === spec\.baseText && s\.seconds === spec\.seconds[\s\S]{0,120}s\.channelsMode === spec\.channelsMode/, 'usedSeeds only skips kept samples with matching spec');
 }
 
 console.log('Samplay engine checks passed.');

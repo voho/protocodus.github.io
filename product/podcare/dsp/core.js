@@ -477,7 +477,7 @@ export function effExciterAmount(cfg) {
   if (!s) return 0;
   const o = getOverride(cfg, 'master', 'exciterAmount');
   if (o !== undefined) return Math.max(0, o);
-  if (Number.isFinite(cfg?.exciterAmount)) return cfg.exciterAmount;
+  if (Number.isFinite(cfg?.exciterAmount)) return Math.max(0, cfg.exciterAmount);
   return lerp(0.0, 1.0, s);
 }
 
@@ -1982,7 +1982,12 @@ function wavHeader(view, fileSize) {
       blockAlign = view.getUint16(payload + 12, true);
       bits = view.getUint16(payload + 14, true);
       if (audioFormat === 0xfffe && size >= 40 && payload + 40 <= view.byteLength) {
-        audioFormat = view.getUint16(payload + 24, true);
+        const isBaseGuid =
+          view.getUint16(payload + 26, true) === 0 &&
+          view.getUint32(payload + 28, true) === 0x00100000 &&
+          view.getUint32(payload + 32, true) === 0xaa000080 &&
+          view.getUint32(payload + 36, true) === 0x719b3800;
+        if (isBaseGuid) audioFormat = view.getUint16(payload + 24, true);
       }
     } else if (id === 'data') {
       dataOffset = payload;
@@ -1990,6 +1995,8 @@ function wavHeader(view, fileSize) {
       const maxFileSize = Number.isFinite(fileSize) ? fileSize : view.byteLength;
       dataSize = Math.max(0, Math.min(rawSize, Math.max(0, maxFileSize - payload)));
       if (audioFormat) break;
+      off = payload + rawSize + (rawSize & 1);
+      continue;
     }
     off = payload + size + (size & 1);
   }

@@ -1008,6 +1008,45 @@ svg:not(.symbols) {
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
 }
+.weather-mix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 12px;
+}
+.mix-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border: 1px solid var(--line-hi);
+  border-radius: 8px;
+  background: rgba(8, 11, 16, 0.66);
+}
+.mix-switch span {
+  padding: 0 10px 0 8px;
+  font: var(--label);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #9aa09c;
+}
+.mix-switch button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 5px;
+  font: var(--label);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #d4d7d4;
+}
+.mix-switch button:hover {
+  color: var(--white);
+}
+.mix-switch button[aria-pressed="true"] {
+  background: var(--white);
+  color: #14181d;
+}
 .weather-card {
   position: relative;
   isolation: isolate;

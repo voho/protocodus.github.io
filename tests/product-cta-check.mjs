@@ -41,7 +41,7 @@ for (const relative of [...products.map(product => `product/${product}/index.htm
   const main = page.document.querySelector('main');
   assert.ok(main, `${relative}: the public page has main content`);
   if (relative === 'fun/index.html') {
-    for (const slug of ['keyra', 'oregana']) {
+    for (const slug of ['keyra', 'oregana', 'youknow', 'streng']) {
       const tile = main.querySelector(`[data-analytics-cta="instrument_${slug}"]`);
       const preview = tile?.querySelector('img.game-shot')?.getAttribute('src');
       assert.ok(preview, `${relative}: ${slug} Fun card has a preview`);
@@ -49,7 +49,7 @@ for (const relative of [...products.map(product => `product/${product}/index.htm
     }
   }
   if (relative === 'index.html') {
-    for (const slug of ['keyra', 'oregana']) {
+    for (const slug of ['keyra', 'oregana', 'youknow', 'streng']) {
       const card = main.querySelector(`.product-card.p-${slug}`);
       assert.ok(card, `The catalog includes ${slug}`);
       for (const placement of ['image', 'title']) {

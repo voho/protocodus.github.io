@@ -354,6 +354,7 @@ function arInterpolate(s, idx, order, side = null) {
   const chol = new Float64Array(m * w);
   const x = new Float64Array(m);
   const bound = new Float64Array(m);
+  const prevVal = new Float64Array(m);
   const analysis = side ? new Float64Array(s.length) : s;
   const left = new Int32Array(m);
   let first = 0;
@@ -382,7 +383,10 @@ function arInterpolate(s, idx, order, side = null) {
       for (let k = 0; k + l <= order; k++) acc += a[k] * a[k + l];
       b[l] = acc;
     }
-    for (let u = 0; u < m; u++) s[idx[u]] = 0.0;
+    for (let u = 0; u < m; u++) {
+      prevVal[u] = s[idx[u]];
+      s[idx[u]] = 0.0;
+    }
     for (let u = 0; u < m; u++) {
       let acc = 0.0;
       const t = idx[u];
@@ -427,8 +431,7 @@ function arInterpolate(s, idx, order, side = null) {
         const floor = Math.abs(bound[u]);
         v = side[u] * Math.min(3.5 * floor, Math.max(floor, side[u] * v));
       }
-      const prev = s[idx[u]];
-      const diff = v - prev;
+      const diff = v - prevVal[u];
       stepSq += diff * diff;
       valSq += v * v;
       s[idx[u]] = v;
@@ -461,7 +464,7 @@ function fillGap(audio, sr, start, end) {
   const fill = dec > 1 ? resampleAudio(Float32Array.from(low), sr / dec, sr) : low;
   const limit = 1.25 * maxAbs(seg);
   const clampFill = (v) => Math.max(-limit, Math.min(limit, v));
-  const xf = Math.min(Math.round(0.0005 * sr), start - lo, hi - end);
+  const xf = Math.max(0, Math.min(Math.round(0.0005 * sr), start - lo, hi - end, lo + fill.length - end));
   if (xf >= 2) {
     for (let k = 0; k < xf; k++) {
       const i = start - xf + k;
@@ -469,7 +472,8 @@ function fillGap(audio, sr, start, end) {
       audio[i] += w * (clampFill(fill[i - lo]) - audio[i]);
     }
   }
-  for (let i = start; i < end; i++) audio[i] = clampFill(fill[i - lo]);
+  const fillLast = fill.length - 1;
+  for (let i = start; i < end; i++) audio[i] = clampFill(fill[Math.min(fillLast, Math.max(0, i - lo))]);
   if (xf >= 2) {
     for (let k = 0; k < xf; k++) {
       const i = end + k;
@@ -1755,16 +1759,23 @@ function expIntE1(x) {
   return (num / den) / (x * Math.exp(x));
 }
 
-function initNoisePsd(re, im, nBins, nFrames) {
+function initNoisePsd(re, im, nBins, nFrames, sr = 48000, zeroFrame = null) {
   const psd = new Float64Array(nBins);
   const initWin = Math.min(5, nFrames);
-  // Scan up to the first ~2 s (<= 375 frames) to find the quietest 5-frame block
-  // so speech starting immediately at t=0 doesn't inflate the initial noise estimate.
-  const searchLimit = Math.min(nFrames, 375);
-  let bestStart = 0;
-  if (searchLimit > initWin) {
-    const frameE = new Float64Array(searchLimit);
-    for (let t = 0; t < searchLimit; t++) {
+  // Start the ~2 s quiet-block search at the first non-zero frame so long
+  // leading digital silence doesn't exhaust the window before real audio starts.
+  let firstActive = 0;
+  if (zeroFrame) {
+    while (firstActive < nFrames && zeroFrame[firstActive]) firstActive++;
+    if (firstActive >= nFrames) firstActive = 0;
+  }
+  const searchSpan = Math.max(initWin, Math.round((2.0 * sr) / DN_HOP));
+  const searchLimit = Math.min(nFrames, firstActive + searchSpan);
+  const scanStart = Math.max(0, Math.min(firstActive, searchLimit - initWin));
+  let bestStart = scanStart;
+  if (searchLimit - scanStart > initWin) {
+    const frameE = new Float64Array(searchLimit - scanStart);
+    for (let t = scanStart; t < searchLimit; t++) {
       const base = t * nBins;
       let e = 0.0;
       for (let k = 0; k < nBins; k++) {
@@ -1772,17 +1783,28 @@ function initNoisePsd(re, im, nBins, nFrames) {
         const ii = im[base + k];
         e += rr * rr + ii * ii;
       }
-      frameE[t] = e;
+      frameE[t - scanStart] = e;
     }
     let bestE = Infinity;
-    for (let t = 0; t + initWin <= searchLimit; t++) {
+    let bestCleanE = Infinity;
+    let bestCleanStart = -1;
+    for (let t = scanStart; t + initWin <= searchLimit; t++) {
       let s = 0.0;
-      for (let j = 0; j < initWin; j++) s += frameE[t + j];
+      let hasZero = false;
+      for (let j = 0; j < initWin; j++) {
+        s += frameE[t - scanStart + j];
+        if (zeroFrame && zeroFrame[t + j]) hasZero = true;
+      }
+      if (!hasZero && s < bestCleanE) {
+        bestCleanE = s;
+        bestCleanStart = t;
+      }
       if (s < bestE) {
         bestE = s;
         bestStart = t;
       }
     }
+    if (bestCleanStart >= 0) bestStart = bestCleanStart;
   }
   const invW = 1.0 / Math.max(1, initWin);
   for (let t = bestStart; t < bestStart + initWin; t++) {
@@ -1804,7 +1826,27 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
     return chunk;
   }
   const { re, im, nBins, nFrames } = stft(chunk, { nfft: DN_NFFT, hop: DN_HOP, sr });
-  const noisePsd = initNoisePsd(re, im, nBins, nFrames);
+  // Flag exact-zero / digital-silence frames (±3 neighbors) so they neither collapse
+  // noisePsd to 1e-20 nor get chosen by initNoisePsd (which stalls adaptation for 3–4 s).
+  const zeroFrame = new Uint8Array(nFrames);
+  let anyZero = false;
+  for (let t = 0; t < nFrames; t++) {
+    const base = t * nBins;
+    let e = 0.0;
+    for (let k = 0; k < nBins; k++) {
+      const rr = re[base + k];
+      const ii = im[base + k];
+      e += rr * rr + ii * ii;
+      if (e > 1e-18) break;
+    }
+    if (e <= 1e-18) {
+      anyZero = true;
+      const lo = Math.max(0, t - 3);
+      const hi = Math.min(nFrames - 1, t + 3);
+      for (let j = lo; j <= hi; j++) zeroFrame[j] = 1;
+    }
+  }
+  const noisePsd = initNoisePsd(re, im, nBins, nFrames, sr, anyZero ? zeroFrame : null);
   const pSmooth = new Float64Array(nBins);
   const prevGain = new Float64Array(nBins);
   const prevPost = new Float64Array(nBins);
@@ -1828,20 +1870,25 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
   const minXiLogGH1 = !Number.isFinite(rawMinXiLogGH1) || rawMinXiLogGH1 > 0.0
     ? 0.0 : rawMinXiLogGH1 < logMinGain ? logMinGain : rawMinXiLogGH1;
 
-  const minReadyAt = DN_MIN_FRAMES * DN_MIN_WINDOWS;
+  const hopScale = 48000 / sr;
+  const alphaPsd = DN_ALPHA_PSD ** hopScale;
+  const alphaP = DN_ALPHA_P ** hopScale;
+  const stagStep = DN_STAG_STEP ** hopScale;
+  const minFrames = Math.max(1, Math.round(DN_MIN_FRAMES * (sr / 48000)));
+  const minReadyAt = minFrames * DN_MIN_WINDOWS;
   const nBinsM1 = nBins - 1;
   const oneMinusMinSmooth = 1.0 - DN_MIN_SMOOTH;
-  const oneMinusAlphaP = 1.0 - DN_ALPHA_P;
+  const oneMinusAlphaP = 1.0 - alphaP;
   const oneMinusMaxSpp = 1.0 - DN_MAX_SPP;
-  const oneMinusAlphaPsd = 1.0 - DN_ALPHA_PSD;
+  const oneMinusAlphaPsd = 1.0 - alphaPsd;
   const oneMinusAlphaDd = 1.0 - DN_ALPHA_DD;
 
   for (let t = 0; t < nFrames; t++) {
     if ((t & 127) === 0) checkAbort(ctx);
     const base = t * nBins;
     const minReady = t >= minReadyAt;
-    if (t > 0 && t % DN_MIN_FRAMES === 0) {
-      const slot = ((t / DN_MIN_FRAMES - 1) % DN_MIN_WINDOWS) * nBins;
+    if (t > 0 && t % minFrames === 0) {
+      const slot = ((t / minFrames - 1) % DN_MIN_WINDOWS) * nBins;
       minRing.set(minNow, slot);
       minNow.fill(Infinity);
       // Until the ring is full the lowest power may still be the voice.
@@ -1858,6 +1905,7 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
     }
 
     // Pass 1: power, minimum-statistics floor, and raw Gerkmann-Hendriks SPP.
+    const freezeNoise = anyZero && zeroFrame[t] === 1;
     if (minReady) {
       for (let k = 0; k < nBins; k++) {
         const rr = re[base + k];
@@ -1865,13 +1913,15 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
         const y2 = rr * rr + ii * ii;
         y2Buf[k] = y2;
 
-        const sm = DN_MIN_SMOOTH * smooth[k] + oneMinusMinSmooth * y2;
-        smooth[k] = sm;
-        if (sm < minNow[k]) minNow[k] = sm;
-        const past = minPast[k];
-        if (past < Infinity) {
-          const lowest = DN_MIN_BIAS * (sm < past ? sm : past);
-          if (noisePsd[k] < lowest) noisePsd[k] = lowest;
+        if (!freezeNoise) {
+          const sm = DN_MIN_SMOOTH * smooth[k] + oneMinusMinSmooth * y2;
+          smooth[k] = sm;
+          if (sm < minNow[k]) minNow[k] = sm;
+          const past = minPast[k];
+          if (past < Infinity) {
+            const lowest = DN_MIN_BIAS * (sm < past ? sm : past);
+            if (noisePsd[k] < lowest) noisePsd[k] = lowest;
+          }
         }
 
         const arg = (y2 / noisePsd[k]) * xiFactor;
@@ -1884,9 +1934,11 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
         const y2 = rr * rr + ii * ii;
         y2Buf[k] = y2;
 
-        const sm = t === 0 ? y2 : DN_MIN_SMOOTH * smooth[k] + oneMinusMinSmooth * y2;
-        smooth[k] = sm;
-        if (sm < minNow[k]) minNow[k] = sm;
+        if (!freezeNoise) {
+          const sm = t === 0 ? y2 : DN_MIN_SMOOTH * smooth[k] + oneMinusMinSmooth * y2;
+          smooth[k] = sm;
+          if (sm < minNow[k]) minNow[k] = sm;
+        }
 
         const arg = (y2 / noisePsd[k]) * xiFactor;
         pH1Raw[k] = arg > 40.0 ? 1.0 : 1.0 / (1.0 + xiPlus1 * Math.exp(-arg));
@@ -1908,20 +1960,23 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
       const harmBlend = pC > 0.7 ? (pC >= 0.9 ? 1.0 : (pC - 0.7) * 5.0) : 0.0;
       const pGain = pH1 + harmBlend * (pC - pH1);
 
-      // Stagnation prevention: avoid locking SPP at 1.0 when noise rises permanently,
-      // but cap the upward step multiplicatively so high-SNR sustained vowels aren't absorbed.
-      const ps = DN_ALPHA_P * pSmooth[k] + oneMinusAlphaP * pGain;
-      pSmooth[k] = ps;
-      let estNoise;
-      if (ps > DN_MAX_SPP && pC > DN_MAX_SPP) {
-        const rawEst = oneMinusMaxSpp * y2 + DN_MAX_SPP * nPsd;
-        const capEst = nPsd * DN_STAG_STEP;
-        estNoise = rawEst < capEst ? rawEst : capEst;
-      } else {
-        estNoise = (1.0 - pGain) * y2 + pGain * nPsd;
+      let nextPsd = nPsd;
+      if (!freezeNoise) {
+        // Stagnation prevention: avoid locking SPP at 1.0 when noise rises permanently,
+        // but cap the upward step multiplicatively so high-SNR sustained vowels aren't absorbed.
+        const ps = alphaP * pSmooth[k] + oneMinusAlphaP * pGain;
+        pSmooth[k] = ps;
+        let estNoise;
+        if (ps > DN_MAX_SPP && pC > DN_MAX_SPP) {
+          const rawEst = oneMinusMaxSpp * y2 + DN_MAX_SPP * nPsd;
+          const capEst = nPsd * stagStep;
+          estNoise = rawEst < capEst ? rawEst : capEst;
+        } else {
+          estNoise = (1.0 - pGain) * y2 + pGain * nPsd;
+        }
+        nextPsd = Math.max(alphaPsd * nPsd + oneMinusAlphaPsd * estNoise, 1e-20);
+        noisePsd[k] = nextPsd;
       }
-      const nextPsd = Math.max(DN_ALPHA_PSD * nPsd + oneMinusAlphaPsd * estNoise, 1e-20);
-      noisePsd[k] = nextPsd;
 
       const postSnr = Math.min(y2 / nextPsd, 1e6);
       const excess = postSnr > 1.0 ? postSnr - 1.0 : 0.0;

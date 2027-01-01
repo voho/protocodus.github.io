@@ -154,7 +154,7 @@ export function revokeDelayForBytes(bytes) {
   return Math.min(MAX_REVOKE_MS, Math.max(MIN_REVOKE_MS, Math.ceil(bytes / REVOKE_BYTES_PER_MS)));
 }
 
-const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])([. ]|$)/i;
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\.|$)/i;
 const MAX_FILENAME_BYTES = 255;
 
 function utf8Len(str) {
@@ -201,6 +201,7 @@ export function sanitizeFilename(filename, fallback = 'download', { suffix = '' 
     try {
       safeSuffix = String(suffix)
         .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, '')
+        .normalize('NFC')
         .replace(/[<>:"/\\|?*]+/g, '-')
         .replace(/[. ]+$/, '');
     } catch {
@@ -209,6 +210,7 @@ export function sanitizeFilename(filename, fallback = 'download', { suffix = '' 
   }
   let clean = raw
     .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, '')
+    .normalize('NFC')
     .replace(/[<>:"/\\|?*]+/g, '-')
     .replace(/\.{2,}/g, '.')
     .replace(/^[. ]+/, '')
@@ -241,9 +243,15 @@ export function sanitizeFilename(filename, fallback = 'download', { suffix = '' 
   if (!clean) return fallback;
   if (WINDOWS_RESERVED_NAME.test(clean)) {
     const prefixed = `_${clean}`;
-    clean = utf8Len(prefixed) > MAX_FILENAME_BYTES
-      ? `_${truncateUtf8Bytes(clean, MAX_FILENAME_BYTES - 1)}`
-      : prefixed;
+    if (utf8Len(prefixed) > MAX_FILENAME_BYTES) {
+      const dot = clean.lastIndexOf('.');
+      const hasExt = dot > 0 && clean.length - dot <= 12 && utf8Len(clean.slice(dot)) <= 24;
+      const ext = hasExt ? clean.slice(dot) : '';
+      const stem = hasExt ? clean.slice(0, dot) : clean;
+      clean = `_${truncateUtf8Bytes(stem, MAX_FILENAME_BYTES - 1 - utf8Len(ext)).replace(/[. ]+$/, '')}${ext}`;
+    } else {
+      clean = prefixed;
+    }
   }
   return clean;
 }
@@ -525,7 +533,22 @@ export function downloadGroup(formats, label, cta, save) {
   return group;
 }
 
+const lastFocusedByGroup = new WeakMap();
+const wasSavingByGroup = new WeakMap();
+
 export function updateDownloads(group, tracks, saving) {
+  const isSaving = Boolean(saving);
+  const wasSaving = wasSavingByGroup.get(group) === true;
+  const doc = globalThis.document;
+  if (!wasSaving && isSaving) {
+    const active = doc?.activeElement;
+    if (active && typeof group.contains === 'function' && group.contains(active)) {
+      lastFocusedByGroup.set(group, active);
+    } else {
+      lastFocusedByGroup.delete(group);
+    }
+  }
+  wasSavingByGroup.set(group, isSaving);
   group.hidden = false;
   const action = `${group.getAttribute('aria-label') || 'Download'} as`;
   for (const button of group.children) {
@@ -542,6 +565,20 @@ export function updateDownloads(group, tracks, saving) {
       button.dataset.action = action;
       audioButton(button, format, size, action);
     }
-    button.disabled = saving;
+    button.disabled = isSaving;
+  }
+  if (wasSaving && !isSaving) {
+    const prev = lastFocusedByGroup.get(group);
+    lastFocusedByGroup.delete(group);
+    if (
+      prev
+      && doc?.body
+      && doc.activeElement === doc.body
+      && prev.isConnected
+      && !prev.disabled
+      && typeof prev.focus === 'function'
+    ) {
+      prev.focus({ preventScroll: true });
+    }
   }
 }

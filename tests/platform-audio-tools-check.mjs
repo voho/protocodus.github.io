@@ -493,6 +493,10 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     assert.equal(sanitizeFilename('track\r\n\0name.flac... '), 'trackname.flac');
     assert.equal(sanitizeFilename('CON.wav'), '_CON.wav');
     assert.equal(sanitizeFilename('CON .wav'), '_CON .wav');
+    assert.equal(sanitizeFilename('COM1   .mp3'), '_COM1   .mp3');
+    assert.equal(sanitizeFilename('Con te partirò - Vocals.wav'), 'Con te partirò - Vocals.wav');
+    assert.equal(sanitizeFilename('Aux - Mix.wav'), 'Aux - Mix.wav');
+    assert.equal(sanitizeFilename('CON ' + 'a'.repeat(247) + '.wav'), 'CON ' + 'a'.repeat(247) + '.wav');
     assert.equal(sanitizeFilename('nul'), '_nul');
     assert.equal(sanitizeFilename('COM1.mp3'), '_COM1.mp3');
     assert.equal(sanitizeFilename('LPT9.flac'), '_LPT9.flac');
@@ -515,8 +519,17 @@ function makeFakeDocument(ids = {}, lang = 'en') {
       const m = longIn.match(/\.(wav|flac|mp3)$/);
       if (m) assert.ok(out.endsWith(m[0]), `preserves extension ${m[0]}`);
     }
-    // Reserved name check applies after truncation edge case too.
+    // Reserved name check applies after truncation edge case too, and preserves extensions at 255 bytes.
     assert.equal(sanitizeFilename(`${'CON'.padEnd(255, ' ')} .wav`), '_CON.wav');
+    assert.equal(sanitizeFilename(`CON${' '.repeat(248)}.wav`), '_CON.wav');
+    assert.equal(sanitizeFilename(`CON.${'a'.repeat(247)}.wav`), `_CON.${'a'.repeat(246)}.wav`);
+    {
+      const utf8Reserved = sanitizeFilename(`CON.a${'é'.repeat(123)}.wav`);
+      const encReserved = utf8Enc.encode(utf8Reserved);
+      assert.equal(utf8Reserved, `_CON.a${'é'.repeat(122)}.wav`);
+      assert.ok(encReserved.byteLength <= 255, `utf8 reserved byte len ${encReserved.byteLength} <= 255`);
+      assert.equal(new TextDecoder('utf-8', { fatal: true }).decode(encReserved), utf8Reserved);
+    }
     // Suffix-preserving truncation keeps stem suffixes (e.g. ' - Vocals.wav') intact within 255 UTF-8 bytes.
     for (const [base, suffix] of [
       ['a'.repeat(300), ' - Vocals.wav'],
@@ -536,6 +549,20 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     }
     assert.equal(sanitizeFilename('CON', 'song', { suffix: '.wav' }), '_CON.wav');
     assert.equal(sanitizeFilename('a/b:c?', 'song', { suffix: ' - Drums.wav' }), 'a-b-c- - Drums.wav');
+    // NFD decomposed filenames (e.g. macOS Finder) normalize to NFC so combining marks survive intact.
+    assert.equal(sanitizeFilename('Příběh žen.wav'.normalize('NFD')), 'Příběh žen.wav');
+    assert.equal(
+      sanitizeFilename('Příběh'.normalize('NFD'), 'song', { suffix: ' - Zpěv.wav'.normalize('NFD') }),
+      'Příběh - Zpěv.wav',
+    );
+    {
+      const longNfd = `${'ř'.repeat(126).normalize('NFD')}.wav`;
+      const longOut = sanitizeFilename(longNfd);
+      assert.equal(longOut, longOut.normalize('NFC'), 'long NFD normalized to NFC');
+      assert.ok(utf8Enc.encode(longOut).byteLength <= 255);
+      assert.ok(longOut.endsWith('.wav'));
+      assert.ok(!/[\u0300-\u036f]/.test(longOut), 'no orphaned combining marks after truncation');
+    }
 
     // updateDownloads must not cache { bytes: 0 } when buffer is missing or empty.
     const dynamicTrack = { buffer: null, sizes: {} };
@@ -567,6 +594,59 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     assert.equal(group.children[0], firstBtn, 'button identity preserved');
     assert.equal(group.children[0].disabled, true);
     assert.equal(group.children[0].getAttribute('aria-label'), writesBefore);
+
+    // updateDownloads remembers focused button when saving transitions false -> true and restores it on true -> false.
+    {
+      const focusGroup = downloadGroup(['wav_16', 'flac_16'], 'Master', 'dl', () => {});
+      const targetBtn = focusGroup.children[1];
+      const focusCalls = [];
+      targetBtn.isConnected = true;
+      targetBtn.focus = (opts) => { focusCalls.push(opts); globalThis.document.activeElement = targetBtn; };
+      focusGroup.contains = (el) => focusGroup.children.includes(el);
+      updateDownloads(focusGroup, [track], false);
+      // Case 1: focus dropped to document.body while saving -> restored with { preventScroll: true }.
+      globalThis.document.activeElement = targetBtn;
+      updateDownloads(focusGroup, [track], true);
+      assert.equal(targetBtn.disabled, true);
+      globalThis.document.activeElement = globalThis.document.body; // simulate browser blur on disable
+      updateDownloads(focusGroup, [track], true); // repeated saving=true keeps remembered button
+      updateDownloads(focusGroup, [track], false);
+      assert.equal(targetBtn.disabled, false);
+      assert.deepEqual(focusCalls, [{ preventScroll: true }], 'restores focus with preventScroll on true -> false');
+      assert.equal(globalThis.document.activeElement, targetBtn);
+      // Case 2: user moved focus elsewhere while saving -> do not steal focus.
+      const otherEl = makeFakeElement('button');
+      globalThis.document.activeElement = targetBtn;
+      updateDownloads(focusGroup, [track], true);
+      globalThis.document.activeElement = otherEl;
+      updateDownloads(focusGroup, [track], false);
+      assert.equal(focusCalls.length, 1, 'does not steal focus moved away from body');
+      // Case 3: remembered button disconnected before saving finishes -> do not refocus.
+      globalThis.document.activeElement = targetBtn;
+      updateDownloads(focusGroup, [track], true);
+      globalThis.document.activeElement = globalThis.document.body;
+      targetBtn.isConnected = false;
+      updateDownloads(focusGroup, [track], false);
+      assert.equal(focusCalls.length, 1, 'does not refocus disconnected button');
+      // Case 4: missing document/activeElement/contains/focus in Node SSR does not throw.
+      const ssrGroup = downloadGroup(['wav_16'], 'SSR', 'dl', () => {});
+      updateDownloads(ssrGroup, [track], false);
+      const savedDocSsr = globalThis.document;
+      try {
+        globalThis.document = undefined;
+        assert.doesNotThrow(() => {
+          updateDownloads(ssrGroup, [track], true);
+          updateDownloads(ssrGroup, [track], false);
+        });
+        globalThis.document = {};
+        assert.doesNotThrow(() => {
+          updateDownloads(ssrGroup, [track], true);
+          updateDownloads(ssrGroup, [track], false);
+        });
+      } finally {
+        globalThis.document = savedDocSsr;
+      }
+    }
 
     // triggerDownload sanitizes control chars, sets rel/analytics/a11y attrs,
     // schedules deferred revoke (stubbed to avoid lingering 60s timers), and revokes immediately on throw.
@@ -840,9 +920,22 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     assert.equal(shortcuts.isOpen(), false);
     assert.equal(trig.focused, 1, 'focus returns to trigger on close');
     shortcuts.open(trig);
-    dlg.dispatch('click', { target: dlg }); // backdrop click
+    dlg.dispatch('click', { target: dlg }); // backdrop click (synthetic, no detail)
     assert.equal(shortcuts.isOpen(), false);
     assert.equal(trig.focused, 2, 'focus returns on backdrop close');
+    // Pointer click inside dialog padding (event.target === dialog, detail > 0) must NOT close the dialog.
+    dlg.getBoundingClientRect = () => ({ left: 100, right: 500, top: 80, bottom: 400, width: 400, height: 320 });
+    shortcuts.open(trig);
+    dlg.dispatch('click', { target: dlg, detail: 1, clientX: 108, clientY: 160 }); // 8px inside left edge (padding)
+    assert.equal(shortcuts.isOpen(), true, 'click inside dialog padding stays open');
+    dlg.dispatch('click', { target: dlg, detail: 1, clientX: 100, clientY: 80 }); // on corner edge
+    assert.equal(shortcuts.isOpen(), true, 'click on dialog border edge stays open');
+    dlg.dispatch('click', { target: dlg, detail: 1, clientX: 92, clientY: 160 }); // outside left edge (backdrop)
+    assert.equal(shortcuts.isOpen(), false, 'pointer click outside dialog rect closes it');
+    shortcuts.open(trig);
+    dlg.dispatch('click', { target: dlg, detail: 0, clientX: 108, clientY: 160 }); // keyboard click (detail === 0)
+    assert.equal(shortcuts.isOpen(), false, 'keyboard click closes even with inner coords');
+    delete dlg.getBoundingClientRect;
     shortcuts.open(trig);
     shortcuts.open(trig); // toggle closes
     assert.equal(shortcuts.isOpen(), false);

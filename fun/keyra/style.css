@@ -62,11 +62,11 @@ output { min-width: 32px; text-align: right; color: #435441; white-space: nowrap
 .master .parameter input { grid-column: 1/-1; grid-row: 2; }
 input[type=range] { margin: 0; min-width: 0; width: 100%; height: 17px; accent-color: #537052; cursor: pointer; }
 .mixer { background: #eae9dc; }
-#microphones { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 5px; }
+#microphones { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 5px; }
 .channel { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 5px 1px; border-right: 1px solid #d0d1bf; }
 .channel:last-child { border-right: none; }
 .fader { display: flex; flex-direction: column; gap: 5px; align-items: center; }
-.fader label { font-weight: 600; }
+.fader label { font-weight: 600; font-size: .73rem; }
 .fader input { writing-mode: vertical-lr; direction: rtl; height: 77px; width: 20px; }
 .fader output { min-width: 0; font-size: .72rem; }
 .invert { min-height: 22px; padding: 2px 5px; font-size: .69rem; }

@@ -165,6 +165,16 @@ async function checkHub(page) {
   await page.locator('[data-condition="rain"]').click();
   assert.equal(await page.locator('[data-condition="rain"]').getAttribute('aria-pressed'), 'true');
   assert.notEqual(await page.locator('#targets li').first().textContent(), gold, 'a wet road has slower target times');
+  // A mix of the four choices is timed against the closest of the six weathers.
+  const wetTarget = await page.locator('#targets li').first().textContent();
+  await page.locator('[data-mix="time"][data-value="night"]').click();
+  await page.locator('[data-mix="mist"][data-value="mist"]').click();
+  assert.match(await page.locator('#weather-note').textContent(), /^Night, rain, mist\. Timed against autumn rain/);
+  assert.equal(await page.locator('#weather-cards [aria-pressed="true"]').count(), 0);
+  assert.equal(await page.locator('#targets li').first().textContent(), wetTarget);
+  await page.locator('[data-mix="time"][data-value="day"]').click();
+  await page.locator('[data-mix="mist"][data-value="clear"]').click();
+  assert.equal(await page.locator('[data-condition="rain"]').getAttribute('aria-pressed'), 'true');
   await page.locator('[data-condition="dusk"]').click();
 }
 

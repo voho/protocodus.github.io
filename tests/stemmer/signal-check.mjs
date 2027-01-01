@@ -2133,7 +2133,215 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
     );
     assert.equal(await stemsTruePeakGainAsync([stemA], 'wav_32'), 1, 'wav_32 skips scan and returns 1');
 
+    // Regression: stemsTruePeakGainAsync matches stemsTruePeakGain bit-for-bit on integer sample peaks
+    // (Dirac impulse / 1-sample stem after a quieter stem) and slice boundaries without padding-edge clamping.
+    {
+      const quiet = [new Float32Array(1000).fill(0.5)];
+      const dirac = [new Float32Array(1000)];
+      dirac[0][500] = 2.0;
+      const syncDirac = stemsTruePeakGain([quiet, dirac], 'wav_24');
+      const asyncDirac = await stemsTruePeakGainAsync([quiet, dirac], 'wav_24', { yieldFn: async () => {} });
+      assert.equal(asyncDirac, syncDirac, 'stemsTruePeakGainAsync catches integer sample peak after quieter stem');
+      assert.ok(2.0 * asyncDirac <= MIX_TRUE_PEAK_CEIL + 1e-6, 'Dirac impulse export stays <= -0.1 dBTP');
+
+      const oneSample = [new Float32Array([2.0])];
+      assert.equal(
+        await stemsTruePeakGainAsync([quiet, oneSample], 'wav_24', { yieldFn: async () => {} }),
+        stemsTruePeakGain([quiet, oneSample], 'wav_24'),
+        'stemsTruePeakGainAsync catches 1-sample stem peak after quieter stem',
+      );
+
+      const hf = Float32Array.from({ length: 2000 }, (_, i) => 0.9 * Math.sin(Math.PI * 0.7 * i));
+      assert.equal(
+        await stemsTruePeakGainAsync([[hf]], 'wav_24', { sliceSamples: 300, yieldFn: async () => {} }),
+        stemsTruePeakGain([[hf]], 'wav_24'),
+        'stemsTruePeakGainAsync does not inflate peak from clamped internal slice padding',
+      );
+
+      const tail = new Float32Array(300);
+      tail[299] = 2.5;
+      const mockQuiet = { numberOfChannels: 1, length: 300, copyFromChannel(dst) { dst.fill(0.5); } };
+      const mockHot = { numberOfChannels: 1, length: 300, copyFromChannel(dst, _c, off) { dst.set(tail.subarray(off, off + dst.length)); } };
+      assert.equal(
+        await stemsTruePeakGainAsync([mockQuiet, mockHot], 'wav_24', { range: { startSample: 299, endSample: 300 }, yieldFn: async () => {} }),
+        stemsTruePeakGain([[new Float32Array([0.5])], [new Float32Array([2.5])]], 'wav_24'),
+        'stemsTruePeakGainAsync catches 1-sample A-B range peak on AudioBuffer after quieter stem',
+      );
+    }
+
+    // Regression: mixStems() mono equal-power pan is continuous across pan=0 and pan=±1e-6 (no +3.01 dB jump).
+    {
+      const monoCenterSrc = [new Float32Array(64).fill(0.5)];
+      const m0 = mixStems([{ channels: monoCenterSrc, gain: 1, pan: 0 }], 'wav_32');
+      const mTiny = mixStems([{ channels: monoCenterSrc, gain: 1, pan: 1e-6 }], 'wav_32');
+      assert.ok(Math.abs(m0.channels[0][0] - 0.5 * Math.SQRT1_2) < 1e-6, 'mono pan=0 L uses equal-power SQRT1_2');
+      assert.ok(Math.abs(m0.channels[1][0] - 0.5 * Math.SQRT1_2) < 1e-6, 'mono pan=0 R uses equal-power SQRT1_2');
+      assert.ok(Math.abs(m0.channels[0][0] - mTiny.channels[0][0]) < 1e-5, 'mono pan is continuous at center');
+      assert.ok(Math.abs(m0.channels[1][0] - mTiny.channels[1][0]) < 1e-5, 'mono pan R is continuous at center');
+    }
+
+    // Regression: downmixToStereo() scrubs Float32 overflow from large finite multichannel sums to 0.
+    {
+      const huge = Float32Array.of(3e38, -3e38, 0.5);
+      const dm = downmixToStereo([huge, huge, huge, huge, huge, huge]);
+      assert.ok(dm[0].every(Number.isFinite) && dm[1].every(Number.isFinite), 'downmixToStereo scrubs Float32 overflow to finite values');
+      assert.equal(dm[0][0], 0);
+      assert.equal(dm[0][1], 0);
+      assert.ok(dm[0][2] > 0 && dm[0][2] <= 1 + 1e-6, 'downmixToStereo preserves finite normal samples');
+    }
+
     assert.equal(isRetryableDownloadError(new Error('Download stalled — no progress for 30 s.')), true, 'stalled error is retryable');
+
+    // Regression (Round 2): app.js UI/export race guards.
+    {
+      const appSrc = await readFile(new URL('../../product/stemmer/app.js', import.meta.url), 'utf8');
+      assert.match(
+        appSrc,
+        /const showBand = dur > 0 && hasMarks && bEnd - bStart >= 0\.25;/,
+        'app.js hides loop band when span < 0.25 s (matches Mixer.loopRange full-song fallback)',
+      );
+      const saveFn = appSrc.slice(appSrc.indexOf('async function save(list, format)'));
+      assert.match(
+        saveFn,
+        /encodeBlob\([\s\S]*?if \(runner\.aborted\) throw new DOMException\('Export cancelled', 'AbortError'\);[\s\S]*?triggerDownload\(/,
+        'app.js save() aborts before updating sizes or triggering download when cancelled mid-encode',
+      );
+      const saveMixFn = appSrc.slice(appSrc.indexOf('async function saveMix(format)'), appSrc.indexOf('async function save(list, format)'));
+      assert.match(
+        saveMixFn,
+        /const exportSource = rows\[0\]\?\.buffer;[\s\S]*?const exportMixKey = lastMixKey;[\s\S]*?if \(mixTrackMeta\.source === exportSource && lastMixKey === exportMixKey\)/,
+        'app.js saveMix() guards mixTrackMeta.sizes against stale writes when mix/A-B changes mid-export',
+      );
+      // Regression (Round 4 Slice 4): Safari/Firefox download retries, waveform modifier guard, openSong/openSample restore.
+      assert.match(
+        appSrc,
+        /load failed\|input stream/,
+        'app.js FAILURES network regex matches Safari Load failed and Firefox input stream errors',
+      );
+      assert.match(
+        appSrc,
+        /paper\.addEventListener\('keydown',\s*\(event\)\s*=>\s*\{\s*if \(state\.job \|\| event\.ctrlKey \|\| event\.metaKey \|\| event\.altKey\) return;/,
+        'app.js focused waveform keydown ignores Ctrl/Meta/Alt browser shortcuts',
+      );
+      assert.match(
+        appSrc,
+        /async function openSong\(file, sampleKey = '', prevSample = state\.sample\)/,
+        'app.js openSong/openSample preserve previous sample selection on failed load',
+      );
+      assert.match(
+        appSrc,
+        /state\.sample = prevSample;\s*showMemoryWarning\(state\.song\?\.buffer\?\.duration \|\| 0\);/,
+        'app.js openSong restores previous sample and memory warning on failure',
+      );
+      // Regression (Round 4c Slice 3): reading export guards + rows snapshot, repeat/IME/Alt-[/] guards,
+      // beginExport clears stale errors, Safari -webkit-user-select, worker clears job on completion.
+      assert.match(appSrc, /async function saveZip\(format\)[\s\S]*?state\.reading[\s\S]*?const targetRows = rows\.slice\(\);/, 'saveZip guards state.reading and snapshots rows');
+      assert.match(appSrc, /async function saveMix\(format\)[\s\S]*?state\.reading/, 'saveMix guards state.reading');
+      assert.match(appSrc, /async function save\(list, format\)[\s\S]*?state\.reading[\s\S]*?const targetList = list\.slice\(\);/, 'save guards state.reading and snapshots list');
+      assert.match(appSrc, /const busy = state\.saving \|\| state\.reading;/, 'renderDownloads disables download controls during state.reading');
+      assert.match(appSrc, /function beginExport\(runner\)\s*\{\s*showError\(''\);/, 'beginExport clears stale export errors');
+      assert.match(appSrc, /event\.isComposing \|\| event\.keyCode === 229/, 'document keydown guards IME composition');
+      assert.match(appSrc, /if \(event\.altKey && event\.key !== '\[' && event\.key !== '\]'\) return;/, 'document keydown allows Option+[ / Option+] on Mac layouts');
+      assert.match(appSrc, /if \(event\.repeat\) return;\s*mixer\.toggleLoop\(\);/, 'L toggle ignores key repeat');
+      const cssSrc = await readFile(new URL('../../product/stemmer/style.css', import.meta.url), 'utf8');
+      assert.match(cssSrc, /-webkit-user-select:\s*all;\s*user-select:\s*all;/, 'style.css adds -webkit-user-select: all for Safari .youtube-cmd');
+      const workerSrc = await readFile(new URL('../../product/stemmer/engine/worker.js', import.meta.url), 'utf8');
+      assert.match(workerSrc, /finally\s*\{\s*if \(job === id\) job = undefined;/, 'worker.js clears job ID in finally so later GPU device loss is not dropped');
+      // Regression (Round 5a): orphan mouse-drag guard on waveform pointermove + focus restoration for #save-zip / Cancel export.
+      assert.match(
+        appSrc,
+        /if \(event\.pointerType === 'mouse' && !event\.buttons\)\s*\{\s*abortDrag\(event\);\s*return;\s*\}/,
+        'app.js cancels orphan mouse drag when button is released outside waveform before slop',
+      );
+      assert.match(
+        appSrc,
+        /exportRestoreFocus = document\.activeElement[\s\S]*?const cancelFocused = document\.activeElement === cancelBtn;[\s\S]*?if \(restore\?\.isConnected && !restore\.disabled && \(document\.activeElement === document\.body \|\| cancelFocused\)\)/,
+        'app.js restores focus after export completes or is cancelled via keyboard in Firefox/Safari',
+      );
+      // Regression (Round 6b): scrub back from right edge resumes playback; renderDownloads leaves hidden groups untouched.
+      assert.match(
+        appSrc,
+        /if \(drag\.wasPlaying && !mixer\.playing && \(drag\.stoppedAtEnd \|\| mixer\._ended\) && target < buffer\.duration - 0\.05\)[\s\S]*?drag\.stoppedAtEnd = false;\s*mixer\.play\(target\);/,
+        'app.js waveform scrub resumes playback after EOF stop or natural end while honoring manual pause',
+      );
+      assert.match(
+        appSrc,
+        /updateDownloads\(allDownloads, targets, state\.saving\);\s*if \(state\.reading && !state\.saving\) setGroupDisabled\(allDownloads, true\);/,
+        'app.js disables download buttons directly during state.reading without setting updateDownloads wasSaving',
+      );
+      assert.match(
+        appSrc,
+        /function renderDownloads\(\)\s*\{\s*if \(!state\.stems\) return;/,
+        'app.js renderDownloads leaves hidden download groups untouched when !state.stems',
+      );
+    }
+    assert.equal(isRetryableDownloadError(new Error('TypeError: Load failed')), true, 'Safari Load failed is retryable');
+    assert.equal(isRetryableDownloadError(new Error('TypeError: Error in input stream')), true, 'Firefox input stream error is retryable');
+    // Regression (Round 4 Slice 4): 6.1 (7-ch) downmix routes C, LFE, and BC to both L and R.
+    {
+      const z7 = new Float32Array(2);
+      const c7 = Float32Array.of(0.5, 0);
+      const dmC = downmixToStereo([z7, z7, c7, z7, z7, z7, z7]);
+      assert.ok(Math.abs(dmC[0][0] - 0.5 * Math.SQRT1_2) < 1e-6 && Math.abs(dmC[1][0] - 0.5 * Math.SQRT1_2) < 1e-6, '6.1 C goes equally to L and R');
+      const dmLfe = downmixToStereo([z7, z7, z7, c7, z7, z7, z7]);
+      assert.ok(Math.abs(dmLfe[0][0] - 0.25) < 1e-6 && Math.abs(dmLfe[1][0] - 0.25) < 1e-6, '6.1 LFE goes equally to L and R at 0.5');
+      const dmBc = downmixToStereo([z7, z7, z7, z7, c7, z7, z7]);
+      assert.ok(Math.abs(dmBc[0][0] - 0.5 * Math.SQRT1_2) < 1e-6 && Math.abs(dmBc[1][0] - 0.5 * Math.SQRT1_2) < 1e-6, '6.1 BC goes equally to L and R');
+    }
+    // Regression (Round 4 Slice 4): Mixer end-seek stops when !loop, fade.gain starts at 0, panner uses explicit stereo upmix.
+    {
+      let fadeInitValue = null;
+      const param = (init = 1, onSet) => ({
+        value: init,
+        setValueAtTime(v, t) { onSet?.('set', v, t); this.value = v; },
+        linearRampToValueAtTime(v, t) { onSet?.('ramp', v, t); this.value = v; },
+        setTargetAtTime(v) { this.value = v; },
+        cancelScheduledValues() {},
+        cancelAndHoldAtTime() {},
+      });
+      const createdGains = [];
+      const createdPanners = [];
+      const mockCtx = {
+        currentTime: 0, state: 'running', destination: {},
+        resume: () => Promise.resolve(), addEventListener() {}, removeEventListener() {},
+        createGain: () => {
+          const g = {
+            gain: param(1, (_op, _v) => { if (fadeInitValue === null && createdGains.length === 1) fadeInitValue = g.gain.value; }),
+            connect() {}, disconnect() {}, channelCount: 2, channelCountMode: 'max', channelInterpretation: 'speakers',
+          };
+          createdGains.push(g);
+          return g;
+        },
+        createStereoPanner: () => { const p = { pan: param(0), connect() {}, disconnect() {}, channelCount: 2, channelCountMode: 'clamped-max' }; createdPanners.push(p); return p; },
+        createBufferSource: () => ({ buffer: null, playbackRate: param(1), loop: false, loopStart: 0, loopEnd: 0, onended: null, connect() {}, disconnect() {}, start() {}, stop() {} }),
+      };
+      const m4 = new Mixer(() => {}, function () { return mockCtx; });
+      m4.load([{ duration: 10 }]);
+      assert.equal(createdPanners[0].channelCount, 2, 'panner channelCount is 2');
+      assert.equal(createdPanners[0].channelCountMode, 'explicit', 'panner uses explicit stereo mode so mono songs match stereo level');
+      createdGains.length = 0;
+      fadeInitValue = null;
+      m4.play(2);
+      assert.equal(fadeInitValue, 0, 'play() fade gain starts at 0 before scheduling ramp (no 30 ms click)');
+      m4.seek(10);
+      assert.equal(m4.playing, false, 'seek to end stops playback when !loop');
+      assert.equal(m4.position, 10, 'seek to end keeps playhead at duration');
+      m4.setLoopIn(2);
+      m4.setLoopOut(6);
+      m4.play(3);
+      m4.seek(10);
+      assert.equal(m4.playing, true, 'seek while looping stays playing');
+      m4.clearLoop();
+      m4.play(8);
+      assert.equal(m4._ended, false, 'play() clears _ended');
+      m4.nodes[0].source.onended();
+      assert.equal(m4.playing, false, 'natural end stops playback');
+      assert.equal(m4._ended, true, 'natural end sets _ended so active drag can resume');
+      m4.play(4);
+      assert.equal(m4._ended, false, 'resuming clears _ended');
+      m4.pause();
+      assert.equal(m4._ended, false, 'manual pause keeps _ended false');
+    }
     const origFetch = globalThis.fetch;
     const origCaches = globalThis.caches;
     globalThis.caches = undefined;

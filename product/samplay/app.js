@@ -73,9 +73,9 @@ let jobs = 0;
 // ---------------------------------------------------------------------------
 // Analytics (privacy-safe: never sends prompt text or filenames)
 // ---------------------------------------------------------------------------
-const NETWORK_ERROR_RE = /fetch|network|HTTP|Incomplete|stalled/i;
+const NETWORK_ERROR_RE = /fetch|network|HTTP|Incomplete|stalled|Load failed|input stream/i;
 const errorCode = (message) => (/no-gpu/.test(message) ? 'no_webgpu'
-  : /memory|allocat|device.*lost|lost.*device/i.test(message) ? 'graphics'
+  : /memory|allocat|device.*lost|lost.*device|instance reference/i.test(message) ? 'graphics'
     : NETWORK_ERROR_RE.test(message) ? 'network' : 'other');
 
 // ---------------------------------------------------------------------------
@@ -129,7 +129,7 @@ function initControls() {
     $(id).addEventListener('change', updateForm);
   }
   $('prompt').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
       if (!$('generate').disabled) generate(undefined, undefined, { fromKeyboard: true });
     }
@@ -176,9 +176,10 @@ function initControls() {
 
   document.addEventListener('keydown', (event) => {
     if (shortcuts.isOpen()) {
-      if (event.key === '?' || event.key === 'Escape') {
+      if (!event.isComposing && event.keyCode !== 229 && !event.metaKey && !event.ctrlKey && !event.altKey
+        && (event.key === '?' || event.key === 'Escape')) {
         event.preventDefault();
-        shortcuts.close();
+        if (!event.repeat) shortcuts.close();
       }
       return;
     }
@@ -190,6 +191,7 @@ function initControls() {
     });
     if (!action) return;
     event.preventDefault();
+    if (event.repeat) return;
     if (action.type === 'toggle') player.toggle(action.index);
     else if (action.type === 'pause') player.pause();
     else if (action.type === 'loop') setLoopMode(!player.loop);
@@ -454,6 +456,7 @@ function setTrimStart(enabled) {
 
 function setLoopMode(enabled) {
   if (state.saving) return;
+  cancelWidthRaf();
   const changed = Boolean(enabled) !== player.loop;
   state.samples.forEach((sample, i) => {
     if (!sample) return;
@@ -472,9 +475,10 @@ function setLoopMode(enabled) {
 }
 
 function readSpec() {
+  const bpmEl = $('bpm');
   return composePrompt({
     prompt: $('prompt').value,
-    bpm: $('bpm').value.trim(),
+    bpm: bpmEl.validity?.badInput ? NaN : bpmEl.value.trim(),
     key: $('key').value,
     note: $('note').value,
     durationMode: state.durationMode,
@@ -516,9 +520,11 @@ function updateForm() {
   const freshCount = SAMPLE_COUNT - pinnedCount;
   const allPinned = ready && freshCount === 0;
   if (ready) {
-    $('generate-label').textContent = allPinned
+    const nextLabel = allPinned
       ? 'All 4 samples pinned'
       : `Generate ${freshCount} ${freshCount === 1 ? 'sample' : 'samples'}`;
+    const labelEl = $('generate-label');
+    if (labelEl.textContent !== nextLabel) labelEl.textContent = nextLabel;
   }
   const blocked = !ready || busy || state.saving || !prompt || Boolean(spec.error) || Boolean(seedSpec.error);
   $('generate').disabled = blocked || allPinned;
@@ -528,7 +534,8 @@ function updateForm() {
     const isPinned = Boolean(state.samples[i] && state.pinned[i]);
     row.pin.setAttribute('aria-pressed', String(isPinned));
     row.pin.setAttribute('aria-label', `${isPinned ? 'Unpin' : 'Pin'} sample ${i + 1}`);
-    row.pinLabel.textContent = isPinned ? 'Pinned' : 'Pin';
+    const nextPinText = isPinned ? 'Pinned' : 'Pin';
+    if (row.pinLabel.textContent !== nextPinText) row.pinLabel.textContent = nextPinText;
     row.node.classList.toggle('is-pinned', isPinned);
   });
 
@@ -663,15 +670,17 @@ const receive = {
   progress(data) {
     if (data.id !== state.job?.id) return;
     const now = performance.now();
-    // Anchor steady-step ETA after step 1 finishes so cold shader compilation does not skew it.
-    if (data.stage === 'diffuse' && state.job.step === 1 && data.step === 2 && !state.job.steadyAt) {
-      state.job.steadyAt = now;
-      state.job.steadyStep = data.step;
-    }
+    const prevStep = state.job.step;
     state.job.sample = data.sample;
     state.job.step = data.step;
     state.job.steps = data.totalSteps;
     state.job.stage = data.stage;
+    // Anchor steady-step ETA after step 1 finishes so cold shader compilation does not skew it.
+    if (data.stage === 'diffuse' && prevStep === 1 && data.step === 2 && !state.job.steadyAt) {
+      state.job.steadyAt = now;
+      state.job.steadyStep = data.step;
+      state.job.steadyUnits = calcDoneUnits(state.job);
+    }
     syncWorkingStage();
     state.job.lastUpdateAt = now;
     showWork();
@@ -832,7 +841,23 @@ function ensureRows() {
       const rect = paper.getBoundingClientRect();
       if (!(rect.width > 0)) return;
       const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      player.seek(i, frac * getActiveBuffer(sample).duration);
+      const dur = getActiveBuffer(sample).duration;
+      const pos = frac * dur;
+      const endGuard = Math.max(0, dur - 0.03);
+      if (drag?.scrubbing && !player.loop) {
+        if (player.playing && player.activeIndex === i && pos >= endGuard) {
+          drag.stoppedAtEnd = true;
+          player.seek(i, pos);
+          return;
+        }
+        if (drag.stoppedAtEnd && !player.playing && pos < endGuard) {
+          drag.stoppedAtEnd = false;
+          player.play(i, pos);
+          return;
+        }
+        if (pos < endGuard) drag.stoppedAtEnd = false;
+      }
+      player.seek(i, pos);
     };
     const endDrag = (event, cancelled) => {
       if (!drag || (event && event.pointerId !== drag.pointerId)) return;
@@ -856,6 +881,10 @@ function ensureRows() {
     });
     paper.addEventListener('pointermove', (event) => {
       if (!drag || event.pointerId !== drag.pointerId) return;
+      if (event.pointerType === 'mouse' && !event.buttons) {
+        endDrag(event, true);
+        return;
+      }
       const sample = state.samples[i];
       if (!sample) { endDrag(event, true); return; }
       if (!drag.scrubbing) {
@@ -864,6 +893,7 @@ function ensureRows() {
         if (dy > 8 && dy >= dx) { drag = null; return; }
         if (dx <= 8) return;
         drag.scrubbing = true;
+        drag.stoppedAtEnd = false;
         try { paper.setPointerCapture?.(event.pointerId); } catch {}
         paper.classList.add('is-scrubbing');
       }
@@ -896,7 +926,7 @@ function ensureRows() {
       if (!action) return;
       event.preventDefault();
       if (action.type === 'seek') player.seek(i, action.time);
-      else player.toggle(i);
+      else if (!event.repeat) player.toggle(i);
     });
 
     const time = el('span', { className: 'sample-time num', textContent: '—' });
@@ -974,9 +1004,23 @@ function generate(sourceIndex, noise, { fromKeyboard = false } = {}) {
   }
   state.takeComplete = false;
   state.samples = state.samples.map((sample, i) => (sample && (sample === source || state.pinned[i]) ? sample : null));
+  for (let i = 0; i < SAMPLE_COUNT; i++) {
+    if (!state.samples[i]) {
+      player.buffers[i] = null;
+      player.loopBuffers[i] = null;
+    }
+  }
   ensureRows();
   $('results').hidden = false;
-  const seeds = resolveSeeds(slots.length, seedSpec.seed);
+  const usedSeeds = new Set(
+    state.samples
+      .filter((s) => s && s.prompt === spec.baseText && s.seconds === spec.seconds
+        && s.bpm === spec.bpm && s.key === spec.key && s.note === spec.note && s.channelsMode === spec.channelsMode)
+      .map((s) => s.seed),
+  );
+  const seeds = seedSpec.seed !== null
+    ? resolveSeeds(slots.length + usedSeeds.size, seedSpec.seed).filter((s) => !usedSeeds.has(s)).slice(0, slots.length)
+    : resolveSeeds(slots.length, null);
   state.job = {
     id: ++jobs,
     startedAt: performance.now(),
@@ -1024,20 +1068,29 @@ function generate(sourceIndex, noise, { fromKeyboard = false } = {}) {
   }
 }
 
+const DIFFUSE_WEIGHT = 2;
+
+function calcDoneUnits(job) {
+  const count = job.slots.length;
+  if (job.stage === 'decode') return job.steps * DIFFUSE_WEIGHT + job.completed;
+  if (job.stage === 'diffuse') {
+    if (job.sample === 0) return job.step * DIFFUSE_WEIGHT;
+    const totalStepsAll = Math.max(1, count * job.steps);
+    const doneSteps = (Math.max(1, job.sample) - 1) * job.steps + job.step;
+    return (doneSteps / totalStepsAll) * job.steps * DIFFUSE_WEIGHT;
+  }
+  return 0;
+}
+
 function showWork() {
   const job = state.job;
   if (!job) return;
   const now = performance.now();
   const elapsed = (now - job.startedAt) / 1000;
   // Batched diffusion = STEPS units (weighted heavier), plus 1 unit per decoded sample.
-  const diffuseWeight = 2;
   const count = job.slots.length;
-  const totalUnits = job.steps * diffuseWeight + count;
-  const doneUnits = job.stage === 'decode'
-    ? job.steps * diffuseWeight + job.completed
-    : job.stage === 'diffuse' && job.sample === 0
-      ? job.step * diffuseWeight
-      : job.completed * 2 + (job.stage === 'diffuse' ? job.step * 0.5 : 0);
+  const totalUnits = job.steps * DIFFUSE_WEIGHT + count;
+  const doneUnits = calcDoneUnits(job);
   const percent = Math.min(99, (100 * doneUnits) / totalUnits);
   $('work-bar').firstElementChild.style.width = `${percent}%`;
   $('work-bar').setAttribute('aria-valuenow', String(Math.floor(percent)));
@@ -1061,11 +1114,8 @@ function showWork() {
 
   let eta = 0;
   if (job.steadyAt && doneUnits >= 2) {
-    const steadyDone = job.stage === 'decode'
-      ? Math.max(0, job.steps * diffuseWeight + job.completed - job.steadyStep * diffuseWeight)
-      : job.sample === 0
-        ? Math.max(0, (job.step - job.steadyStep) * diffuseWeight)
-        : Math.max(0, doneUnits - job.steadyStep * 0.5);
+    const anchor = Number.isFinite(job.steadyUnits) ? job.steadyUnits : job.steadyStep * DIFFUSE_WEIGHT;
+    const steadyDone = Math.max(0, doneUnits - anchor);
     if (steadyDone > 0) {
       const steadyElapsed = (now - job.steadyAt) / 1000;
       eta = ((totalUnits - doneUnits) * steadyElapsed) / steadyDone;
@@ -1342,8 +1392,13 @@ async function saveZip(format) {
   const ready = state.samples.map((sample, index) => ({ sample, index }))
     .filter(({ sample }) => Boolean(sample));
   if (!ready.length || state.saving) return;
+  if (widthRaf) {
+    cancelWidthRaf();
+    syncStereoBuffers({ activeOnly: true });
+  }
   const ext = format.split('_')[0];
   const method = ready[0].sample.channelsMode;
+  const restoreFocus = document.activeElement;
   state.saving = true;
   savingExt = 'zip';
   syncWorkingStage();
@@ -1370,6 +1425,9 @@ async function saveZip(format) {
     savingExt = '';
     syncWorkingStage();
     updateActions();
+    if (restoreFocus?.isConnected && !restoreFocus.disabled && document.activeElement === document.body) {
+      restoreFocus.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -1377,12 +1435,17 @@ async function saveSamples(format, onlyIndex) {
   const ready = state.samples.map((sample, index) => ({ sample, index }))
     .filter(({ sample, index }) => sample && (onlyIndex === undefined || onlyIndex === index));
   if (!ready.length || state.saving) return;
+  if (widthRaf) {
+    cancelWidthRaf();
+    syncStereoBuffers({ activeOnly: true });
+  }
   const ext = format.split('_')[0];
   const method = ready[0].sample.channelsMode;
   const batchSize = ready.length > 1
     ? allDownloads.querySelector(`[data-format="${format}"] .format-size`)
     : null;
   const origSizeText = batchSize ? batchSize.textContent : '';
+  const restoreFocus = document.activeElement;
   state.saving = true;
   savingExt = ext;
   syncWorkingStage();
@@ -1406,6 +1469,9 @@ async function saveSamples(format, onlyIndex) {
     savingExt = '';
     syncWorkingStage();
     updateActions();
+    if (restoreFocus?.isConnected && !restoreFocus.disabled && document.activeElement === document.body) {
+      restoreFocus.focus({ preventScroll: true });
+    }
   }
 }
 

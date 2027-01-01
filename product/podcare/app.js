@@ -247,8 +247,9 @@ function count(event, params) {
 
 function baseName() {
   const clean = (state.tracks[0]?.name || '')
+    .normalize('NFC')
     .replace(/\.[^.]+$/, '')
-    .replace(/[^\p{L}\p{N}._-]+/gu, '-')
+    .replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-')
     .replace(/^-+|-+$/g, '');
   return `${clean || 'podcast'}-podcare`;
 }
@@ -449,10 +450,13 @@ function channelNote(track) {
 }
 
 function moveTrack(index, delta) {
+  if (state.reading || state.job) return;
+  const to = index + delta;
+  if (index < 0 || index >= state.tracks.length || to < 0 || to >= state.tracks.length) return;
   const [track] = state.tracks.splice(index, 1);
-  state.tracks.splice(index + delta, 0, track);
+  state.tracks.splice(to, 0, track);
   recordingsChanged();
-  const actions = $('track-list').children[index + delta].querySelectorAll('.strip-actions button');
+  const actions = $('track-list').children[to].querySelectorAll('.strip-actions button');
   const moved = actions[delta > 0 ? 1 : 0];
   (moved.disabled ? actions[delta > 0 ? 0 : 1] : moved).focus();
 }
@@ -487,23 +491,29 @@ function renderTracks() {
       note: state.opening ? '' : channelNote(track),
       inks: BEFORE,
       span: longest,
-      actions: () => [
-        tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: i === 0, dataset: { analyticsCta: 'track-up' }, 'aria-label': t('Move {name} up', { name: t(track.name) }) }) : '',
-        tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: i === tracks.length - 1, dataset: { analyticsCta: 'track-down' }, 'aria-label': t('Move {name} down', { name: t(track.name) }) }) : '',
-        button('Remove', (e) => {
-          if (!state.reading && !state.job) e.currentTarget.disabled = true;
-          const rowIndex = i;
-          const targetTrack = track;
-          setTimeout(() => {
-            if (state.reading || state.job) return;
-            const idx = state.tracks.indexOf(targetTrack);
-            if (idx === -1) return;
-            state.tracks.splice(idx, 1);
-            recordingsChanged();
-            ($('track-list').children[Math.min(rowIndex, state.tracks.length - 1)]?.querySelector('.strip-actions button:last-child') || $('browse-tracks')).focus();
-          }, 0);
-        }, { dataset: { analyticsCta: 'track-remove' }, 'aria-label': t('Remove {name}', { name: t(track.name) }) }),
-      ],
+      actions: () => {
+        const mark = (disabled) => (state.reading && !disabled ? { reading: '' } : {});
+        const upBaseDisabled = i === 0 || Boolean(state.job);
+        const downBaseDisabled = i === tracks.length - 1 || Boolean(state.job);
+        const removeBaseDisabled = Boolean(state.job);
+        return [
+          tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: upBaseDisabled || state.reading, dataset: { analyticsCta: 'track-up', ...mark(upBaseDisabled) }, 'aria-label': t('Move {name} up', { name: t(track.name) }) }) : '',
+          tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: downBaseDisabled || state.reading, dataset: { analyticsCta: 'track-down', ...mark(downBaseDisabled) }, 'aria-label': t('Move {name} down', { name: t(track.name) }) }) : '',
+          button('Remove', (e) => {
+            if (!state.reading && !state.job) e.currentTarget.disabled = true;
+            const rowIndex = i;
+            const targetTrack = track;
+            setTimeout(() => {
+              if (state.reading || state.job) return;
+              const idx = state.tracks.indexOf(targetTrack);
+              if (idx === -1) return;
+              state.tracks.splice(idx, 1);
+              recordingsChanged();
+              ($('track-list').children[Math.min(rowIndex, state.tracks.length - 1)]?.querySelector('.strip-actions button:last-child') || $('browse-tracks')).focus();
+            }, 0);
+          }, { disabled: removeBaseDisabled || state.reading, dataset: { analyticsCta: 'track-remove', ...mark(removeBaseDisabled) }, 'aria-label': t('Remove {name}', { name: t(track.name) }) }),
+        ];
+      },
     });
   });
 }
@@ -575,6 +585,7 @@ function renderPresets() {
 }
 
 function usePreset(preset) {
+  if (!$('preset-dialog').hidden) closePresetDialog(true);
   state.presetId = preset.id;
   state.config = clonePlainConfig(presetConfig(preset));
   configChanged();
@@ -600,7 +611,7 @@ function renderStrengthHint() {
   if (!c.s) {
     notes.push('Cleanup and pause cuts off');
     if (on('align') && state.tracks.length > 1) notes.push('Mic alignment on');
-    if (c.master) notes.push(`${decimal(c.lufs, 0)} LUFS target`);
+    if (c.master) notes.push(`${decimal(c.lufs, Number.isInteger(c.lufs) ? 0 : 1)} LUFS target`);
   } else {
     if (on('denoise')) notes.push(`Noise reduction up to ${decimal(dfAttenLimDb(c))} dB`);
     if (on('leveler')) notes.push(`Voice levels ±${decimal(levelerRangeDb(c))} dB`);
@@ -818,11 +829,16 @@ function renderParams(meta) {
     const isSetting = p.target === 'config';
     const own = config.stageOverrides[meta.id]?.[p.key];
     const auto = DEFAULT_CONFIG[p.key];
-    const value = isSetting ? config[p.key] : p.autoFn(normalizeConfig(config));
+    const value = isSetting ? normalizeConfig(config)[p.key] : p.autoFn(normalizeConfig(config));
 
     const set = (next) => {
       if (isSetting) {
         config[p.key] = next;
+        if (p.key === 'deessLoHz' || p.key === 'deessHiHz') {
+          const norm = normalizeConfig(config);
+          config.deessLoHz = norm.deessLoHz;
+          config.deessHiHz = norm.deessHiHz;
+        }
       } else if (next === undefined) {
         delete config.stageOverrides[meta.id][p.key];
         if (!Object.keys(config.stageOverrides[meta.id]).length) delete config.stageOverrides[meta.id];
@@ -1095,7 +1111,7 @@ function renderSummary() {
   const soundS = tracks.reduce((sum, t) => sum + t.audio.length / t.sr, 0);
   const files = t(tracks.length === 1 ? 'One recording' : `${tracks.length} recordings`);
   const steps = DEFAULT_STAGE_ORDER.filter((id) => isStageOn(id, config)).length;
-  const loudness = t(config.master ? `${decimal(config.lufs, 0)} LUFS target` : 'No final loudness adjustment');
+  const loudness = t(config.master ? `${decimal(config.lufs, Number.isInteger(config.lufs) ? 0 : 1)} LUFS target` : 'No final loudness adjustment');
   const timing = t(config.nocut ? 'Keep exact timing' : isStageOn('tighten', config) ? 'Shorten long pauses' : 'Keep pauses');
   $('process-summary').textContent = `${files} · ${length} · ${t(`${steps} steps at ${Math.round(config.strength * 100)}% strength`)} · ${loudness} · ${timing}`;
   if (IOS && soundS > IOS_SAFE_S) $('process-summary').append(` — ${t('This device may run out of memory on a recording this long. Clean it up in shorter parts or on a computer.')}`);
@@ -1138,6 +1154,7 @@ function finishJob(result) {
   job.endedAt = performance.now();
   setWork('cleanup', null);
   state.job = null;
+  renderTracks();
   count('podcare_cleanup', { action: job.action, result, duration_seconds: (job.endedAt - job.startedAt) / 1000 });
 }
 
@@ -1463,6 +1480,7 @@ async function downloadResult(button) {
   const { result } = state;
   if (!result || button.disabled || state.reading) return;
   const format = FORMATS.find((f) => f.value === button.dataset.format);
+  const restoreFocus = document.activeElement;
   const buttons = [...$('downloads').querySelectorAll('.format')];
   for (const each of buttons) each.disabled = true;
   button.classList.add('is-busy');
@@ -1495,6 +1513,9 @@ async function downloadResult(button) {
       else each.disabled = false;
     }
     button.classList.remove('is-busy');
+    if (restoreFocus?.isConnected && !restoreFocus.disabled && document.activeElement === document.body) {
+      restoreFocus.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -1633,6 +1654,7 @@ $('track-file-input').addEventListener('change', (e) => {
 });
 $('load-sample').addEventListener('click', loadSample);
 $('clear-tracks').addEventListener('click', () => {
+  if (state.reading || state.job) return;
   state.tracks = [];
   recordingsChanged();
   $('browse-tracks').focus();
@@ -1683,8 +1705,10 @@ $('preset-select').addEventListener('change', (e) => {
   if (preset) usePreset(preset);
 });
 let presetDialogTrigger = null;
-function openPresetDialog(mode, name, trigger = document.activeElement) {
+let presetDialogTargetId = null;
+function openPresetDialog(mode, name, trigger = document.activeElement, targetId = state.presetId) {
   presetDialogTrigger = trigger;
+  presetDialogTargetId = targetId;
   $('preset-dialog').dataset.mode = mode;
   $('preset-dialog').hidden = false;
   const input = $('preset-dialog-input');
@@ -1698,12 +1722,14 @@ function closePresetDialog(focusSelect = false) {
     ? $('preset-select')
     : presetDialogTrigger?.isConnected ? presetDialogTrigger : $('preset-select');
   presetDialogTrigger = null;
+  presetDialogTargetId = null;
   target?.focus();
 }
 $('preset-save').addEventListener('click', (e) => openPresetDialog('save', '', e.currentTarget));
-$('preset-rename').addEventListener('click', (e) => openPresetDialog('rename', activePreset().name, e.currentTarget));
+$('preset-rename').addEventListener('click', (e) => openPresetDialog('rename', activePreset().name, e.currentTarget, state.presetId));
 $('preset-dialog-cancel').addEventListener('click', () => closePresetDialog());
 $('preset-dialog').addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key !== 'Escape') return;
   e.preventDefault();
   closePresetDialog();
@@ -1713,7 +1739,7 @@ $('preset-dialog').addEventListener('submit', (e) => {
   presetAction(() => {
     const name = $('preset-dialog-input').value;
     if (e.target.dataset.mode === 'rename') {
-      const preset = renameUserPreset(state.presetId, name);
+      const preset = renameUserPreset(presetDialogTargetId, name);
       closePresetDialog(true);
       return t('Renamed to “{name}”.', preset);
     }
@@ -1738,7 +1764,12 @@ $('preset-import-file').addEventListener('change', async (e) => {
   const [file] = e.target.files;
   e.target.value = '';
   if (!file) return;
-  const text = await file.text();
+  let text;
+  try { text = await file.text(); }
+  catch {
+    showToast(t('Invalid JSON file.'), true);
+    return;
+  }
   presetAction(() => {
     const added = importPresetsJson(text);
     usePreset(added[0]);
@@ -1754,6 +1785,7 @@ for (const mode of ['simple', 'advanced']) {
   });
 }
 document.querySelector('.mode-switch').addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   const other = $(state.mode === 'simple' ? 'mode-advanced' : 'mode-simple');
   other.click();
@@ -1875,13 +1907,15 @@ const AB_PAIRS = {
 
 $('transcript-play').addEventListener('click', () => player.toggle('final'));
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || !player.active || e.repeat) return;
-  if (e.target.closest('input, textarea, select, button, a, summary')) return;
+  if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || !player.active) return;
+  if (e.target.closest('input, textarea, select, a, summary, [contenteditable]')) return;
   if (e.code === 'Space') {
+    if (e.target.closest('button')) return;
     e.preventDefault();
-    player.toggle();
+    if (!e.repeat) player.toggle();
     return;
   }
+  if (e.repeat) return;
   if (e.code === 'KeyB' && !e.shiftKey) {
     const pair = AB_PAIRS[player.active];
     if (!pair || !player.has(pair[0])) return;
@@ -1890,11 +1924,10 @@ document.addEventListener('keydown', (e) => {
     if (player.playing) {
       player.play(peer);
     } else {
-      const at = player.timeOn(peer) ?? 0;
+      const at = Math.max(0, Math.min(player.duration(peer), player.timeOn(peer) ?? 0));
       player.active = peer;
       player.position = at;
-      strips.sync();
-      renderPlayback();
+      player.onChange();
     }
     $('wizard-announce').textContent = t(label);
   }
@@ -2015,6 +2048,13 @@ function renderLanguage() {
   strips.relabel();
   if (state.tracks.length) showLivePlace();
   transcript.relabel();
+  if (state.reading) {
+    for (const control of [$('transcript-language'), $('transcript-write')]) {
+      if (!control) continue;
+      if (!control.disabled) control.dataset.reading = '';
+      control.disabled = true;
+    }
+  }
   $('transcript-copy').textContent = t(copyTimer ? 'Copied' : 'Copy text');
   const job = state.job || state.result?.job;
   if (job) {

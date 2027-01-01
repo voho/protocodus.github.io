@@ -69,7 +69,7 @@ function setModel(name, title, note = '', percent = state.percent) {
 const FAILURES = [
   ['no_webgpu', /no-gpu/, 'Stemmer needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer. An iPhone needs iOS 26 or later.'],
   ['graphics', /memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics card ran out of memory or stopped. Close other tabs and apps, then try again.'],
-  ['network', /fetch|network|HTTP|Incomplete|stalled/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
+  ['network', /fetch|network|HTTP|Incomplete|stalled|load failed|input stream/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
 ];
 const failure = (message) => FAILURES.find(([, pattern]) => pattern.test(message)) || ['other', null, 'Something went wrong. Try again, or reload the page.'];
 // The first line is enough to report a problem from a screenshot.
@@ -206,7 +206,7 @@ function probeMediaDuration(file, isVideo) {
   });
 }
 
-async function openSong(file, sampleKey = '') {
+async function openSong(file, sampleKey = '', prevSample = state.sample) {
   if (!file || state.reading || state.job || state.saving) return;
   showError('');
   showMemoryWarning(0);
@@ -214,6 +214,7 @@ async function openSong(file, sampleKey = '') {
   state.sample = sampleKey;
   working('reading');
   showSplit();
+  renderDownloads();
   try {
     const isVideo = /^video\//i.test(file.type || '') || /\.(mp4|webm|mov|mkv|m4v|avi)$/i.test(file.name || '');
     // VBR MP3 without Xing header (and raw ADTS AAC) can probe wildly wrong media.duration in Chromium.
@@ -265,36 +266,41 @@ async function openSong(file, sampleKey = '') {
     showSong();
     track('stemmer_start');
   } catch (error) {
-    state.sample = '';
+    state.sample = prevSample;
+    showMemoryWarning(state.song?.buffer?.duration || 0);
     showError(error.message);
     track('stemmer_import_error');
   } finally {
     working(activeModelStage());
     state.reading = false;
     showSplit();
+    renderDownloads();
   }
 }
 
 async function openSample(key) {
   const sample = SAMPLES[key];
   if (!sample || state.reading || state.job || state.saving) return;
+  const prevSample = state.sample;
   showError('');
   state.reading = true;
   state.sample = key;
   showSplit();
+  renderDownloads();
   try {
     const response = await fetch(sample.path);
     if (!response.ok) throw new Error(`Could not load the ${sample.label.toLowerCase()} (HTTP ${response.status}).`);
     const blob = await response.blob();
     const file = new File([blob], sample.filename, { type: 'audio/mpeg' });
     state.reading = false;
-    await openSong(file, key);
+    await openSong(file, key, prevSample);
   } catch (error) {
-    state.sample = '';
+    state.sample = prevSample;
     state.reading = false;
     showError(error.message);
     track('stemmer_import_error');
     showSplit();
+    renderDownloads();
   }
 }
 
@@ -495,16 +501,37 @@ function showRows(list) {
       cancelAnimationFrame(scrubRaf);
       scrubRaf = 0;
     };
+    const seekDuringDrag = (clientX) => {
+      const target = positionFromClientX(clientX);
+      if (mixer.playing) drag.stoppedAtEnd = false;
+      if (drag.wasPlaying && !mixer.playing && (drag.stoppedAtEnd || mixer._ended) && target < buffer.duration - 0.05) {
+        drag.stoppedAtEnd = false;
+        mixer.play(target);
+        return;
+      }
+      const wasPlaying = mixer.playing;
+      mixer.seek(target);
+      if (wasPlaying && !mixer.playing && !mixer.loopRange() && buffer.duration > 0 && target >= buffer.duration - 0.05) {
+        drag.stoppedAtEnd = true;
+      }
+    };
     paper.addEventListener('pointerdown', (event) => {
       suppressClick = false;
       if (state.job || event.button !== 0 || !event.isPrimary) return;
-      drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, captured: false };
+      drag = {
+        id: event.pointerId, startX: event.clientX, startY: event.clientY,
+        moved: false, captured: false, wasPlaying: mixer.playing, stoppedAtEnd: false,
+      };
       if (event.pointerType === 'mouse') {
         try { paper.setPointerCapture(event.pointerId); drag.captured = true; } catch {}
       }
     });
     paper.addEventListener('pointermove', (event) => {
       if (!drag || event.pointerId !== drag.id || state.job) return;
+      if (event.pointerType === 'mouse' && !event.buttons) {
+        abortDrag(event);
+        return;
+      }
       const dx = Math.abs(event.clientX - drag.startX);
       const dy = Math.abs(event.clientY - drag.startY);
       if (!drag.moved) {
@@ -519,7 +546,7 @@ function showRows(list) {
       if (!scrubRaf) {
         scrubRaf = requestAnimationFrame(() => {
           scrubRaf = 0;
-          if (!state.job) mixer.seek(positionFromClientX(pendingScrubX));
+          if (drag && !state.job) seekDuringDrag(pendingScrubX);
         });
       }
     });
@@ -531,7 +558,7 @@ function showRows(list) {
       }
       if (drag.moved) {
         suppressClick = true;
-        mixer.seek(positionFromClientX(event.clientX));
+        seekDuringDrag(event.clientX);
       }
       paper.classList.remove('is-dragging');
       drag = null;
@@ -557,7 +584,7 @@ function showRows(list) {
       mixer.play(positionFromClientX(event.clientX));
     });
     paper.addEventListener('keydown', (event) => {
-      if (state.job) return;
+      if (state.job || event.ctrlKey || event.metaKey || event.altKey) return;
       const delta = event.shiftKey ? 1 : 5;
       const step = { ArrowLeft: -delta, ArrowDown: -delta, ArrowRight: delta, ArrowUp: delta }[event.key];
       if (step) {
@@ -571,6 +598,7 @@ function showRows(list) {
         mixer.seek(buffer.duration);
       } else if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
+        if (event.repeat) return;
         if (mixer.playing) mixer.pause();
         else mixer.play();
       }
@@ -706,9 +734,9 @@ function mixerChanged() {
   $('reset-mix').hidden = !state.stems;
   $('reset-mix').disabled = !state.stems || !mixer.hasChanges();
   const dur = mixer.duration;
-  const showBand = dur > 0 && hasMarks;
   const bStart = mixer.loopStart ?? 0;
   const bEnd = mixer.loopEnd ?? dur;
+  const showBand = dur > 0 && hasMarks && bEnd - bStart >= 0.25;
   for (const row of rows) {
     row.loopBand.hidden = !showBand;
     if (showBand) {
@@ -914,7 +942,11 @@ function createExportRunner() {
   };
 }
 
+let exportRestoreFocus = null;
+
 function beginExport(runner) {
+  showError('');
+  exportRestoreFocus = document.activeElement?.isConnected ? document.activeElement : null;
   state.saving = true;
   working('export');
   state.exportCancel = () => {
@@ -929,14 +961,21 @@ function beginExport(runner) {
 }
 
 function endExport(runner) {
+  const restore = exportRestoreFocus;
+  exportRestoreFocus = null;
+  const cancelBtn = $('cancel-export');
+  const cancelFocused = document.activeElement === cancelBtn;
   state.exportCancel = null;
-  $('cancel-export').hidden = true;
+  cancelBtn.hidden = true;
   runner.close();
   working(activeModelStage());
   state.saving = false;
   renderDownloads();
   showSplit();
   mixerChanged();
+  if (restore?.isConnected && !restore.disabled && (document.activeElement === document.body || cancelFocused)) {
+    restore.focus?.({ preventScroll: true });
+  }
 }
 
 function handleExportError(error, type) {
@@ -1092,12 +1131,16 @@ function renderMixDownloads() {
     : plainNames.length === 3 && !plainNames.includes('Vocals') ? 'instrumental'
     : plainNames.length === 1 && plainNames[0] === 'Vocals' ? 'acapella'
     : '';
+  const busyMix = state.saving || state.reading;
   for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {
     button.setAttribute('aria-pressed', String(button.dataset.mixPreset === activePreset));
-    button.disabled = state.saving;
+    button.disabled = busyMix;
   }
   $('mix-summary').textContent = abRange ? `${summary} · A–B ${clock(abRange.start)}–${clock(abRange.end)}` : summary;
   updateDownloads(mixDownloads, [mixTrackMeta], state.saving || list.length === 0);
+  if (state.reading && !state.saving) {
+    for (const button of mixDownloads.children) button.disabled = true;
+  }
 }
 
 function applyMixPreset(preset) {
@@ -1135,6 +1178,10 @@ function clearExportCaches() {
   lastAbKey = '';
 }
 
+function setGroupDisabled(group, disabled) {
+  for (const button of group.children) button.disabled = disabled;
+}
+
 function renderDownloads() {
   if (!state.stems) return;
   const abRange = exportAbRange();
@@ -1153,15 +1200,21 @@ function renderDownloads() {
     abTargetsCache.targets = null;
     targets = rows;
   }
-  rows.forEach((row, i) => updateDownloads(row.downloads, [targets[i]], state.saving));
+  rows.forEach((row, i) => {
+    updateDownloads(row.downloads, [targets[i]], state.saving);
+    if (state.reading && !state.saving) setGroupDisabled(row.downloads, true);
+  });
   updateDownloads(allDownloads, targets, state.saving);
-  $('zip-format').disabled = state.saving;
-  $('save-zip').disabled = state.saving;
+  if (state.reading && !state.saving) setGroupDisabled(allDownloads, true);
+  const busy = state.saving || state.reading;
+  $('zip-format').disabled = busy;
+  $('save-zip').disabled = busy;
   renderMixDownloads();
 }
 
 async function saveZip(format) {
-  if (state.saving || !state.stems) return;
+  if (state.saving || state.reading || !state.stems) return;
+  const targetRows = rows.slice();
   const type = format.split('_')[0];
   const { name } = state.song;
   const abRange = exportAbRange();
@@ -1175,15 +1228,15 @@ async function saveZip(format) {
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     // Copy-from-channel yielding scan keeps all stems sum-coherent without detaching views during Firefox playback.
     const gain = format === 'wav_32' ? 1
-      : abRange ? await stemsTruePeakGainAsync(rows.map((row) => row.buffer), format, {
+      : abRange ? await stemsTruePeakGainAsync(targetRows.map((row) => row.buffer), format, {
         isAborted: () => runner.aborted,
-        range: abSampleRange(rows[0].buffer, abRange),
+        range: abSampleRange(targetRows[0].buffer, abRange),
       })
       : (state.gain ??= await headroomAsync(format, () => runner.aborted));
-    for (let i = 0; i < rows.length; i++) {
+    for (let i = 0; i < targetRows.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
-      const row = rows[i];
-      $('mixer-note').textContent = `Packing ${row.name} (${i + 1}/${rows.length}) as ${type.toUpperCase()}…`;
+      const row = targetRows[i];
+      $('mixer-note').textContent = `Packing ${row.name} (${i + 1}/${targetRows.length}) as ${type.toUpperCase()}…`;
       let channels = bufferChannels(row.buffer, abRange);
       const encoded = runner.encodeBlob(channels, format, gain, { title: `${name} - ${row.name}${tag}` }, true);
       channels = null;
@@ -1214,12 +1267,14 @@ async function saveZip(format) {
 
 async function saveMix(format) {
   const list = audibleRows();
-  if (state.saving || !state.stems || !list.length) return;
+  if (state.saving || state.reading || !state.stems || !list.length) return;
   const type = format.split('_')[0];
   const { name } = state.song;
   const { suffix } = mixInfo(list);
   const abRange = exportAbRange();
   const tag = abSuffix(abRange);
+  const exportSource = rows[0]?.buffer;
+  const exportMixKey = lastMixKey;
   const runner = createExportRunner();
   beginExport(runner);
   try {
@@ -1233,7 +1288,9 @@ async function saveMix(format) {
     })), format);
     const { blob, byteLength } = await runner.encodeBlob(sum.channels, format, sum.gain, { title: `${name} - ${suffix}${tag}` });
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
-    mixTrackMeta.sizes[format] = { bytes: byteLength };
+    if (mixTrackMeta.source === exportSource && lastMixKey === exportMixKey) {
+      mixTrackMeta.sizes[format] = { bytes: byteLength };
+    }
     triggerDownload(blob, sanitizeFilename(name, 'song', { suffix: ` - ${suffix}${tag}.${type}` }), MIME_TYPES[type]);
     track('stemmer_download', { file_extension: type });
     $('mixer-note').textContent = sum.gain < 1
@@ -1246,7 +1303,8 @@ async function saveMix(format) {
 }
 
 async function save(list, format) {
-  if (state.saving || !state.stems) return;
+  if (state.saving || state.reading || !state.stems) return;
+  const targetList = list.slice();
   const type = format.split('_')[0];
   const { name } = state.song;
   const abRange = exportAbRange();
@@ -1263,17 +1321,18 @@ async function save(list, format) {
         range: abSampleRange(rows[0].buffer, abRange),
       })
       : (state.gain ??= await headroomAsync(format, () => runner.aborted));
-    for (let i = 0; i < list.length; i++) {
+    for (let i = 0; i < targetList.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
-      const row = list[i];
-      const count = list.length > 1 ? ` (${i + 1}/${list.length})` : '';
+      const row = targetList[i];
+      const count = targetList.length > 1 ? ` (${i + 1}/${targetList.length})` : '';
       $('mixer-note').textContent = `Preparing ${row.name}${count} as ${type.toUpperCase()}…`;
       const channels = bufferChannels(row.buffer, abRange);
       const { blob, byteLength } = await runner.encodeBlob(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
+      if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       if (!abRange) row.sizes[format] = { bytes: byteLength };
       triggerDownload(blob, sanitizeFilename(name, 'song', { suffix: ` - ${row.name}${tag}.${type}` }), MIME_TYPES[type]);
       track('stemmer_download', { file_extension: type });
-      if (i + 1 < list.length) await sleep(BATCH_DOWNLOAD_DELAY_MS, () => runner.aborted);
+      if (i + 1 < targetList.length) await sleep(BATCH_DOWNLOAD_DELAY_MS, () => runner.aborted);
     }
     $('mixer-note').textContent = gain < 1
       ? `Saved. All stems are ${(-20 * Math.log10(gain)).toFixed(1)} dB quieter, so that the loudest one does not clip.` : 'Saved.';
@@ -1404,10 +1463,12 @@ for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {
   button.addEventListener('click', () => applyMixPreset(button.dataset.mixPreset));
 }
 document.addEventListener('keydown', (event) => {
-  if ($('mixer').hidden || state.job || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+  if ($('mixer').hidden || state.job || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey) return;
+  if (event.altKey && event.key !== '[' && event.key !== ']') return;
   if (event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
   if (event.key === '?') {
     event.preventDefault();
+    if (event.repeat) return;
     shortcuts.open(document.activeElement?.isConnected ? document.activeElement : $('shortcuts-btn'));
     return;
   }
@@ -1423,13 +1484,16 @@ document.addEventListener('keydown', (event) => {
   if (event.key === ' ') {
     if (onButton || onSlider) return;
     event.preventDefault();
+    if (event.repeat) return;
     if (mixer.playing) mixer.pause();
     else mixer.play();
   } else if (event.key === 'l' || event.key === 'L') {
     event.preventDefault();
+    if (event.repeat) return;
     mixer.toggleLoop();
   } else if (event.key === 'm' || event.key === 'M') {
     event.preventDefault();
+    if (event.repeat) return;
     mixer.toggleMono();
   } else if (event.key === '[') {
     event.preventDefault();
@@ -1456,6 +1520,7 @@ document.addEventListener('keydown', (event) => {
     const stemIdx = codeDigit ?? keyDigit;
     if (stemIdx !== undefined && mixer.tracks[stemIdx]) {
       event.preventDefault();
+      if (event.repeat) return;
       mixer.toggle(mixer.tracks[stemIdx], event.shiftKey ? 'muted' : 'solo');
     }
   }

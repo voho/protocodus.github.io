@@ -4,12 +4,22 @@ import { registerHooks } from 'node:module';
 
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
-const [{ CARS }, { CONDITIONS, conditionById }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { createTiming, driveRoute }, { createRoute, loadLand, STAGES }, { readDuel, writeDuel }, { createRouteLayout }] =
+const [{ CARS }, { CONDITIONS, MIX, conditionById, mixOf, mixWeather }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { createTiming, driveRoute }, { createRoute, loadLand, STAGES }, { readDuel, writeDuel }, { createRouteLayout }] =
   await Promise.all(['garage', 'conditions', 'crew', 'ghost', 'rivals', 'run', 'stages', 'duel', 'route'].map(name => import(`../${name}.js`)));
 const { CREWS, championship, dayStandings, legField, placesIn, weeklyRally, weekOf, crewLegTime, finished, legsOf, LEVELS, POINTS, RALLIES, rallyOf, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
 for (const stage of STAGES) await loadLand(createRouteLayout(stage));
 const bases = new Map(STAGES.map(stage => [stage.id, createRoute(stage)]));
 
+// Every mix of the four weather choices is timed against one of the six weathers, and is never easier to drive than it.
+for (const c of CONDITIONS) assert.equal(mixWeather(mixOf(c.id)), c, `${c.id} is its own mix`);
+const everyMix = MIX.reduce((all, { key, values }) => all.flatMap((mix) => values.map(([value]) => ({ ...mix, [key]: value }))), [{}]);
+assert.equal(everyMix.length, 54);
+for (const mix of everyMix) {
+  const c = mixWeather(mix), scored = conditionById(c.id), told = JSON.stringify(mix);
+  assert.ok(c.wet >= scored.wet && c.snow === scored.snow && c.grip === scored.grip, `${told} grips no better than ${c.id}`);
+  assert.ok(Boolean(c.night) >= Boolean(scored.night) && Boolean(c.mist) >= Boolean(scored.mist), `${told} sees no further than ${c.id}`);
+  assert.ok(CONDITIONS.some((sky) => sky.id === (c.look ?? c.id) && sky.skyPeak === c.skyPeak && sky.sun === c.sun), `${told} keeps a baked sky`);
+}
 for (const stage of STAGES) for (const reverse of [false, true]) for (const { id } of CONDITIONS) for (const car of CARS) {
   const [gold, silver, bronze] = medalTimes(stage.id, reverse, id, car.id);
   assert.ok(gold.time > 120 && gold.time < silver.time && silver.time < bronze.time, `${id} ${car.id} medals are in order`);
