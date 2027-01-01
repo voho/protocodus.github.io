@@ -5473,8 +5473,41 @@ await checkAsync('bh-r4c-s1: pipeline cache preserves align leadS, NFC baseName,
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /\.normalize\('NFC'\)/);
   assert.match(appSrc, /\[\^\\p\{L\}\\p\{M\}\\p\{N\}\._-\]\+\/gu/);
-  assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*e\.preventDefault\(\);\s*if \(!e\.repeat\) player\.toggle\(\);\s*return;\s*\}\s*if \(e\.repeat\) return;/);
+  assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*if \(e\.target\.closest\('button'\)\) return;\s*e\.preventDefault\(\);\s*if \(!e\.repeat\) player\.toggle\(\);\s*return;\s*\}\s*if \(e\.repeat\) return;/);
   assert.equal((appSrc.match(/decimal\((?:c|config)\.lufs, Number\.isInteger\((?:c|config)\.lufs\) \? 0 : 1\)/g) || []).length, 2);
+});
+
+await checkAsync('bh-r5a: button-focused KeyB, download restoreFocus, strength autocomplete=off, leaked mouse capture guard', async () => {
+  const { readFileSync } = await import('node:fs');
+
+  // 1. Orphan mouse capture release when buttons === 0
+  const captured = new Set();
+  const handlers = new Map();
+  const paper = {
+    getBoundingClientRect: () => ({ left: 0, width: 100 }),
+    addEventListener: (type, fn) => handlers.set(type, fn),
+    setPointerCapture: (id) => captured.add(id),
+    releasePointerCapture: (id) => captured.delete(id),
+    hasPointerCapture: (id) => captured.has(id),
+  };
+  const moves = [];
+  scrub(paper, () => {}, (x) => moves.push(x));
+  handlers.get('pointerdown')({ button: 0, pointerId: 7, pointerType: 'mouse', clientX: 20, buttons: 1 });
+  assert.equal(captured.has(7), true);
+  handlers.get('pointermove')({ pointerId: 7, pointerType: 'mouse', clientX: 50, buttons: 0 });
+  assert.equal(captured.has(7), false, 'leaked mouse capture must release when buttons === 0');
+  assert.deepEqual(moves, [], 'leaked mouse capture with buttons === 0 must not scrub');
+
+  // 2. Button-focused KeyB allowed (Space stays native on buttons) & downloadResult restores focus
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /if \(e\.target\.closest\('input, textarea, select, a, summary, \[contenteditable\]'\)\) return;/);
+  assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*if \(e\.target\.closest\('button'\)\) return;\s*e\.preventDefault\(\);/);
+  assert.match(appSrc, /const restoreFocus = document\.activeElement;/);
+  assert.match(appSrc, /if \(restoreFocus\?\.isConnected && !restoreFocus\.disabled && document\.activeElement === document\.body\)/);
+
+  // 3. #strength range disables Firefox reload/bfcache form-state restore
+  const html = readFileSync(new URL('../../product/podcare/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="strength"[^>]*autocomplete="off"/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

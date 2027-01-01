@@ -65,7 +65,14 @@ export function scrub(paper, start, move) {
   });
   paper.addEventListener('pointermove', (event) => {
     if (event.pointerType === 'mouse') {
-      if (paper.hasPointerCapture?.(event.pointerId)) scheduleMove(at(event));
+      if (paper.hasPointerCapture?.(event.pointerId)) {
+        if (event.buttons === 0) {
+          cancelRaf();
+          release(event.pointerId);
+          return;
+        }
+        scheduleMove(at(event));
+      }
       return;
     }
     if (!touch || event.pointerId !== touch.id || touch.cancelled) return;

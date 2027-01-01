@@ -1476,6 +1476,7 @@ async function downloadResult(button) {
   const { result } = state;
   if (!result || button.disabled || state.reading) return;
   const format = FORMATS.find((f) => f.value === button.dataset.format);
+  const restoreFocus = document.activeElement;
   const buttons = [...$('downloads').querySelectorAll('.format')];
   for (const each of buttons) each.disabled = true;
   button.classList.add('is-busy');
@@ -1508,6 +1509,9 @@ async function downloadResult(button) {
       else each.disabled = false;
     }
     button.classList.remove('is-busy');
+    if (restoreFocus?.isConnected && !restoreFocus.disabled && document.activeElement === document.body) {
+      restoreFocus.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -1900,8 +1904,9 @@ const AB_PAIRS = {
 $('transcript-play').addEventListener('click', () => player.toggle('final'));
 document.addEventListener('keydown', (e) => {
   if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || !player.active) return;
-  if (e.target.closest('input, textarea, select, button, a, summary, [contenteditable]')) return;
+  if (e.target.closest('input, textarea, select, a, summary, [contenteditable]')) return;
   if (e.code === 'Space') {
+    if (e.target.closest('button')) return;
     e.preventDefault();
     if (!e.repeat) player.toggle();
     return;
