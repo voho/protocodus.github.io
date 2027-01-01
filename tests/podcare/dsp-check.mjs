@@ -4007,6 +4007,28 @@ await checkAsync('batch4: fourier960 mixed-radix parity, dpdfnet gain guard, spe
   const silentDeess = polish.deessTrack({ name: 'sil', audio: new Float32Array(SR) }, { sr: SR, strength: 0.8 });
   assert.equal(silentDeess.metrics.sibilantBlocks, 0);
   assert.match(silentDeess.log, /silent/);
+  const nanDeess = polish.deessTrack({ name: 'nan', audio: new Float32Array(SR).fill(NaN) }, { sr: SR, strength: 0.8 });
+  assert.doesNotMatch(nanDeess.log, /silent/, 'all-NaN audio must not be mislogged as silent');
+  // Direct log-domain OM-LSA denoiseTrack regression: finite, strict attenuation on white noise + speech.
+  const omRng = makeRng(2027);
+  const omSig = new Float32Array(SR * 4);
+  for (let i = 0; i < omSig.length; i++) {
+    const speech = i >= SR * 1.5 && i < SR * 2.5 ? 0.25 * Math.sin(2 * Math.PI * 190 * i / SR) : 0;
+    omSig[i] = speech + 0.03 * gauss(omRng);
+  }
+  const omOut = restore.denoiseTrack({ name: 'om', audio: omSig }, { sr: SR, strength: 0.8 });
+  assert.ok(omOut.audio.every(Number.isFinite));
+  let noiseIn = 0, noiseOut = 0, sigIn = 0, sigOut = 0;
+  for (let i = SR * 1.7; i < SR * 2.3; i++) {
+    sigIn += omSig[i] * omSig[i];
+    sigOut += omOut.audio[i] * omOut.audio[i];
+  }
+  for (let i = SR * 3; i < SR * 3.8; i++) {
+    noiseIn += omSig[i] * omSig[i];
+    noiseOut += omOut.audio[i] * omOut.audio[i];
+  }
+  assert.ok(Math.abs(10 * Math.log10(sigOut / Math.max(sigIn, 1e-20))) <= 3, 'OM-LSA log path must preserve tone within 3 dB');
+  assert.ok(10 * Math.log10(noiseIn / Math.max(noiseOut, 1e-20)) >= 8, 'OM-LSA log path must attenuate noise >= 8 dB');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

@@ -1552,28 +1552,29 @@ for (const kind of ['intro', 'outro']) {
 }
 
 // Files can be dropped anywhere. Without this, a near miss makes the browser leave the page.
+// Use a dragover watchdog timer so detached elements or stopPropagation() can never stick .is-over on.
 const hasFiles = (e) => e.dataTransfer?.types.includes('Files');
-let dragDepth = 0;
-window.addEventListener('dragenter', (e) => {
-  if (!hasFiles(e)) return;
-  dragDepth++;
-  $('dropzone').classList.toggle('is-over', state.step === 1);
-});
+let dragTimer = null;
+const clearDropHighlight = () => {
+  clearTimeout(dragTimer);
+  dragTimer = null;
+  $('dropzone').classList.remove('is-over');
+};
 window.addEventListener('dragover', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
   $('dropzone').classList.toggle('is-over', state.step === 1);
+  clearTimeout(dragTimer);
+  dragTimer = setTimeout(clearDropHighlight, 650);
 });
 window.addEventListener('dragleave', (e) => {
   if (!hasFiles(e)) return;
-  dragDepth = Math.max(0, dragDepth - 1);
-  if (dragDepth === 0) $('dropzone').classList.remove('is-over');
+  if (!e.relatedTarget) clearDropHighlight();
 });
 window.addEventListener('drop', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  dragDepth = 0;
-  $('dropzone').classList.remove('is-over');
+  clearDropHighlight();
   if (state.job || state.reading) return;
   goToStep(1);
   addFiles([...e.dataTransfer.files]);

@@ -738,7 +738,7 @@ export function deessTrack(track, cfg, ctx = {}) {
   let isSilent = true;
   for (let i = 0; i < audio.length; i++) {
     const v = audio[i];
-    if (v > 1e-6 || v < -1e-6) { isSilent = false; break; }
+    if (!(v <= 1e-6 && v >= -1e-6)) { isSilent = false; break; }
   }
   if (isSilent) {
     ctx.onProgress?.(1);
