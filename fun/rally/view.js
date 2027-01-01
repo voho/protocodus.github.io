@@ -217,7 +217,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   let exposure = 1.04,
     visualBrakeHeat = 0,
     visualDirt = 0,
-    // How hard the camera is being shaken, and how open the sky is above it.
+    // How hard the camera is being shaken, and whether the sky is open above it.
     jolt = 0,
     openSky = 1;
   const steady = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -622,14 +622,13 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     }
     if (broadSun)
       renderer.shadowMap.needsUpdate = sun.shadow.needsUpdate || broadSun.shadow.needsUpdate || carSun.shadow.needsUpdate;
-    // Nothing falls under a roof: the sky is closed inside a covered bridge
-    // and half open in a wood.
-    const above = THREE.MathUtils.smoothstep(world.lightAt(camera.position.x, camera.position.z), 0.27, 0.45);
+    const onward = route === base ? 1 : -1, along = onward > 0 ? s.distance : base.length - s.distance;
+    // Nothing falls under a roof.
+    const above = base.site.roofs?.some(([from, to]) => along > from - 1 && along < to + 1) ? 0 : 1;
     openSky = dt <= 0 ? above : openSky + (above - openSky) * (1 - Math.exp(-dt * 6));
     spray.update(s, dt, sceneHeight, camera.fov, openSky);
     effects?.update(s, dt, camera, sceneHeight, camera.fov, activeDetail, route.character(s.distance), seated, shot?.still, openSky);
     marks.update(s, route);
-    const onward = route === base ? 1 : -1, along = onward > 0 ? s.distance : base.length - s.distance;
     if (condition.id !== 'night') birds?.update(s, dt, along, onward);
     const mirrors = Boolean(post && activeDetail === 0 && world.sky && (condition.wet > 0.2 || (condition.snow && nearWater(camera.position))));
     world.mirror.value = mirrors ? 1 : 0;

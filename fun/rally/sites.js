@@ -267,6 +267,8 @@ export const sites = {
       ],
     },
     jumps: [[0.085, 1.1, 18], [0.385, 1.0, 18], [0.925, 1.2, 19]],
+    // Where the road runs under a roof, in metres: no rain falls in the covered bridge.
+    roofs: [[886, 914]],
     birdSpots: [[0.02, 0.12], [0.42, 0.6], [0.82, 0.97]],
     seeps: [],
     banks: [],
