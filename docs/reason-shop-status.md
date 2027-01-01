@@ -5,6 +5,15 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 1 January 2027
+
+Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery, cover, video or playlist change since 31 December. The site now follows Rack main at `2af587fb`; none of the builds newer than the Shop's is public yet.
+
+- Version histories: built are Basstra 3.14.4f1 and Electry 3.14.8f1. Basstra 3.14.6f1 and Electry 3.14.13f1 are source only and stand in the introductions to their histories. Source only, with an entry each: Acukoto 1.0.28f1, Aculele 1.0.25f1, Aculyre 1.0.31f1, Acustra 1.9.121f1, Ceres 1.2.2f1, Keyra 4.3.6f1, Maremba 1.10.5f1, Oregana 1.0.7f1, Press78 1.2.8f1, Reboot 1.1.10f1, Reika 1.0.2f1 and YouKnow 1.5.15f1.
+- No entry: Respira 0.11.5f1 and Trancera 1.1.7f1. They change only how broken MIDI messages and MIDI files are read, which a player in Reason does not meet.
+- Panels and covers: Basstra's and Electry's fronts, rears and covers replaced from `dist/`. Bloomer's cover on Rack main was redrawn; the site keeps the Shop's until the listing changes.
+- Preset demos: no recording a page plays has changed.
+
 ## Public check — 31 December 2026
 
 Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery, cover or playlist change since 30 December. The site now follows Rack main at `ad2e3a9a`; none of the builds newer than the Shop's is public yet.
