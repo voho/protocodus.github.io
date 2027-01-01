@@ -516,6 +516,10 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
       assert.ok(depth >= 0, `${cssPath} balanced braces`);
     }
     assert.equal(depth, 0, `${cssPath} balanced braces at EOF`);
+    if (['../assets/css/style.css', '../assets/css/news.css', '../assets/css/samplibro.css'].includes(cssPath)) {
+      assert.match(css, /@media \(forced-colors:\s*active\)/, `${cssPath} includes forced-colors rules`);
+      assert.match(css, /@media print/, `${cssPath} includes print rules`);
+    }
   }
 
   for (const htmlPath of ['../index.html', '../product/bloomer/index.html', '../product/samplibro/index.html']) {

@@ -144,3 +144,16 @@
 .samplibro-compare-section span { position: sticky; left: .6rem; }
 .samplibro-soon { color: var(--fg-muted); font-weight: 400; }
 .samplibro-compare-note { margin-top: 1.2rem; font-size: .78rem; color: var(--fg-muted); max-width: 75ch; }
+@media (forced-colors: active) {
+  .samplibro-compare .samplibro-yes, .samplibro-compare .samplibro-star { color: Highlight; }
+  .samplibro-platform, .samplibro-editions article { border-color: CanvasText; }
+}
+@media print {
+  .p-samplibro { --bg: #fff; --bg-well: #fff; --fg: #000; --fg-muted: #333; --fg-faint: #444; --line: #ccc; --accent: #000; --signal: #000; }
+  .samplibro-subnav { display: none !important; }
+  .samplibro-compare-scroll .samplibro-compare-section span { position: static; }
+  .samplibro-compare-scroll { overflow: visible; border-color: #999; }
+  .samplibro-compare { min-width: 0; font-size: .65rem; }
+  .samplibro-compare th:first-child { position: static; background: #fff; }
+  .samplibro-derive, .samplibro-download, .samplibro-hero { background: #fff !important; color: #000 !important; }
+}

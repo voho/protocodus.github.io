@@ -70,3 +70,12 @@
   .news-list li { grid-template-columns: 1fr; }
   .news-list p { grid-column: 1; }
 }
+@media (forced-colors: active) {
+  .news-calendar td a[aria-current], .news-calendar td a[aria-current]:is(:hover, :active, :focus-visible) { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+  .news-calendar td a[aria-current]:focus-visible { outline-color: CanvasText; }
+}
+@media print {
+  .news-side, .news-walk { display: none !important; }
+  .news-layout { grid-template-columns: 1fr; }
+  .news-list li, .news-entry section { break-inside: avoid; page-break-inside: avoid; }
+}
