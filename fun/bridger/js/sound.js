@@ -24,7 +24,7 @@ export function createSound() {
         return null;
       }
     }
-    if (resume && context.state === 'suspended') context.resume().catch(() => {});
+    if (resume && (context.state === 'suspended' || context.state === 'interrupted')) context.resume().catch(() => {});
     return context;
   };
   function configureOutput() {
@@ -56,9 +56,9 @@ export function createSound() {
     }
   };
   /* One decaying partial. */
-  const tone = ({ type = 'sine', freq = 440, to = null, duration = 0.1, gain = 0.2, at = 0, attack = 0.004, output }) => {
+  const tone = ({ type = 'sine', freq = 440, to = null, duration = 0.1, gain = 0.2, at = 0, attack = 0.004, output, onEnd }) => {
     const c = enabled && ensure();
-    if (!c) return;
+    if (!c) { onEnd?.(); return; }
     const t0 = c.currentTime + at;
     const osc = c.createOscillator();
     osc.type = type;
@@ -70,13 +70,14 @@ export function createSound() {
     env.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
     osc.connect(env);
     env.connect(output || mix);
+    osc.onended = () => { osc.disconnect(); env.disconnect(); onEnd?.(); };
     osc.start(t0);
     osc.stop(t0 + duration + 0.05);
   };
   /* Filtered noise with an optional sweep of the filter. */
-  const noise = ({ duration = 0.1, gain = 0.2, filter = 2000, to = null, q = 1, type = 'lowpass', at = 0, attack = 0.002, output }) => {
+  const noise = ({ duration = 0.1, gain = 0.2, filter = 2000, to = null, q = 1, type = 'lowpass', at = 0, attack = 0.002, output, onEnd }) => {
     const c = enabled && ensure();
-    if (!c || !noiseBuffer) return;
+    if (!c || !noiseBuffer) { onEnd?.(); return; }
     const t0 = c.currentTime + at;
     const source = c.createBufferSource();
     source.buffer = noiseBuffer;
@@ -92,6 +93,7 @@ export function createSound() {
     env.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
     source.connect(biquad).connect(env);
     env.connect(output || mix);
+    source.onended = () => { source.disconnect(); biquad.disconnect(); env.disconnect(); onEnd?.(); };
     source.start(t0, Math.random());
     source.stop(t0 + duration + 0.05);
   };
@@ -245,8 +247,8 @@ export function createSound() {
     // Release even when a player presses Stop at full volume. Ten time
     // constants take the waveform below -86 dB before the sources end.
     engine.gain.gain.setTargetAtTime(0, now, 0.02);
-    engine.motor.stop(now + 0.2);
-    engine.rolling.stop(now + 0.2);
+    try { engine.motor.stop(now + 0.2); } catch { /* Already stopped or closed. */ }
+    try { engine.rolling.stop(now + 0.2); } catch { /* Already stopped or closed. */ }
     engine = null;
   }
   /* The river, the wind and the ground during a crossing. */
@@ -265,7 +267,10 @@ export function createSound() {
   function stopAir() {
     if (!air) return;
     const now = context.currentTime;
-    for (const { source, gain } of Object.values(air)) { gain.gain.setTargetAtTime(0, now, 0.12); source.stop(now + 1.2); }
+    for (const { source, gain } of Object.values(air)) {
+      gain.gain.setTargetAtTime(0, now, 0.12);
+      try { source.stop(now + 1.2); } catch { /* Already stopped or closed. */ }
+    }
     air = null;
   }
   // A muted game or refused output device can prepare its buffers offline.
@@ -531,13 +536,21 @@ export function createSound() {
     horn(id, pan = 0) {
       const c = enabled && ensure();
       if (!c) return;
-      const position = c.createStereoPanner();
-      position.pan.value = pan;
-      position.connect(mix);
+      const position = c.createStereoPanner?.();
+      if (position) {
+        position.pan.value = pan;
+        position.connect(mix);
+      }
+      const out = position || mix;
+      let pendingNodes = 0;
+      const done = () => {
+        if (--pendingNodes === 0 && position) position.disconnect();
+      };
       const chord = (notes, at, duration, gain, type = 'sawtooth', cutoff = 1500) => {
         const filter = c.createBiquadFilter();
         filter.frequency.value = cutoff;
-        filter.connect(position);
+        filter.connect(out);
+        let chordLeft = notes.length;
         for (const freq of notes) {
           const osc = c.createOscillator(), env = c.createGain(), t0 = c.currentTime + at;
           osc.type = type; osc.frequency.value = freq;
@@ -546,16 +559,27 @@ export function createSound() {
           env.gain.setValueAtTime(gain / notes.length, t0 + duration);
           env.gain.linearRampToValueAtTime(0, t0 + duration + 0.07);
           osc.connect(env).connect(filter);
+          pendingNodes++;
+          osc.onended = () => {
+            osc.disconnect();
+            env.disconnect();
+            if (--chordLeft === 0) filter.disconnect();
+            done();
+          };
           osc.start(t0); osc.stop(t0 + duration + 0.1);
         }
       };
       if (id === 'train') {
         for (const [at, duration] of [[0, 0.22], [0.34, 0.62]]) {
           chord([466, 554, 698], at, duration, 0.16, 'triangle', 2600);
-          noise({ duration: duration + 0.1, gain: 0.035, filter: 2400, type: 'bandpass', q: 1.2, at, attack: 0.03, output: position });
+          pendingNodes++;
+          noise({ duration: duration + 0.1, gain: 0.035, filter: 2400, type: 'bandpass', q: 1.2, at, attack: 0.03, output: out, onEnd: done });
         }
       } else if (id === 'bike') {
-        for (const at of [0, 0.09, 0.18, 0.42, 0.51, 0.6]) for (const [freq, gain] of [[2093, 0.05], [3322, 0.03], [5030, 0.012]]) tone({ freq, duration: 0.42, gain, at, output: position });
+        for (const at of [0, 0.09, 0.18, 0.42, 0.51, 0.6]) for (const [freq, gain] of [[2093, 0.05], [3322, 0.03], [5030, 0.012]]) {
+          pendingNodes++;
+          tone({ freq, duration: 0.42, gain, at, output: out, onEnd: done });
+        }
       } else if (id === 'ship') chord([98, 147, 196], 0, 1.1, 0.2, 'sawtooth', 520);
       else if (id === 'truck' || id === 'rocket') chord(id === 'rocket' ? [139, 175, 208] : [185, 233], 0, 0.42, 0.13, 'sawtooth', 900);
       else for (const [at, duration] of id === 'bus' ? [[0, 0.34]] : [[0, 0.09], [0.17, 0.16]]) chord(id === 'bus' ? [294, 370] : [392, 494], at, duration, 0.1);

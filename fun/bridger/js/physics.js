@@ -384,13 +384,21 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
   placeVehicle();
   rollOnRoad();
 
+  const ringScratch = [];
   function bodyObstructed() {
     for (const [fi, ri, kind] of BODIES[vehicleId]) {
       const f = car.axles[fi], r = car.axles[ri];
       const { points, base } = OUTLINE[kind];
       // Same rotation and wheelbase scale as the sprite, including on slopes.
       const c = (f.x - r.x) / base, s = (f.y - r.y) / base;
-      const ring = points.map(([x, y]) => ({ x: r.x + c * x - s * y, y: r.y + s * x + c * y }));
+      const ring = ringScratch;
+      ring.length = points.length;
+      for (let i = 0; i < points.length; i++) {
+        const px = points[i][0], py = points[i][1];
+        const slot = ring[i] ??= { x: 0, y: 0 };
+        slot.x = r.x + c * px - s * py;
+        slot.y = r.y + s * px + c * py;
+      }
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const p of ring) {
         x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
@@ -411,12 +419,13 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
         }
       }
       const radius = WHEEL[kind] * Math.hypot(c, s);
-      for (const beam of beams) {
+      for (let bi = 0; bi < beams.length; bi++) {
+        const beam = beams[bi];
         if (beam.broken || !(beam.inLane || beam.piece || colliders.has(beam.a) || colliders.has(beam.b))) continue;
         const a = nodes[beam.a], b = nodes[beam.b], t = THICKNESS[beam.mat];
         if (Math.max(a.x, b.x) < x0 - t || Math.min(a.x, b.x) > x1 + t ||
             Math.max(a.y, b.y) < y0 - t - 2 * radius || Math.min(a.y, b.y) > y1 + t) continue;
-        if (Math.max(a.y, b.y) >= y0 - t && touchesHull(ring, a, b, t)) { sim.hit = beams.indexOf(beam); return true; }
+        if (Math.max(a.y, b.y) >= y0 - t && touchesHull(ring, a, b, t)) { sim.hit = bi; return true; }
         if (beam.road) continue; // rolling contact is handled by support()
         for (let i = fi; i <= ri; i++) {
           const along = r.offset - car.axles[i].offset;
