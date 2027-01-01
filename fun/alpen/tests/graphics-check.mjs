@@ -447,7 +447,7 @@ for (const tod of [0, 0.09, 0.17, 0.30, 0.48, 0.66, 0.79, 0.86, 0.95]) {
       if (value?.isColor) assert.ok(value.toArray().every(Number.isFinite));
     }
     assert.ok(mode.fogFar <= previousFar && mode.keyI <= previousKey);
-    assert.ok(mode.fogFar >= 68 && mode.fogNear >= 10 && mode.fogNear < mode.fogFar);
+    assert.ok(mode.fogFar >= 140 && mode.fogNear >= 24 && mode.fogNear < mode.fogFar);
     assert.equal(mode.snow, storm * 1.06, 'atmospheric tuning keeps every authored flake');
     previousFar = mode.fogFar; previousKey = mode.keyI;
     sky.update(skyPosition, mode, 1 / 60);

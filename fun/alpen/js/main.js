@@ -50,6 +50,7 @@ import { createSpeedTraps, TRAP } from './speedtrap.js';
 import { countdownText, createSession, SESSION, sessionMedal, sessionTarget } from './session.js';
 import { createPhotoMode } from './photo.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
+import { createPisteLights } from './pisteLights.js';
 import { createMountainLife } from './mountainLife.js';
 import {
   Rider, trickName, grindName, butterName, butterHalfTurns, CLEAN, SKETCHY, BAIL,
@@ -253,9 +254,10 @@ const trail = createTrail(THREE, shading);
 const huts = createHuts(THREE, shading);
 const rails = createRails(THREE, shading);
 const bigAir = createBigAir(THREE, shading);
+const pisteLights = createPisteLights(THREE, shading);
 
 scene.add(sky.group, sky.lights, terrain.mesh, props.group, wildlife.group,
-  huts.group, rails.group, bigAir.group, trail.mesh, snowfall.points, spray.points, spray.powder,
+  huts.group, rails.group, bigAir.group, pisteLights.group, trail.mesh, snowfall.points, spray.points, spray.powder,
   streaks.lines);
 
 /* Who casts and who receives, decided here and by name.
@@ -1231,6 +1233,7 @@ function restart(fullReset = false) {
   wildlife.reset();
   huts.reset();
   rails.reset();
+  pisteLights.reset();
   bigAir.reset();
   avalanche.reset(rider.pos.z);
   yeti.reset(rider.pos.z);
@@ -2670,6 +2673,7 @@ function frame(now) {
 
     huts.update(dt, rider, w, onCocoa);
     rails.update(rider.pos.z, w.night);
+    pisteLights.update(rider.pos.z, w);
     bigAir.update(dt, rider, w.night, rider.state === 'air' && (!!rider.kicker || rider.wall));
     if (race) {
       if (game.mode === 'playing') {
