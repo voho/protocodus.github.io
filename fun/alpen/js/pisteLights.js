@@ -101,10 +101,25 @@ export function createPisteLights(THREE, shading) {
   disc.setAttribute('position', new THREE.BufferAttribute(poolPos, 3));
   disc.setAttribute('color', new THREE.BufferAttribute(poolColour, 3));
   disc.setIndex(poolIndex);
-  const poolMat = shading.apply(new THREE.MeshBasicMaterial({
-    vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  // Its own shader, so the light on the snow fades into the weather with the
+  // lamp above it: additive light cannot take the scene's fog.
+  const poolMat = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: `
+      attribute vec3 color;
+      varying vec3 vGlow;
+      uniform float uFar; uniform float uLit;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vGlow = color * uLit * 0.9 * (1.0 - smoothstep(uFar * 0.45, uFar * 0.95, -mv.z));
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      varying vec3 vGlow;
+      void main() { gl_FragColor = vec4(vGlow, 1.0); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
-  }), { fog: false });
+  });
   const pools = new THREE.Mesh(disc, poolMat);
   pools.renderOrder = 2;
 
@@ -167,7 +182,6 @@ export function createPisteLights(THREE, shading) {
     glows.visible = pools.visible = lit > 0;
     uniforms.uLit.value = lit;
     uniforms.uFar.value = w.fogFar;
-    poolMat.opacity = lit * 0.9;
   }
 
   function reset() { builtAt = Infinity; }
