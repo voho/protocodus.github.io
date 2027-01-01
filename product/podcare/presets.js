@@ -219,7 +219,7 @@ export function updateUserPreset(id, config, patch = {}) {
     ...patch,
     id: list[idx].id,
     factory: false,
-    name: (patch.name ?? list[idx].name).trim().slice(0, 64) || list[idx].name,
+    name: String(patch.name ?? list[idx].name).trim().slice(0, 64) || list[idx].name,
     updatedAt: new Date().toISOString(),
     config: config ? plainConfig(config) : list[idx].config,
   };

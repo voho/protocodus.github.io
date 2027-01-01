@@ -202,7 +202,7 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 .strip-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .strip-num { display: inline-block; min-width: 1.3rem; font-weight: 400; color: var(--ink-2); }
 .strip-note { display: block; font-size: 0.875rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.strip-paper { position: relative; height: 2.75rem; border-radius: 10px; cursor: crosshair; touch-action: pan-y; }
+.strip-paper { position: relative; height: 2.75rem; border-radius: 10px; cursor: crosshair; touch-action: pan-y pinch-zoom; }
 .strip-paper canvas { display: block; width: 100%; height: 100%; }
 .strip-head { position: absolute; inset-block: -4px; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
 .strip-actions { display: flex; gap: 0.9rem; justify-content: flex-end; }
@@ -516,8 +516,8 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
   .stage-open { min-width: 0; display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); gap: 0.1rem 0.4rem; padding-block: 0.55rem; }
   .stage-open strong { min-width: 0; white-space: normal; }
   .stage-desc { grid-column: 2; }
-  .transcript-text { max-height: max(10rem, calc(100dvh - 17rem)); }
-  .transcript.is-busy .transcript-text { min-height: max(10rem, calc(100dvh - 17rem)); }
+  .transcript-text { max-height: max(10rem, calc(100vh - 17rem)); max-height: max(10rem, calc(100dvh - 17rem)); }
+  .transcript.is-busy .transcript-text { min-height: max(10rem, calc(100vh - 17rem)); min-height: max(10rem, calc(100dvh - 17rem)); }
   #transcript-picker { width: 100%; }
   #transcript-language { flex: 1; min-height: 2.75rem; }
   .transcript .hint, .transcript-search, .transcript-search input { flex: 1 1 100%; }

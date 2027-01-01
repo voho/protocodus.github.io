@@ -3866,6 +3866,135 @@ await checkAsync('batch3: modelAsset AbortSignal + encodeFlac16 MD5/verbatim/cli
   assert.ok(Math.abs(messyPcm[30]) <= 1);
 });
 
+await checkAsync('batch4: fourier960 mixed-radix parity, dpdfnet gain guard, speech-guard packed RFFT parity & edge guards, presets/i18n safety', async () => {
+  const { updateUserPreset, createUserPreset, USER_PRESETS_KEY } = await import('../../product/podcare/presets.js');
+  const { setLanguage, t } = await import('../../product/podcare/i18n.js');
+
+  // 1. fourier960() forward/inverse matches core.realTransform(960) across DC, Nyquist, bin-240, and random noise
+  const ref960 = core.realTransform(960);
+  const fast960 = fourier960();
+  const rng = makeRng(960);
+  const x = new Float32Array(960);
+  for (let i = 0; i < 960; i++) {
+    x[i] = 0.25 + 0.1 * (i & 1 ? -1 : 1) + 0.3 * Math.sin(Math.PI * i / 2) + 0.2 * gauss(rng);
+  }
+  const refSpec = new Float64Array(962);
+  const fastSpec = new Float64Array(962);
+  ref960.forward(x, refSpec);
+  fast960.forward(x, fastSpec);
+  let maxFwd = 0;
+  for (let i = 0; i < 962; i++) maxFwd = Math.max(maxFwd, Math.abs(fastSpec[i] - refSpec[i]));
+  assert.ok(maxFwd < 1e-10, `fourier960 forward mismatch: ${maxFwd}`);
+  const refInv = new Float64Array(960);
+  const fastInv = new Float64Array(960);
+  ref960.inverse(refSpec, refInv);
+  fast960.inverse(fastSpec, fastInv);
+  let maxInv = 0;
+  for (let i = 0; i < 960; i++) maxInv = Math.max(maxInv, Math.abs(fastInv[i] - refInv[i]));
+  assert.ok(maxInv < 1e-11, `fourier960 inverse mismatch: ${maxInv}`);
+
+  // 2. estimateWithSession() rejects cleanly on zero / NaN gain
+  const dummyNet = { session: { async run() { throw new Error('must not run'); } }, initial: new Float32Array(90228) };
+  await assert.rejects(() => estimateWithSession(new Float32Array(960), 0, () => {}, dummyNet), /gain/i);
+  await assert.rejects(() => estimateWithSession(new Float32Array(960), NaN, () => {}, dummyNet), /gain/i);
+
+  // 3. speechScoresWithSession() packed RFFT parity vs reference transformComplex(512) + empty/sr<=0/NaN guards
+  const audio16 = Float32Array.from({ length: 16000 }, (_, i) => 0.2 * Math.sin(2 * Math.PI * 260 * i / 16000) + 0.05 * Math.cos(2 * Math.PI * 1900 * i / 16000));
+  assert.equal((await speechScoresWithSession(audio16, 0, [[0, 1]], {})).length, 0);
+  assert.equal((await speechScoresWithSession(new Float32Array(0), 16000, [[0, 1]], {})).length, 0);
+  assert.ok((await speechScoresWithSession(audio16, 16000, [], {})).every((v) => v === 0));
+  let capturedFeat = null;
+  const mockVad = {
+    means: new Float64Array(80),
+    scales: new Float64Array(80).fill(1),
+    session: {
+      async run(feed) {
+        capturedFeat = Float32Array.from(feed.feat.data);
+        const f = feed.feat.dims[1];
+        return { probs: new ort.Tensor('float32', new Float32Array(f).fill(0.5), [1, f]) };
+      },
+    },
+  };
+  await speechScoresWithSession(audio16, 16000, [[0, 1]], mockVad);
+  assert.ok(capturedFeat && capturedFeat.length > 0 && capturedFeat.every(Number.isFinite));
+  {
+    const SIZE = 400, FFT = 512, BANDS = 80, RATE = 16000;
+    const win = Float64Array.from({ length: SIZE }, (_, i) => (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (SIZE - 1))) ** 0.85);
+    const mel = (hz) => Math.log1p(hz / 700);
+    const bins = Array.from({ length: BANDS }, (_, b) => {
+      const ws = [];
+      for (let k = 1; k < FFT / 2; k++) {
+        const w = 1 - Math.abs((mel(k * RATE / FFT) - mel(20)) * (BANDS + 1) / (mel(RATE / 2) - mel(20)) - b - 1);
+        if (w > 0) ws.push([k, w]);
+      }
+      return ws;
+    });
+    const re = new Float64Array(FFT), im = new Float64Array(FFT);
+    const nFrames = capturedFeat.length / BANDS;
+    let maxDiff = 0;
+    for (let f = 0; f < nFrames; f++) {
+      const start = f * 160;
+      let dc = 0;
+      for (let i = 0; i < SIZE; i++) dc += audio16[start + i];
+      dc /= SIZE;
+      let prev = audio16[start] - dc;
+      for (let i = 0; i < SIZE; i++) {
+        const cur = audio16[start + i] - dc;
+        re[i] = (cur - 0.97 * prev) * 32768 * win[i];
+        prev = cur;
+      }
+      re.fill(0, SIZE);
+      im.fill(0);
+      core.transformComplex(re, im);
+      for (let k = 0; k < FFT / 2; k++) re[k] = re[k] ** 2 + im[k] ** 2;
+      for (let b = 0; b < BANDS; b++) {
+        let e = 0;
+        for (const [k, w] of bins[b]) e += re[k] * w;
+        const refVal = Math.log(Math.max(2 ** -23, e));
+        maxDiff = Math.max(maxDiff, Math.abs(capturedFeat[f * BANDS + b] - refVal));
+      }
+    }
+    assert.ok(maxDiff < 1e-4, `speech-guard packed RFFT mismatch: ${maxDiff}`);
+  }
+  const nanAudio = Float32Array.from(audio16);
+  nanAudio[42] = NaN;
+  await speechScoresWithSession(nanAudio, 16000, [[0, 1]], mockVad);
+  assert.ok(capturedFeat.every(Number.isFinite), 'speech-guard sanitizes NaN samples');
+
+  // 4. presets.js updateUserPreset() handles non-string patch.name; i18n.js ignores unknown language
+  const origWin = globalThis.window;
+  const store = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => { store.set(k, String(v)); },
+    },
+  };
+  try {
+    const created = createUserPreset('Test', { strength: 0.5 });
+    const updated = updateUserPreset(created.id, null, { name: 123 });
+    assert.equal(updated.name, '123');
+    assert.ok(store.has(USER_PRESETS_KEY));
+  } finally {
+    globalThis.window = origWin;
+  }
+  const origDoc = globalThis.document;
+  globalThis.document = { documentElement: { lang: 'en' }, querySelectorAll: () => [] };
+  try {
+    setLanguage('cs');
+    const csWord = t('Files');
+    assert.notEqual(csWord, 'Files');
+    setLanguage('xx-invalid');
+    setLanguage('constructor');
+    assert.equal(t('Files'), csWord, 'invalid/prototype language codes must not overwrite active dictionary');
+    assert.equal(t('Hello {name}', {}), 'Hello {name}');
+    assert.equal(t('Hello {name}', { name: undefined }), 'Hello {name}');
+    setLanguage('en');
+  } finally {
+    globalThis.document = origDoc;
+  }
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);
