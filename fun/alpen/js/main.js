@@ -760,7 +760,9 @@ function announceWays(playing) {
   if (halfway === wayPaid || rider.pos.z >= halfway) return;
   wayPaid = halfway;
   const mine = nearestCenter(rider.pos.x, rider.pos.z);
-  if (mine !== nearestCenter(guideAt(rider.pos.z), rider.pos.z)
+  // Ridden or flown across, not tumbled: a fall over the line spends the fork
+  if ((rider.state === 'ride' || rider.state === 'air')
+    && mine !== nearestCenter(guideAt(rider.pos.z), rider.pos.z)
     && Math.abs(rider.pos.x - mine) < corridorHalfAt(rider.pos.z)) {
     award(SCORE.ownWay * game.combo, 'Your own way', 'near', { kicker: 'Off the racing line', hold: 2.2 });
     audio.chime(2);
