@@ -64,6 +64,7 @@ let lastGenFocus = null;
 let genFromKeyboard = false;
 let exportIdleTimer = null;
 let exportSeq = 0;
+let savingExt = '';
 const EXPORT_IDLE_MS = 60_000;
 const pendingExports = new Map();
 let rows = [];
@@ -557,9 +558,13 @@ function updateForm() {
 // ---------------------------------------------------------------------------
 // Model lifecycle
 // ---------------------------------------------------------------------------
+const isExportCrash = (stage) => stage === 'export' || (typeof stage === 'string' && stage.startsWith('export:'));
+
 function syncWorkingStage() {
-  if (state.saving) working('export');
-  else if (state.job) working(state.job.stage || 'condition');
+  if (state.saving) {
+    if (savingExt) working(`export:${savingExt}`);
+    else working('export');
+  } else if (state.job) working(state.job.stage || 'condition');
   else if (state.model === 'downloading' || state.model === 'preparing') working(state.model);
   else working(null);
 }
@@ -584,7 +589,7 @@ function explain(message) {
 }
 
 function explainCrash(stage) {
-  if (stage === 'export') {
+  if (isExportCrash(stage)) {
     return 'The page stopped while exporting a sample, probably out of memory. '
       + 'Try a smaller format (like FLAC or 16-bit WAV) or download one sample at a time.';
   }
@@ -1340,6 +1345,7 @@ async function saveZip(format) {
   const ext = format.split('_')[0];
   const method = ready[0].sample.channelsMode;
   state.saving = true;
+  savingExt = 'zip';
   syncWorkingStage();
   updateActions();
   try {
@@ -1361,6 +1367,7 @@ async function saveZip(format) {
   } finally {
     zipLabel.textContent = 'Download all as ZIP';
     state.saving = false;
+    savingExt = '';
     syncWorkingStage();
     updateActions();
   }
@@ -1377,6 +1384,7 @@ async function saveSamples(format, onlyIndex) {
     : null;
   const origSizeText = batchSize ? batchSize.textContent : '';
   state.saving = true;
+  savingExt = ext;
   syncWorkingStage();
   updateActions();
   try {
@@ -1395,6 +1403,7 @@ async function saveSamples(format, onlyIndex) {
   } finally {
     if (batchSize) batchSize.textContent = origSizeText;
     state.saving = false;
+    savingExt = '';
     syncWorkingStage();
     updateActions();
   }
@@ -1428,14 +1437,19 @@ window.addEventListener('pagehide', (event) => {
 });
 const crashed = await lastCrash();
 if (crashed) {
-  if (crashed !== 'export') {
+  const exportCrash = isExportCrash(crashed);
+  if (!exportCrash) {
     state.light = true;
     keepLight();
   }
   showError(explainCrash(crashed));
-  const event = crashed === 'downloading' || crashed === 'preparing' ? 'samplay_model'
-    : crashed === 'export' ? 'samplay_export_error' : 'samplay_generate';
-  track(event, { result: 'error', error_code: 'crash', action: crashed });
+  if (exportCrash) {
+    const ext = crashed.slice('export:'.length);
+    if (['wav', 'flac', 'zip'].includes(ext)) track('samplay_export_error', { file_extension: ext });
+  } else {
+    const event = crashed === 'downloading' || crashed === 'preparing' ? 'samplay_model' : 'samplay_generate';
+    track(event, { result: 'error', error_code: 'crash', action: crashed });
+  }
 }
 if (IN_APP && !crashed) {
   $('in-app').textContent = `This app's built-in browser may be too small for the model. Use the app's menu to open the page in ${BROWSER}.`;

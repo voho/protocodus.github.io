@@ -535,7 +535,7 @@ try {
     window.protocodusAnalyticsConfig = { debug: true };
     if (!sessionStorage.getItem('seeded-export-crash')) {
       sessionStorage.setItem('seeded-export-crash', '1');
-      localStorage.setItem('samplay-working', 'export');
+      localStorage.setItem('samplay-working', 'export:wav');
     }
   });
   await expCtx.route((url) => url.origin !== origin, (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
@@ -548,8 +548,8 @@ try {
   assert.ok(await expPage.locator('#error').isVisible(), 'export crash banner stays visible after auto-load');
   assert.match(await expPage.textContent('#error'), /stopped while exporting/i, 'shows dedicated export crash copy');
   assert.equal(await expPage.evaluate(() => localStorage.getItem('samplay-light')), null, 'export crash does not persist light mode');
-  const [, expReport] = (await toolEvents(expPage, 'samplay')).find(([name]) => name === 'samplay_export_error');
-  assert.deepEqual([expReport.result, expReport.error_code, expReport.action], ['error', 'crash', 'export']);
+  const [, expReport] = (await toolEvents(expPage, 'samplay')).find(([name]) => name === 'samplay_export_error') || [];
+  assert.deepEqual(expReport, { file_extension: 'wav' }, 'export crash logs schema-valid samplay_export_error');
   assert.deepEqual(expProblems, [], 'no uncaught pageerror on export crash recovery');
   await expCtx.close();
 
