@@ -396,7 +396,12 @@ export class Transcript {
     const id = ++this.requests;
     return new Promise((resolve, reject) => {
       this.waiting = { id, resolve, reject, onProgress };
-      this.worker.postMessage({ id, ...message }, message.audio ? [message.audio.buffer] : []);
+      try {
+        this.worker.postMessage({ id, ...message }, message.audio ? [message.audio.buffer] : []);
+      } catch (err) {
+        if (this.waiting?.id === id) this.waiting = null;
+        reject(err);
+      }
     });
   }
 
@@ -433,11 +438,13 @@ export class Transcript {
     this.job = null;
     this.waiting?.reject(new Error('Transcript stopped'));
     this.waiting = null;
-    if (!this.worker || !navigator.onLine) return;
     if (cancelled) {
-      this.worker.terminate();
+      this.replacement?.terminate();
+      this.replacement = null;
+      this.worker?.terminate();
       this.worker = null;
     }
+    if (!navigator.onLine) return;
     try {
       if (!this.worker) this.worker = this._hire();
       else {
@@ -448,6 +455,17 @@ export class Transcript {
       this.replacement?.terminate();
       this.replacement = null;
     }
+  }
+
+  dispose() {
+    this.job = null;
+    this.waiting?.reject(new Error('Transcript stopped'));
+    this.waiting = null;
+    this.replacement?.terminate();
+    this.replacement = null;
+    this.worker?.terminate();
+    this.worker = null;
+    this.activeEditor = null;
   }
 
   // Text --------------------------------------------------------------------

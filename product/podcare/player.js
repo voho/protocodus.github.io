@@ -50,6 +50,7 @@ export class StudioPlayer {
     this._fadeTimers = new Set();
     this.frame = null;
     this._onVisibility = null;
+    this._onState = null;
     this._disposed = false;
   }
 
@@ -233,8 +234,10 @@ export class StudioPlayer {
   }
 
   _updateGain() {
-    if (this.playing && this.voice && this.ctx) {
-      this.voice.gain.gain.setTargetAtTime(this._gain(), this.ctx.currentTime, 0.02);
+    if (this.playing && this.voice && this.ctx && this.ctx.state !== 'closed') {
+      const g = this._gain();
+      const safe = Number.isFinite(g) && g >= 0 ? g : 1;
+      this.voice.gain.gain.setTargetAtTime(safe, this.ctx.currentTime, 0.02);
     }
   }
 
@@ -305,9 +308,9 @@ export class StudioPlayer {
   }
 
   _bindContext(ctx) {
-    const onState = () => this._handleStateChange();
-    if (typeof ctx.addEventListener === 'function') ctx.addEventListener('statechange', onState);
-    else ctx.onstatechange = onState;
+    this._onState = () => this._handleStateChange();
+    if (typeof ctx.addEventListener === 'function') ctx.addEventListener('statechange', this._onState);
+    else ctx.onstatechange = this._onState;
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !this._onVisibility) {
       this._onVisibility = () => {
         if (!this._disposed && document.visibilityState === 'visible' && this.playing && this.ctx && this.ctx.state !== 'running') {
@@ -318,10 +321,36 @@ export class StudioPlayer {
     }
   }
 
+  _unbindContext(ctx) {
+    if (!ctx) return;
+    if (this._onState) {
+      if (typeof ctx.removeEventListener === 'function') ctx.removeEventListener('statechange', this._onState);
+      else if (ctx.onstatechange === this._onState) ctx.onstatechange = null;
+      this._onState = null;
+    }
+  }
+
+  _detachNodes(voice) {
+    if (!voice) return;
+    for (const node of voice.nodes) {
+      node.onended = null;
+      try { node.disconnect?.(); } catch { /* ignore */ }
+      try { node.buffer = null; } catch { /* ignore */ }
+    }
+    voice.nodes.clear();
+    try { voice.gain.disconnect?.(); } catch { /* ignore */ }
+  }
+
   /** Browsers allow sound only from a click, so call this before waiting for anything. */
   unlock() {
     if (this._disposed) return;
     this._setPlaybackSession();
+    if (this.ctx && this.ctx.state === 'closed') {
+      this._unbindContext(this.ctx);
+      this.ctx = null;
+      this.buffers.clear();
+      this._clearLongWins();
+    }
     if (!this.ctx) {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       this._bindContext(this.ctx);
@@ -333,7 +362,9 @@ export class StudioPlayer {
   dispose() {
     this._disposed = true;
     this._stopTick();
+    const pendingVoice = this.voice;
     this._silence();
+    this._detachNodes(pendingVoice);
     this.playing = false;
     if (this._onVisibility && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
       document.removeEventListener('visibilitychange', this._onVisibility);
@@ -341,13 +372,18 @@ export class StudioPlayer {
     }
     this.buffers.clear();
     this._clearLongWins();
-    for (const timer of this._fadeTimers) clearTimeout(timer);
+    for (const { timer, voice } of this._fadeTimers) {
+      clearTimeout(timer);
+      this._detachNodes(voice);
+    }
     this._fadeTimers.clear();
     this.sources.clear();
     this.active = null;
     this.position = 0;
-    try { this.ctx?.close?.(); } catch { /* ignore */ }
+    const ctx = this.ctx;
     this.ctx = null;
+    this._unbindContext(ctx);
+    try { ctx?.close?.(); } catch { /* ignore */ }
   }
 
   _buffer(source, start, end) {
@@ -384,7 +420,8 @@ export class StudioPlayer {
       this._clearLongWins();
       this._longWinKey = this.active;
     }
-    const level = this._gain();
+    const rawLevel = this._gain();
+    const level = Number.isFinite(rawLevel) && rawLevel >= 0 ? rawLevel : 1;
     const gain = this.ctx.createGain();
     gain.connect(this.ctx.destination);
     const nodes = new Set();
@@ -433,7 +470,9 @@ export class StudioPlayer {
       pos = bufEnd === audio.length && loops ? 0 : bufEnd;
       node.onended = () => {
         nodes.delete(node);
+        node.onended = null;
         try { node.disconnect?.(); } catch { /* ignore */ }
+        try { node.buffer = null; } catch { /* ignore */ }
         if (this.voice !== voice) return;
         queueNext();
         if (nodes.size) return;
@@ -477,15 +516,12 @@ export class StudioPlayer {
     for (const node of voice.nodes) {
       try { node.stop(now + FADE_S * 2); } catch { /* already ended or unstarted */ }
     }
-    const timer = setTimeout(() => {
-      this._fadeTimers.delete(timer);
-      for (const node of voice.nodes) {
-        try { node.disconnect?.(); } catch { /* ignore */ }
-      }
-      voice.nodes.clear();
-      try { voice.gain.disconnect?.(); } catch { /* ignore */ }
+    const entry = { timer: null, voice };
+    entry.timer = setTimeout(() => {
+      this._fadeTimers.delete(entry);
+      this._detachNodes(voice);
     }, Math.ceil(FADE_S * 3000));
-    this._fadeTimers.add(timer);
+    this._fadeTimers.add(entry);
   }
 
   _stopTick() {

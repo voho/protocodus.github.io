@@ -1817,6 +1817,23 @@ window.addEventListener('beforeunload', (e) => {
     e.returnValue = '';
   }
 });
+window.addEventListener('pagehide', () => {
+  clearTimeout(toastTimer);
+  clearTimeout(copyTimer);
+  clearTimeout(dragTimer);
+  clearTimeout(state.live.timer);
+  state.live.timer = null;
+  if (state.job) {
+    clearInterval(state.job.timer);
+    state.job.timer = null;
+  }
+  state.worker?.terminate();
+  state.worker = null;
+  for (const { reject } of state.encodeWaiting.values()) reject(new Error(t('Cancelled')));
+  state.encodeWaiting.clear();
+  transcript.dispose();
+  player.pause();
+});
 
 // ---------------------------------------------------------------------------
 // The sample's before and after: made by scripts/podcare-demo.mjs, loaded when played

@@ -1257,12 +1257,19 @@ export async function runPipeline({
 
   const resampleBookend = (b) => {
     if (!b) return null;
-    if (b instanceof Float32Array) return b.length ? b.slice() : null;
+    if (b instanceof Float32Array) {
+      if (!b.length) return null;
+      const copy = b.slice();
+      for (let i = 0; i < copy.length; i++) if (!Number.isFinite(copy[i])) copy[i] = 0;
+      return copy;
+    }
     if (b.audio) {
       const raw = toFloat32(b.audio);
       if (!raw.length) return null;
       const srcSr = Number.isFinite(b.sr) && b.sr > 0 ? b.sr : cfg.sr;
-      return srcSr === cfg.sr ? raw.slice() : resampleAudio(raw, srcSr, cfg.sr);
+      const clean = raw.slice();
+      for (let i = 0; i < clean.length; i++) if (!Number.isFinite(clean[i])) clean[i] = 0;
+      return srcSr === cfg.sr ? clean : resampleAudio(clean, srcSr, cfg.sr);
     }
     return null;
   };

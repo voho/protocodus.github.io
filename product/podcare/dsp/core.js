@@ -2001,6 +2001,7 @@ function wavHeader(view, fileSize) {
   }
   if (!sample) throw new Error(`Unsupported WAV format: ${audioFormat}, ${bits} bit`);
   const frames = Math.floor(dataSize / blockAlign);
+  if (!Number.isSafeInteger(frames) || frames < 0) throw new Error('Invalid WAV length');
   const reader = (data, base) => (i, c) => {
     const value = sample(data, base + i * blockAlign + c * (bits / 8));
     return Number.isFinite(value) ? value : 0;

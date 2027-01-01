@@ -198,8 +198,8 @@ function getSheet(cols, rows) {
  * `pieces` says which stretches of it to show and where, in the same unit. */
 export function drawPrint(canvas, { ink, cols, rows }, inks, fraction = 1, pieces = [{ from: 0, to: fraction, at: 0 }]) {
   const ratio = Math.min(2, window.devicePixelRatio || 1);
-  const nextW = Math.round(canvas.clientWidth * ratio);
-  const nextH = Math.round(canvas.clientHeight * ratio);
+  const nextW = Math.min(4096, Math.round(canvas.clientWidth * ratio));
+  const nextH = Math.min(1024, Math.round(canvas.clientHeight * ratio));
   if (!nextW || !nextH || !cols || !rows) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;

@@ -605,6 +605,57 @@ export async function checkTranscript() {
     await queue({ data: null });
     assert.equal(sent.length, 0);
   }
+
+  // Offline cancel terminates both worker & replacement, dispose() clears state, and sync postMessage throw clears waiting.
+  {
+    const origOnLine = Object.getOwnPropertyDescriptor(globalThis.navigator, 'onLine');
+    Object.defineProperty(globalThis.navigator, 'onLine', { configurable: true, value: false });
+    try {
+      let termMain = 0;
+      let termRepl = 0;
+      let rejected = false;
+      const fake = {
+        job: {},
+        waiting: { id: 1, reject: () => { rejected = true; } },
+        worker: { terminate: () => { termMain++; } },
+        replacement: { terminate: () => { termRepl++; } },
+        activeEditor: {},
+      };
+      Transcript.prototype._rest.call(fake, true);
+      assert.equal(rejected, true);
+      assert.equal(termMain, 1, 'offline cancel must terminate main transcript worker');
+      assert.equal(termRepl, 1, 'offline cancel must terminate replacement transcript worker');
+      assert.equal(fake.worker, null);
+      assert.equal(fake.replacement, null);
+
+      const fakeDisp = {
+        job: {},
+        waiting: { id: 2, reject: () => {} },
+        worker: { terminate: () => { termMain++; } },
+        replacement: { terminate: () => { termRepl++; } },
+        activeEditor: {},
+      };
+      Transcript.prototype.dispose.call(fakeDisp);
+      assert.equal(termMain, 2);
+      assert.equal(termRepl, 2);
+      assert.equal(fakeDisp.job, null);
+      assert.equal(fakeDisp.waiting, null);
+      assert.equal(fakeDisp.activeEditor, null);
+
+      const fakeAsk = {
+        requests: 0,
+        waiting: null,
+        replacement: null,
+        worker: { postMessage: () => { throw new Error('DataCloneError'); } },
+        _hire: () => { throw new Error('should not hire'); },
+      };
+      await assert.rejects(() => Transcript.prototype._ask.call(fakeAsk, { type: 'piece' }, () => {}), /DataCloneError/);
+      assert.equal(fakeAsk.waiting, null, 'sync postMessage throw must clear waiting');
+    } finally {
+      if (origOnLine) Object.defineProperty(globalThis.navigator, 'onLine', origOnLine);
+      else delete globalThis.navigator.onLine;
+    }
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

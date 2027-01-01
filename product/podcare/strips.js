@@ -200,7 +200,18 @@ export class Strips {
     const strip = this.strips.get(key);
     if (!strip) return;
     this.resize.unobserve(strip.canvas);
+    strip.print = null;
+    strip.loading = null;
     this.strips.delete(key);
+  }
+
+  dispose() {
+    this.resize.disconnect();
+    for (const strip of this.strips.values()) {
+      strip.print = null;
+      strip.loading = null;
+    }
+    this.strips.clear();
   }
 
   /** Reads the sound again after it changed. */

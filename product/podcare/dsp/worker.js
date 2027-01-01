@@ -15,6 +15,7 @@ function collectTransferables(arrays) {
   const transfers = [];
   for (const arr of arrays) {
     if (!arr || !arr.buffer || !(arr.buffer instanceof ArrayBuffer)) continue;
+    if (arr.buffer.detached) continue;
     // Only transfer cleanly owned whole buffers and never transfer the same buffer twice
     if (arr.byteOffset !== 0 || arr.byteLength !== arr.buffer.byteLength) continue;
     if (seen.has(arr.buffer)) continue;
@@ -75,15 +76,19 @@ export function createHelperPool({
   const free = [];
   const waiting = [];
   const alive = new Set();
+  const active = new Map();
 
   function drop(helper, err) {
     if (!alive.delete(helper)) return;
     const idx = free.indexOf(helper);
     if (idx !== -1) free.splice(idx, 1);
+    const rejectActive = active.get(helper);
+    active.delete(helper);
     helper.onmessage = null;
     helper.onerror = null;
     helper.onmessageerror = null;
     try { helper.terminate?.(); } catch { /* ignore */ }
+    if (rejectActive) rejectActive(err || new Error('A worker stopped'));
     if (!alive.size) {
       while (waiting.length) {
         waiting.shift().reject(err || new Error('A worker stopped'));
@@ -146,6 +151,7 @@ export function createHelperPool({
     let dead = false;
     try {
       return await new Promise((resolve, reject) => {
+        active.set(helper, reject);
         helper.onmessage = ({ data }) => {
           if (!data || typeof data !== 'object') return;
           if (data.type === 'progress') onProgress?.(data.progress);
@@ -165,6 +171,7 @@ export function createHelperPool({
         helper.postMessage({ type: 'stage', stageId: stage.id, track, cfg }, collectTransfers([track.audio]));
       });
     } finally {
+      active.delete(helper);
       helper.onmessage = null;
       helper.onerror = null;
       helper.onmessageerror = null;
@@ -176,9 +183,17 @@ export function createHelperPool({
     }
   }
 
+  function terminate(err = new Error('Worker pool terminated')) {
+    for (const helper of [...alive]) drop(helper, err);
+    free.length = 0;
+    started = null;
+    while (waiting.length) waiting.shift().reject(err);
+  }
+
   return {
     hire,
     run,
+    terminate,
     aliveCount: () => alive.size,
     freeCount: () => free.length,
     waitingCount: () => waiting.length,
@@ -265,7 +280,7 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
   if (type === 'live') {
     live.jobId = jobId;
     // One at a time, because they share the cache.
-    live.queue = live.queue.then(() => runLive(msg));
+    live.queue = live.queue.then(() => runLive(msg)).catch(() => {});
     return;
   }
 

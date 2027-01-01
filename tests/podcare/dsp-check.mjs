@@ -4455,6 +4455,153 @@ await checkAsync('wave2: codec multi-channel guards, helperPool sync throw recov
   }
 });
 
+await checkAsync('wave3: player node/listener teardown & closed-ctx recovery, helperPool.terminate, bookend NaN scrub, giant WAV header', async () => {
+  // 1. StudioPlayer disconnects nodes, clears .buffer/.onended, removes statechange listener, and recovers from closed AudioContext
+  const origWin = globalThis.window;
+  let stateListeners = 0;
+  let closedCount = 0;
+  let disconnectedSources = 0;
+  let clearedBuffers = 0;
+  let disconnectedGains = 0;
+  let ctxCount = 0;
+  function makeCtx() {
+    const id = ++ctxCount;
+    const ctx = {
+      id,
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      addEventListener(type) { if (type === 'statechange') stateListeners++; },
+      removeEventListener(type) { if (type === 'statechange') stateListeners--; },
+      resume: async () => {},
+      close() { this.state = 'closed'; closedCount++; },
+      createBuffer(ch, len, sr) {
+        const data = new Float32Array(len);
+        return { length: len, numberOfChannels: ch, sampleRate: sr, getChannelData: () => data };
+      },
+      createGain() {
+        return {
+          gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+          connect() {},
+          disconnect() { disconnectedGains++; },
+        };
+      },
+      createBufferSource() {
+        const src = {
+          buffer: null,
+          loop: false,
+          onended: null,
+          connect() {},
+          disconnect() { disconnectedSources++; },
+          start() {},
+          stop() {},
+        };
+        const origDesc = Object.getOwnPropertyDescriptor(src, 'buffer');
+        let val = null;
+        Object.defineProperty(src, 'buffer', {
+          get: () => val,
+          set: (v) => { if (v === null && val !== null) clearedBuffers++; val = v; },
+        });
+        void origDesc;
+        return src;
+      },
+    };
+    return ctx;
+  };
+  globalThis.window = { AudioContext: makeCtx };
+  try {
+    const p = new StudioPlayer({ onChange() {}, onTime() {} });
+    p.add('a', { audio: new Float32Array(4800), sr: 48000, meter: { lufsDualMono: -16, truePeakDb: -1.5 } });
+    for (let i = 0; i < 4; i++) {
+      p.play('a', 0);
+      p.pause();
+    }
+    // Simulate OS closing AudioContext and verify unlock() replaces it cleanly
+    p.ctx.state = 'closed';
+    p.unlock();
+    assert.equal(ctxCount, 2, 'closed AudioContext must be replaced on unlock()');
+    assert.equal(stateListeners, 1, 'old closed context statechange listener must be removed');
+    p.play('a', 0);
+    p.dispose();
+    assert.equal(stateListeners, 0, 'dispose() must remove statechange listener');
+    assert.equal(closedCount, 1);
+    assert.equal(p._fadeTimers.size, 0, 'dispose() must clear all fade timers');
+    assert.ok(disconnectedSources >= 5, `expected >=5 disconnected sources, got ${disconnectedSources}`);
+    assert.ok(clearedBuffers >= 5, `expected >=5 cleared .buffer refs, got ${clearedBuffers}`);
+    assert.ok(disconnectedGains >= 5, `expected >=5 disconnected gain nodes, got ${disconnectedGains}`);
+  } finally {
+    globalThis.window = origWin;
+  }
+
+  // 2. createHelperPool.terminate() kills all helpers and rejects queued waiters
+  let terminated = 0;
+  const makeAliveWorker = () => ({
+    onmessage: null,
+    onerror: null,
+    onmessageerror: null,
+    postMessage(msg) {
+      if (msg.type === 'hello') queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } }));
+    },
+    terminate() { terminated++; },
+  });
+  const pool = createHelperPool({ createWorker: makeAliveWorker, concurrency: 4 });
+  assert.equal(await pool.hire(2), 2);
+  // Occupy both helpers (never replying) and queue a 3rd waiter
+  const r1 = pool.run({ id: 'noop' }, { audio: new Float32Array(4) }, {}).catch((e) => e);
+  const r2 = pool.run({ id: 'noop' }, { audio: new Float32Array(4) }, {}).catch((e) => e);
+  const r3 = pool.run({ id: 'noop' }, { audio: new Float32Array(4) }, {}).catch((e) => e);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(pool.waitingCount(), 1);
+  pool.terminate(new Error('pool closed'));
+  assert.equal(terminated, 2);
+  assert.equal(pool.aliveCount(), 0);
+  assert.equal(pool.freeCount(), 0);
+  assert.equal(pool.waitingCount(), 0);
+  for (const prom of [r1, r2, r3]) {
+    const err = await prom;
+    assert.ok(err instanceof Error && /pool closed/.test(err.message), `expected pool closed error, got ${err}`);
+  }
+
+  // 3. runPipeline scrubs NaN/Infinity in intro & outro bookends
+  const speech = new Float32Array(SR * 2);
+  for (let i = 0; i < speech.length; i++) speech[i] = 0.2 * Math.sin((2 * Math.PI * 220 * i) / SR);
+  const badIntro = new Float32Array(SR * 0.5).fill(0.1);
+  badIntro[10] = NaN;
+  badIntro[20] = Infinity;
+  const badOutro = new Float32Array(SR * 0.5).fill(0.1);
+  badOutro[5] = -Infinity;
+  const pipeRes = await pipeline.runPipeline({
+    tracks: [{ name: 'host', audio: speech, sr: SR }],
+    intro: { audio: badIntro, sr: SR },
+    outro: { audio: badOutro, sr: SR },
+    config: { strength: 0, master: true, lufs: -16, truePeakDb: -1.5 },
+  });
+  assert.ok(pipeRes.outputAudio.every(Number.isFinite), 'outputAudio must be finite with NaN/Inf bookends');
+  assert.ok(Number.isFinite(pipeRes.qc.truePeakDb), 'qc.truePeakDb must be finite');
+
+  // 4. Giant/malformed RF64 ds64/data sizes clamp safely to actual buffer length
+  const giant = new Uint8Array(128);
+  const dv = new DataView(giant.buffer);
+  giant.set([0x52, 0x46, 0x36, 0x34], 0); // RF64
+  dv.setUint32(4, 0xffffffff, true);
+  giant.set([0x57, 0x41, 0x56, 0x45], 8); // WAVE
+  giant.set([0x64, 0x73, 0x36, 0x34], 12); // ds64
+  dv.setUint32(16, 28, true);
+  dv.setBigUint64(28, 1_000_000_000_000_000n, true); // 1 PB claimed
+  giant.set([0x66, 0x6d, 0x74, 0x20], 48); // fmt
+  dv.setUint32(52, 16, true);
+  dv.setUint16(56, 1, true); // PCM
+  dv.setUint16(58, 1, true); // mono
+  dv.setUint32(60, 48000, true);
+  dv.setUint32(64, 96000, true);
+  dv.setUint16(68, 2, true);
+  dv.setUint16(70, 16, true);
+  giant.set([0x64, 0x61, 0x74, 0x61], 72); // data
+  dv.setUint32(76, 0xffffffff, true);
+  const decGiant = core.decodeWavFallback(giant.buffer);
+  assert.equal(decGiant.samples.length, (128 - 80) / 2, 'must clamp claimed 1 PB WAV to actual bytes');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);
