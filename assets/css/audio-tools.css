@@ -196,9 +196,20 @@ svg.tool-icon, .btn svg.tool-icon {
 .tool-studio .progress-track { border-radius: 3px; overflow: hidden; }
 .tool-studio .progress-track i { width: 0; transition: width 0.3s linear; }
 .model[data-state='preparing'] .progress-track i {
-  background: linear-gradient(100deg, var(--blue) 35%, var(--mint) 50%, var(--blue) 65%) 0 0 / 200% 100%;
-  animation: audio-flow 1.2s linear infinite;
+  position: relative;
+  overflow: hidden;
+  background: var(--blue);
 }
+.model[data-state='preparing'] .progress-track i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--mint) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: audio-shimmer 1.2s linear infinite;
+}
+@keyframes audio-shimmer { to { transform: translateX(100%); } }
+/* Preserved for product/samplay/style.css (.sample-row.is-pending .sample-paper). */
 @keyframes audio-flow { to { background-position-x: -200%; } }
 .tool-work { margin-top: 1.25rem; }
 .tool-work p { flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; }
@@ -239,7 +250,7 @@ svg.tool-icon, .btn svg.tool-icon {
 .tool-studio :is(button, input, select, textarea) {
   transition: background-color 140ms, color 140ms, border-color 140ms, box-shadow 140ms;
 }
-.tool-studio :is(button, .file-download):focus-visible {
+.tool-studio :is(button, input, select, textarea, .file-download):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
@@ -283,6 +294,7 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   background: var(--sheet);
   border: 1px solid var(--rule);
   border-radius: 10px;
+  contain: layout style;
 }
 .tool-studio .rows > li > :is(.sample-meta, .row-name) {
   min-width: 0;
@@ -474,7 +486,8 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tool-studio .progress-track i, .tool-studio .sample-paper { animation: none !important; }
+  .tool-studio .progress-track i, .tool-studio .progress-track i::after, .tool-studio .sample-paper { animation: none !important; }
+  .model[data-state='preparing'] .progress-track i::after { display: none; }
   .tool-studio :is(button, input, select, textarea, .progress-track i), .file-download, .tool-links a {
     transition: none !important;
   }
@@ -505,6 +518,7 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
     forced-color-adjust: none;
     background: Highlight;
   }
+  .model[data-state='preparing'] .progress-track i::after { display: none; }
   .duration-scale {
     forced-color-adjust: none;
     color: CanvasText;
@@ -529,7 +543,7 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
     border-color: Highlight;
     color: HighlightText;
   }
-  .tool-studio :is(button, .file-download, [role='slider']):focus-visible,
+  .tool-studio :is(button, input, select, textarea, .file-download, [role='slider']):focus-visible,
   .tool-links a:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
