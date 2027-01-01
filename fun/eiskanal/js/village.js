@@ -1,0 +1,388 @@
+/* What people have put beside the run: houses, the railway and its bridges,
+   the start and the finish, sun sails, flags, and the crowd. */
+import * as THREE from 'three';
+import { lipOf } from './track.js';
+import { dress, clock } from './light.js';
+import { snowMaterial } from './ground.js';
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+/* Collects coloured triangles; everything static here ends up in a few meshes. */
+function builder() {
+  const position = [], color = [], uv = [], index = [];
+  const c = new THREE.Color(), e = new THREE.Vector3();
+  const api = {
+    quad(a, b, d, f, tint, uvs) {
+      const o = position.length / 3;
+      c.set(tint);
+      for (const p of [a, b, d, f]) { position.push(p.x, p.y, p.z); color.push(c.r, c.g, c.b); }
+      uv.push(...(uvs || [0, 0, 1, 0, 1, 1, 0, 1]));
+      index.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    },
+    tri(a, b, d, tint) {
+      const o = position.length / 3;
+      c.set(tint);
+      for (const p of [a, b, d]) { position.push(p.x, p.y, p.z); color.push(c.r, c.g, c.b); uv.push(0, 0); }
+      index.push(o, o + 1, o + 2);
+    },
+    /* A box given by its middle, half sizes and a matrix. */
+    box(m, x, y, z, hx, hy, hz, tint, wall) {
+      const at = (a, b, d) => new THREE.Vector3(x + a * hx, y + b * hy, z + d * hz).applyMatrix4(m);
+      const face = (p, q, r, s, w, h) => api.quad(p, q, r, s, tint, wall ? [0, 0, w, 0, w, h, 0, h] : null);
+      face(at(-1, -1, 1), at(1, -1, 1), at(1, 1, 1), at(-1, 1, 1), hx * 2, hy * 2);
+      face(at(1, -1, -1), at(-1, -1, -1), at(-1, 1, -1), at(1, 1, -1), hx * 2, hy * 2);
+      face(at(1, -1, 1), at(1, -1, -1), at(1, 1, -1), at(1, 1, 1), hz * 2, hy * 2);
+      face(at(-1, -1, -1), at(-1, -1, 1), at(-1, 1, 1), at(-1, 1, -1), hz * 2, hy * 2);
+      if (!wall) {
+        face(at(-1, 1, 1), at(1, 1, 1), at(1, 1, -1), at(-1, 1, -1));
+        face(at(-1, -1, -1), at(1, -1, -1), at(1, -1, 1), at(-1, -1, 1));
+      }
+    },
+    /* A beam between two points. */
+    beam(a, b, width, tint) {
+      const length = a.distanceTo(b);
+      const turn = new THREE.Quaternion().setFromUnitVectors(UP, e.subVectors(b, a).normalize());
+      const m = new THREE.Matrix4().compose(new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5), turn, new THREE.Vector3(1, 1, 1));
+      api.box(m, 0, 0, 0, width / 2, length / 2, width / 2, tint);
+    },
+    mesh(material) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(index);
+      const flat = g.toNonIndexed();
+      flat.computeVertexNormals();
+      const mesh = new THREE.Mesh(flat, material);
+      mesh.castShadow = mesh.receiveShadow = true;
+      return mesh;
+    },
+  };
+  return api;
+}
+
+/* One bay of an Engadine front: thick plaster, a deep small window, shutters. */
+function frontMap() {
+  const S = 512, canvas = document.createElement('canvas');
+  canvas.width = canvas.height = S;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#fff'; c.fillRect(0, 0, S, S);
+  for (let i = 0; i < 5000; i++) {
+    c.fillStyle = `rgba(${Math.random() < 0.5 ? '90,80,70' : '255,255,255'},0.035)`;
+    c.fillRect(Math.random() * S, Math.random() * S, 3 + Math.random() * 14, 2 + Math.random() * 5);
+  }
+  for (const [x, y, shut] of [[0, 0, 1], [256, 0, 0], [0, 256, 0], [256, 256, 1]]) {
+    const w = 76, h = 104, l = x + 128 - w / 2, t = y + 70;
+    const splay = c.createLinearGradient(0, t - 22, 0, t + h + 22);
+    splay.addColorStop(0, '#8d857b'); splay.addColorStop(1, '#f4f1ea');
+    c.fillStyle = splay;
+    c.beginPath(); c.moveTo(l - 20, t - 18); c.lineTo(l + w + 20, t - 18); c.lineTo(l + w + 12, t + h + 16); c.lineTo(l - 12, t + h + 16); c.fill();
+    c.fillStyle = '#5b4431'; c.fillRect(l - 4, t - 4, w + 8, h + 8);
+    const glass = c.createLinearGradient(0, t, 0, t + h);
+    glass.addColorStop(0, '#5d7796'); glass.addColorStop(0.55, '#26303c'); glass.addColorStop(1, '#171c22');
+    c.fillStyle = glass; c.fillRect(l, t, w, h);
+    c.fillStyle = '#6d5440'; c.fillRect(l + w / 2 - 3, t, 6, h); c.fillRect(l, t + h * 0.38, w, 5);
+    c.fillStyle = '#eef2f7'; c.fillRect(l - 14, t + h + 10, w + 28, 7);
+    if (shut) { c.fillStyle = '#4c5a46'; c.fillRect(l - 50, t - 4, 30, h + 8); c.fillRect(l + w + 20, t - 4, 30, h + 8); }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(1 / 5.6, 1 / 5.8);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return map;
+}
+
+const PLASTER = ['#e9e0cf', '#efe9dc', '#e2d2b4', '#d9c3a0', '#e6d9c9', '#dcb99a', '#f0ece4', '#cfd0c8'];
+
+function buildHouses(houses, ground) {
+  const walls = builder(), roofs = builder(), trim = builder();
+  const m = new THREE.Matrix4();
+  houses.forEach(([x, z, long, wide, angle, high], i) => {
+    const l = long / 2, w = wide / 2;
+    const ends = [[-l, -w], [l, -w], [l, w], [-l, w]];
+    const a = (angle * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+    const floor = Math.min(...ends.map(([p, q]) => ground(x + ca * p - sa * q, z + sa * p + ca * q)));
+    m.makeRotationY(-a).setPosition(x, floor, z);
+    const tint = PLASTER[(i * 7) % PLASTER.length];
+    const flat = wide > 17;
+    const rise = flat ? 0.5 : w * (0.42 + ((i * 13) % 7) * 0.03);
+    const eaves = flat ? high : Math.max(2.4, high - rise * 0.6);
+    walls.box(m, 0, eaves / 2 - 1, 0, l, eaves / 2 + 1, w, tint, true);
+    const at = (p, y, q) => new THREE.Vector3(p, y, q).applyMatrix4(m);
+    if (flat) {
+      roofs.box(m, 0, eaves + 0.32, 0, l + 0.15, 0.32, w + 0.15, '#ffffff');
+      return;
+    }
+    const over = 0.9, drop = (rise / w) * over, thick = 0.5;
+    for (const side of [-1, 1]) {
+      walls.tri(...(side > 0
+        ? [at(l, eaves, w), at(l, eaves, -w), at(l, eaves + rise, 0)]
+        : [at(-l, eaves, -w), at(-l, eaves, w), at(-l, eaves + rise, 0)]), tint);
+      // the roof boards, then half a metre of snow on them
+      const q = side * (w + over), lo = eaves - drop, hi = eaves + rise;
+      const L = l + over;
+      const put = (b, y0, y1, tint2) => {
+        const A = at(-L, y0, q), B = at(L, y0, q), C = at(L, hi + y0 - lo, 0), D = at(-L, hi + y0 - lo, 0);
+        const E = at(-L, y1, q), F = at(L, y1, q), G = at(L, hi + y1 - lo, 0), H = at(-L, hi + y1 - lo, 0);
+        const f = (p, r, s, t) => (side > 0 ? b.quad(p, r, s, t, tint2) : b.quad(r, p, t, s, tint2));
+        f(E, F, G, H); f(B, A, D, C); f(A, B, F, E); f(B, C, G, F); f(D, A, E, H);
+      };
+      put(trim, lo, lo + 0.18, '#4a3526');
+      put(roofs, lo + 0.18, lo + 0.18 + thick, '#ffffff');
+    }
+    if (long > 8) {
+      const cx = l * (((i * 31) % 10) / 10 - 0.5), cz = w * 0.35;
+      trim.box(m, cx, eaves + rise * 0.65 + 1.0, cz, 0.45, 1.3, 0.45, '#b9ab98');
+      roofs.box(m, cx, eaves + rise * 0.65 + 2.45, cz, 0.55, 0.18, 0.55, '#ffffff');
+    }
+  });
+  const group = new THREE.Group();
+  const plain = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+  group.add(
+    walls.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, map: frontMap(), roughness: 0.9 }))),
+    trim.mesh(plain),
+    roofs.mesh(snowMaterial({ key: 'bank' })),
+  );
+  return group;
+}
+
+/* The Rhaetian Railway: rails, masts, two stone bridges, and a red train. */
+function buildRailway(rails, bridges, track) {
+  const group = new THREE.Group(), b = builder(), m = new THREE.Matrix4();
+  const V = (p, dy = 0) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
+  for (const line of rails) {
+    for (let i = 0; i + 2 < line.length; i += 2) {
+      const a = V(line[i]), c = V(line[i + 2]);
+      if (Math.max(Math.abs(a.x), Math.abs(a.z)) > 660) continue;
+      const out = new THREE.Vector3().subVectors(c, a).cross(UP).normalize();
+      for (const k of [-0.5, 0.5]) b.beam(a.clone().addScaledVector(out, k), c.clone().addScaledVector(out, k), 0.11, '#6b5a4e');
+      if (i % 10 === 0) {
+        const foot = a.clone().addScaledVector(out, 2.4);
+        b.beam(foot.clone().setY(a.y - 1.5), foot.clone().setY(a.y + 6.6), 0.2, '#5c6468');
+        b.beam(foot.clone().setY(a.y + 6.2), a.clone().setY(a.y + 5.9), 0.1, '#5c6468');
+      }
+      if (i % 10 === 0 && i + 10 < line.length) b.beam(a.clone().setY(a.y + 5.6), V(line[i + 10], 5.6), 0.035, '#33373a');
+    }
+  }
+  for (const [x, y, z, s] of bridges) {
+    // Stone abutments either side of the run, and the deck across.
+    const line = rails.find((r) => r.some((p) => Math.hypot(p[0] - x, p[2] - z) < 5));
+    const i = line.findIndex((p) => Math.hypot(p[0] - x, p[2] - z) < 5);
+    const a = V(line[Math.max(0, i - 2)]), c = V(line[i + 2]);
+    const along = new THREE.Vector3().subVectors(c, a).normalize();
+    const mid = track.centre(s);
+    const cross = Math.max(0.5, Math.abs(along.x * -mid.fz + along.z * mid.fx));
+    const gap = 5.4 / cross;
+    m.makeRotationY(Math.atan2(along.x, along.z)).setPosition(x, y, z);
+    b.box(m, 0, -0.75, 0, 2.3, 0.5, gap + 3, '#8d877d');
+    b.box(m, -2.3, 0.05, 0, 0.18, 0.5, gap + 3, '#979187');
+    b.box(m, 2.3, 0.05, 0, 0.18, 0.5, gap + 3, '#979187');
+    for (const k of [-1, 1]) b.box(m, 0, -5, k * (gap + 1.6), 2.2, 4, 1.6, '#857e73');
+  }
+  const stone = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+  group.add(b.mesh(stone));
+
+  const t = builder(), I = new THREE.Matrix4();
+  t.box(I, 0, 2.15, 0, 1.33, 1.35, 8.4, '#b5121b');
+  t.box(I, 0, 2.75, 0, 1.345, 0.42, 7.6, '#1b2026');
+  t.box(I, 0, 0.55, 0, 1.15, 0.35, 7.4, '#2a2c2e');
+  t.box(I, 0, 3.62, 0, 1.2, 0.14, 8.3, '#dfe4ea');
+  t.box(I, 0, 1.35, 0, 1.345, 0.05, 8.4, '#e9e4da');
+  const coach = t.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35 })));
+  const train = Array.from({ length: 6 }, () => { const c = coach.clone(); c.frustumCulled = true; group.add(c); return c; });
+  const line = rails[0];
+  const spot = (d, o) => {
+    const k = Math.min(Math.max(d / 4, 0), line.length - 1.01), i = Math.floor(k), f = k - i;
+    return o.set(line[i][0] + (line[i + 1][0] - line[i][0]) * f, line[i][1] + (line[i + 1][1] - line[i][1]) * f, line[i][2] + (line[i + 1][2] - line[i][2]) * f);
+  };
+  const p = new THREE.Vector3(), q = new THREE.Vector3();
+  const total = line.length * 4;
+  return {
+    group,
+    move(time) {
+      const head = ((time * 13 + 260) % (total + 260)) - 120;
+      train.forEach((c, i) => {
+        const d = head - i * 17.6;
+        c.visible = d > 12 && d < total - 12;
+        if (!c.visible) return;
+        spot(d + 6, p); spot(d - 6, q);
+        c.position.addVectors(p, q).multiplyScalar(0.5);
+        c.lookAt(p);
+      });
+    },
+  };
+}
+
+function words(text, { width = 1024, height = 128, ink = '#fff', paper = '#b3152b', font = '700 92px' } = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  const c = canvas.getContext('2d');
+  c.fillStyle = paper; c.fillRect(0, 0, width, height);
+  c.fillStyle = ink; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `${font} "Barlow Condensed", "Arial Narrow", sans-serif`;
+  c.fillText(text, width / 2, height / 2 + 5);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return map;
+}
+
+function sailMap() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512; canvas.height = 256;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#e9e1cf'; c.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(${i % 2 ? '120,100,70' : '255,250,235'},0.04)`; c.fillRect(Math.random() * 512, Math.random() * 256, 30 * Math.random() + 4, 60 * Math.random() + 4); }
+  c.fillStyle = 'rgba(95,80,55,0.55)';
+  for (let x = 102; x < 512; x += 102) c.fillRect(x, 0, 2, 256);
+  c.fillRect(0, 9, 512, 2); c.fillRect(0, 245, 512, 2); c.fillRect(7, 0, 2, 256); c.fillRect(503, 0, 2, 256);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return map;
+}
+
+function banner(track, s, text, group, wood, paper) {
+  const mid = track.centre(s), m = new THREE.Matrix4().makeRotationY(Math.atan2(-mid.fx, -mid.fz)).setPosition(mid.x, mid.y, mid.z);
+  for (const k of [-1, 1]) wood.box(m, k * 3.1, 2.4, 0, 0.14, 2.9, 0.14, '#5b4431');
+  wood.box(m, 0, 5.15, 0, 3.3, 0.1, 0.22, '#5b4431');
+  const board = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.9, 0.1), dress(new THREE.MeshStandardMaterial({ map: words(text, { paper }), roughness: 0.6 })));
+  board.applyMatrix4(m);
+  board.translateY(4.55);
+  board.castShadow = true;
+  group.add(board);
+}
+
+/* The spectators, in three poses from tools/rider.py. Each stretch of crowd is
+   its own mesh, so only the people in view are drawn. */
+function buildCrowd(track, ground, people) {
+  const poses = ['stand', 'stand', 'cheer', 'film'];
+  const coats = ['#b3152b', '#1d3f73', '#e0a021', '#2c6e5a', '#22262b', '#c9542c', '#7c8fa6', '#5a2a5c', '#ece7dd', '#3f86b5'];
+  const spots = [], places = [];
+  const line = (from, to, side, every, rows = 1) => {
+    const place = [];
+    places.push(place);
+    for (let s = from; s < to; s += every) for (let r = 0; r < rows; r++) {
+      const at = s + ((spots.length * 37) % 10) / 10 * every * 0.8, mid = track.centre(at);
+      const back = (side < 0 ? lipOf(mid.left) : lipOf(mid.right)) * 0.9 + 3.3 + r * 0.95 + ((spots.length * 13) % 7) * 0.12;
+      const x = mid.x - mid.fz * side * back, z = mid.z + mid.fx * side * back;
+      spots.push([x, ground(x, z), z, Math.atan2(mid.x - x, mid.z - z), spots.length]);
+      place.push(spots.at(-1));
+    }
+  };
+  line(2, 40, 1, 1.5, 2); line(4, 40, -1, 2);
+  line(330, 372, -1, 2.6); line(500, 530, 1, 2.2);
+  line(742, 800, -1, 1.05, 3);                 // inside the Horse-Shoe, where the lodge is
+  line(980, 1012, -1, 2.4); line(1188, 1214, 1, 2.4); line(1496, 1540, -1, 1.7, 2); line(1625, 1660, -1, 1.7, 2);
+  line(1700, 1760, 1, 1.1, 3); line(1704, 1750, -1, 1.2, 2);
+  const cloth = dress(new THREE.MeshStandardMaterial({ roughness: 0.85 }), (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aPart; attribute vec4 aWho; varying vec3 vCloth; uniform float uClock;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        // 0 jacket, 1 trousers, 2 boots, 3 face, 4 hat, 5 gloves
+        vec3 hat = mix(vec3(0.03), fract(aWho.zxy * 2.7 + aWho.w * 0.137) * 0.45, step(0.4, fract(aWho.w * 0.53)));
+        vec3 legs = vec3(0.022, 0.026, 0.036) + 0.05 * fract(aWho.w * 0.37) * vec3(1.0, 0.9, 0.8);
+        vCloth = aPart < 0.5 ? aWho.rgb : aPart < 1.5 ? legs : aPart < 2.5 ? vec3(0.05, 0.035, 0.025) : aPart < 3.5 ? mix(vec3(0.60, 0.36, 0.26), vec3(0.24, 0.12, 0.075), step(0.8, fract(aWho.w * 0.29))) : aPart < 4.5 ? hat : vec3(0.02);
+        float beat = uClock * (4.5 + fract(aWho.w * 0.71) * 3.0) + aWho.w, high = smoothstep(1.0, 1.9, position.y);
+        transformed.y += max(0.0, sin(beat)) * 0.05 * step(0.6, fract(aWho.w * 0.618));
+        transformed.x += sin(uClock * 1.3 + aWho.w) * 0.02 * position.y + sin(beat * 1.3) * 0.07 * high * high;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCloth;')
+      .replace('#include <map_fragment>', 'diffuseColor.rgb = vCloth;');
+  }, 'people');
+  const group = new THREE.Group(), tint = new THREE.Color(), m = new THREE.Matrix4(), turn = new THREE.Quaternion();
+  for (const place of places) for (const pose of new Set(poses)) {
+    const here = place.filter((spot) => poses[(spot[4] * 11 + (spot[4] >> 2)) % poses.length] === pose);
+    if (!here.length) continue;
+    const { attributes: from, index } = people[pose].prims[0], g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(from.POSITION, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(from.NORMAL, 3));
+    g.setAttribute('aPart', new THREE.BufferAttribute(from._PART, 1));
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+    const mesh = new THREE.InstancedMesh(g, cloth, here.length), who = new Float32Array(here.length * 4);
+    here.forEach(([x, y, z, facing, i], n) => {
+      turn.setFromAxisAngle(UP, facing + (((i * 17) % 9) - 4) * 0.09);
+      mesh.setMatrixAt(n, m.compose(new THREE.Vector3(x, y, z), turn, new THREE.Vector3().setScalar(0.90 + ((i * 29) % 10) * 0.016)));
+      tint.set(coats[(i * 7 + (i >> 3)) % coats.length]).toArray(who, n * 4);
+      who[n * 4 + 3] = i;
+    });
+    g.setAttribute('aWho', new THREE.InstancedBufferAttribute(who, 4));
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+  }
+  return { group, spots };
+}
+
+function buildFlags(track, ground) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#d3131f'; c.fillRect(0, 0, 128, 128);
+  c.fillStyle = '#fff'; c.fillRect(52, 24, 24, 80); c.fillRect(24, 52, 80, 24);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const cloth = new THREE.PlaneGeometry(1.5, 1.5, 12, 6).translate(0.75, 0, 0);
+  const spots = [[6, 4.4], [6, -4.4], [30, -4.6], [520, 8], [764, -6.6], [786, -6.6], [1500, -6.5], [1716, 5.2], [1716, -5.2], [1735, 5.2], [1735, -5.2], [1754, 5.2], [1754, -5.2]];
+  const wood = builder(), I = new THREE.Matrix4();
+  const mesh = new THREE.InstancedMesh(cloth, dress(new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 0.8 }), (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uClock;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float w = uv.x, ph = uClock * 5.0 + float(gl_InstanceID) * 1.9;
+        transformed.z += w * (sin(ph - w * 6.0) * 0.17 + sin(ph * 1.7 - w * 9.0 + uv.y * 2.0) * 0.06);
+        transformed.y -= w * w * 0.22;`);
+  }, 'flag'), spots.length);
+  const m = new THREE.Matrix4();
+  spots.forEach(([s, off], i) => {
+    const mid = track.centre(s), x = mid.x - mid.fz * off, z = mid.z + mid.fx * off, y = ground(x, z);
+    wood.beam(new THREE.Vector3(x, y - 0.5, z), new THREE.Vector3(x, y + 7.2, z), 0.09, '#d8dce0');
+    mesh.setMatrixAt(i, m.makeRotationY(0.5 + i * 0.07).setPosition(x, y + 6.3, z));
+  });
+  mesh.castShadow = true;
+  mesh.frustumCulled = false;
+  return [mesh, wood];
+}
+
+export function buildVillage(data, track, ground, people) {
+  const group = new THREE.Group();
+  group.add(buildHouses(data.houses, ground));
+  const railway = buildRailway(data.rails, data.bridges, track);
+  group.add(railway.group);
+
+  const [flags, wood] = buildFlags(track, ground);
+  group.add(flags);
+  banner(track, 2, 'ST. MORITZ', group, wood, '#173a63');
+  banner(track, track.finish, 'FINISH · CELERINA', group, wood, '#b3152b');
+
+  // Canvas sails on poles keep the sun off the ice where it falls on a wall.
+  const sails = builder();
+  for (const [from, to, k] of [[290, 400, 1], [1470, 1560, 1]]) {
+    for (let s = from; s < to; s += 7.5) {
+      const corner = (at, out, high) => {
+        const mid = track.centre(at), r = k * (lipOf(mid.right) * 0.82 + out);
+        const x = mid.x - mid.fz * r, z = mid.z + mid.fx * r;
+        return new THREE.Vector3(x, ground(x, z) + high, z);
+      };
+      // Tied at the corners, so each one bellies out and sags.
+      const at = (u, v) => corner(s + u * 7.2, 2.5 - v * 0.5 - Math.sin(u * Math.PI) * 0.3 * (1 - v * 0.5), 1.5 + v * 2.9 - Math.sin(u * Math.PI) * 0.28);
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) {
+        const u0 = i / 6, u1 = (i + 1) / 6, v0 = j / 3, v1 = (j + 1) / 3;
+        sails.quad(at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1), '#ffffff', [u0, v0, u1, v0, u1, v1, u0, v1]);
+      }
+      wood.beam(corner(s - 0.15, 2.2, -0.6), corner(s - 0.15, 2.0, 4.7), 0.11, '#6d5440');
+    }
+  }
+  const canvas = sails.mesh(dress(new THREE.MeshStandardMaterial({ map: sailMap(), side: THREE.DoubleSide, roughness: 0.9 }), (shader) => {
+    // Sunlight comes through the cloth.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
+      vec3 sunView = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
+      reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.86, 0.66) * max(dot(-sunView, normal), 0.0) * 0.55;`);
+  }, 'sail'));
+  group.add(canvas, wood.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))));
+
+  const crowd = buildCrowd(track, ground, people);
+  group.add(crowd.group);
+  return { group, crowd: crowd.spots, update: () => railway.move(clock.value) };
+}

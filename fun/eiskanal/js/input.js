@@ -1,0 +1,79 @@
+/* Keyboard, touch and gamepad, as one slider: how far each way, and the toes. */
+export function createInput(act) {
+  const keys = new Set(), touch = new Set();
+  const input = { steer: 0, toes: 0, device: 'keyboard' };
+  const NAMES = {
+    ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+    ArrowDown: 'toes', KeyS: 'toes',
+  };
+  const TAPS = { Space: 'go', Enter: 'go', KeyR: 'restart', KeyC: 'camera', KeyM: 'mute', Escape: 'pause', KeyP: 'pause' };
+  const use = (device) => { if (input.device !== device) { input.device = device; document.body.dataset.device = device; } };
+
+  if (matchMedia('(hover: none) and (pointer: coarse)').matches) use('touch');
+
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const onButton = e.target.closest?.('button, a, summary');
+    if (TAPS[e.code]) {
+      if (onButton && (e.code === 'Space' || e.code === 'Enter')) return;
+      e.preventDefault();
+      use('keyboard');
+      if (!e.repeat) act(TAPS[e.code]);
+    } else if (NAMES[e.code]) {
+      e.preventDefault();
+      use('keyboard');
+      if (!e.repeat) { keys.add(NAMES[e.code]); act(NAMES[e.code]); }
+    }
+  });
+  window.addEventListener('keyup', (e) => keys.delete(NAMES[e.code]));
+  window.addEventListener('blur', () => { keys.clear(); touch.clear(); });
+
+  for (const pad of document.querySelectorAll('[data-hold]')) {
+    const name = pad.dataset.hold;
+    pad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      pad.setPointerCapture(e.pointerId);
+      use('touch');
+      touch.add(name);
+      pad.classList.add('down');
+      act(name);
+    });
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      pad.addEventListener(end, () => { touch.delete(name); pad.classList.remove('down'); });
+    }
+    pad.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') use('touch'); });
+
+  const was = {};
+  const press = (pad, i, name) => {
+    const down = !!pad.buttons[i]?.pressed;
+    if (down && !was[i]) { use('gamepad'); act(name); }
+    was[i] = down;
+  };
+
+  input.read = (dt) => {
+    const held = (name) => keys.has(name) || touch.has(name);
+    let steer = held('right') - held('left');
+    let toes = held('toes') ? 1 : 0;
+    // A thumb or a finger is on or off; a shoulder is not.
+    let rate = steer ? 7.5 : 11;
+    const pad = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected && g.mapping === 'standard');
+    if (pad) {
+      const x = Math.abs(pad.axes[0]) > 0.12 ? pad.axes[0] : 0;
+      if (x || pad.buttons[14]?.pressed || pad.buttons[15]?.pressed) {
+        use('gamepad');
+        steer = x ? Math.sign(x) * ((Math.abs(x) - 0.12) / 0.88) ** 1.3 : pad.buttons[15].pressed - pad.buttons[14].pressed;
+        rate = 20;
+      }
+      toes = Math.max(toes, pad.buttons[6]?.value || 0);
+      press(pad, 0, 'go'); press(pad, 9, 'pause'); press(pad, 3, 'camera'); press(pad, 8, 'restart');
+      press(pad, 14, 'left'); press(pad, 15, 'right'); press(pad, 4, 'left'); press(pad, 5, 'right');
+    }
+    input.steer += Math.max(-rate * dt, Math.min(rate * dt, steer - input.steer));
+    input.toes += (toes - input.toes) * Math.min(1, dt * 12);
+    return input;
+  };
+  input.calm = () => { keys.clear(); touch.clear(); input.steer = 0; input.toes = 0; };
+  return input;
+}

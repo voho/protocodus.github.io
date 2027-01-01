@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Eiskanal — Skeleton Racing Browser Game | Protocodus</title>
+  <meta name="description" content="Race a skeleton sled head first down the natural ice of the St. Moritz to Celerina bob run at up to 145 km/h. Free in your browser.">
+  <meta name="theme-color" content="#10243d">
+  <meta property="og:title" content="Eiskanal — Skeleton Racing Browser Game | Protocodus">
+  <meta property="og:description" content="Race a skeleton sled head first down the natural ice of the St. Moritz to Celerina bob run at up to 145 km/h. Free in your browser.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Protocodus">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://protocodus.cz/fun/eiskanal/">
+  <meta property="og:image" content="https://protocodus.cz/fun/eiskanal/eiskanal-card.webp">
+  <meta property="og:image:width" content="880">
+  <meta property="og:image:height" content="495">
+  <meta property="og:image:alt" content="A skeleton slider in red and navy rides high on a wall of blue ice in Eiskanal.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Eiskanal — Skeleton Racing Browser Game | Protocodus">
+  <meta name="twitter:description" content="Race a skeleton sled head first down the natural ice of the St. Moritz to Celerina bob run at up to 145 km/h. Free in your browser.">
+  <meta name="twitter:image" content="https://protocodus.cz/fun/eiskanal/eiskanal-card.webp">
+  <meta name="twitter:image:alt" content="A skeleton slider in red and navy rides high on a wall of blue ice in Eiskanal.">
+  <link rel="canonical" href="https://protocodus.cz/fun/eiskanal/">
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20260911">
+  <link rel="preload" href="/fun/rally/fonts/labels.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./eiskanal.css">
+  <script type="importmap">
+    { "imports": { "three": "/assets/vendor/three/three.module.min.js" } }
+  </script>
+  <link rel="modulepreload" href="/assets/vendor/three/three.module.min.js">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "VideoGame",
+        "name": "Eiskanal",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Web browser",
+        "playMode": "SinglePlayer",
+        "genre": ["Sports", "Racing", "Simulation"],
+        "url": "https://protocodus.cz/fun/eiskanal/",
+        "image": "https://protocodus.cz/fun/eiskanal/eiskanal-card.webp",
+        "description": "Race a skeleton sled head first down the natural ice of the St. Moritz to Celerina bob run.",
+        "author": { "@type": "Organization", "name": "Protocodus", "url": "https://protocodus.cz/" },
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "availability": "https://schema.org/InStock" }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Protocodus", "item": "https://protocodus.cz/" },
+          { "@type": "ListItem", "position": 2, "name": "Browser Games", "item": "https://protocodus.cz/fun/" },
+          { "@type": "ListItem", "position": 3, "name": "Eiskanal", "item": "https://protocodus.cz/fun/eiskanal/" }
+        ]
+      }
+    ]
+  }
+  </script>
+  <script defer src="/assets/js/analytics.js"></script>
+</head>
+
+<body data-screen="loading" data-device="keyboard">
+  <!-- Google Tag Manager (noscript) -->
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
+
+  <canvas id="stage"></canvas>
+
+  <div class="hud" aria-hidden="true">
+    <div class="clock"><b data-time>0.00</b><span data-delta></span></div>
+    <div class="next"><svg viewBox="0 0 24 24"><path d="M4 20V11a6 6 0 0 1 6-6h8M13 1l5 4-5 4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><b data-bend></b></div>
+    <svg class="map" data-map></svg>
+    <div class="ice-line"><canvas data-section width="420" height="250"></canvas></div>
+    <div class="speed"><b data-speed>0</b><span>km/h</span><i class="g"><i data-g></i></i><em><b data-load>1.0</b> g</em></div>
+    <p class="hint" data-hint></p>
+  </div>
+
+  <div class="pads" aria-label="Touch controls" role="group" data-analytics-ignore>
+    <button type="button" class="pad left" data-hold="left" aria-label="Left"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m14 3-10 7 10 7z" fill="currentColor"/></svg></button>
+    <button type="button" class="pad toes" data-hold="toes">Toes</button>
+    <button type="button" class="pad right" data-hold="right" aria-label="Right"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 3 10 7-10 7z" fill="currentColor"/></svg></button>
+  </div>
+  <div class="tools">
+    <button type="button" data-do="camera" data-analytics-cta="hud_camera" data-analytics-action="camera" aria-label="Change camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v10H3zM14 11l7-4v10l-7-4z" fill="currentColor"/></svg></button>
+    <button type="button" data-do="mute" data-analytics-cta="hud_mute" data-analytics-action="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9z" fill="currentColor"/><path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+    <button type="button" data-do="pause" data-analytics-cta="hud_pause" data-analytics-action="pause" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zm8 0h4v16h-4z" fill="currentColor"/></svg></button>
+  </div>
+
+  <main class="card title" data-card="title">
+    <h1>Eiskanal</h1>
+    <p class="lead">Head first on a skeleton sled, from St. Moritz down to Celerina. 1,722 metres of natural ice, 130 metres of drop, and nothing to hold you but your own shoulders.</p>
+    <div class="bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-bar><i></i></div>
+    <button type="button" class="main" data-do="go" data-analytics-cta="title_start" data-analytics-action="start" disabled data-start>Preparing the ice</button>
+    <dl class="best" data-best></dl>
+    <dl class="keys for-keyboard">
+      <div><dt><kbd>←</kbd> <kbd>→</kbd> in turn</dt><dd>Sprint at the start, then the sled is loaded for you</dd></div>
+      <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Press a shoulder to steer. Small, early touches are fastest</dd></div>
+      <div><dt><kbd>↓</kbd></dt><dd>Drag your toes: turns harder, costs speed</dd></div>
+      <div><dt><kbd>C</kbd> <kbd>R</kbd> <kbd>M</kbd> <kbd>Esc</kbd></dt><dd>Helmet camera, restart, sound, pause</dd></div>
+    </dl>
+    <dl class="keys for-touch">
+      <div><dt>Left and right in turn</dt><dd>Sprint at the start</dd></div>
+      <div><dt>Left, right</dt><dd>Steer. Small, early touches are fastest</dd></div>
+      <div><dt>Toes</dt><dd>Turns harder, costs speed</dd></div>
+    </dl>
+    <dl class="keys for-gamepad">
+      <div><dt>LB, RB in turn</dt><dd>Sprint at the start</dd></div>
+      <div><dt>Left stick</dt><dd>Steer. Small, early touches are fastest</dd></div>
+      <div><dt>LT</dt><dd>Drag your toes: turns harder, costs speed</dd></div>
+      <div><dt>Y, Back, Start</dt><dd>Helmet camera, restart, pause</dd></div>
+    </dl>
+  </main>
+
+  <section class="card pause" data-card="pause" aria-label="Paused">
+    <h2>Paused</h2>
+    <button type="button" class="main" data-do="pause" data-analytics-cta="pause_resume" data-analytics-action="resume">Keep sliding</button>
+    <button type="button" data-do="restart" data-analytics-cta="pause_restart" data-analytics-action="restart">Back to the start</button>
+    <button type="button" data-do="title" data-analytics-cta="pause_title" data-analytics-action="open_menu">Leave the run</button>
+  </section>
+
+  <section class="card result" data-card="result" aria-live="polite">
+    <p class="medal" data-medal></p>
+    <h2 data-final></h2>
+    <p class="verdict" data-verdict></p>
+    <table data-splits></table>
+    <p class="facts" data-facts></p>
+    <button type="button" class="main" data-do="go" data-analytics-cta="result_again" data-analytics-action="restart">Slide again</button>
+    <button type="button" data-do="title" data-analytics-cta="result_title" data-analytics-action="open_menu">Title</button>
+  </section>
+
+  <p class="credit"><a href="/fun/" data-analytics-cta="exit_games" data-analytics-action="exit_game">← All games</a><span>Map © <a href="https://www.openstreetmap.org/copyright" data-analytics-cta="credit_osm" data-analytics-action="view_reference">OpenStreetMap contributors</a>, <a href="https://overturemaps.org/" data-analytics-cta="credit_overture" data-analytics-action="view_reference">Overture Maps</a></span></p>
+  <p class="failed" data-failed hidden>Eiskanal needs WebGL 2 to run. Try another browser, or turn on hardware acceleration.</p>
+  <noscript><p class="failed">Eiskanal needs JavaScript and WebGL to run.</p></noscript>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,210 @@
+/* The channel itself: the ice the sled runs on, and the snow banked round it. */
+import * as THREE from 'three';
+import { lipOf, floorOf } from './track.js';
+import { dress } from './light.js';
+import { snowMaterial, WORLD_VERTEX } from './ground.js';
+
+const ACROSS = [0, 0.08, 0.16, 0.24, 0.31, 0.38, 0.45, 0.52, 0.59, 0.66, 0.74, 0.82, 0.90, 0.96, 1];
+const BANK = [0, 0.10, 0.28, 0.55, 1.0, 1.7, 2.7, 4.0, 5.8, 8.0, 10.8];
+const PIECE = 48;      // metres of run in one mesh
+
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+function iceMaterial() {
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0 });
+  return dress(material, (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec4 aIce; attribute vec3 aAlong; varying vec4 vIce; varying vec3 vWorld; varying vec3 vAlong;`)
+      .replace(WORLD_VERTEX[0], `${WORLD_VERTEX[1]}\nvIce = aIce; vAlong = aAlong;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uNoise; varying vec4 vIce; varying vec3 vWorld; varying vec3 vAlong;
+        float polish, rime, farIce;`)
+      .replace('#include <map_fragment>', `
+        // vIce: metres along, metres across, 0 at the floor to 1 at the lip, metres from the worn line
+        farIce = length(vWorld - cameraPosition);
+        vec2 sq = vIce.xy;
+        float edge = vIce.z;
+        float lumps = texture2D(uNoise, sq * vec2(0.055, 0.16)).r;
+        float cloud = texture2D(uNoise, sq * vec2(0.21, 0.37) + 0.3).g;
+        float cracks = texture2D(uNoise, sq * vec2(0.10, 0.13) + lumps * 0.15).b;
+        // Runners cut fine lines down the run, thickest where every sled goes.
+        float worn = exp(-pow(vIce.w / (0.34 + edge * 0.35), 2.0));
+        float cut = texture2D(uNoise, vec2(sq.x * 0.0016 + 0.13, sq.y * 1.7)).a * 0.6 + texture2D(uNoise, vec2(sq.x * 0.0007, sq.y * 4.1)).g * 0.6;
+        float lines = smoothstep(0.60, 0.95, cut) * (0.35 + 0.65 * worn) * smoothstep(60.0, 12.0, farIce);
+        rime = smoothstep(0.80, 1.0, edge + (cloud - 0.5) * 0.18);
+        float frost = smoothstep(0.34, 0.68, lumps * 0.6 + cloud * 0.4);
+        polish = worn * (1.0 - rime);
+        vec3 deep = vec3(0.30, 0.565, 0.675), milk = vec3(0.57, 0.73, 0.80);
+        vec3 ice = mix(deep, milk, 0.25 + 0.75 * frost);
+        ice = mix(ice, deep * 1.06, worn * 0.42);
+        ice += vec3(0.10, 0.11, 0.11) * smoothstep(0.86, 0.97, cracks);
+        // Close to, the ice is scraped, pitted and full of small trapped air.
+        float scrape = texture2D(uNoise, vec2(sq.x * 0.31, sq.y * 2.3)).b, pits = texture2D(uNoise, sq * vec2(1.3, 1.7)).g;
+        float fineness = smoothstep(26.0, 3.0, farIce);
+        ice *= 1.0 + ((scrape - 0.55) * 0.34 + (pits - 0.5) * 0.30) * fineness * (1.0 - worn * 0.5);
+        ice += vec3(0.16, 0.17, 0.17) * smoothstep(0.90, 0.97, texture2D(uNoise, sq * vec2(0.37, 0.52) + 0.7).b) * fineness;
+        ice = mix(ice, vec3(0.80, 0.88, 0.92), lines * 0.55);
+        diffuseColor.rgb = mix(ice, vec3(0.88, 0.91, 0.94), rime);`)
+      .replace('#include <roughnessmap_fragment>', `
+        float roughnessFactor = mix(mix(0.34, 0.13, polish), 0.85, rime);
+        roughnessFactor = mix(roughnessFactor + lines * 0.22 + frost * 0.07 + (scrape - 0.5) * 0.16 * fineness, 0.42, smoothstep(15.0, 220.0, farIce) * 0.7);`)
+      .replace('#include <normal_fragment_maps>', `
+        // Sprayed and smoothed by hand, so never quite flat.
+        vec2 e = vec2(0.012, 0.0);
+        vec2 p = sq * vec2(0.22, 0.50), fine = sq * vec2(0.9, 2.1);
+        vec2 dent = 0.16 * vec2(texture2D(uNoise, p - e.xy).r - texture2D(uNoise, p + e.xy).r, texture2D(uNoise, p - e.yx).r - texture2D(uNoise, p + e.yx).r)
+          + 0.05 * exp(-farIce / 18.0) * vec2(texture2D(uNoise, fine - e.xy).g - texture2D(uNoise, fine + e.xy).g, texture2D(uNoise, fine - e.yx).g - texture2D(uNoise, fine + e.yx).g);
+        dent.y += (cut - 0.55) * 0.05 * exp(-farIce / 10.0) * (1.0 - rime);
+        vec3 along = normalize((viewMatrix * vec4(vAlong, 0.0)).xyz);
+        vec3 over = normalize(cross(normal, along));
+        normal = normalize(normal + along * dent.x - over * dent.y);`)
+      .replace('#include <aomap_fragment>', `
+        // Down in the channel the walls hide part of the sky.
+        float open = mix(0.58, 1.0, smoothstep(0.0, 1.0, edge));
+        reflectedLight.indirectDiffuse *= open;
+        reflectedLight.indirectSpecular *= mix(0.75, 1.0, edge);
+        // Light that went in through the back of the wall comes out green-blue.
+        vec3 sunView = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
+        float through = max(dot(-sunView, normal), 0.0) * smoothstep(0.35, 1.0, edge) * (1.0 - rime * 0.6);
+        reflectedLight.directDiffuse += vec3(0.10, 0.40, 0.46) * through * 1.1;`);
+  }, 'ice');
+}
+
+/* One material for the walls' lettering, frozen in under the surface. */
+function wordMaterial(text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024; canvas.height = 128;
+  const c = canvas.getContext('2d');
+  c.font = '700 104px "Barlow Condensed", "Arial Narrow", sans-serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = '#b3152b';
+  c.fillText(text.toUpperCase().split('').join('\u200a'), 512, 68);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return dress(new THREE.MeshStandardMaterial({
+    map, transparent: true, opacity: 0.6, roughness: 0.25, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  }));
+}
+
+export function buildRun(track, line, ground) {
+  const group = new THREE.Group();
+  const ice = iceMaterial();
+  const snow = snowMaterial({ key: 'bank' });
+  snow.side = THREE.DoubleSide;
+  const mid = {}, side = {}, p = [0, 0, 0], a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0], d = [0, 0, 0];
+  const wornAt = (s) => {
+    const t = Math.min(s / line.step, line.q.length - 1.001), i = Math.floor(t);
+    return line.q[i] + (line.q[i + 1] - line.q[i]) * (t - i);
+  };
+  const rows = [];
+  for (let s = 0; s <= track.length; s += Math.abs(track.bend(Math.min(s, track.length - 2))) > 0.012 ? 0.75 : 1.5) rows.push(s);
+
+  const across = ACROSS.length * 2 - 1, half = ACROSS.length - 1;
+  for (let start = 0; start < rows.length - 1;) {
+    let end = start;
+    while (end < rows.length - 1 && rows[end] < rows[start] + PIECE) end++;
+    const n = end - start + 1;
+    const position = [], normal = [], info = [], along = [], index = [];
+    for (let j = 0; j < n; j++) {
+      const s = rows[start + j], worn = wornAt(s);
+      track.centre(s, mid);
+      const lips = [lipOf(mid.left), lipOf(mid.right)];
+      const wall = [mid.left, mid.right];
+      for (let i = 0; i < across; i++) {
+        const k = i < half ? 0 : 1, t = ACROSS[Math.abs(i - half)];
+        const q = t * lips[k] * (k ? 1 : -1);
+        track.point(s, q, p);
+        track.point(s, q - 0.01, a); track.point(s, q + 0.01, b);
+        track.point(s - 0.2, q, c); track.point(s + 0.2, q, d);
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - c[0], vy = d[1] - c[1], vz = d[2] - c[2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const len = 1 / Math.hypot(nx, ny, nz), vl = 1 / Math.hypot(vx, vy, vz);
+        position.push(p[0], p[1], p[2]);
+        normal.push(nx * len, ny * len, nz * len);
+        along.push(vx * vl, vy * vl, vz * vl);
+        const floor = floorOf(wall[k]);
+        info.push(s, q, Math.max(0, (Math.abs(q) - floor) / (lips[k] - floor)), q - worn);
+        if (i && j) {
+          const o = j * across + i;
+          index.push(o - across - 1, o - across, o - 1, o - across, o, o - 1);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+    g.setAttribute('aIce', new THREE.Float32BufferAttribute(info, 4));
+    g.setAttribute('aAlong', new THREE.Float32BufferAttribute(along, 3));
+    g.setIndex(index);
+    const mesh = new THREE.Mesh(g, ice);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+
+    for (const k of [-1, 1]) {
+      const spots = [], order = [];
+      for (let j = 0; j < n; j++) {
+        const s = rows[start + j];
+        track.centre(s, mid);
+        const rise = k < 0 ? mid.left : mid.right, lip = lipOf(rise);
+        track.across(lip, rise, side);
+        const top = side.h, out = side.a;
+        for (let i = 0; i < BANK.length; i++) {
+          const o = BANK[i], r = k * (out + o);
+          const x = mid.x - mid.fz * r, z = mid.z + mid.fx * r;
+          const land = ground(x, z);
+          // A rounded crest, then the snow the run was dug out of, sloping away.
+          const crest = mid.y + top + 0.09 * Math.sin(Math.min(1, o / 0.55) * Math.PI) + 0.05 * Math.sin(s * 0.9 + k) * smooth(0, 0.5, o);
+          const fall = smooth(0.45, 1.6 + top * 1.7, o);
+          const y = i === BANK.length - 1 ? land - 0.6 : crest * (1 - fall) + (land + 0.03) * fall;
+          spots.push(x, y, z);
+          if (i && j) {
+            const v = j * BANK.length + i, w = BANK.length;
+            if (k > 0) order.push(v - w - 1, v - 1, v - w, v - w, v - 1, v);
+            else order.push(v - w - 1, v - w, v - 1, v - w, v, v - 1);
+          }
+        }
+      }
+      const bank = new THREE.BufferGeometry();
+      bank.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
+      bank.setIndex(order);
+      bank.computeVertexNormals();
+      const mesh = new THREE.Mesh(bank, snow);
+      mesh.receiveShadow = mesh.castShadow = true;
+      group.add(mesh);
+    }
+    start = end;
+  }
+
+  for (const bend of track.bends) {
+    const k = bend.turn < 0 ? -1 : 1;           // the outer wall
+    const wide = 7.6;
+    const s0 = bend.from + (bend.to - bend.from) * 0.34;
+    track.centre(s0, mid);
+    const rise = k < 0 ? mid.left : mid.right;
+    if (rise < 0.25) continue;
+    const lip = lipOf(rise), low = lip * 0.74, high = low + Math.min(lip * 0.17, wide / 8);
+    const position = [], normal = [], uv = [], index = [], N = 24, M = 4;
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= M; i++) {
+      const s = s0 + (j / N) * wide, q = k * (low + (high - low) * (i / M));
+      track.point(s, q, p); track.point(s, q - 0.01, a); track.point(s, q + 0.01, b);
+      track.point(s - 0.2, q, c); track.point(s + 0.2, q, d);
+      const nv = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new THREE.Vector3(d[0] - c[0], d[1] - c[1], d[2] - c[2])).normalize();
+      position.push(p[0] + nv.x * 0.012, p[1] + nv.y * 0.012, p[2] + nv.z * 0.012);
+      normal.push(nv.x, nv.y, nv.z);
+      uv.push(k > 0 ? 1 - j / N : j / N, i / M);
+      if (i && j) { const o = j * (M + 1) + i; if (k < 0) index.push(o - M - 2, o - 1, o - M - 1, o - M - 1, o - 1, o); else index.push(o - M - 2, o - M - 1, o - 1, o - M - 1, o, o - 1); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(index);
+    const word = new THREE.Mesh(g, wordMaterial(bend.name));
+    word.receiveShadow = true;
+    group.add(word);
+  }
+  return group;
+}
