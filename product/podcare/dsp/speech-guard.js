@@ -1,7 +1,7 @@
 // FireRedVAD non-streaming model. Guides the Studio expander and can
 // veto a proposed pause cut. A missed word cannot create a new cut.
 import { resampleAudio } from './core.js';
-import { disposeOutputs, disposeTensor, ort, speechSession } from './ort-session.js';
+import { disposeOutputs, disposeTensor, ort, runSerialized, speechSession } from './ort-session.js';
 import { modelAsset } from './model-assets.js';
 
 const RATE = 16000, HOP = 160, SIZE = 400, FFT = 512, HALF = FFT >>> 1, BANDS = 80;
@@ -170,7 +170,7 @@ export async function speechScoresWithSession(audio, sr, pauses, network, ctx = 
     const feat = new ort.Tensor('float32', features(samples, frames, network), [1, frames, BANDS]);
     let out;
     try {
-      out = await network.session.run({ feat });
+      out = await runSerialized(() => network.session.run({ feat }));
       const data = out.probs.data;
       // The feature center is 12.5 ms after the frame start.
       for (let f = 0; f < frames; f++) {

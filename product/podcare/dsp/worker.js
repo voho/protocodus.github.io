@@ -376,6 +376,8 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
         jobId,
         message: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      helpers.terminate();
     }
     return;
   }

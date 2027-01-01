@@ -486,4 +486,5 @@ export default {
   'Cleaned up': 'Vyčistené',
   'Transcript worker stopped': 'Prepis sa neočakávane zastavil',
   'Transcript message could not be read': 'Správu prepisu sa nepodarilo prečítať',
+  'The page stopped while saving the file, probably out of memory. Try WAV 16-bit or a shorter part.': 'Stránka sa zastavila pri ukladaní súboru, pravdepodobne pre nedostatok pamäte. Skúste 16-bitový WAV alebo kratšiu časť.',
 };

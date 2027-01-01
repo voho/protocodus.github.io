@@ -193,15 +193,15 @@ export function normalizeConfig(raw = {}) {
     cfg.denoiseEngine = ['spectral', 'studio'].includes(eng) ? eng : 'neural';
   }
 
-  cfg.sr = Math.max(8000, Math.round(cfg.sr));
-  cfg.outSr = Math.max(8000, Math.round(cfg.outSr));
+  cfg.sr = clamp(Math.round(cfg.sr), 8000, 192000);
+  cfg.outSr = clamp(Math.round(cfg.outSr), 8000, 192000);
   cfg.lossyBitrate = Math.max(32000, Math.round(cfg.lossyBitrate));
   cfg.strength = clamp(cfg.strength, 0, 1);
   cfg.hpfHz = clamp(cfg.hpfHz, 0, cfg.sr * 0.48);
   cfg.alignWindowS = Math.max(1, cfg.alignWindowS);
   cfg.alignMinConfidence = Math.max(0, cfg.alignMinConfidence);
   cfg.dereverbChunkS = Math.max(1, cfg.dereverbChunkS);
-  cfg.wpeDelay = Math.round(cfg.wpeDelay);
+  cfg.wpeDelay = clamp(Math.round(cfg.wpeDelay), 1, 20);
   cfg.deessLoHz = clamp(cfg.deessLoHz, 1000, cfg.sr * 0.48);
   cfg.deessHiHz = clamp(cfg.deessHiHz, cfg.deessLoHz + 100, cfg.sr * 0.49);
   cfg.leadTrailS = Math.max(0, cfg.leadTrailS);
@@ -527,12 +527,12 @@ export function effMaxPause(cfg) {
   if (!s) return 4.0;
   const maxO = getOverride(cfg, 'tighten', 'maxPauseS');
   const maxVal = maxO !== undefined ? maxO : (Number.isFinite(cfg?.maxPauseS) ? cfg.maxPauseS : null);
-  if (maxVal !== null) return maxVal;
+  if (maxVal !== null) return Math.max(0.05, maxVal);
   const derived = lerp(4.0, 1.0, s);
   const targetO = getOverride(cfg, 'tighten', 'targetPauseS');
   const targetVal = targetO !== undefined ? targetO : (Number.isFinite(cfg?.targetPauseS) ? cfg.targetPauseS : null);
   if (targetVal !== null) {
-    return Math.max(derived, 2.0 * targetVal);
+    return Math.max(derived, 2.0 * Math.max(0, targetVal), 0.05);
   }
   return derived;
 }
@@ -542,12 +542,19 @@ export function effTargetPause(cfg) {
   if (!s) return 1.2;
   const targetO = getOverride(cfg, 'tighten', 'targetPauseS');
   const targetVal = targetO !== undefined ? targetO : (Number.isFinite(cfg?.targetPauseS) ? cfg.targetPauseS : null);
-  if (targetVal !== null) return targetVal;
-  const derived = lerp(1.2, 0.4, s);
   const maxO = getOverride(cfg, 'tighten', 'maxPauseS');
   const maxVal = maxO !== undefined ? maxO : (Number.isFinite(cfg?.maxPauseS) ? cfg.maxPauseS : null);
+  if (targetVal !== null) {
+    const safeTarget = Math.max(0, targetVal);
+    if (maxVal !== null) {
+      const safeMax = Math.max(0.05, maxVal);
+      if (safeTarget >= safeMax) return Math.max(0, safeMax - 0.01);
+    }
+    return safeTarget;
+  }
+  const derived = lerp(1.2, 0.4, s);
   if (maxVal !== null) {
-    return Math.min(derived, 0.5 * maxVal);
+    return Math.min(derived, 0.5 * Math.max(0.05, maxVal));
   }
   return derived;
 }

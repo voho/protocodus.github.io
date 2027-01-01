@@ -1,6 +1,6 @@
 // Ceva DPDFNet8 HR. This module (including ONNX Runtime) loads only for
 // Studio on a track where the first pass found both speech and interference.
-import { disposeOutputs, disposeTensor, ort, speechSession } from './ort-session.js';
+import { disposeOutputs, disposeTensor, ort, runSerialized, speechSession } from './ort-session.js';
 import { modelAsset } from './model-assets.js';
 
 const HOP = 480;
@@ -265,7 +265,7 @@ export async function estimateWithSession(audio, gain, onHop, { session, initial
         frame[i] = pos < audio.length ? gain * audio[pos] * WINDOW[i] : 0;
       }
       fft.forward(frame, spec.data);
-      const out = await session.run({ spec, state_in: state });
+      const out = await runSerialized(() => session.run({ spec, state_in: state }));
       const prevState = state;
       state = out.state_out;
       try {

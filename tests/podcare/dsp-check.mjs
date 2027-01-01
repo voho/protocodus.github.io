@@ -5121,6 +5121,47 @@ await checkAsync('wave10: async race & re-entrancy guards (live preview, encode 
   assert.equal(pool.waitingCount(), 0);
 });
 
+await checkAsync('wave12: normalizeConfig bounds, pause overlap clamping, runSerialized mutex, helper terminate, drop-after-decode, beforeunload', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { runSerialized } = await import('../../product/podcare/dsp/ort-session.js');
+
+  // 1. normalizeConfig clamps sr, outSr, and wpeDelay cleanly
+  const extreme = core.normalizeConfig({ sr: 1_000_000, outSr: 500, wpeDelay: 0 });
+  assert.equal(extreme.sr, 192000);
+  assert.equal(extreme.outSr, 8000);
+  assert.equal(extreme.wpeDelay, 1);
+  assert.equal(core.normalizeConfig({ wpeDelay: 999 }).wpeDelay, 20);
+
+  // 2. Overlapping pause settings clamp safely so 0 <= targetPauseS < maxPauseS
+  const overlap = core.normalizeConfig({ strength: 0.8, maxPauseS: 0.5, targetPauseS: 2.0 });
+  assert.ok(core.effTargetPause(overlap) >= 0 && core.effTargetPause(overlap) < core.effMaxPause(overlap));
+  const zeroMax = core.normalizeConfig({ strength: 0.8, maxPauseS: 0, targetPauseS: 0 });
+  assert.ok(core.effMaxPause(zeroMax) > 0 && core.effTargetPause(zeroMax) < core.effMaxPause(zeroMax));
+
+  // 3. runSerialized executes concurrent async tasks strictly one at a time
+  let active = 0;
+  let maxActive = 0;
+  const order = [];
+  await Promise.all([1, 2, 3].map((id) => runSerialized(async () => {
+    active++;
+    if (active > maxActive) maxActive = active;
+    order.push(`start-${id}`);
+    await new Promise((r) => setTimeout(r, 5));
+    order.push(`end-${id}`);
+    active--;
+  })));
+  assert.equal(maxActive, 1, 'runSerialized must never overlap concurrent calls');
+  assert.deepEqual(order, ['start-1', 'end-1', 'start-2', 'end-2', 'start-3', 'end-3']);
+
+  // 4. Source checks for worker helper termination, drop-before-navigate, beforeunload, and WeakMap cache
+  const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
+  assert.match(workerSrc, /finally\s*\{\s*helpers\.terminate\(\);\s*\}/);
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /addFiles\(\[\.\.\.e\.dataTransfer\.files\],\s*\(\) => goToStep\(1\)\);/);
+  assert.match(appSrc, /beforeunload[\s\S]*state\.encodeWaiting\.size > 0 \|\| Boolean\(transcript\.job\)/);
+  assert.match(appSrc, /const passageLevelCache = new WeakMap\(\);/);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

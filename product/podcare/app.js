@@ -313,7 +313,7 @@ function setReading(text) {
   renderWizard();
 }
 
-async function addFiles(files) {
+async function addFiles(files, onSuccess) {
   if (state.reading || !files.length) return;
   showError('');
   const problems = [];
@@ -328,6 +328,7 @@ async function addFiles(files) {
   }
   setReading('');
   if (loaded.length) {
+    onSuccess?.();
     // A real episode always replaces the sample. Wait for a successful decode first so that
     // trying an unsupported format can't discard an existing session.
     if (state.tracks.some(t => t.sample)) state.tracks = [];
@@ -832,19 +833,26 @@ function renderParams(meta) {
 // ---------------------------------------------------------------------------
 /** Prefer a passage with active voices on several mics. A silent or
  * shorter track must not force a preview of silence at the start. */
+const passageLevelCache = new WeakMap();
+function trackLevels(audio, sr) {
+  const cached = passageLevelCache.get(audio);
+  if (cached && cached.sr === sr) return cached.norm;
+  const size = Math.round(0.5 * sr);
+  const blocks = Array.from({ length: Math.floor(audio.length / size) }, (_, b) => {
+    let sum = 0;
+    for (let i = b * size; i < (b + 1) * size; i++) sum += audio[i] * audio[i];
+    return Math.sqrt(sum / size);
+  });
+  const loudest = blocks.reduce((a, b) => Math.max(a, b), 1e-6);
+  const norm = blocks.map((v) => v / loudest);
+  passageLevelCache.set(audio, { sr, norm });
+  return norm;
+}
+
 function busiestPassage() {
   const hop = 0.5;
   const span = LIVE_S / hop;
-  const levels = state.tracks.map(({ audio, sr }) => {
-    const size = Math.round(hop * sr);
-    const blocks = Array.from({ length: Math.floor(audio.length / size) }, (_, b) => {
-      let sum = 0;
-      for (let i = b * size; i < (b + 1) * size; i++) sum += audio[i] * audio[i];
-      return Math.sqrt(sum / size);
-    });
-    const loudest = blocks.reduce((a, b) => Math.max(a, b), 1e-6);
-    return blocks.map((v) => v / loudest);
-  });
+  const levels = state.tracks.map(({ audio, sr }) => trackLevels(audio, sr));
   let best = 0;
   let bestScore = -1;
   for (let at = 0; at + span <= Math.max(...levels.map((l) => l.length)); at++) {
@@ -1393,6 +1401,7 @@ async function downloadResult(button) {
   for (const each of buttons) each.disabled = true;
   button.classList.add('is-busy');
   $('export-status').textContent = t('Preparing and checking {type}…', { type: format.ext.toUpperCase() });
+  if (!state.job) working(`export ${result.action}`);
   try {
     const { bytes, mimeType, effectiveSr, qc } = await encode(format.value);
     if (result !== state.result) return;
@@ -1411,6 +1420,7 @@ async function downloadResult(button) {
       showError(`${t('The file could not be made.')} ${err.message}`);
     }
   } finally {
+    if (!state.job) working(null);
     for (const each of buttons) each.disabled = false;
     button.classList.remove('is-busy');
   }
@@ -1590,8 +1600,7 @@ window.addEventListener('drop', (e) => {
   e.preventDefault();
   clearDropHighlight();
   if (state.job || state.reading) return;
-  goToStep(1);
-  addFiles([...e.dataTransfer.files]);
+  addFiles([...e.dataTransfer.files], () => goToStep(1));
 });
 
 // Step 2
@@ -1826,7 +1835,7 @@ $('wizard-next').addEventListener('click', () => {
 $('wizard-start-over').addEventListener('click', startOver);
 $('process-cancel').addEventListener('click', cancelJob);
 window.addEventListener('beforeunload', (e) => {
-  if (state.job) {
+  if (state.job || state.encodeWaiting.size > 0 || Boolean(transcript.job)) {
     e.preventDefault();
     e.returnValue = '';
   }
@@ -1964,9 +1973,10 @@ recordingsChanged();
 const CRASHED = {
   reading: 'The page stopped while opening a recording, probably out of memory. Try a shorter part of it.',
   cleanup: 'The page stopped during the cleanup, probably out of memory. Add the recording again in shorter parts.',
+  export: 'The page stopped while saving the file, probably out of memory. Try WAV 16-bit or a shorter part.',
   transcript: 'The page stopped while writing the transcript, probably out of memory. Try a shorter recording.',
 };
-const EVENTS = { reading: 'podcare_import_error', cleanup: 'podcare_cleanup', transcript: 'podcare_transcript' };
+const EVENTS = { reading: 'podcare_import_error', cleanup: 'podcare_cleanup', export: 'podcare_export_error', transcript: 'podcare_transcript' };
 const crashed = await lastCrash();
 if (crashed) {
   const [stage, action] = crashed.split(' ');

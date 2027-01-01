@@ -4,6 +4,14 @@ import { modelAsset } from './model-assets.js';
 
 export { ort };
 
+let runQueue = Promise.resolve();
+/** Serialize concurrent ONNX session.run() calls against the single WASM runtime. */
+export function runSerialized(fn) {
+  const next = runQueue.then(fn, fn);
+  runQueue = next.then(() => {}, () => {});
+  return next;
+}
+
 export function disposeTensor(tensor) {
   tensor?.dispose?.();
 }
