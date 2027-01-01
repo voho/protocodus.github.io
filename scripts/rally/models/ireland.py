@@ -4,6 +4,9 @@ from mediterranean import sides
 from provence import dry_wall
 from wild import *
 
+import numpy as np
+from creature import Creature
+
 THATCH, WHITE = 0xc4aa74, 0xffffff
 
 
@@ -264,40 +267,44 @@ def fuchsia():
 
 def ewe(grazing=False):
     """Hill sheep with coarse uneven fleeces, dark faces and a paint daub."""
-    m = Model('grazer' if grazing else 'ewe', seed=41 if grazing else 53, ao=0.65, reach=0.42, crease=80)
-    rng = m.random
-    fleece, face = 0xfff6df, 0x39322f
-    # Rings run from the rump to the neck. The lower edge catches less light.
-    verts, faces, colours = [], [], []
-    for j, (y, z, w, h) in enumerate(((0.54, 0.62, 0.04, 0.06), (0.46, 0.60, 0.22, 0.26),
-                                       (0.31, 0.59, 0.28, 0.31), (0.08, 0.56, 0.31, 0.30),
-                                       (-0.14, 0.56, 0.30, 0.31), (-0.35, 0.56, 0.28, 0.33),
-                                       (-0.48, 0.56, 0.21, 0.25), (-0.55, 0.56, 0.05, 0.10))):
-        for i in range(12):
-            a = (i + rng.uniform(-0.2, 0.2)) * math.tau / 12
-            k = rng.uniform(0.94, 1.05)
-            verts.append((math.cos(a) * w * k, y + rng.uniform(-0.024, 0.024), z + math.sin(a) * h * k))
-            mark = j == 2 and i in (2, 3, 4)
-            colours.append(shade(rgb((0xcd5146 if grazing else 0x50898a) if mark else fleece), (0.86 + 0.14 * math.sin(a)) * rng.uniform(0.83, 1.04)))
-            if j:
-                a, b = 12 * (j - 1) + i, 12 * (j - 1) + (i + 1) % 12
-                faces.append((a, b, b + 12, a + 12))
-    m.mesh('leaf', verts, faces, colours)
-    m.tube('leaf', [(0, 0.48, 0.64), (0, 0.55, 0.43)], [0.09, 0.05], 0xd8c6a9, sides=6)
-    for s in (-1, 1):
-        for t in (-1, 1):
-            x, y = 0.155 * s, 0.32 * t
-            dy = 0.065 * s + 0.025 * t
-            m.tube('leaf', [(x, y, 0.52), (x, y + dy, 0.23)], [0.11, 0.049], 0xe9deca, sides=6)
-            m.tube('leaf', [(x, y + dy, 0.25), (x, y + 1.4 * dy, 0.065), (x, y + 1.4 * dy - 0.024, -0.035)], [0.048, 0.031, 0.041], face, sides=5)
-    neck = (0, -0.66, 0.29) if grazing else (0, -0.53, 0.9)
-    m.tube('leaf', [(0, -0.37, 0.59), neck], [0.22, 0.139], fleece, sides=8)
-    with m.at(*neck, tilt=0.75 if grazing else -0.12, turn=0.12 if grazing else -0.23):
-        m.tube('leaf', [(0, 0.05, 0.03), (0, -0.085, 0.015), (0, -0.23, -0.085), (0, -0.27, -0.13)], [0.083, 0.128, 0.085, 0.057], face, sides=8)
-        m.tube('leaf', [(0, -0.04, 0.07), (0, -0.107, 0.12), (0, -0.185, 0.045)], [0.112, 0.077, 0.024], fleece, sides=6)
-        for s in (-1, 1):
-            m.tube('leaf', [(0.088 * s, -0.05, 0.048), (0.17 * s, -0.02, 0.1), (0.24 * s, 0, 0.083)], [0.039, 0.055, 0.015], face, sides=5)
-            m.tube('leaf', [(0.095 * s, -0.13, 0.008), (0.119 * s, -0.14, 0.01)], 0.02, 0x13181a, sides=5)
+    m = Model('grazer' if grazing else 'ewe', seed=41 if grazing else 53, ao=0.65, reach=0.42, crease=180)
+    turn = 0.12 if grazing else -0.23
+    # The head hangs to the grass or looks round. Its own axes: forward and up from the poll.
+    poll, pitch = ((0.655, 0.3), -0.85) if grazing else ((0.53, 0.93), -0.3)
+
+    def head(x, up, ahead):
+        y, z = math.sin(pitch) * ahead + math.cos(pitch) * up, math.cos(pitch) * ahead - math.sin(pitch) * up
+        return x, poll[1] + y, poll[0] + z
+
+    tuft = lambda p: sum(np.sin(p @ np.array(w) + o) for w, o in (((37, 31, 53), 0), ((-29, 61, 41), 2), ((57, -43, 47), 4), ((-61, 53, 37), 1))) / 4
+    wool = Creature(0.06, rough=lambda p: 0.022 * tuft(p))
+    wool.rod((0, 0.66, -0.3), (0, 0.65, 0.22), 0.25, 0.235, 0.98, 0.1).ball((0, 0.56, -0.06), (0.25, 0.25, 0.36), 0.1)
+    wool.ball((0.1, 0.66, -0.4), (0.15, 0.2, 0.15), 0.08).ball((0.1, 0.62, 0.34), (0.13, 0.18, 0.13), 0.08)
+    wool.rod((0, 0.68, 0.34), head(0, 0.0, -0.04), 0.19, 0.105, 0.85, 0.1)
+    wool.ball(head(0, 0.045, 0.03), (0.065, 0.045, 0.06), 0.05)
+    wool.rod((0.14, 0.5, -0.38), (0.15, 0.37, -0.37), 0.1, 0.055, 0.8, 0.06).rod((0.13, 0.5, 0.33), (0.14, 0.38, 0.33), 0.09, 0.052, 0.8, 0.06)
+    wool.chain([(0, 0.72, -0.53), (0, 0.55, -0.585), (0, 0.42, -0.58)], [0.045, 0.045, 0.03], 1, 0.04)
+    bare = Creature(0.03)
+    for z, hock in ((-0.37, -0.05), (0.33, 0.01)):
+        bare.chain([(0.15, 0.42, z), (0.15, 0.27, z + hock), (0.148, 0.07, z + 0.01), (0.148, -0.01, z + 0.03)], [0.055, 0.032, 0.024, 0.036], 1, 0.02)
+    bare.rod(head(0, 0, 0.0), head(0, -0.045, 0.17), 0.082, 0.05, 0.85, 0.03).ball(head(0, -0.05, 0.19), (0.043, 0.042, 0.04), 0.03)
+    bare.ball(head(0.058, 0.006, 0.062), (0.018, 0.018, 0.022), 0.012)
+    bare.chain([head(0.07, 0.025, -0.01), head(0.13, 0.012, -0.012), head(0.185, -0.012, 0.0)], [0.018, 0.03, 0.009], 1, 0.015)
+
+    for solid, count in ((wool, 1050), (bare, 620)):
+        p, _, faces = solid.skin((-0.34, -0.05, -0.68), (0.34, 1.12, 1.0), 0.0125, count)
+        if solid is wool:
+            clump = tuft(p)
+            daub = (abs(p[:, 2] + 0.27) < 0.1) & (p[:, 1] > 0.79)
+            tones = [shade(rgb((0xcd5146 if grazing else 0x50898a) if d else 0xfff6df), (0.86 + 0.16 * k) * (0.86 + 0.14 * min(1, y / 0.7))) for d, k, y in zip(daub, clump, p[:, 1])]
+        else:
+            eye = np.minimum.reduce([np.linalg.norm(p - head(x, 0.006, 0.066), axis=1) for x in (-0.07, 0.07)]) < 0.024
+            tones = [rgb(0x0b0c0d if e else 0x39322f) for e in eye]
+        # The neck turns after the head.
+        swing = turn * np.clip((p[:, 2] - 0.3) / 0.25, 0, 1)
+        x, z = p[:, 0], p[:, 2] - 0.3
+        placed = np.stack([x * np.cos(swing) + z * np.sin(swing), -(0.3 + z * np.cos(swing) - x * np.sin(swing)), p[:, 1]], 1)
+        m.mesh('leaf', placed.tolist(), faces, tones)
     return m
 
 

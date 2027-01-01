@@ -54,7 +54,7 @@ const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 // Eighteen bytes to a vertex: place, place on the texture, normal, shade, and the
 // moving part, the colour and how far below the elbow a point sits. Past 1 it
 // runs along the fingers. On a face it is how far the jaw takes a point along.
-function openPart({ v, i }) {
+export function openPart({ v, i }) {
   const data = new DataView(bytes(v).buffer), index = new Uint16Array(bytes(i).buffer), count = data.byteLength / 18;
   const positions = [], uvs = [], normals = [], roles = [];
   for (let at = 0; at < count * 18; at += 18) {
@@ -561,8 +561,7 @@ const dress = `
       float r = length(from);
       diffuseColor.rgb = mix(vec3(.34, .32, .30), mix(vec3(.045, .024, .012), vec3(.045, .075, .09), step(.6, other)), 1. - smoothstep(.0062 - soft * .4, .0062 + soft * .4, r)) * lit;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.004), 1. - smoothstep(.0022, .003 + soft * .3, r));
-      diffuseColor.rgb *= 1. - .7 * smoothstep(.0008, .0036, from.y);
-      diffuseColor.rgb *= 1. - .7 * smoothstep(-.001, .0035, from.y);
+      diffuseColor.rgb *= 1. - .88 * smoothstep(-.0008, .0034, from.y);
       if (other > .5 && other < .62) diffuseColor.rgb *= .05;
       shine = .9;
     } else if (dye == 2) {

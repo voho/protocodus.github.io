@@ -1,0 +1,14 @@
+Rally Atlas — people
+
+The spectators are modelled in Blender by scripts/rally/models/people.py. Their
+clothes, hair, hats, shoes and bags were made for the game: the clothes are
+simulated as cloth on the bodies, and the folds are baked into people-folds.webp.
+
+The naked body, its proportions and the twelve faces come from the base mesh and
+the shape targets of MakeHuman, released under CC0 and taken from the copy that
+the Python package anny 0.6.2 redistributes from MPFB2. None of the package's own
+code is part of the game.
+https://static.makehumancommunity.org/about/license.html
+https://github.com/makehumancommunity/mpfb2
+https://pypi.org/project/anny/0.6.2/
+https://creativecommons.org/publicdomain/zero/1.0/

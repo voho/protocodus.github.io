@@ -3,83 +3,34 @@
 import * as THREE from 'three';
 import { hash } from './geology/surface.js';
 import { applyStageLighting } from './daylight.js';
+import { openPart } from './crowd.js';
+import { animals } from './animals.js';
 
-const BODY = 0, NECK = 1, TAIL = 2;
-const COAT = 0, HORN = 1, HOOF = 2, SKIN = 3, TAG = 4;
+// The model of each country; the others keep horned dairy cows.
+const kinds = { iowa: 'beef', ireland: 'beef', vietnam: 'buffalo' };
 
-function cow(fenced) {
-  const positions = [], roles = [], indices = [];
-  // Rings of [along, x, other, half-width, half-height], lying along z or standing along y.
-  function loft(rings, sides, upright, part, tint, bend = () => 0) {
-    const first = positions.length / 3;
-    const put = (along, x, other) => positions.push(...(upright ? [x, along, other] : [x, other, along]));
-    for (const [along, x, other, rx, ry] of rings) {
-      // A fuller jaw and dewlap on the cattle grazing behind the walls.
-      const jaw = fenced && part === NECK && x === 0;
-      const width = jaw ? rx * 1.16 : rx, height = jaw ? ry * 1.18 : ry;
-      for (let i = 0; i < sides; i++) {
-        const a = (i * 2 * Math.PI) / sides;
-        put(along, x + Math.cos(a) * width, other + Math.sin(a) * height);
-        roles.push(part, tint, bend(along));
-      }
-    }
-    for (const [along, x, other] of [rings[0], rings.at(-1)]) {
-      put(along, x, other);
-      roles.push(part, tint, bend(along));
-    }
-    const last = first + (rings.length - 1) * sides, caps = first + rings.length * sides;
-    const face = (a, b, c) => indices.push(...(upright ? [a, b, c] : [a, c, b]));
-    for (let i = 0; i < sides; i++) {
-      const j = (i + 1) % sides;
-      for (let r = first; r < last; r += sides) {
-        face(r + i, r + sides + i, r + j);
-        face(r + j, r + sides + i, r + sides + j);
-      }
-      face(caps, first + i, first + j);
-      face(caps + 1, last + j, last + i);
-    }
-  }
-  loft([[-1.12, 0, 1.12, 0.1, 0.16], [-1.04, 0, 1.12, 0.24, 0.29], [-0.85, 0, 1.08, 0.31, 0.36], [-0.45, 0, 1.0, 0.36, 0.41], [0, 0, 0.97, 0.39, 0.43], [0.45, 0, 1.0, 0.34, 0.4], [0.75, 0, 1.06, 0.27, 0.36], [0.98, 0, 1.12, 0.16, 0.25]], 12, false, BODY, COAT);
-  const nod = (z) => Math.min(1, Math.max(0, (z - 0.72) / 0.5));
-  loft([[0.72, 0, 1.12, 0.18, 0.3], [0.95, 0, 1.19, 0.15, 0.24], [1.2, 0, 1.3, 0.115, 0.17], [1.4, 0, 1.38, 0.1, 0.13]], 9, false, NECK, COAT, nod);
-  loft([[1.3, 0, 1.43, 0.08, 0.08], [1.36, 0, 1.43, 0.125, 0.125], [1.5, 0, 1.4, 0.125, 0.13], [1.7, 0, 1.31, 0.085, 0.1], [1.83, 0, 1.25, 0.08, 0.075]], 9, false, NECK, COAT, () => 1);
-  loft([[1.82, 0, 1.25, 0.082, 0.077], [1.9, 0, 1.215, 0.07, 0.06], [1.92, 0, 1.21, 0.04, 0.035]], 9, false, NECK, SKIN, () => 1);
-  for (const side of [-1, 1]) {
-    loft([[1.38, side * 0.13, 1.47, 0.02, 0.03], [1.4, side * 0.22, 1.47, 0.09, 0.045], [1.43, side * 0.25, 1.46, 0.07, 0.03]], 5, false, NECK, COAT, () => 1);
-    if (fenced) {
-      // Polled cattle with a small identification tag hanging from each ear.
-      loft([[1.365, side * .222, 1.449, .033, .007], [1.426, side * .222, 1.451, .032, .007],
-        [1.468, side * .222, 1.447, .009, .008]], 5, true, NECK, TAG, () => 1);
-    } else {
-      loft([[1.5, side * 0.09, 1.4, 0.022, 0.022], [1.57, side * 0.15, 1.41, 0.018, 0.018], [1.66, side * 0.16, 1.45, 0.005, 0.005]], 5, true, NECK, HORN, () => 1);
-    }
-    for (const [leg, thigh] of [[0.6, 0.12], [-0.84, 0.15]]) {
-      const x = side * 0.2, z = leg + (fenced ? Math.sign(leg) * side * .058 : 0);
-      loft([[0, x, z + 0.03, 0.062, 0.075], [0.1, x, z + 0.02, 0.055, 0.06]], 7, true, BODY, HOOF);
-      loft([[0.09, x, z + 0.01, 0.045, 0.05], [0.38, x, z - (z < 0 ? 0.05 : 0), 0.05, 0.058], [0.55, x, z - (z < 0 ? 0.04 : 0), 0.065, 0.08], [0.98, x * 0.95, z, thigh * 0.8, thigh * 1.3]], 7, true, BODY, COAT);
-    }
-  }
-  loft([[0.5, 0, -0.55, 0.08, 0.1], [0.56, 0, -0.55, 0.14, 0.18], [0.72, 0, -0.52, 0.16, 0.22]], 8, true, BODY, SKIN);
-  loft([[0.5, 0, -1.2, 0.012, 0.012], [0.58, 0, -1.2, 0.045, 0.045], [0.74, 0, -1.19, 0.022, 0.022], [1.2, 0, -1.15, 0.026, 0.026], [1.33, 0, -1.07, 0.03, 0.03]], 5, true, TAIL, COAT, (y) => (1.33 - y) / 0.83);
+function cow(model) {
+  const { positions, normals, roles, index } = openPart(model);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('role', new THREE.Float32BufferAttribute(roles, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('role', new THREE.Float32BufferAttribute(roles, 4));
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
   return geometry;
 }
 
+// `role`: the part (1 neck and head, 2 tail), the tint (1 horn, 3 skin, 4 ear
+// tag), how far the part is carried along and how much of the sky it sees.
 const deform = (fenced) => `
-  attribute vec3 role;
+  attribute vec4 role;
   attribute vec2 cow;
   uniform float uTime;
   uniform vec4 uCar;
   void pose(inout vec3 p, inout vec3 n) {
     float phase = cow.x * 40.;
-    ${fenced ? `
     // Tuck the udder inside the body on the smaller calf instances.
     if (role.x < .5 && role.y > 2.5 && dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz) < .64)
-      p.y = .79 + (p.y - .79) * .17;` : ''}
+      p.y = .79 + (p.y - .79) * .17;
     if (role.x > 1.5) {
       p.x += role.z * .22 * sin(uTime * 1.7 + phase) * smoothstep(-.2, .8, sin(uTime * .4 + phase));
     } else if (role.x > .5) {
@@ -101,7 +52,7 @@ const deform = (fenced) => `
       n.zy = vec2(n.z * s.y + n.y * s.x, n.y * s.y - n.z * s.x);
       vec2 t = vec2(sin(turn), cos(turn));
       p.xz = vec2(p.x * t.y + (p.z - .8) * t.x, .8 + (p.z - .8) * t.y - p.x * t.x);
-      ${fenced ? 'n.xz = vec2(n.x * t.y + n.z * t.x, n.z * t.y - n.x * t.x);' : ''}
+      n.xz = vec2(n.x * t.y + n.z * t.x, n.z * t.y - n.x * t.x);
     }
   }`;
 
@@ -132,7 +83,7 @@ function cowMaterial(uniforms, { coats, plain, whiteFace }, fenced) {
         vec3 posed = position;
         pose(posed, objectNormal);
         vHide = position;
-        vCow = vec3(role.y, cow.x, cow.y * mix(.55, 1., smoothstep(0., 1., position.y)));`)
+        vCow = vec3(role.y, cow.x, cow.y * mix(.7, 1., smoothstep(0., 1., position.y)) * mix(.25, 1., role.w));`)
       .replace('#include <begin_vertex>', 'vec3 transformed = posed;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -145,8 +96,12 @@ function cowMaterial(uniforms, { coats, plain, whiteFace }, fenced) {
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           int tint = int(vCow.x + .5);
+          // The bare muzzle and the hooves.
+          float grain = .0025 * sin(vHide.x * 190.) * sin(vHide.y * 230. + 1.);
+          if (tint == 0 && vHide.z + .35 * (1.26 - vHide.y) + grain > 1.855 - .9 * vHide.x * vHide.x) tint = 3;
+          if (tint == 0 && vHide.y + grain < .072) tint = 2;
           vec3 coat = vCow.y < .62 ? ${coats[0]} : vCow.y < .85 ? ${coats[1]} : ${coats[2]};
-          float patch_ = smoothstep(-.16, .16, blotch(vHide) + .75 - 2.6 * smoothstep(.55, .2, vHide.y) - 2.4 * smoothstep(1.42, 1.5, vHide.z));
+          float patch_ = smoothstep(-.05, .05, blotch(vHide) + .75 - 2.6 * smoothstep(.55, .2, vHide.y) - 2.4 * smoothstep(1.42, 1.5, vHide.z));
           ${plain ? 'patch_ = 1.;' : whiteFace ? `
           // A white face, socks and brisket distinguish the red Herefords
           // from the pied dairy herd and the smaller black cattle.
@@ -159,16 +114,16 @@ function cowMaterial(uniforms, { coats, plain, whiteFace }, fenced) {
             patch_ = 1. - max(face, max(sock, belly * (1. - smoothstep(.31, .56, abs(vHide.z + .11)))));
           }` : ''}
           vec3 hide = mix(vec3(.62, .57, .48), coat, patch_);
-          hide *= ${fenced ? '.967 + .033' : '.93 + .07'} * sin(vHide.y * 90. + sin(vHide.z * 31.) * 3.);
+          hide *= .96 + .05 * sin(vHide.z * 43. + sin(vHide.y * 29.) * 2.) * sin(vHide.y * 67. + sin(vHide.z * 19.) * 3.);
           float eye = 1. - smoothstep(.02, .03, length(vHide.zy - vec2(1.53, 1.445)));
           hide = mix(hide, vec3(.012), eye * step(.07, abs(vHide.x)));
           diffuseColor.rgb = vCow.z * (tint == 0 ? hide : tint == 1 ? vec3(.5, .44, .33) : tint == 2 ? vec3(.05, .04, .035) : vec3(.5, .27, .22));
-          ${fenced ? `
           if (tint == 4) diffuseColor.rgb = vCow.z * vec3(.91, .54, .047);
-          if (tint == 3 && vHide.z > 1.8) {
-            float nostril = 1. - smoothstep(.011, .024, length(vec2(abs(vHide.x) - .043, vHide.y - 1.23)));
-            diffuseColor.rgb *= (vCow.y >= .85 ? .19 : .82) * (1. - .94 * nostril);
-          }` : ''}
+          if (tint == 3 && vHide.z > 1.7) {
+            // Dark on the black and brown breeds, with the nostrils darker still.
+            float nostril = 1. - smoothstep(.009, .022, length(vec2(abs(vHide.x) - .044, vHide.y - 1.281)));
+            diffuseColor.rgb *= ${whiteFace ? '(vCow.y >= .85 ? .19 : .82)' : plain ? '.16' : '.7'} * (1. - .9 * nostril);
+          }
         }`);
   };
   material.customProgramCacheKey = () => 'rally-cattle' + coats + (fenced ? '-farm' : '');
@@ -234,8 +189,8 @@ export function placeCattle(c) {
   group.name = 'Cattle';
   const uniforms = { uTime: c.windTime, uCar: c.carWake };
   const fenced = Boolean(c.graze);
-  const shape = cow(fenced), material = cowMaterial(uniforms, breeds[route.site.region] ?? breeds.bohemia, fenced), depth = cowDepth(uniforms, fenced);
-  const owned = [shape, depth];
+  const model = animals[kinds[route.site.region] ?? 'dairy'], near = cow(model.near), far = cow(model.far), material = cowMaterial(uniforms, breeds[route.site.region] ?? breeds.bohemia, fenced), depth = cowDepth(uniforms, fenced);
+  const owned = [depth];
   const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const angles = new THREE.Euler();
   const place = new THREE.Vector3(), size = new THREE.Vector3();
@@ -243,8 +198,9 @@ export function placeCattle(c) {
   // The regional stock plan can share this render path and supply the
   // slopes at the hooves. Only the open ranges need collision posts.
   for (const { d, herd } of c.graze ? c.graze() : openPastures(c)) {
-    const mesh = new THREE.InstancedMesh(shape.clone(), material, herd.length), look = new Float32Array(herd.length * 2);
-    owned.push(mesh.geometry);
+    const mesh = new THREE.InstancedMesh(near.clone(), material, herd.length), look = new Float32Array(herd.length * 2);
+    mesh.userData = { near: mesh.geometry, far: far.clone() };
+    owned.push(mesh.userData.near, mesh.userData.far);
     const heading = hash(d, 5, 74) * Math.PI * 2;
     herd.forEach(({ x, y, z, angle, pitch = 0, roll = 0, scale, coat }, i) => {
       const calf = hash(d, i, 75) < 0.16 ? 0.62 : 1;
@@ -255,7 +211,9 @@ export function placeCattle(c) {
       look.set([coat ?? hash(d, i, 78), 0.5 + 0.5 * c.skylight.sample(x, z)], i * 2);
       if (!fenced) route.obstacles.push({ x, z, radius: 0.55 * calf });
     });
-    mesh.geometry.setAttribute('cow', new THREE.InstancedBufferAttribute(look, 2));
+    const cows = new THREE.InstancedBufferAttribute(look, 2);
+    mesh.userData.near.setAttribute('cow', cows);
+    mesh.userData.far.setAttribute('cow', cows);
     mesh.customDepthMaterial = depth;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
@@ -269,7 +227,9 @@ export function placeCattle(c) {
       const reach = detail === 2 ? 130 : detail === 1 ? 220 : 380;
       for (const mesh of group.children) {
         const { center, radius } = mesh.boundingSphere;
-        mesh.visible = Math.hypot(center.x - x, center.z - z) - radius < reach;
+        const away = Math.hypot(center.x - x, center.z - z) - radius;
+        mesh.visible = away < reach;
+        mesh.geometry = away < (detail === 2 ? 20 : 45) ? mesh.userData.near : mesh.userData.far;
       }
     },
   };
