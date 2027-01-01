@@ -182,16 +182,30 @@ function truncateUtf8Bytes(str, maxBytes) {
 
 /**
  * Sanitizes a download filename across macOS, Linux, and Windows while preserving
- * Unicode letters/diacritics. Strips control chars, replaces path/shell-unsafe chars,
+ * Unicode letters/diacritics. Strips control/bidi chars, replaces path/shell-unsafe chars,
  * avoids leading/trailing dots/spaces, path traversal segments, Windows reserved
  * device names, and enforces the 255-byte UTF-8 filesystem limit while keeping extensions.
+ *
+ * When `options.suffix` is provided (e.g. `{ suffix: ' - Vocals.wav' }`), truncates the base
+ * name so `base + suffix` fits within 255 UTF-8 bytes without chopping off the suffix.
  */
-export function sanitizeFilename(filename, fallback = 'download') {
+export function sanitizeFilename(filename, fallback = 'download', { suffix = '' } = {}) {
   let raw;
   try {
     raw = String(filename ?? '');
   } catch {
     return fallback;
+  }
+  let safeSuffix = '';
+  if (suffix !== '' && suffix != null) {
+    try {
+      safeSuffix = String(suffix)
+        .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, '')
+        .replace(/[<>:"/\\|?*]+/g, '-')
+        .replace(/[. ]+$/, '');
+    } catch {
+      safeSuffix = '';
+    }
   }
   let clean = raw
     .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, '')
@@ -199,8 +213,23 @@ export function sanitizeFilename(filename, fallback = 'download') {
     .replace(/\.{2,}/g, '.')
     .replace(/^[. ]+/, '')
     .replace(/[. ]+$/, '');
-  // A JS string of <= 85 UTF-16 code units can never exceed 255 UTF-8 bytes.
-  if (clean.length * 3 > MAX_FILENAME_BYTES && utf8Len(clean) > MAX_FILENAME_BYTES) {
+  if (safeSuffix) {
+    const suffixBytes = utf8Len(safeSuffix);
+    const budget = Math.max(0, MAX_FILENAME_BYTES - suffixBytes);
+    if (clean.length * 3 > budget && utf8Len(clean) > budget) {
+      clean = truncateUtf8Bytes(clean, budget).replace(/[. ]+$/, '');
+    }
+    if (!clean) clean = truncateUtf8Bytes(fallback, budget).replace(/[. ]+$/, '');
+    clean = (clean + safeSuffix).replace(/^[. ]+/, '').replace(/[. ]+$/, '');
+    if (utf8Len(clean) > MAX_FILENAME_BYTES) {
+      const dot = clean.lastIndexOf('.');
+      const hasExt = dot > 0 && clean.length - dot <= 12 && utf8Len(clean.slice(dot)) <= 24;
+      const ext = hasExt ? clean.slice(dot) : '';
+      const stem = hasExt ? clean.slice(0, dot) : clean;
+      clean = truncateUtf8Bytes(stem, MAX_FILENAME_BYTES - utf8Len(ext)).replace(/[. ]+$/, '') + ext;
+    }
+  } else if (clean.length * 3 > MAX_FILENAME_BYTES && utf8Len(clean) > MAX_FILENAME_BYTES) {
+    // A JS string of <= 85 UTF-16 code units can never exceed 255 UTF-8 bytes.
     const dot = clean.lastIndexOf('.');
     const hasExt = dot > 0 && clean.length - dot <= 12 && utf8Len(clean.slice(dot)) <= 24;
     const ext = hasExt ? clean.slice(dot) : '';
@@ -372,15 +401,34 @@ export function createZipBlob(entries, now = new Date()) {
     const nameLen = isAscii ? name.length : nameBytes.length;
     if (nameLen === 0) throw new TypeError('ZIP entry requires a name');
     if (nameLen > ZIP_MAX_ENTRIES) throw new RangeError('ZIP entry name exceeds 65,535 bytes');
-    const data = toUint8Array(entry.data, 'ZIP entry data');
-    if (data.byteLength > ZIP_LIMIT) throw new RangeError('ZIP entry exceeds 4 GB limit');
+    const isBlobEntry = entry?.blob !== undefined;
+    let payload;
+    let size;
+    let preCrc = -1;
+    if (isBlobEntry) {
+      if (!(entry.blob instanceof Blob)) throw new TypeError('ZIP entry blob must be a Blob');
+      size = entry.size ?? entry.blob.size;
+      if (!Number.isSafeInteger(size) || size < 0 || size !== entry.blob.size) {
+        throw new RangeError('ZIP entry size must match Blob byte size');
+      }
+      if (!Number.isInteger(entry.crc) || entry.crc < 0 || entry.crc > ZIP_LIMIT) {
+        throw new TypeError('ZIP entry crc must be a uint32');
+      }
+      if (size > ZIP_LIMIT) throw new RangeError('ZIP entry exceeds 4 GB limit');
+      payload = entry.blob;
+      preCrc = entry.crc >>> 0;
+    } else {
+      payload = toUint8Array(entry.data, 'ZIP entry data');
+      size = payload.byteLength;
+      if (size > ZIP_LIMIT) throw new RangeError('ZIP entry exceeds 4 GB limit');
+    }
     const hdrLen = 30 + nameLen;
-    const localLen = hdrLen + data.byteLength;
+    const localLen = hdrLen + size;
     const entryCdLen = 46 + nameLen;
     if (offset + localLen > ZIP_LIMIT || offset + localLen + cdSize + entryCdLen + 22 > ZIP_LIMIT) {
       throw new RangeError('ZIP archive exceeds 4 GB limit');
     }
-    prepared[i] = { name, nameBytes, nameLen, data, offset };
+    prepared[i] = { name, nameBytes, nameLen, payload, size, preCrc, offset };
     localSlabSize += hdrLen;
     offset += localLen;
     cdSize += entryCdLen;
@@ -397,8 +445,8 @@ export function createZipBlob(entries, now = new Date()) {
   let cdPos = 0;
 
   for (let i = 0; i < count; i++) {
-    const { name, nameBytes, nameLen, data, offset: entryOffset } = prepared[i];
-    const checksum = crc32Bytes(data);
+    const { name, nameBytes, nameLen, payload, size, preCrc, offset: entryOffset } = prepared[i];
+    const checksum = preCrc >= 0 ? preCrc : crc32Bytes(payload);
     localView.setUint32(localPos, 0x04034b50, true);
     localView.setUint16(localPos + 4, 20, true);
     localView.setUint16(localPos + 6, UTF8_FLAG, true);
@@ -406,8 +454,8 @@ export function createZipBlob(entries, now = new Date()) {
     localView.setUint16(localPos + 10, stamp.time, true);
     localView.setUint16(localPos + 12, stamp.date, true);
     localView.setUint32(localPos + 14, checksum, true);
-    localView.setUint32(localPos + 18, data.byteLength, true);
-    localView.setUint32(localPos + 22, data.byteLength, true);
+    localView.setUint32(localPos + 18, size, true);
+    localView.setUint32(localPos + 22, size, true);
     localView.setUint16(localPos + 26, nameLen, true);
     localView.setUint16(localPos + 28, 0, true);
     const nameOff = localPos + 30;
@@ -423,7 +471,7 @@ export function createZipBlob(entries, now = new Date()) {
     }
     const hdrEnd = nameOff + nameLen;
     parts[partIdx++] = localSlab.subarray(localPos, hdrEnd);
-    parts[partIdx++] = data;
+    parts[partIdx++] = payload;
     localPos = hdrEnd;
 
     tailView.setUint32(cdPos, 0x02014b50, true);
@@ -434,8 +482,8 @@ export function createZipBlob(entries, now = new Date()) {
     tailView.setUint16(cdPos + 12, stamp.time, true);
     tailView.setUint16(cdPos + 14, stamp.date, true);
     tailView.setUint32(cdPos + 16, checksum, true);
-    tailView.setUint32(cdPos + 20, data.byteLength, true);
-    tailView.setUint32(cdPos + 24, data.byteLength, true);
+    tailView.setUint32(cdPos + 20, size, true);
+    tailView.setUint32(cdPos + 24, size, true);
     tailView.setUint16(cdPos + 28, nameLen, true);
     tailView.setUint16(cdPos + 30, 0, true);
     tailView.setUint16(cdPos + 32, 0, true);

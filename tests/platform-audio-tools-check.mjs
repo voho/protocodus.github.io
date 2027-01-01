@@ -314,6 +314,39 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   assert.throws(() => createZipBlob([{ name: '', data: new Uint8Array(0) }]), TypeError);
   assert.throws(() => createZipBlob([{ name: 'bad\0name.wav', data: new Uint8Array(0) }]), TypeError);
   assert.throws(() => createZipBlob([{ name: 'x.wav', data: 'bad' }]), TypeError);
+  // Streaming { name, blob, crc, size } entries produce byte-exact archives matching { name, data }.
+  {
+    const fixedDate = new Date(2026, 11, 30, 12, 0, 0);
+    const d1 = enc.encode('WAVE-vocals-payload-12345');
+    const d2 = enc.encode('fLaC-drums-payload-67890');
+    const refZip = new Uint8Array(await createZipBlob([
+      { name: 'song - Vocals.wav', data: d1 },
+      { name: 'song - zpěv.flac', data: d2 },
+    ], fixedDate).arrayBuffer());
+    const blobZip = new Uint8Array(await createZipBlob([
+      { name: 'song - Vocals.wav', blob: new Blob([d1], { type: 'audio/wav' }), crc: crc32(d1), size: d1.byteLength },
+      { name: 'song - zpěv.flac', blob: new Blob([d2], { type: 'audio/flac' }), crc: crc32(d2), size: d2.byteLength },
+    ], fixedDate).arrayBuffer());
+    assert.deepEqual(blobZip, refZip, 'all-blob ZIP is byte-exact with data ZIP');
+    const mixedBlobZip = new Uint8Array(await createZipBlob([
+      { name: 'song - Vocals.wav', data: d1 },
+      { name: 'song - zpěv.flac', blob: new Blob([d2]), crc: crc32(d2), size: d2.byteLength },
+    ], fixedDate).arrayBuffer());
+    assert.deepEqual(mixedBlobZip, refZip, 'mixed data+blob ZIP is byte-exact');
+    // Reject invalid blob / mismatched size / invalid crc cleanly.
+    assert.throws(() => createZipBlob([{ name: 'a.wav', blob: 'nope', crc: 0, size: 0 }]), TypeError);
+    assert.throws(() => createZipBlob([{ name: 'a.wav', blob: new Blob([d1]), crc: crc32(d1), size: d1.byteLength + 1 }]), RangeError);
+    assert.throws(() => createZipBlob([{ name: 'a.wav', blob: new Blob([d1]), crc: -1, size: d1.byteLength }]), TypeError);
+    assert.throws(() => createZipBlob([{ name: 'a.wav', blob: new Blob([d1]), crc: 0x1_0000_0000, size: d1.byteLength }]), TypeError);
+    assert.throws(() => createZipBlob([{ name: 'a.wav', blob: new Blob([d1]), size: d1.byteLength }]), TypeError);
+    // Size omitted falls back to blob.size.
+    const inferredSize = new Uint8Array(await createZipBlob([
+      { name: 'song - Vocals.wav', blob: new Blob([d1]), crc: crc32(d1) },
+      { name: 'song - zpěv.flac', data: d2 },
+    ], fixedDate).arrayBuffer());
+    assert.deepEqual(inferredSize, refZip, 'blob entry infers size from blob.size when omitted');
+  }
+
   // ZIP32 >65,535-entry and >65,535-byte name overflow guards throw RangeError without allocating archives.
   assert.throws(() => createZipBlob(new Array(65536)), RangeError);
   assert.throws(() => createZipBlob([{ name: 'ř'.repeat(33000), data: new Uint8Array(0) }]), RangeError);
@@ -465,6 +498,25 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     }
     // Reserved name check applies after truncation edge case too.
     assert.equal(sanitizeFilename(`${'CON'.padEnd(255, ' ')} .wav`), '_CON.wav');
+    // Suffix-preserving truncation keeps stem suffixes (e.g. ' - Vocals.wav') intact within 255 UTF-8 bytes.
+    for (const [base, suffix] of [
+      ['a'.repeat(300), ' - Vocals.wav'],
+      ['ř'.repeat(200), ' - Vocals.wav'],
+      ['🎵'.repeat(100), ' - Other (0m10-0m20).flac'],
+      ['CON', '.wav'],
+      ['', ' - Bass.mp3'],
+      ['ok', ` - ${'x'.repeat(260)}.wav`],
+    ]) {
+      const out = sanitizeFilename(base, 'song', { suffix });
+      const encOut = utf8Enc.encode(out);
+      assert.ok(encOut.byteLength > 0 && encOut.byteLength <= 255, `suffix len ${encOut.byteLength} <= 255`);
+      assert.equal(new TextDecoder('utf-8', { fatal: true }).decode(encOut), out, 'valid UTF-8 with suffix');
+      if (utf8Enc.encode(suffix).byteLength <= 240) {
+        assert.ok(out.endsWith(suffix), `preserves suffix ${suffix}`);
+      }
+    }
+    assert.equal(sanitizeFilename('CON', 'song', { suffix: '.wav' }), '_CON.wav');
+    assert.equal(sanitizeFilename('a/b:c?', 'song', { suffix: ' - Drums.wav' }), 'a-b-c- - Drums.wav');
 
     // updateDownloads must not cache { bytes: 0 } when buffer is missing or empty.
     const dynamicTrack = { buffer: null, sizes: {} };
