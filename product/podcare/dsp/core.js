@@ -1553,7 +1553,11 @@ export function rbjNotch(f0, q, fs) {
   );
 }
 
-const SOS_BLOCK = 4096;
+const SOS_BLOCK = 256;
+// Digital silence lets the state decay into subnormal numbers, which many
+// processors handle about ten times slower. Far below what a 32-bit sample can
+// hold, and checked once per block, so the loops never reach them.
+const SOS_SILENT = 1e-50;
 
 /** Filters `src` into `dst`, which may be the same array. In blocks, so that an hour of sound needs no 64-bit copy. */
 function sosfiltInto(sos, src, dst, backwards = false, steady = false, state = new Float64Array(2 * sos.length)) {
@@ -1619,8 +1623,9 @@ function sosfiltInto(sos, src, dst, backwards = false, steady = false, state = n
           buf[i] = y;
         }
       }
-      state[2 * s] = z1;
-      state[2 * s + 1] = z2;
+      const silent = Math.abs(z1) < SOS_SILENT && Math.abs(z2) < SOS_SILENT;
+      state[2 * s] = silent ? 0 : z1;
+      state[2 * s + 1] = silent ? 0 : z2;
     }
   }
 }

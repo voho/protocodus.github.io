@@ -391,13 +391,36 @@ check('exciter: 10 s CPU speedup check', () => {
   const prog = makeSpeechLike(10, SR, 0.14);
   const cfg = core.normalizeConfig({ strength: 0.8 });
   mc.applyExciter(prog, SR, cfg, 1.0); // warmup
-  const t0 = performance.now();
-  const out = mc.applyExciter(prog, SR, cfg, 1.0);
-  const ms = performance.now() - t0;
+  // The fastest of several runs: a shared test machine can interrupt any single one.
+  let ms = Infinity, out;
+  for (let i = 0; i < 5; i++) {
+    const t0 = performance.now();
+    out = mc.applyExciter(prog, SR, cfg, 1.0);
+    ms = Math.min(ms, performance.now() - t0);
+  }
   assert.ok(allFinite(out));
   // Baseline was 111.41 ms (excite2x ~71 ms -> ~17 ms, ~4.1x faster; end-to-end ~1.93x faster)
   assert.ok(ms < 75, `applyExciter(10s) expected speedup vs 111.4 ms baseline, got ${ms.toFixed(1)} ms`);
   console.log(`  [cpu] applyExciter(10s): ${ms.toFixed(2)} ms (baseline 111.41 ms)`);
+});
+
+check('filters: digital silence costs no more than sound', () => {
+  // A filter state left to decay into subnormal numbers ran about nine times slower.
+  const sound = makeSpeechLike(4, SR, 0.14).map((v, i) => v + 0.01 * Math.sin(i));
+  const pauses = sound.map((v, i) => (i % SR < SR / 2 ? v : 0));
+  const sos = core.butterworthSos(2, [4000, 16000], 'bandpass', SR);
+  const fastest = audio => {
+    let ms = Infinity;
+    for (let i = 0; i < 9; i++) {
+      const t0 = performance.now();
+      core.sosfiltfilt(sos, audio, 96);
+      ms = Math.min(ms, performance.now() - t0);
+    }
+    return ms;
+  };
+  fastest(sound); // warmup
+  const ratio = fastest(pauses) / fastest(sound);
+  assert.ok(ratio < 2, `a signal with pauses took ${ratio.toFixed(1)} times as long`);
 });
 
 // ---------------------------------------------------------------------------

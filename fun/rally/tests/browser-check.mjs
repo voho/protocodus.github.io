@@ -30,6 +30,9 @@ await new Promise(done => server.listen(0, '127.0.0.1', done));
 const origin = 'http://127.0.0.1:' + server.address().port;
 const address = origin + '/fun/rally/';
 const errors = [];
+// Without a graphics card a picture can take four seconds, and each moves the
+// game on by at most an eighth of one. This long only stops a game that hangs.
+const RACE_TIMEOUT = 300000;
 let browser;
 
 async function openPage(options = {}) {
@@ -58,6 +61,17 @@ async function waitForGrid(page) {
   await page.waitForFunction(() => document.querySelector('#load-title').textContent === 'Stage unavailable'
     || (!document.querySelector('#race').hidden && document.querySelector('#loading').hidden), null, { timeout: 60000 });
   assert.ok(await page.locator('#race-hud').isVisible(), (await page.locator('#load-status').textContent()) + '\n' + errors.join('\n'));
+}
+
+// The car must answer within three seconds of the game's own clock, however slowly the machine draws.
+async function waitForSpeed(page, speed, progress = 0) {
+  const clock = await page.waitForFunction(([speed, progress]) => {
+    const read = id => parseFloat(document.querySelector(id).textContent);
+    const time = document.querySelector('#timer').textContent, [minutes, seconds] = time.split(':').map(Number);
+    return (read('#speed') >= speed && read('#progress') >= progress || minutes * 60 + seconds >= 3) && time;
+  }, [speed, progress], { timeout: RACE_TIMEOUT });
+  const time = await clock.jsonValue();
+  assert.match(time, /^0:0[0-2]\./, 'the car reaches ' + speed + ' km/h in time');
 }
 
 async function verifyWebGLFrame(page) {
@@ -218,8 +232,7 @@ async function checkKeyboardDrive() {
   assert.equal(await page.locator('#pace-symbol').getAttribute('href'), '#bend-Fast');
   assert.match(await page.locator('#pace-call').textContent(), /right/i);
   await page.keyboard.down('ArrowUp');
-  await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) >= 19
-    && parseFloat(document.querySelector('#progress').textContent) > 0, null, { timeout: 45000 });
+  await waitForSpeed(page, 19, 0.01);
   await page.keyboard.up('ArrowUp');
   for (const name of ['Autopilot', 'Normal', 'Easy']) {
     await page.keyboard.press('p');
@@ -293,7 +306,7 @@ async function checkTouchDrive() {
   const gas = await point(1, 'throttle'), left = await point(2, 'left');
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [gas] });
-  await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 12, null, { timeout: 45000 });
+  await waitForSpeed(page, 13);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [gas, left] });
   await page.waitForFunction(() => document.querySelectorAll('[data-drive].active').length === 2);
   const right = await point(2, 'right');
@@ -450,7 +463,7 @@ async function checkFinishRecords() {
     await page.locator('#garage-panel .back-hub').click();
     await page.locator('#direction').selectOption(direction);
     await openRace(page);
-    await page.locator('#race-menu').waitFor({ timeout: 120000 });
+    await page.locator('#race-menu').waitFor({ timeout: RACE_TIMEOUT });
     assert.match(await page.locator('#menu-title').textContent(), /Stage complete/i);
     assert.match(await page.locator('#menu-detail').textContent(), /Personal best/i);
     const splits = await page.locator('#split-times dd').allTextContents();
@@ -490,7 +503,7 @@ async function checkFinishRecords() {
       assert.deepEqual(await page.locator('#split-times dd').allTextContents(), splits);
       await contextControl.dispose();
       await page.locator('#restart').click();
-      await page.locator('#race-menu').waitFor({ timeout: 120000 });
+      await page.locator('#race-menu').waitFor({ timeout: RACE_TIMEOUT });
       assert.equal(await page.locator('#split-times .split-delta').count(), 4, 'race again compares every sector with the previous best');
     }
     if (direction === 'forward') {
@@ -522,37 +535,37 @@ async function checkFinishRecords() {
       assert.match((await download).suggestedFilename(), /^rally-atlas-czech-.*\.jpg$/);
       assert.equal(await page.locator('#replay-time').textContent(), frozen, 'the replay waits for the photographer');
       await page.locator('#replay-photo').click();
-      await page.locator('#race-menu').waitFor({ timeout: 120000 });
+      await page.locator('#race-menu').waitFor({ timeout: RACE_TIMEOUT });
     }
     assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
     if (direction === 'reverse') {
       const saved = () => page.evaluate(() => localStorage.getItem('rally-atlas.records'));
       const records = await saved(), sector = (await page.locator('#practice').textContent()).replace('Practise ', '');
       await page.locator('#practice').click();
-      await page.locator('#race-menu').waitFor({ timeout: 120000 });
+      await page.locator('#race-menu').waitFor({ timeout: RACE_TIMEOUT });
       assert.equal(await page.locator('#menu-title').textContent(), sector);
       assert.match(await page.locator('#finish-report').textContent(), /\w+ [+−]\d+\.\d\d s/);
       assert.ok(await page.locator('#replay').isHidden());
       assert.equal(await saved(), records, 'practice leaves the records alone');
       await page.locator('#practice').click();
-      await page.locator('#race-menu').waitFor({ timeout: 120000 });
+      await page.locator('#race-menu').waitFor({ timeout: RACE_TIMEOUT });
       assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
       await page.locator('#restart').click();
       const before = await saved();
       await page.keyboard.press('o');
       // The clock stands still until the new sky is up.
-      await page.waitForFunction(() => document.querySelector('#countdown').textContent === '2', null, { timeout: 30000 });
+      await page.waitForFunction(() => document.querySelector('#countdown').textContent === '2', null, { timeout: RACE_TIMEOUT });
       await page.route('**/world/dusk-radiance.webp', route => route.fulfill({ contentType: 'image/webp', body: 'incomplete' }));
       await page.keyboard.press('Escape');
       await page.locator('#restart').click();
       await page.locator('#race-menu').waitFor({ state: 'hidden' });
-      await page.locator('#race-menu').waitFor({ timeout: 120000 });
+      await page.locator('#race-menu').waitFor({ timeout: RACE_TIMEOUT });
       assert.match(await page.locator('#finish-report').textContent(), /Changed weather.*does not count/, 'a run under the wrong sky does not count');
       assert.equal(await saved(), before, 'and leaves the records alone');
       await page.unroute('**/world/dusk-radiance.webp');
       await page.locator('#restart').click();
       await page.keyboard.press('p');
-      await page.locator('#race-menu').waitFor({ timeout: 120000 });
+      await page.locator('#race-menu').waitFor({ timeout: RACE_TIMEOUT });
       assert.match(await page.locator('#finish-report').textContent(), /Autopilot.*does not count/);
       assert.equal(await saved(), before, 'the autopilot leaves the records alone');
     }
@@ -581,13 +594,13 @@ async function checkFinishRecords() {
   assert.equal(await page.locator('#standings tbody tr').count(), 8);
   await openRace(page);
   assert.match(await page.locator('#hud-stage').textContent(), /Leg 1/i);
-  await page.locator('#race-menu').waitFor({ timeout: 120000 });
+  await page.locator('#race-menu').waitFor({ timeout: RACE_TIMEOUT });
   assert.equal(await page.locator('#finish-report tbody tr').count(), 8);
   assert.match(await page.locator('#next-leg').textContent(), /leg 2/i);
   await page.locator('#next-leg').click();
   await waitForGrid(page);
   assert.match(await page.locator('#hud-stage').textContent(), /Leg 2/i);
-  await page.locator('#race-menu').waitFor({ timeout: 120000 });
+  await page.locator('#race-menu').waitFor({ timeout: RACE_TIMEOUT });
   await page.locator('#exit').click();
   await page.reload();
   assert.match(await page.locator('#start').textContent(), /leg 3/i);
