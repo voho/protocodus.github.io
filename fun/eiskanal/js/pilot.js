@@ -23,7 +23,7 @@ export function createPilot(track) {
       const room = track.lip(dream.s, dream.q) - Math.abs(dream.q);
       sum += (dream.dq * dream.dq * 0.12 + dream.rub * 2 + Math.max(0, 1.3 - room) * 2.5 * (Math.abs(dream.q) > 1.5)
         + dream.slam * 60 + Math.max(0, dream.load - 3.5) * 0.3) * TICK;
-      if (dream.crashed) return sum + 100 - t * 50;
+      if (dream.crashed || dream.air > 0.05) return sum + 100 - t * 50;
     }
     const mid = track.centre(dream.s);
     const rise = dream.q < 0 ? mid.left : mid.right;

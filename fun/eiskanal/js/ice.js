@@ -1,6 +1,6 @@
 /* The channel itself: the ice the sled runs on, and the snow banked round it. */
 import * as THREE from 'three';
-import { lipOf, floorOf } from './track.js';
+import { lipOf, floorOf, bankFall } from './track.js';
 import { dress } from './light.js';
 import { snowMaterial, WORLD_VERTEX } from './ground.js';
 
@@ -157,7 +157,7 @@ export function buildRun(track, line, ground) {
           const land = ground(x, z);
           // A rounded crest, then the snow the run was dug out of, sloping away.
           const crest = mid.y + top + 0.09 * Math.sin(Math.min(1, o / 0.55) * Math.PI) + 0.05 * Math.sin(s * 0.9 + k) * smooth(0, 0.5, o);
-          const fall = smooth(0.45, 1.6 + top * 1.7, o);
+          const fall = bankFall(top, o);
           const y = i === BANK.length - 1 ? land - 0.6 : crest * (1 - fall) + (land + 0.03) * fall;
           spots.push(x, y, z);
           if (i && j) {

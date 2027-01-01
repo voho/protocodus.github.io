@@ -81,8 +81,17 @@ export function createCameras(track, camera, ground) {
       return cut;
     },
 
-    watch(target, dt) {
-      look.lerp(target, 1 - Math.exp(-dt * 7));
+    /* A slider thrown off the run: stay a few metres behind, and keep looking. */
+    watch(at, dt) {
+      pos.fromArray(at);
+      side.subVectors(camera.position, pos);
+      side.y = 0;
+      side.setLength(Math.min(Math.max(side.length(), 5.5), 9));
+      look.lerp(pos, 1 - Math.exp(-dt * 9));
+      camera.position.lerp(side.add(pos).setY(Math.max(pos.y + 2.2, ground(side.x, side.z) + 1.4)), 1 - Math.exp(-dt * 8));
+      fov += (46 - fov) * (1 - Math.exp(-dt * 5));
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
       camera.up.lerp(UP, 1 - Math.exp(-dt * 4)).normalize();
       camera.lookAt(look);
       fresh = true;

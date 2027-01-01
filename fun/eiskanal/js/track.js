@@ -38,6 +38,14 @@ export function lipOf(rise) {
 
 export const floorOf = (rise) => mix(FLOOR_STRAIGHT, FLOOR_BEND, rise);
 
+/* Outside the lip the dug-out snow is banked against the wall and slopes away
+   to the land: 0 at the wall's own height, 1 on the land, `out` metres from
+   the lip of a wall `top` metres high. */
+export function bankFall(top, out) {
+  const t = Math.min(1, Math.max(0, (out - 0.45) / (1.15 + top * 1.7)));
+  return t * t * (3 - 2 * t);
+}
+
 export function createTrack(data) {
   const scale = (list) => Float64Array.from(list, (v) => v / 1000);
   const X = scale(data.x), Y = scale(data.y), Z = scale(data.z);

@@ -7,11 +7,17 @@
    a bend, the pressure in it, the swing back down and the drop out of a late
    exit are all consequences of speed and shape. None of them is scripted.
 
+   The ice can only push. Where it falls away faster than the sled can follow,
+   the sled leaves it and flies until it comes down again, and a sled that
+   goes over the lip of a wall keeps going: across the bank and into the snow,
+   as a body thrown through the air.
+
    On top of that sits the slider. A skeleton has no steering: pressing a
    shoulder and the opposite knee twists the frame, the runners bite unevenly
    and the sled yaws a few degrees. The groove at the back of the runners
    resists sliding sideways, so the yawed sled is pushed across the ice, and
    the same groove pulls it straight again when the pressure comes off. */
+import { lipOf, bankFall } from './track.js';
 
 export const G = 9.81;
 export const STEP = 1 / 240;
@@ -29,7 +35,13 @@ const STEER = 12.5;           // rad/s2 the slider can put into the frame
 const ALIGN = 130;            // how the groove straightens the sled
 const YAW_DAMP = 15;
 const HALF_WIDTH = 0.19;
-const OVER = 10.5;              // m/s into the lip of a wall that no one holds on to
+const LIP_HOLD = 6;           // m/s up a bend's wall that the boards on its lip still turn back
+const VAULT = 8;              // m/s sideways that carries a sled over a straight's low wall
+const SKEW = 0.5;             // how much of a bounce off a wall leaves the frame askew
+const TUMBLE_AREA = 0.32;     // drag area of a slider in the air, all arms and legs
+const SNOW = 0.6;             // friction of a body ploughing through snow
+const BODY = 0.16;            // how high a fallen slider's middle is off the snow
+export const OUT_FOR = 3.4;   // seconds a slider who has left the run is followed for
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b, o) => {
@@ -48,15 +60,23 @@ export function createSled(track) {
     s: 0, q: 0, ds: 0, dq: 0,   // where it is on the ice and how fast that changes
     yaw: 0, yawRate: 0,         // heading away from the direction of travel, right positive
     speed: 0, load: 1, side: 0, // m/s, g through the ice, g across it from gravity and steering
-    rub: 0, slam: 0, crashed: false,
-    drag: true, lossless: false,
+    rub: 0, slam: 0,
+    air: 0,                     // seconds since it left the ice; 0 on it
+    lift: 0,                    // metres off the ice, along the ice's normal at (s, q)
+    off: false,                 // over the lip and out of the run
+    tumble: 0,                  // radians a thrown slider has turned over
+    rest: false,                // has stopped out there, or been followed for long enough
+    crashed: false,             // the same as off; what the pilot and the checks ask
+    lossless: false,
     pos: [0, 0, 0], dir: [0, 0, 1], up: [0, 1, 0],
   };
   const v3 = () => [0, 0, 0];
   const o = v3(), sp = v3(), sm = v3(), qp = v3(), qm = v3(), pp = v3(), pm = v3(), mp = v3(), mm = v3();
   const Xs = v3(), Xq = v3(), n = v3(), v = v3(), e = v3(), K = v3(), f = v3();
+  const at = v3(), vel = v3();                 // a sled in the air: where, and how fast
+  const mid = {}, cut = {}, edge = {};
   const H = 0.25, W = 0.02;
-  let hurt = 0;
+  let hurt = 0, spin = 0, board = 0;
 
   /* First and second derivatives of the surface where the sled is. */
   function shape() {
@@ -78,25 +98,123 @@ export function createSled(track) {
     unit(cross(Xq, Xs, n));
   }
 
+  function leave(over) {
+    for (let i = 0; i < 3; i++) { at[i] = o[i]; vel[i] = v[i]; }
+    sled.air = 1e-6;
+    sled.load = 0; sled.rub = 0;
+    if (over) {
+      sled.off = sled.crashed = true;
+      spin = 5 + sled.speed * 0.16;
+    }
+  }
+
+  /* Where a point in the air is over the run: s, and in the slice across the
+     run there, the nearest point of the ice (or of the wall carried on upward
+     past its lip) and the height over it. */
+  const where = { s: 0, side: 1, q: 0, d: 0, lip: 0, out: 0, top: 0, ice: 0, y: 0 };
+  function locate() {
+    let s = sled.s;
+    for (let i = 0; i < 3; i++) {
+      track.centre(s, mid);
+      s += (at[0] - mid.x) * mid.fx + (at[2] - mid.z) * mid.fz;
+    }
+    track.centre(s, mid);
+    const a = (at[2] - mid.z) * mid.fx - (at[0] - mid.x) * mid.fz, y = at[1] - mid.y;
+    const side = a < 0 ? -1 : 1, rise = a < 0 ? mid.left : mid.right, A = Math.abs(a), lip = lipOf(rise);
+    let q = Math.min(Math.abs(sled.q), lip + 30);
+    for (let i = 0; i < 6; i++) {
+      track.across(q, rise, cut);
+      q = Math.max(0, q + (A - cut.a) * Math.cos(cut.tilt) + (y - cut.h) * Math.sin(cut.tilt));
+    }
+    track.across(q, rise, cut);
+    track.across(lip, rise, edge);
+    where.s = s; where.side = side; where.q = q; where.lip = lip;
+    where.d = (y - cut.h) * Math.cos(cut.tilt) - (A - cut.a) * Math.sin(cut.tilt);
+    where.out = A - edge.a;               // metres beyond the lip, level
+    where.top = edge.h; where.y = mid.y;
+    where.ice = mid.y + (q < lip ? cut.h : edge.h);
+  }
+
+  /* Back on the ice: what the sled had along the surface it keeps. */
+  function land() {
+    sled.s = where.s; sled.q = where.side * where.q;
+    shape();
+    const E = dot(Xs, Xs), F = dot(Xs, Xq), Q = dot(Xq, Xq), D = E * Q - F * F;
+    const a = dot(vel, Xs), b = dot(vel, Xq), into = -dot(vel, n);
+    sled.ds = (a * Q - b * F) / D;
+    sled.dq = (b * E - a * F) / D;
+    if (into > 0.8) {
+      sled.slam = Math.min(1, into / 6);
+      sled.ds *= 1 - 0.05 * sled.slam;
+    }
+    sled.air = 0; sled.lift = 0;
+  }
+
+  function fly(dt) {
+    const speed = Math.hypot(vel[0], vel[1], vel[2]);
+    const drag = 0.5 * AIR * (sled.off ? TUMBLE_AREA : AREA) * speed / MASS;
+    for (let i = 0; i < 3; i++) vel[i] -= vel[i] * drag * dt;
+    vel[1] -= G * dt;
+    for (let i = 0; i < 3; i++) at[i] += vel[i] * dt;
+    sled.air += dt;
+    sled.slam = 0;
+    sled.speed = speed;
+    locate();
+    if (!sled.off && where.d <= 0) {
+      if (where.q < where.lip) { land(); return; }
+      sled.off = sled.crashed = true;
+      spin = 5 + speed * 0.16;
+    }
+    sled.s = where.s; sled.q = where.side * where.q; sled.lift = where.d;
+    if (!sled.off) return;
+
+    // Out of the run there is the bank, then the land, and no more ice.
+    let floor = where.ice;
+    if (where.out > 0) {
+      const land = track.ground ? track.ground(at[0], at[2]) : where.y - 0.4;
+      const fall = bankFall(where.top, where.out);
+      floor = (where.y + where.top) * (1 - fall) + land * fall;
+    }
+    sled.tumble += spin * dt;
+    if (at[1] < floor + BODY) {
+      at[1] = floor + BODY;
+      const into = -vel[1];
+      if (into > 0) {
+        const hard = into > 1.5;
+        vel[1] = hard ? into * 0.24 : 0;
+        if (hard) { sled.slam = Math.min(1, into / 8); vel[0] *= 0.8; vel[2] *= 0.8; spin *= 0.75; }
+      }
+      const level = Math.hypot(vel[0], vel[2]), lose = Math.min(level, SNOW * G * dt);
+      if (level > 0) { vel[0] -= vel[0] / level * lose; vel[2] -= vel[2] / level * lose; }
+      spin *= Math.exp(-2.5 * dt);
+      if (level < 1) sled.rest = true;
+      sled.lift = where.d + (floor + BODY - at[1]);
+    }
+    if (sled.air > OUT_FOR) sled.rest = true;
+  }
+
   /* input: steer -1..1 (right positive), toes 0..1 */
   function step(input, dt = STEP) {
+    if (sled.air > 0) { fly(dt); return; }
     shape();
     const speed = Math.hypot(v[0], v[1], v[2]);
     sled.speed = speed;
     const still = speed < 0.05;
     const inv = still ? 0 : 1 / speed;
-    const load = Math.max(0, dot(K, n) + G * n[1]);   // m/s2 through the ice
+    const push = dot(K, n) + G * n[1];                // m/s2 the ice must push with
+    if (push < 0 && !still && !sled.lossless) { leave(false); return; }
+    const load = Math.max(0, push);
     sled.load += (load / G - sled.load) * Math.min(1, dt * 40);
 
     // right-hand direction on the ice, across the travel
     const dir = still ? unit([...Xs]) : [v[0] * inv, v[1] * inv, v[2] * inv];
     cross(dir, n, e);
 
-    const mid = track.centre(sled.s);
+    track.centre(sled.s, mid);
     const rise = sled.q < 0 ? mid.left : mid.right;
     const over = Math.abs(sled.q) + HALF_WIDTH - (0.72 - 0.38 * rise) - 0.05;
     // In a bend the wall is the road. Out of one it only rubs speed off.
-    sled.rub = Math.max(0, Math.min(1, over * 4)) * (1 - Math.min(1, rise * 4));
+    sled.rub = board > 0 ? 1 : Math.max(0, Math.min(1, over * 4)) * (1 - Math.min(1, rise * 4));
 
     let along = 0, across = 0;
     if (!sled.lossless) {
@@ -126,17 +244,25 @@ export function createSled(track) {
 
     sled.slam = 0;
     hurt = Math.max(0, hurt - dt);
-    const lip = track.lip(sled.s, sled.q) - HALF_WIDTH;
-    const beyond = Math.abs(sled.q) - lip;
-    if (beyond > 0) {
-      const hit = Math.abs(sled.dq);
-      if (hit > OVER) sled.crashed = true;
-      else {
+    board = Math.max(0, board - dt);
+    const lip = lipOf(rise) - HALF_WIDTH;
+    if (Math.abs(sled.q) > lip) {
+      const out = Math.sign(sled.q), hit = out * sled.dq;
+      sled.q = out * lip;
+      // A bend's wall ends in boards that turn a sled back down, up to a point.
+      if (hit > VAULT + (LIP_HOLD - VAULT) * Math.min(1, rise * 1.5) && !sled.lossless) {
+        shape();
+        leave(true);
+      } else if (hit > 1.2 || board === 0) {
         sled.slam = Math.min(1, 0.35 + hit / 7);
         if (hurt === 0) { sled.ds *= 1 - 0.07 * sled.slam; hurt = 1.6; }
-        sled.q = Math.sign(sled.q) * lip;
-        sled.dq = -Math.sign(sled.q) * Math.max(0.8, hit * 0.35);
-      }
+        // The wall turns the travel at once and the frame only half as far, so
+        // the grooves are left across the new way and drag the bounce out of it.
+        const was = Math.atan2(sled.dq, sled.ds);
+        sled.dq = -out * Math.max(0.8, hit * 0.35);
+        sled.yaw -= (Math.atan2(sled.dq, sled.ds) - was) * SKEW;
+      } else sled.dq = 0;       // held against the boards, grinding along them
+      board = 0.12;
     }
   }
 
@@ -144,28 +270,42 @@ export function createSled(track) {
   function pose() {
     shape();
     const speed = Math.hypot(v[0], v[1], v[2]);
-    const d = speed < 0.05 ? [...Xs] : [...v];
+    const d = sled.air > 0 ? [...vel] : speed < 0.05 ? [...Xs] : [...v];
+    // Off the ice the heading is kept level, and the tumbling is the drawing's to add.
+    if (sled.off) { d[1] = 0; n[0] = 0; n[1] = 1; n[2] = 0; if (Math.hypot(d[0], d[2]) < 0.2) { d[0] = Xs[0]; d[2] = Xs[2]; } }
     unit(d);
     cross(d, n, e);
+    unit(e);
+    cross(n, e, d);
     const c = Math.cos(sled.yaw), k = Math.sin(sled.yaw);
     for (let i = 0; i < 3; i++) {
-      sled.pos[i] = o[i];
+      sled.pos[i] = sled.air > 0 ? at[i] : o[i] + (sled.off ? 0 : n[i] * sled.lift);
       sled.dir[i] = d[i] * c + e[i] * k;
       sled.up[i] = n[i];
+    }
+    // A sled read back from a tape has no flight of its own: (s, q, lift) say where it was.
+    if (sled.off && !(sled.air > 0)) {
+      track.centre(sled.s, mid);
+      const side = sled.q < 0 ? -1 : 1, rise = sled.q < 0 ? mid.left : mid.right;
+      track.across(Math.abs(sled.q), rise, cut);
+      const a = cut.a - Math.sin(cut.tilt) * sled.lift, h = cut.h + Math.cos(cut.tilt) * sled.lift;
+      sled.pos[0] = mid.x - mid.fz * a * side; sled.pos[1] = mid.y + h; sled.pos[2] = mid.z + mid.fx * a * side;
     }
   }
 
   function place(s, q = 0, speed = 0) {
     Object.assign(sled, {
-      s, q, ds: speed, dq: 0, yaw: 0, yawRate: 0, speed, load: 1, side: 0, rub: 0, slam: 0, crashed: false,
+      s, q, ds: speed, dq: 0, yaw: 0, yawRate: 0, speed, load: 1, side: 0, rub: 0, slam: 0,
+      air: 0, lift: 0, off: false, tumble: 0, rest: false, crashed: false,
     });
-    hurt = 0;
+    hurt = 0; board = 0;
     pose();
   }
 
   /* Take over another sled's state, to imagine its next second. */
   function set(other) {
-    for (const k of ['s', 'q', 'ds', 'dq', 'yaw', 'yawRate', 'speed', 'load', 'crashed']) sled[k] = other[k];
+    for (const k of ['s', 'q', 'ds', 'dq', 'yaw', 'yawRate', 'speed', 'load', 'crashed', 'off']) sled[k] = other[k];
+    sled.air = 0; sled.lift = 0;
     hurt = 0;
   }
 

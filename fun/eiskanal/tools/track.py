@@ -11,6 +11,7 @@ from scipy.optimize import lsq_linear
 from scipy.sparse import csr_matrix, diags, vstack
 from scipy.sparse.linalg import spsolve
 from scipy.ndimage import gaussian_filter1d
+sys.path.insert(0, str(Path(__file__).parent))   # for python -I, which leaves it out
 from geo import project, near_height
 
 GEO = Path(sys.argv[1])
@@ -132,7 +133,7 @@ rise = lambda p: np.clip((p - .3) / 1.9, 0, 1) ** .7
 both = np.stack([rise(right), rise(left)], 1)
 # Where one wall stands for a bend the other stays low, easing over rather than switching.
 lead = gaussian_filter1d(both[:, 0] - both[:, 1], 4)
-both *= 1 - .9 * np.clip(np.stack([-lead, lead], 1) * 1.4, 0, 1)
+both *= 1 - .4 * np.clip(np.stack([-lead, lead], 1) * 1.4, 0, 1)
 both = gaussian_filter1d(both, 4, axis=0)
 
 names = [('Wall', 62, 150), ('Snake', 185, 250), ('Sunny Corner', 255, 418), ('Nash-Dixon', 455, 566),

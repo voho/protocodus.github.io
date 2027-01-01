@@ -10,6 +10,7 @@ import shapely
 from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter, gaussian_filter1d, distance_transform_edt, map_coordinates
 from scipy.spatial import cKDTree
+sys.path.insert(0, str(Path(__file__).parent))   # for python -I, which leaves it out
 from geo import project, sample
 
 GEO, OUT = Path(sys.argv[1]), Path(__file__).parent / '../data'

@@ -1,7 +1,7 @@
 /* Eiskanal: the screens, the loop, and what is drawn in each. */
 import * as THREE from 'three';
 import { loadWorld } from './world.js';
-import { createRun, readTape, medalFor, SPLITS, MEDALS } from './run.js';
+import { createRun, readTape, showTape, medalFor, SPLITS, MEDALS } from './run.js';
 import { createSled } from './physics.js';
 import { createPilot } from './pilot.js';
 import { createRider } from './rider.js';
@@ -14,7 +14,7 @@ import { createHud, clockText, gapText } from './hud.js';
 import { clock } from './light.js';
 
 const $ = (name) => document.querySelector(`[data-${name}]`);
-const STORE = 'eiskanal-best';
+const STORE = 'eiskanal-best-2';
 const body = document.body;
 
 function readBest() {
@@ -63,9 +63,10 @@ async function boot() {
   rival.group.traverse((o) => { if (o.isMesh) { o.material = shade; o.castShadow = false; } });
   rival.group.visible = false;
 
-  const run = createRun(ice), film = createSled(ice);
+  ice.ground = ground.height;            // where a slider who leaves the run comes down
+  const run = createRun(ice, line), film = createSled(ice);
   const pilot = createPilot(ice), idle = { steer: 0, toes: 0 };
-  let screen = 'loading', mode = 'chase', best = readBest(), wrecked = null;
+  let screen = 'loading', mode = 'chase', best = readBest();
   let tape = null, tapeTime = 0, cardIn = 0, time = 0, shown = {};
 
   const show = (name) => {
@@ -80,14 +81,7 @@ async function boot() {
       + MEDALS.map(([name, limit]) => `<div><dt>${name[0].toUpperCase()}${name.slice(1)}</dt><dd>${clockText(limit)}</dd></div>`).join('');
   }
 
-  function wreckOff() {
-    if (!wrecked) return;
-    for (const o of [rider.sled, rider.figure]) { o.position.set(0, 0, 0); o.quaternion.identity(); }
-    wrecked = null;
-  }
-
   function begin(action) {
-    wreckOff();
     run.reset();
     tape = null; cardIn = 0;
     hud.reset();
@@ -100,7 +94,6 @@ async function boot() {
   }
 
   function toTitle() {
-    wreckOff();
     run.reset();
     tape = null;
     cameras.cut(); post.cut();
@@ -116,55 +109,33 @@ async function boot() {
     run.sled.place(210, 0, 17);
   }
 
-  function crashed() {
-    const { sled } = run, out = new THREE.Vector3(...sled.up), v = new THREE.Vector3(...sled.dir).multiplyScalar(sled.speed * 0.8);
-    const group = rider.group;
-    wrecked = [rider.figure, rider.sled].map((object, i) => ({
-      object, at: group.position.clone(), turn: group.quaternion.clone(),
-      speed: v.clone().addScaledVector(out, 1.5 + i * 2).add(new THREE.Vector3(0, 2.2 + i, 0)),
-      axis: new THREE.Vector3(Math.sin(i * 3 + sled.s), 0.4, Math.cos(i * 2 + sled.s)).normalize(), spin: 5 + i * 4,
-    }));
-    group.position.set(0, 0, 0); group.quaternion.identity();
-    audio.thud(1);
-    cardIn = 2.4;
-  }
-
-  function tumble(dt) {
-    const turn = new THREE.Quaternion();
-    for (const b of wrecked) {
-      b.speed.y -= 9.81 * dt;
-      b.at.addScaledVector(b.speed, dt);
-      const floor = ground.height(b.at.x, b.at.z) + 0.08;
-      if (b.at.y < floor) {
-        b.at.y = floor;
-        if (b.speed.y < -2) { audio.thud(Math.min(0.5, -b.speed.y / 14)); spray.throw(500, 0.08, [b.at.x, b.at.y, b.at.z], [b.speed.x * 0.4, 2, b.speed.z * 0.4], 2.5, 0.07, 0.9); }
-        b.speed.y *= -0.28;
-        const slow = Math.exp(-dt * 2.4);
-        b.speed.x *= slow; b.speed.z *= slow; b.spin *= slow;
-      }
-      b.turn.premultiply(turn.setFromAxisAngle(b.axis, b.spin * dt)).normalize();
-      b.object.position.copy(b.at); b.object.quaternion.copy(b.turn);
-    }
-    rider.pose({ on: 0.72, stride: time * 6, time });
+  /* A slider thrown off the run turns over and over, and the sled goes its own way. */
+  const roll = new THREE.Euler();
+  function thrown(rig, turned) {
+    if (!turned && !rig.loose) return;
+    rig.loose = turned > 0;
+    const away = Math.min(3.2, turned * 0.28);
+    rig.figure.quaternion.setFromEuler(roll.set(turned * 0.83, turned * 0.31, turned));
+    rig.figure.position.set(0, turned ? 0.25 : 0, 0);
+    rig.sled.quaternion.setFromEuler(roll.set(turned * 0.4, turned * 1.3, turned * 0.6));
+    rig.sled.position.set(away * 0.8, 0, away);
   }
 
   function result() {
-    const finished = run.splits.length === SPLITS.length, medal = finished ? medalFor(run.time) : null;
-    const old = best;
+    const medal = medalFor(run.time), old = best;
     $('medal').className = `medal ${medal || ''}`;
     $('medal').textContent = medal ? `${medal[0].toUpperCase()}${medal.slice(1)}` : '';
-    $('final').textContent = finished ? clockText(run.time) : 'Off the run';
-    const bend = run.bend || ice.bends.reduce((a, b) => (Math.abs(b.from - run.sled.s) < Math.abs(a.from - run.sled.s) ? b : a));
+    $('final').textContent = clockText(run.time);
     const goal = MEDALS.filter(([, limit]) => run.time > limit).pop();
-    $('verdict').textContent = !finished ? `Over the wall at ${bend.name}. Come in lower, and steer down before the bend lets go.`
-      : old && run.time >= old.time ? `${(run.time - old.time).toFixed(2)} s off your best, ${clockText(old.time)}.`
-        : goal ? `${old ? `Your best by ${(old.time - run.time).toFixed(2)} s. ` : ''}${(run.time - goal[1]).toFixed(2)} s from ${goal[0]}.` : 'Your best, and nothing left above it but the clock.';
+    $('verdict').textContent = old && run.time >= old.time ? `${(run.time - old.time).toFixed(2)} s off your best, ${clockText(old.time)}.`
+      : goal ? `${old ? `Your best by ${(old.time - run.time).toFixed(2)} s. ` : ''}${(run.time - goal[1]).toFixed(2)} s from ${goal[0]}.` : 'Your best, and nothing left above it but the clock.';
     $('splits').innerHTML = hud.table(run.splits, old?.splits);
-    $('facts').textContent = `Push ${Math.round(run.start * 3.6)} km/h, top speed ${Math.round(run.top * 3.6)} km/h, ${run.peak.toFixed(1)} g at most, ${run.slams === 1 ? 'one hit' : `${run.slams || 'no'} hits`} on the walls.`;
-    if (finished && (!old || run.time < old.time)) { saveBest(run); best = { time: run.time, splits: run.splits.slice(), top: run.top, tape: run.tape.slice() }; }
-    track('game_end', { result: finished ? 'finish' : 'crash', score: finished ? Math.round(run.time * 100) : 0, duration_seconds: Math.round(run.since) });
-    wreckOff();
-    if (run.tape.length > 60) { tape = run.tape; tapeTime = 0; cameras.cut(); post.cut(); }
+    const times = (n, one) => (n === 1 ? one : `${n || 'no'} ${one.replace(/^one /, '')}s`);
+    $('facts').textContent = `Push ${Math.round(run.start * 3.6)} km/h, top speed ${Math.round(run.top * 3.6)} km/h, ${run.peak.toFixed(1)} g at most, ${times(run.slams, 'one hit')} on the walls${run.crashes ? `, thrown off the run ${run.crashes === 1 ? 'once' : `${run.crashes} times`}` : ''}.`;
+    if (!old || run.time < old.time) { saveBest(run); best = { time: run.time, splits: run.splits.slice(), top: run.top, tape: run.tape.slice() }; }
+    track('game_end', { result: run.crashes ? 'finish_after_crash' : 'finish', score: Math.round(run.time * 100), duration_seconds: Math.round(run.since) });
+    tape = run.tape; tapeTime = 0;
+    cameras.cut(); post.cut();
     show('result');
   }
 
@@ -176,8 +147,7 @@ async function boot() {
     }
     if (screen === 'loading') return;
     if (name === 'go') {
-      if (screen === 'run' && run.phase === 'crash') begin('retry');
-      else if (screen === 'run') run.dive();
+      if (screen === 'run') run.dive();
       else if (screen === 'pause') act('pause');
       else begin(screen === 'result' ? 'retry' : 'start');
     } else if (name === 'restart') { if (screen !== 'title') begin('restart'); }
@@ -228,7 +198,7 @@ async function boot() {
 
   function dust(state, dt, toes) {
     const { sled } = state, v = sled.speed;
-    if (v < 4) return;
+    if (v < 4 || sled.air > 0) return;
     const at = sled.pos, back = (k) => at.map((p, i) => p + sled.dir[i] * k + sled.up[i] * 0.04), way = sled.dir.map((d, i) => d * v * 0.45 + sled.up[i] * 1.1);
     spray.throw(v * (0.8 + Math.abs(sled.yaw) * 42), dt, back(-0.45), way, 0.7, 0.022, 0.4);
     if (sled.rub > 0.1) spray.throw(220 * sled.rub, dt, back(0.1), way, 1.6, 0.03, 0.45);
@@ -241,7 +211,7 @@ async function boot() {
     if (screen === 'run' || screen === 'title') {
       if (screen === 'title') {
         control = run.sled.s > ice.finish ? { steer: 0, toes: 1 } : pilot(run.sled, dt);
-        if (run.phase === 'stopped' || run.phase === 'crash') { run.reset(); demo(); cameras.cut(); }
+        if (run.phase === 'stopped') { run.reset(); demo(); cameras.cut(); }
       } else {
         control = input.read(dt);
         // Past the finish the slider brakes without being told.
@@ -250,11 +220,15 @@ async function boot() {
       const before = run.phase;
       for (const [what, a, b] of run.advance(dt, control)) {
         if (screen === 'title') continue;
-        if (what === 'slam') { audio.thud(a); cameras.knock(a); }
+        if (what === 'slam') {
+          audio.thud(a); cameras.knock(a);
+          if (run.sled.off) spray.throw(900 * a, 0.1, run.sled.pos, [0, 2.5, 0], 3.5, 0.08, 1.1);
+        }
         else if (what === 'on') { audio.thud(0.35); hud.hint({ keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device], best ? 2 : 4.5); }
         else if (what === 'split') { hud.split(best ? b - best.splits[a] : null); audio.beep(a === SPLITS.length - 1); }
         else if (what === 'finish') { audio.fanfare(medalFor(a)); hud.hint(medalFor(a) ? `${medalFor(a)[0].toUpperCase()}${medalFor(a).slice(1)}. ${clockText(a)}` : clockText(a), 4); cardIn = 4; }
-        else if (what === 'crash') crashed();
+        else if (what === 'crash') { audio.thud(1); hud.hint('Off the run!', 2.5); }
+        else if (what === 'back') { cameras.cut(); post.cut(); hud.hint('Back on the ice, and slower. Steer down the wall before it throws you', 4.5); }
       }
       if (before === 'block' && run.phase === 'push') hud.hint('Faster! Left, right, left, right', 3.5);
       if (screen === 'run' && cardIn > 0 && (cardIn -= dt) <= 0) { result(); return { sled: run.sled, phase: 'cut', on: 1, stride: 0 }; }
@@ -262,9 +236,7 @@ async function boot() {
       tapeTime += dt;
       const at = readTape(tape, tapeTime, shown);
       if (!at) { tapeTime = 0; cameras.cut(); return pace(0); }
-      film.place(at.s, at.q, at.speed);
-      film.yaw = at.yaw; film.load = at.load;
-      film.pose();
+      showTape(film, at);
       state = { sled: film, phase: 'film', on: at.on, stride: at.stride };
       control = { steer: at.steer, toes: 0 };
     }
@@ -278,25 +250,25 @@ async function boot() {
     const state = pace(still ? 0 : dt), { sled } = state, control = state.control || idle;
     const filmed = screen === 'title' || (screen === 'result' && tape);
 
-    if (wrecked) tumble(still ? 0 : dt);
-    else {
-      rider.place(sled.pos, sled.dir, sled.up);
-      rider.pose({ on: state.on, stride: state.stride, pace: Math.min(1, sled.speed / 5), steer: control.steer, toes: control.toes, load: sled.load, shake: Math.min(1, sled.speed / 30), time });
-      if (!still) dust(state, dt, control.toes);
-    }
+    rider.place(sled.pos, sled.dir, sled.up);
+    thrown(rider, sled.tumble);
+    if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time });
+    else rider.pose({ on: state.on, stride: state.stride, pace: Math.min(1, sled.speed / 5), steer: control.steer, toes: control.toes, load: sled.load, shake: Math.min(1, sled.speed / 30), time });
+    if (!still) dust(state, dt, control.toes);
 
     let cut = false;
     if (filmed) cut = cameras.televise(sled, dt);
-    else if (wrecked) cameras.watch(wrecked[0].at, dt);
+    else if (sled.off) { if (!still) cameras.watch(sled.pos, dt); }
     else if (!still) cameras.follow(sled, mode, dt, { on: state.on, time });
     if (cut) post.cut();
-    rider.helmet.visible = filmed || !!wrecked || mode === 'chase' || state.on < 0.9;
+    rider.helmet.visible = filmed || sled.off || mode === 'chase' || state.on < 0.9;
 
     const ghost = screen === 'run' && best && run.phase !== 'block' && readTape(best.tape, run.since - run.pushed, shown);
     rival.group.visible = !!ghost;
     if (ghost) {
-      film.place(ghost.s, ghost.q, ghost.speed); film.yaw = ghost.yaw; film.pose();
+      showTape(film, ghost);
       rival.place(film.pos, film.dir, film.up);
+      thrown(rival, film.tumble);
       rival.pose({ on: ghost.on, stride: ghost.stride, pace: 1, steer: ghost.steer, load: 1, time });
       shade.uniforms.uSeen.value = Math.min(1, Math.max(0, (Math.abs(ghost.s - sled.s) - 1.5) / 4));
     }
@@ -316,7 +288,7 @@ async function boot() {
     if (screen === 'run') hud.update(run, lineAt(sled.s), dt);
     if (!still) {
       const near = nearCrowd(sled.pos[0], sled.pos[2]);
-      audio.update(dt, { riding: wrecked ? 0 : state.on * (filmed ? 0.45 : 1), speed: sled.speed, load: sled.load, rub: sled.rub, yaw: sled.yaw, near: near * (filmed ? 0.5 : 1), inside: mode === 'helmet' });
+      audio.update(dt, { riding: sled.air > 0 ? 0 : state.on * (filmed ? 0.45 : 1), speed: sled.speed, load: sled.load, rub: sled.rub, yaw: sled.yaw, near: near * (filmed ? 0.5 : 1), inside: mode === 'helmet' });
     }
   }
 
