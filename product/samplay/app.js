@@ -1095,11 +1095,12 @@ function updatePlayheads() {
         row.lastLeft = '0%';
         row.head.style.left = '0%';
       }
-      if (row.lastValueNow !== '0' || row.lastValueText !== 'Empty') {
+      const emptyText = state.job ? 'Generating…' : 'Empty';
+      if (row.lastValueNow !== '0' || row.lastValueText !== emptyText) {
         row.lastValueNow = '0';
-        row.lastValueText = 'Empty';
+        row.lastValueText = emptyText;
         row.paper.setAttribute('aria-valuenow', '0');
-        row.paper.setAttribute('aria-valuetext', 'Empty');
+        row.paper.setAttribute('aria-valuetext', emptyText);
       }
       return;
     }

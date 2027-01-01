@@ -381,6 +381,42 @@ try {
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
   assert.deepEqual(problems, []);
 
+  // 375x812 mobile portrait: zero horizontal overflow, >=44px touch targets, and keyboard-only dialog toggle.
+  await page.setViewportSize({ width: 375, height: 812 });
+  const checkNoOverflow = async (label) => {
+    const metrics = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    assert.ok(metrics.scrollWidth <= metrics.innerWidth, `${label}: no horizontal overflow (${metrics.scrollWidth} <= ${metrics.innerWidth})`);
+  };
+  await checkNoOverflow('375px populated rows');
+  for (const sel of ['#generate', '#shortcuts-btn', '#loop', '#trim-start', '#pitch-reset', '#width-reset', '.sample-row .strip-play', '.sample-row .pin-btn', '.sample-row .variations button']) {
+    const box = await page.locator(sel).first().boundingBox();
+    assert.ok(box && box.height >= 43.5, `${sel} touch height >= 44px (got ${box?.height})`);
+  }
+  const shortcutsBox = await page.locator('#shortcuts-btn').boundingBox();
+  assert.ok(shortcutsBox && shortcutsBox.width >= 43.5, `#shortcuts-btn touch width >= 44px (got ${shortcutsBox?.width})`);
+  // Keyboard-only Enter toggle on #shortcuts-btn + Escape focus restore.
+  await page.locator('#shortcuts-btn').focus();
+  await page.keyboard.press('Enter');
+  assert.ok(await page.locator('#shortcuts-dialog').evaluate((d) => d.open), 'Enter opens shortcuts dialog on mobile');
+  await checkNoOverflow('375px shortcuts dialog open');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'shortcuts-btn', 'Escape restores focus to #shortcuts-btn');
+  // Long unbreakable error text wraps cleanly without overflowing 375px viewport, and #error-dismiss is >=44px.
+  await page.evaluate(() => {
+    const err = document.getElementById('error');
+    const txt = document.getElementById('error-text');
+    txt.textContent = 'WebGPU_device_lost_' + '0123456789abcdef'.repeat(8);
+    err.hidden = false;
+  });
+  await checkNoOverflow('375px long error banner');
+  const dismissBox = await page.locator('#error-dismiss').boundingBox();
+  assert.ok(dismissBox && dismissBox.height >= 43.5, `#error-dismiss touch height >= 44px (got ${dismissBox?.height})`);
+  await page.click('#error-dismiss');
+  assert.ok(await page.locator('#error').isHidden(), '#error-dismiss clears error on mobile');
+
   // Missing WebGPU notice & #error-dismiss button.
   const without = await open(false);
   await without.page.waitForSelector('#error:not([hidden])');

@@ -64,6 +64,7 @@
 .seg button:is(:hover, :focus-visible) { z-index: 1; }
 #control-error { font-weight: 600; color: var(--red); }
 #error { align-items: center; }
+#error-text { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 #prompt-note { font-size: 0.875rem; color: #8a5200; }
 #gen-note:not(:empty) { margin-top: 0.2rem; }
 .tool-studio .results-bar { gap: 0.6rem 0.65rem; }
@@ -173,6 +174,13 @@
   .prompt-label { font-size: 1rem; }
   .prompt-box textarea { min-height: 5.875rem; }
   .controls, .duration-row { column-gap: 0.5rem; }
+}
+@media (prefers-contrast: more) {
+  .prompt-box textarea,
+  .seg button,
+  .tool-studio button.pin-btn {
+    border-color: var(--ink);
+  }
 }
 @media print {
   .pitch-control, #error-dismiss { display: none !important; }
