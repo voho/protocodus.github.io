@@ -1038,7 +1038,89 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   assert.match(css, /\.save-zip\s*\{/, 'shared save-zip rule present');
 }
 
-// 7. Quick benchmark (slice-by-8 CRC-32 vs reference byte-at-a-time + ZIP builder).
+// 7. Wave 7 deterministic seeded mutation fuzzing (crc32, createZipBlob, audioSize, sanitizeFilename, formatClock, crashWatch).
+{
+  let fseed = 0xcafebabe;
+  const fnext = () => (fseed = (Math.imul(fseed, 1664525) + 1013904223) >>> 0);
+  const frand = (n) => fnext() % n;
+  const fuzzSlab = new Uint8Array(2048);
+  for (let i = 0; i < fuzzSlab.length; i++) fuzzSlab[i] = fnext() & 255;
+
+  // 250 random misaligned crc32 slices match reference exactly.
+  for (let t = 0; t < 250; t++) {
+    const off = frand(fuzzSlab.length);
+    const len = frand(fuzzSlab.length - off + 1);
+    const sub = fuzzSlab.subarray(off, off + len);
+    assert.equal(crc32(sub), refCrc32(sub), `fuzz crc32 off=${off} len=${len}`);
+  }
+
+  // 80 random ZIP archives with ASCII, Czech, emoji, lone surrogates, and wild Dates.
+  for (let t = 0; t < 80; t++) {
+    const n = frand(7);
+    const entries = [];
+    for (let i = 0; i < n; i++) {
+      const len = 1 + frand(36);
+      let name = '';
+      for (let j = 0; j < len; j++) {
+        const pick = frand(5);
+        name += pick === 0 ? String.fromCharCode(1 + frand(126))
+          : pick === 1 ? 'řžšč♪'[frand(5)]
+          : pick === 2 ? '🎵'
+          : pick === 3 ? '\uD800'
+          : String.fromCharCode(0x80 + frand(0x7f));
+      }
+      const dLen = frand(80);
+      const start = frand(fuzzSlab.length - dLen + 1);
+      entries.push({ name, data: fuzzSlab.subarray(start, start + dLen) });
+    }
+    const stamp = new Date((frand(2) ? 1 : -1) * frand(4e12));
+    const arr = new Uint8Array(await createZipBlob(entries, stamp).arrayBuffer());
+    const dv = new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
+    const eocd = arr.length - 22;
+    assert.equal(dv.getUint32(eocd, true), 0x06054b50);
+    assert.equal(dv.getUint16(eocd + 10, true), n);
+  }
+  assert.throws(() => createZipBlob([{ name: Object.create(null), data: new Uint8Array(1) }]), TypeError);
+
+  // Huge channel count (1e9) must NOT OOM Array.from() in flacSize; extreme lengths stay finite.
+  assert.deepEqual(audioSize('flac_16', { length: 100, numberOfChannels: 1e9, sampleRate: 48000 }), { bytes: 0, estimated: true });
+  assert.deepEqual(audioSize('wav_16', { length: 100, numberOfChannels: 1e9, sampleRate: 48000 }), { bytes: 0, estimated: true });
+  assert.deepEqual(audioSize('wav_16', { length: 1e308, numberOfChannels: 2, sampleRate: 48000 }), { bytes: 0, estimated: true });
+  assert.deepEqual(audioSize('mp3_320', { length: 1e308, numberOfChannels: 1, sampleRate: 1 }), { bytes: 0, estimated: true });
+
+  // sanitizeFilename strips bidi overrides, handles Object.create(null), and resists ReDoS on 50k inputs.
+  assert.equal(sanitizeFilename('\u202Egpj.wav'), 'gpj.wav');
+  assert.equal(sanitizeFilename(Object.create(null), 'fallback.wav'), 'fallback.wav');
+  const redosStart = performance.now();
+  for (const s of [' '.repeat(50000) + 'a', '.'.repeat(50000), `${'a'.repeat(50000)}.wav`, `${'\0'.repeat(10000)}CON`]) {
+    const out = sanitizeFilename(s);
+    assert.ok(out.length > 0 && new TextEncoder().encode(out).byteLength <= 255);
+  }
+  assert.ok(performance.now() - redosStart < 250, 'sanitizeFilename stays linear on adversarial inputs');
+
+  // formatClock avoids scientific notation overflow on huge finite values.
+  assert.equal(formatClock(1e308), '0:00');
+  assert.equal(formatClock(1e308, { decimals: 3 }), '0:00');
+  assert.equal(formatClock(-1e-9), '0:00');
+
+  // detectEnvironment & crashWatch survive throwing getters on navigator.
+  assert.deepEqual(detectEnvironment({ get userAgent() { throw new Error('boom'); } }), { ios: false, inApp: false, browser: 'Chrome' });
+  assert.deepEqual(detectEnvironment({ userAgent: 'Macintosh', get maxTouchPoints() { throw new Error('boom'); } }), { ios: false, inApp: false, browser: 'Chrome' });
+  const savedNavFuzz = globalThis.navigator;
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      get() { throw new Error('SecurityError'); },
+    });
+    const w = crashWatch('fuzznav');
+    assert.equal(await w.lastCrash(), null);
+    w.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: savedNavFuzz });
+  }
+}
+
+// 8. Quick benchmark (slice-by-8 CRC-32 vs reference byte-at-a-time + ZIP builder).
 {
   const size = 16 * 1024 * 1024;
   const buf = new Uint8Array(size);

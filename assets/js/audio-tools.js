@@ -213,6 +213,7 @@ export function formatClock(seconds, { decimals = 0, showHours = false } = {}) {
   const d = Number.isInteger(decimals) && decimals > 0 ? Math.min(3, decimals) : 0;
   const factor = 10 ** d;
   const scaled = d > 0 ? Math.round(safe * factor) : Math.floor(safe);
+  if (!Number.isFinite(scaled) || scaled > Number.MAX_SAFE_INTEGER) return '0:00';
   const whole = Math.floor(scaled / factor);
   const frac = d > 0 ? `.${String(scaled % factor).padStart(d, '0')}` : '';
   const ss = String(whole % 60).padStart(2, '0');

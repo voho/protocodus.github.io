@@ -1,14 +1,21 @@
 // iOS ends a page that uses too much memory without any event, and usually reloads it. A mark kept only while
 // a tool is working and visible tells its next page load that this happened, and at which stage.
-export function detectEnvironment(nav = globalThis.navigator) {
-  const ua = nav?.userAgent || '';
-  const platform = nav?.platform || '';
-  const maxTouchPoints = Number(nav?.maxTouchPoints) || 0;
+export function detectEnvironment(nav = safeNavigator()) {
+  let ua = '';
+  let platform = '';
+  let maxTouchPoints = 0;
+  try { ua = String(nav?.userAgent || ''); } catch { ua = ''; }
+  try { platform = String(nav?.platform || ''); } catch { platform = ''; }
+  try { maxTouchPoints = Number(nav?.maxTouchPoints) || 0; } catch { maxTouchPoints = 0; }
   // iPadOS 13+ reports a Macintosh UA with maxTouchPoints > 1.
   const ios = /iPhone|iPad|iPod/.test(ua) || ((/Mac/.test(platform) || /Macintosh/.test(ua)) && maxTouchPoints > 1);
   // Facebook, Messenger, Instagram, TikTok and Snapchat open links in an in-app browser.
   const inApp = /FBAN|FBAV|FB_IAB|Instagram|TikTok|BytedanceWebview|Snapchat/.test(ua);
   return { ios, inApp, browser: ios ? 'Safari' : 'Chrome' };
+}
+
+function safeNavigator() {
+  try { return globalThis.navigator; } catch { return undefined; }
 }
 
 const env = detectEnvironment();
@@ -56,7 +63,8 @@ export function crashWatch(tool) {
     async lastCrash() {
       const crashed = read(KEY);
       // The mark is shared by all tabs, and the same tool in another tab may be the one working.
-      const locks = globalThis.navigator?.locks;
+      let locks;
+      try { locks = globalThis.navigator?.locks; } catch { locks = undefined; }
       let snapshot = null;
       if (typeof locks?.query === 'function') {
         try {

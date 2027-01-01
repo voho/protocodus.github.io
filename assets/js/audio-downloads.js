@@ -4,6 +4,7 @@ import { encodeFlac16 } from '../../product/podcare/dsp/master-codec.js';
 // Short clips encode once directly for an exact byte count with no 3x copy.
 // Cache only the byte count, and replace estimates with measured sizes on export.
 const FLAC_BLOCK = 4096;
+const MAX_CHANNELS = 32;
 const estimates = new WeakMap();
 function flacSize(audio, rate) {
   let byRate = estimates.get(audio);
@@ -15,6 +16,7 @@ function flacSize(audio, rate) {
     const chCount = Number.isInteger(audio.numberOfChannels) && audio.numberOfChannels > 0
       ? audio.numberOfChannels
       : 1;
+    if (chCount > MAX_CHANNELS) return { bytes: 0, estimated: true };
     const sampleLen = Number.isFinite(audio.length) && audio.length > 0 ? Math.floor(audio.length) : 0;
     if (!sampleLen) return { bytes: 0, estimated: true };
     try {
@@ -81,10 +83,13 @@ export function audioSize(format, audio, rate = audio?.sampleRate) {
     return validRate ? { ...flacSize(audio, validRate) } : { bytes: 0, estimated: true };
   }
   if (type === 'mp3') {
-    return { bytes: validRate ? Math.round(sampleLen / validRate * bits * 1000 / 8) : 0, estimated: true };
+    const bytes = validRate ? Math.round(sampleLen / validRate * bits * 1000 / 8) : 0;
+    return { bytes: Number.isFinite(bytes) && bytes >= 0 ? bytes : 0, estimated: true };
   }
   const chCount = Number.isInteger(audio?.numberOfChannels) && audio.numberOfChannels > 0 ? audio.numberOfChannels : 1;
-  return { bytes: 44 + sampleLen * chCount * bits / 8 };
+  if (chCount > MAX_CHANNELS) return { bytes: 0, estimated: true };
+  const bytes = 44 + sampleLen * chCount * bits / 8;
+  return Number.isFinite(bytes) ? { bytes } : { bytes: 0, estimated: true };
 }
 
 function totalSize(sizes) {
@@ -182,8 +187,14 @@ function truncateUtf8Bytes(str, maxBytes) {
  * device names, and enforces the 255-byte UTF-8 filesystem limit while keeping extensions.
  */
 export function sanitizeFilename(filename, fallback = 'download') {
-  let clean = String(filename ?? '')
-    .replace(/[\u0000-\u001f\u007f]+/g, '')
+  let raw;
+  try {
+    raw = String(filename ?? '');
+  } catch {
+    return fallback;
+  }
+  let clean = raw
+    .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, '')
     .replace(/[<>:"/\\|?*]+/g, '-')
     .replace(/\.{2,}/g, '.')
     .replace(/^[. ]+/, '')
@@ -340,7 +351,13 @@ export function createZipBlob(entries, now = new Date()) {
   let localSlabSize = 0;
   for (let i = 0; i < count; i++) {
     const entry = entries[i];
-    const name = typeof entry?.name === 'string' ? entry.name : entry?.name == null ? '' : String(entry.name);
+    let name = '';
+    if (typeof entry?.name === 'string') {
+      name = entry.name;
+    } else if (entry?.name != null) {
+      try { name = String(entry.name); }
+      catch { throw new TypeError('ZIP entry requires a name'); }
+    }
     if (!name) throw new TypeError('ZIP entry requires a name');
     if (name.includes('\0')) throw new TypeError('ZIP entry name must not contain NUL bytes');
     let isAscii = true;
