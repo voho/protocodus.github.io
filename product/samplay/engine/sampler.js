@@ -294,13 +294,13 @@ export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs 
       const gap = out[out.length - 1] - out[0];
       for (let i = 0; i < xfade; i++) {
         const w = 0.5 - 0.5 * Math.cos((Math.PI * (i + 1)) / xfade);
-        const v = out[out.length - xfade + i] - gap * w;
-        out[out.length - xfade + i] = v > TARGET_PEAK ? TARGET_PEAK : v < -TARGET_PEAK ? -TARGET_PEAK : v;
+        out[out.length - xfade + i] -= gap * w;
       }
     }
     return out;
   });
   if (hasTail) capOverlapPeak(outputs, xfade, TARGET_PEAK);
+  else capOverlapPeak(outputs.map((ch) => ch.subarray(n - xfade)), xfade, TARGET_PEAK);
   return outputs;
 }
 
@@ -318,17 +318,24 @@ export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'ste
 
   const fadeOut = base.fadeOut;
   const gain = base.gain;
-  const clamp = (v) => (!Number.isFinite(v) ? 0 : v > TARGET_PEAK ? TARGET_PEAK : v < -TARGET_PEAK ? -TARGET_PEAK : v);
   const scaledTail = base.tail.map((ch) => {
     const out = new Float32Array(xfade);
-    for (let i = 0; i < xfade; i++) out[i] = clamp(ch[i] * gain);
+    for (let i = 0; i < xfade; i++) {
+      const v = ch[i] * gain;
+      out[i] = Number.isFinite(v) ? v : 0;
+    }
     return out;
   });
+  capOverlapPeak(scaledTail, xfade, TARGET_PEAK);
   const unFadedEnd = base.unFadedEnd.map((ch) => {
     const end = new Float32Array(fadeOut);
-    for (let i = 0; i < fadeOut; i++) end[i] = clamp(ch[i] * gain);
+    for (let i = 0; i < fadeOut; i++) {
+      const v = ch[i] * gain;
+      end[i] = Number.isFinite(v) ? v : 0;
+    }
     return end;
   });
+  capOverlapPeak(unFadedEnd, fadeOut, TARGET_PEAK);
   const wrapHead = channels.map((ch, c) => {
     const head = new Float32Array(xfade);
     const tail = scaledTail[c];

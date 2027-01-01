@@ -2886,4 +2886,100 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.doesNotMatch(appSrc13, /finally\s*\{[\s\S]{0,120}working\(null\);/, 'saveZip/saveSamples finally blocks do not blindly clear working(null)');
 }
 
+// Round 1 bug-hunt regressions: linked stereo peak limiting in loop paths, modifier punctuation/prose safety,
+// `in am` / dash key parsing, and trailing comma dedupe in composePrompt + tokenize.withTags.
+{
+  // 1. makeSeamlessLoop (no-tail path) preserves stereo L/R balance when seam bridge hits TARGET_PEAK.
+  const nLoop = 4410;
+  const sL = new Float32Array(nLoop).fill(0.8);
+  const sR = new Float32Array(nLoop).fill(0.4);
+  sL[0] = 0.9; sR[0] = 0.45;
+  sL[nLoop - 1] = -0.9; sR[nLoop - 1] = -0.45;
+  const [oL, oR] = makeSeamlessLoop([sL, sR], 44100, { xfadeMs: 10 });
+  for (let i = nLoop - 441; i < nLoop; i++) {
+    assert.ok(Math.abs(oL[i]) <= 0.9441 && Math.abs(oR[i]) <= 0.9441, `seam bridge stays <= TARGET_PEAK at ${i}`);
+    if (Math.abs(oL[i]) > 0.2) {
+      assert.ok(Math.abs(oR[i] / oL[i] - 0.5) < 1e-4, `makeSeamlessLoop preserves L/R balance at ${i} (ratio=${oR[i] / oL[i]})`);
+    }
+  }
+
+  // 2. postprocessWithLoop preserves stereo L/R balance in unFadedEnd and scaledTail/wrapHead.
+  const srLoop = 44100;
+  const framesLoop = 4410;
+  const extraLoop = 2000;
+  const rawEndSpike = new Float32Array(2 * (framesLoop + extraLoop));
+  const rawTailSpike = new Float32Array(2 * (framesLoop + extraLoop));
+  for (let i = 0; i < framesLoop + extraLoop; i++) {
+    const base = 0.2 * Math.sin((2 * Math.PI * 100 * i) / srLoop);
+    const endSpike = i >= framesLoop - 100 && i < framesLoop ? 0.8 : base;
+    rawEndSpike[i] = endSpike;
+    rawEndSpike[framesLoop + extraLoop + i] = endSpike * 0.5;
+    const tailSpike = i >= framesLoop && i < framesLoop + 100 ? 0.8 : base;
+    rawTailSpike[i] = tailSpike;
+    rawTailSpike[framesLoop + extraLoop + i] = tailSpike * 0.5;
+  }
+  const ppEnd = postprocessWithLoop(rawEndSpike, framesLoop, 'stereo', srLoop);
+  const endLen = ppEnd.loopPatch.unFadedEnd[0].length;
+  const eL = ppEnd.loopPatch.unFadedEnd[0][endLen - 50];
+  const eR = ppEnd.loopPatch.unFadedEnd[1][endLen - 50];
+  assert.ok(Math.abs(eL) <= 0.9441 && Math.abs(eR) <= 0.9441, 'unFadedEnd stays <= TARGET_PEAK');
+  assert.ok(Math.abs(eR / eL - 0.5) < 1e-4, `unFadedEnd preserves stereo balance (ratio=${eR / eL})`);
+
+  const ppTail = postprocessWithLoop(rawTailSpike, framesLoop, 'stereo', srLoop);
+  const wL = ppTail.loopPatch.wrapHead[0][10];
+  const wR = ppTail.loopPatch.wrapHead[1][10];
+  assert.ok(Math.abs(wL) <= 0.9441 && Math.abs(wR) <= 0.9441, 'wrapHead stays <= TARGET_PEAK');
+  assert.ok(Math.abs(wR / wL - 0.5) < 1e-3, `wrapHead/scaledTail preserves stereo balance (ratio=${wR / wL})`);
+
+  // 3. hasModifier / toggleModifier / stripPhrase handle punctuation, parens, inline prose, and scattered words.
+  assert.equal(hasModifier('foo (bar baz)', 'bar baz'), true);
+  assert.equal(toggleModifier('warm pad, wide stereo image.', 'wide stereo image'), 'warm pad.');
+  assert.equal(toggleModifier('tight drum fill (dry close-miked)', 'dry close-miked'), 'tight drum fill');
+  assert.equal(toggleModifier('kick drum, warm analog saturation!', 'warm analog saturation'), 'kick drum!');
+  assert.equal(toggleModifier('bass with tight punchy decay.', 'tight punchy decay'), 'bass with.');
+  assert.equal(toggleModifier('a dry close-miked snare', 'dry close-miked'), 'a snare');
+  assert.equal(toggleModifier('pad, dry close-miked; reverb', 'dry close-miked'), 'pad; reverb');
+  assert.equal(toggleModifier('warm pad — dry close-miked', 'dry close-miked'), 'warm pad');
+  // Scattered modifier words in user prose must not be deleted on toggle off.
+  assert.equal(toggleModifier('wide stereo reverb', 'wide stereo image'), 'wide stereo reverb');
+  assert.equal(toggleModifier('close-miked dry snare', 'dry close-miked'), 'close-miked dry snare');
+  assert.equal(toggleModifier('warm tape saturation with analog grit', 'warm analog saturation'), 'warm tape saturation with analog grit');
+  assert.equal(toggleModifier('tight snare with punchy decay', 'tight punchy decay'), 'tight snare with punchy decay');
+
+  // 4. hasKey guards "in am" radio/band prose, recognizes hyphen/en-dash separators, and avoids double commas.
+  const amRadio = composePrompt({ prompt: 'radio ad in am band', key: 'A minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(amRadio.text, 'radio ad in am band, A minor', '"in am band" must not suppress A minor');
+  const amRadio2 = composePrompt({ prompt: 'kick in am radio', key: 'A minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(amRadio2.text, 'kick in am radio, A minor', '"in am radio" must not suppress A minor');
+  const inAmEnd = composePrompt({ prompt: 'warm pad in am', key: 'A minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inAmEnd.text, 'warm pad in am', 'end-of-phrase "in am" IS recognized as A minor');
+  const inAmPunct = composePrompt({ prompt: 'warm pad in am, 120 BPM', key: 'A minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inAmPunct.text, 'warm pad in am, 120 BPM', 'punctuated "in am," IS recognized as A minor');
+  const enDashKey = composePrompt({ prompt: 'pad in F–minor', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(enDashKey.text, 'pad in F–minor', 'en-dash "F–minor" recognized in hasKey');
+  const hyphenKey = composePrompt({ prompt: 'pad in F-minor', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(hyphenKey.text, 'pad in F-minor', 'hyphen "F-minor" recognized in hasKey');
+  const flatDashKey = composePrompt({ prompt: 'horn in B♭–major', key: 'Bb major', durationMode: 'seconds', seconds: 3 });
+  assert.equal(flatDashKey.text, 'horn in B♭–major', 'unicode flat + en-dash major recognized in hasKey');
+  const trailCommaPrompt = composePrompt({ prompt: 'warm pad,', bpm: 120, durationMode: 'seconds', seconds: 3 });
+  assert.equal(trailCommaPrompt.text, 'warm pad, 120 BPM', 'trailing comma does not produce double comma');
+  const trailSemiPrompt = composePrompt({ prompt: 'warm pad; ', bpm: 120, durationMode: 'seconds', seconds: 3 });
+  assert.equal(trailSemiPrompt.text, 'warm pad, 120 BPM', 'trailing semicolon does not produce ";,"');
+
+  // 5. tokenize.withTags strips trailing comma/semicolon before joining tags on the non-truncated path too.
+  const tokRef = createTokenizer({
+    model: {
+      unk_id: 2,
+      vocab: [
+        ['<pad>', 0], ['</s>', 0], ['<unk>', 0],
+        ['\u2581', -1], ['\u2581warm', -1], ['\u2581pad', -1], [',', -1],
+        ['\u2581120', -1], ['\u2581BPM', -1],
+      ],
+    },
+  });
+  const taggedTrail = tokRef.withTags('warm pad,', '120 BPM', 64);
+  const taggedClean = tokRef('warm pad, 120 BPM', 64);
+  assert.deepEqual(Array.from(taggedTrail.inputIds), Array.from(taggedClean.inputIds), 'withTags strips trailing comma on short prompts');
+}
+
 console.log('Samplay engine checks passed.');
