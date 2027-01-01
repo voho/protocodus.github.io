@@ -314,6 +314,13 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   assert.throws(() => createZipBlob([{ name: '', data: new Uint8Array(0) }]), TypeError);
   assert.throws(() => createZipBlob([{ name: 'bad\0name.wav', data: new Uint8Array(0) }]), TypeError);
   assert.throws(() => createZipBlob([{ name: 'x.wav', data: 'bad' }]), TypeError);
+  // ZIP32 >65,535-entry and >65,535-byte name overflow guards throw RangeError without allocating archives.
+  assert.throws(() => createZipBlob(new Array(65536)), RangeError);
+  assert.throws(() => createZipBlob([{ name: 'ř'.repeat(33000), data: new Uint8Array(0) }]), RangeError);
+  // Boundary: crc32 on zero-length tail subarray and empty ArrayBuffer.
+  assert.equal(crc32(new ArrayBuffer(0)), 0x00000000);
+  assert.equal(crc32(new Uint8Array(16).subarray(16)), 0x00000000);
+
   // Detached ArrayBuffer must fail cleanly with TypeError instead of bogus CRC / silent 0-byte entry.
   if (typeof ArrayBuffer.prototype.transfer === 'function') {
     const ab = new ArrayBuffer(16);
@@ -428,13 +435,36 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     fileButton(subRolloverBtn, 'WAV', { bytes: 999_499 }, { action: 'Download' });
     assert.match(subRolloverBtn.getAttribute('aria-label'), /999\u00a0KB/, 'stays KB below 999.5 KB');
 
-    // sanitizeFilename preserves Unicode, strips controls, replaces OS-forbidden chars, avoids reserved names.
+    // sanitizeFilename preserves Unicode, strips controls, replaces OS-forbidden chars, avoids reserved names,
+    // collapses traversal dots, strips leading dots (hidden files), and caps UTF-8 length at 255 bytes.
     assert.equal(sanitizeFilename('  příliš:žluťoučký/kůň?.wav  '), 'příliš-žluťoučký-kůň-.wav');
     assert.equal(sanitizeFilename('track\r\n\0name.flac... '), 'trackname.flac');
     assert.equal(sanitizeFilename('CON.wav'), '_CON.wav');
+    assert.equal(sanitizeFilename('CON .wav'), '_CON .wav');
     assert.equal(sanitizeFilename('nul'), '_nul');
     assert.equal(sanitizeFilename('COM1.mp3'), '_COM1.mp3');
+    assert.equal(sanitizeFilename('LPT9.flac'), '_LPT9.flac');
+    assert.equal(sanitizeFilename('...'), 'download');
+    assert.equal(sanitizeFilename('.hidden.wav'), 'hidden.wav');
+    assert.equal(sanitizeFilename('../../evil.wav'), '-.-evil.wav');
     assert.equal(sanitizeFilename('   ...   ', 'song.wav'), 'song.wav');
+    // Exhaustive >255 UTF-8 byte names (CJK + emoji + Czech) preserve extension and stay valid UTF-8.
+    const utf8Enc = new TextEncoder();
+    for (const longIn of [
+      `${'ř'.repeat(200)}.wav`,
+      `${'🎵'.repeat(100)}.flac`,
+      `${'日本語'.repeat(60)}.mp3`,
+      'a'.repeat(300),
+    ]) {
+      const out = sanitizeFilename(longIn);
+      const encoded = utf8Enc.encode(out);
+      assert.ok(encoded.byteLength > 0 && encoded.byteLength <= 255, `byte len ${encoded.byteLength} <= 255`);
+      assert.equal(new TextDecoder('utf-8', { fatal: true }).decode(encoded), out, 'no split UTF-8 code point');
+      const m = longIn.match(/\.(wav|flac|mp3)$/);
+      if (m) assert.ok(out.endsWith(m[0]), `preserves extension ${m[0]}`);
+    }
+    // Reserved name check applies after truncation edge case too.
+    assert.equal(sanitizeFilename(`${'CON'.padEnd(255, ' ')} .wav`), '_CON.wav');
 
     // updateDownloads must not cache { bytes: 0 } when buffer is missing or empty.
     const dynamicTrack = { buffer: null, sizes: {} };
@@ -684,14 +714,21 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     lastSilentSrc.onended?.();
     assert.equal(disconnected, 1, 'silent unlock source disconnects onended');
 
-    // formatClock handles NaN, negatives, hours, and decimal rounding carry.
+    // formatClock handles NaN, negatives, ±Infinity, hours, decimals, carry, and huge values.
     assert.equal(formatClock(NaN), '0:00');
     assert.equal(formatClock(-5), '0:00');
+    assert.equal(formatClock(-0), '0:00');
+    assert.equal(formatClock(Infinity), '0:00');
+    assert.equal(formatClock(-Infinity), '0:00');
     assert.equal(formatClock(65.9), '1:05');
     assert.equal(formatClock(3661, { showHours: true }), '1:01:01');
     assert.equal(formatClock(3661, { showHours: false }), '61:01');
     assert.equal(formatClock(59.96, { decimals: 1 }), '1:00.0');
+    assert.equal(formatClock(3599.96, { decimals: 1, showHours: true }), '1:00:00.0');
     assert.equal(formatClock(4.25, { decimals: 1 }), '0:04.3');
+    assert.equal(formatClock(5, { decimals: -2 }), '0:05');
+    assert.equal(formatClock(5, { decimals: 99 }), '0:05.000');
+    assert.equal(formatClock(1e9, { showHours: true }), '277777:46:40');
 
     // bindShortcutsDialog supports fallback open/close, toggle, backdrop click, and focus restoration.
     const dlg = makeFakeElement('dialog');
@@ -714,6 +751,17 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     shortcuts.open(trig);
     shortcuts.open(trig); // toggle closes
     assert.equal(shortcuts.isOpen(), false);
+    // If opener became hidden/disabled while dialog was open, fall back to trigger.
+    const hiddenOpener = makeFakeElement('button');
+    hiddenOpener.isConnected = true;
+    hiddenOpener.focused = 0;
+    hiddenOpener.focus = () => { hiddenOpener.focused++; };
+    const trigBefore = trig.focused;
+    shortcuts.open(hiddenOpener);
+    hiddenOpener.hidden = true;
+    shortcuts.close();
+    assert.equal(hiddenOpener.focused, 0, 'does not focus hidden opener');
+    assert.equal(trig.focused, trigBefore + 1, 'falls back to visible connected trigger');
     shortcuts.dispose();
     assert.equal(trig.listenerCount('click'), 0);
     assert.equal(closeBtn.listenerCount('click'), 0);
@@ -935,6 +983,24 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     assert.equal(doc.listenerCount('visibilitychange'), 0);
     assert.equal((winListeners.get('pagehide') || []).length, 0);
     assert.equal((winListeners.get('pageshow') || []).length, 0);
+
+    // QuotaExceededError / SecurityError in localStorage never crashes crashWatch.
+    const savedQuotaLS = globalThis.localStorage;
+    globalThis.localStorage = {
+      getItem: () => { throw new Error('SecurityError'); },
+      setItem: () => { throw new Error('QuotaExceededError'); },
+      removeItem: () => { throw new Error('SecurityError'); },
+    };
+    try {
+      const tabQ = crashWatch('quota');
+      assert.doesNotThrow(() => tabQ.working('split'));
+      assert.doesNotThrow(() => tabQ.keepLight());
+      assert.equal(tabQ.isLight(), false);
+      assert.equal(await tabQ.lastCrash(), null);
+      assert.doesNotThrow(() => tabQ.dispose());
+    } finally {
+      globalThis.localStorage = savedQuotaLS;
+    }
   } finally {
     globalThis.document = savedDoc;
     globalThis.localStorage = savedLS;

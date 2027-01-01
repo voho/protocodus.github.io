@@ -149,21 +149,61 @@ export function revokeDelayForBytes(bytes) {
   return Math.min(MAX_REVOKE_MS, Math.max(MIN_REVOKE_MS, Math.ceil(bytes / REVOKE_BYTES_PER_MS)));
 }
 
-const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])([. ]|$)/i;
+const MAX_FILENAME_BYTES = 255;
+
+function utf8Len(str) {
+  let bytes = 0;
+  for (const ch of str) {
+    const cp = ch.codePointAt(0);
+    bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+function truncateUtf8Bytes(str, maxBytes) {
+  if (maxBytes <= 0) return '';
+  let out = '';
+  let used = 0;
+  for (const ch of str) {
+    const cp = ch.codePointAt(0);
+    const n = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+    if (used + n > maxBytes) break;
+    out += ch;
+    used += n;
+  }
+  return out;
+}
 
 /**
  * Sanitizes a download filename across macOS, Linux, and Windows while preserving
  * Unicode letters/diacritics. Strips control chars, replaces path/shell-unsafe chars,
- * trims trailing dots/spaces, and avoids Windows reserved device names.
+ * avoids leading/trailing dots/spaces, path traversal segments, Windows reserved
+ * device names, and enforces the 255-byte UTF-8 filesystem limit while keeping extensions.
  */
 export function sanitizeFilename(filename, fallback = 'download') {
   let clean = String(filename ?? '')
     .replace(/[\u0000-\u001f\u007f]+/g, '')
     .replace(/[<>:"/\\|?*]+/g, '-')
-    .replace(/^\s+|\s+$/g, '')
-    .replace(/[. ]+$/g, '');
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[. ]+/, '')
+    .replace(/[. ]+$/, '');
+  if (utf8Len(clean) > MAX_FILENAME_BYTES) {
+    const dot = clean.lastIndexOf('.');
+    const hasExt = dot > 0 && clean.length - dot <= 12 && utf8Len(clean.slice(dot)) <= 24;
+    const ext = hasExt ? clean.slice(dot) : '';
+    const stem = hasExt ? clean.slice(0, dot) : clean;
+    const capped = truncateUtf8Bytes(stem, MAX_FILENAME_BYTES - utf8Len(ext)).replace(/[. ]+$/, '');
+    clean = (capped || truncateUtf8Bytes(fallback, MAX_FILENAME_BYTES - utf8Len(ext))) + ext;
+    clean = clean.replace(/^[. ]+/, '').replace(/[. ]+$/, '');
+  }
   if (!clean) return fallback;
-  if (WINDOWS_RESERVED_NAME.test(clean)) clean = `_${clean}`;
+  if (WINDOWS_RESERVED_NAME.test(clean)) {
+    const prefixed = `_${clean}`;
+    clean = utf8Len(prefixed) > MAX_FILENAME_BYTES
+      ? `_${truncateUtf8Bytes(clean, MAX_FILENAME_BYTES - 1)}`
+      : prefixed;
+  }
   return clean;
 }
 

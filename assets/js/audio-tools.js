@@ -178,7 +178,7 @@ export function bindAudioRecovery(ctx, { onStateChange, onInterrupted, shouldRes
 }
 
 export function track(event, params) {
-  try { window.protocodusAnalytics?.track(event, params); }
+  try { globalThis.window?.protocodusAnalytics?.track(event, params); }
   catch { /* A blocked tag must never interrupt audio or downloads. */ }
 }
 
@@ -236,12 +236,12 @@ export function bindShortcutsDialog(dialog, { trigger = null, closeButton = null
   let disposed = false;
   let returnFocus = null;
   const isOpen = () => !disposed && Boolean(dialog.open || dialog.hasAttribute?.('open'));
+  const canFocus = (el) => Boolean(el && el.isConnected && !el.disabled && !el.hidden && typeof el.focus === 'function');
   const restoreFocus = () => {
     const target = returnFocus;
     returnFocus = null;
-    if (target && target.isConnected && typeof target.focus === 'function') {
-      target.focus();
-    }
+    if (canFocus(target)) target.focus();
+    else if (canFocus(trigger)) trigger.focus();
   };
   const close = () => {
     if (disposed) return;
