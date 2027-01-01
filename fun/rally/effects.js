@@ -351,7 +351,7 @@ export function createStageEffects(scene, car) {
     dAlpha[idx] = 1;
   }
 
-  function update(state, dt, _camera, height, fov, detail = 0, country = 0, seated = false, filmed = false) {
+  function update(state, dt, _camera, height, fov, detail = 0, country = 0, seated = false, filmed = false, openSky = 1) {
     time += dt;
     const speed = Math.abs(state.speed || 0);
     const sn = Math.sin(state.heading);
@@ -544,8 +544,8 @@ export function createStageEffects(scene, car) {
     leafMesh.visible = woods > 0 && detail < 2 && !weather.snow.value;
     if (leafMesh.visible) moteMat.uniforms.focalPixels.value = focalPixels;
 
-    const falling = weather.snow.value ? flakeCount : dropCount * weather.rain.value;
-    rainMesh.visible = falling > 0;
+    const falling = (weather.snow.value ? flakeCount : dropCount * weather.rain.value) * openSky;
+    rainMesh.visible = falling >= 1;
     if (rainMesh.visible) {
       // Seen from a camera that stands still, nothing streaks past.
       const forward = filmed ? 0 : state.speed || 0, side = filmed ? 0 : state.sideSpeed || 0;

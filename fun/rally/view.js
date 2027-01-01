@@ -216,7 +216,11 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   let sight = targetSight();
   let exposure = 1.04,
     visualBrakeHeat = 0,
-    visualDirt = 0;
+    visualDirt = 0,
+    // How hard the camera is being shaken, and how open the sky is above it.
+    jolt = 0,
+    openSky = 1;
+  const steady = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const lastSceneStats = { calls: 0, triangles: 0 };
 
   let worldWarm = false, sectorsWarm = false;
@@ -460,7 +464,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       const absSpeed = Math.abs(s.speed || 0);
       visualDirt = Math.min(
         0.85,
-        visualDirt + dt * absSpeed * ((s.surface === 'gravel' ? 0.00032 : 0.00018) + 0.0022 * (s.offRoad || 0) + 0.0009 * (s.wetness || 0)),
+        visualDirt + dt * absSpeed * ((s.surface === 'gravel' ? 0.00032 : 0.00018) + 0.0022 * (s.offRoad || 0) + 0.0009 * (s.wetness || 0) + (condition.snow ? 0.0005 : 0)),
       );
       if ((s.braking || 0) > 0.12 && absSpeed > 4) {
         visualBrakeHeat = Math.min(1, visualBrakeHeat + dt * s.braking * Math.min(1, absSpeed / 25) * 0.65);
@@ -578,6 +582,16 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       camera.updateProjectionMatrix();
     }
     camera.lookAt(look);
+    // A camera fixed to the car or following it feels the road: a kick on a
+    // landing or a knock, and a tremble on rough ground. The head in the
+    // cockpit has its own movement and a film camera stands on a tripod.
+    if (dt > 0 && !shot && mode !== 1 && !steady) {
+      jolt = Math.max(jolt * Math.exp(-dt * 7), 0.9 * (s.landingImpact || 0), 1.1 * (s.impact || 0));
+      const rough = (s.bumpIntensity || 0) * Math.min(1, Math.abs(s.speed) / 30);
+      const kick = jolt * 0.011 + rough * 0.0024, t = sceneTime;
+      camera.rotateX(kick * (Math.sin(t * 61) * 0.6 + Math.sin(t * 97 + 1.3) * 0.4));
+      camera.rotateZ(kick * 0.6 * (Math.sin(t * 53 + 0.7) * 0.6 + Math.sin(t * 83) * 0.4));
+    }
     if (seated) camera.quaternion.copy(seat);
     if (broadSun) updateStageShadows(s, fx, fz);
     // Across a camera cut the previous frame says nothing about motion.
@@ -609,7 +623,11 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     if (broadSun)
       renderer.shadowMap.needsUpdate = sun.shadow.needsUpdate || broadSun.shadow.needsUpdate || carSun.shadow.needsUpdate;
     spray.update(s, dt, sceneHeight, camera.fov);
-    effects?.update(s, dt, camera, sceneHeight, camera.fov, activeDetail, route.character(s.distance), seated, shot?.still);
+    // Nothing falls under a roof: the sky is closed inside a covered bridge
+    // and half open in a wood.
+    const above = THREE.MathUtils.smoothstep(world.lightAt(camera.position.x, camera.position.z), 0.27, 0.45);
+    openSky = dt <= 0 ? above : openSky + (above - openSky) * (1 - Math.exp(-dt * 6));
+    effects?.update(s, dt, camera, sceneHeight, camera.fov, activeDetail, route.character(s.distance), seated, shot?.still, openSky);
     marks.update(s, route);
     const onward = route === base ? 1 : -1, along = onward > 0 ? s.distance : base.length - s.distance;
     if (condition.id !== 'night') birds?.update(s, dt, along, onward);
