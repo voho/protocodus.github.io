@@ -39,6 +39,25 @@ session.reset();
 result = session.update(SESSION.seconds + 1, 64000);
 assert.match(session.status(), /64,000 points · Gold\. Your best yet\./);
 
+// Against the best attempt, second for second. The best so far is the 64,000
+// that was scored at once, so every second of it stands at 64,000.
+session.reset();
+assert.equal(session.pace(500), 500, 'level at the start');
+session.update(10.5, 70000);
+assert.equal(session.pace(70000), 6000);
+assert.equal(session.pace(1000), -63000);
+// A better attempt becomes the one to ride against
+for (let t = 0; t < 120; t++) session.update(1, 70000 + t * 100);
+assert.equal(session.best, 80900);
+session.reset();
+session.update(30.2, 0);
+assert.equal(session.pace(73000), 73000 - 71900);
+assert.equal(createSession(storage, '2027-01-01').pace(0), 0, 'and it is kept with the best');
+assert.equal(createSession(null, '2027-01-01').pace(100), null, 'nothing to compare with');
+saved.set('alpen.session', JSON.stringify({ day: '2027-01-01', best: 64000 }));
+assert.equal(createSession(storage, '2027-01-01').pace(100), null, 'a best saved before there were traces');
+assert.equal(createSession(storage, '2027-01-01').best, 64000);
+
 // While riding: the nearest thing still above the score
 assert.equal(sessionTarget(0, 0), 'Bronze in 12,000');
 assert.equal(sessionTarget(11999.5, 0), 'Bronze in 1');
@@ -49,7 +68,7 @@ assert.equal(sessionTarget(61000, 0), 'Gold');
 assert.equal(sessionTarget(61000, 64000), 'Your best in 3,001');
 assert.equal(sessionTarget(65000, 64000), 'Gold · your best yet');
 assert.equal(session.share('https://x/?session=2027-01-01'),
-  'Alpen, trick session of 1 January: 64,000 points (Gold) https://x/?session=2027-01-01');
+  'Alpen, trick session of 1 January: 80,900 points (Gold) https://x/?session=2027-01-01');
 
 // Kept for the day, and only for the day
 assert.equal(createSession(storage, '2027-01-01').best, 64000);

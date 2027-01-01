@@ -37,10 +37,16 @@ export function countdownText(seconds) {
 /* One attempt after another at one day's session. No drawing in here. */
 export function createSession(storage, day) {
   let best = 0;
+  // The score of the best attempt at the end of each of its seconds
+  let bestTrace = null;
   try {
     const saved = JSON.parse(storage?.getItem(KEY) ?? 'null');
-    if (saved?.day === day && saved.best > 0) best = saved.best;
+    if (saved?.day === day && saved.best > 0) {
+      best = saved.best;
+      if (Array.isArray(saved.trace) && saved.trace.every(Number.isFinite)) bestTrace = saved.trace;
+    }
   } catch { /* an unreadable record is no record */ }
+  let trace = [];
 
   const session = {
     day, left: SESSION.seconds, over: false, result: null,
@@ -51,12 +57,23 @@ export function createSession(storage, day) {
     session.left = SESSION.seconds;
     session.over = false;
     session.result = null;
+    trace = [];
+  }
+
+  /* How far in front of the best attempt this one is at the same moment, in
+     points, or null when there is none to compare with. */
+  function pace(score) {
+    if (!bestTrace?.length) return null;
+    const second = Math.floor(SESSION.seconds - session.left);
+    return Math.floor(score) - (second > 0 ? bestTrace[Math.min(second, bestTrace.length) - 1] : 0);
   }
 
   /* Returns the result on the step the clock runs out, and nothing otherwise. */
   function update(dt, score) {
     if (session.over) return null;
     session.left -= dt;
+    const seconds = Math.min(SESSION.seconds, Math.floor(SESSION.seconds - session.left));
+    while (trace.length < seconds) trace.push(Math.floor(score));
     if (session.left > 0) return null;
     session.left = 0;
     session.over = true;
@@ -65,7 +82,8 @@ export function createSession(storage, day) {
     const record = points > best;
     if (record) {
       best = points;
-      try { storage?.setItem(KEY, JSON.stringify({ day, best })); } catch { /* kept for the visit */ }
+      bestTrace = trace;
+      try { storage?.setItem(KEY, JSON.stringify({ day, best, trace })); } catch { /* kept for the visit */ }
     }
     session.result = { score: points, medal: sessionMedal(points), record, previous };
     return session.result;
@@ -86,5 +104,5 @@ export function createSession(storage, day) {
   const share = (url) => `Alpen, trick session of ${dayName(day)}: ${fmt.format(best)} points${
     sessionMedal(best) ? ` (${sessionMedal(best)})` : ''} ${url}`;
 
-  return Object.assign(session, { reset, update, status, share });
+  return Object.assign(session, { reset, update, status, share, pace });
 }

@@ -733,12 +733,15 @@ function showSession() {
   if (clock.textContent !== left) clock.textContent = left;
   // Worded again only when the score has moved, which is not every frame
   const score = Math.floor(game.score);
-  if (score !== sessionScore) {
+  const second = Math.ceil(session.left);
+  if (score !== sessionScore || second !== sessionSecond) {
     sessionScore = score;
-    behind.textContent = sessionTarget(score, session.best);
+    const pace = session.pace(score);
+    behind.textContent = pace === null ? sessionTarget(score, session.best)
+      : `${pace < 0 ? '−' : '+'}${scoreText.format(Math.abs(pace))} on your best`;
+    behind.classList.toggle('ahead', pace >= 0 && pace !== null);
   }
   // The last five seconds are counted out loud
-  const second = Math.ceil(session.left);
   if (second !== sessionSecond) {
     if (second <= 5 && second > 0 && second < sessionSecond) audio.chime(1);
     sessionSecond = second;
