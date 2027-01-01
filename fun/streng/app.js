@@ -52,7 +52,9 @@
     range = () => limits[family()],
     inRange = (n) => n >= range()[0] && n <= range()[1];
   const stroke = () => artCue ?? raw('articulation'),
-    hand = () => (stroke() === 6 ? 3 : val('manual_bowing') >= 0.5 ? 2 : stroke() === 5 ? 1 : 0);
+    // Match the Rack. A cue changes the sounding stroke and the highlighted
+    // key while controls and captions stay on the selected articulation.
+    hand = (art = raw('articulation')) => (art === 6 ? 3 : val('manual_bowing') >= 0.5 ? 2 : art === 5 ? 1 : 0);
   const view = () => (fold ? 'folded_' : '') + (back ? 'back' : 'front');
   const flip = (b, yes) => b.setAttribute('aria-pressed', String(!!yes));
   const nameOf = (n) =>
@@ -151,7 +153,7 @@
       if (hand() === 3)
         return ['Scatter', 'Spread the plucks in time. Hold a chord with several players to hear the spacing.'];
       if (hand() === 1) return ['Length', 'Adjust how long an automatic staccato stroke stays on the string.'];
-      if (stroke() === 1)
+      if (raw('articulation') === 1)
         return [
           'Legato time',
           'Shape shifts between overlapping notes. Some string changes need a new placement.'
@@ -191,7 +193,7 @@
     if (delay) noticeTimer = setTimeout(() => ($('msg').hidden = true), delay);
   }
   function hint() {
-    const m = hand();
+    const m = hand(stroke());
     $('readout').textContent = back ? 'Rear connections' : instruments[family()] + ' · ' + pretty('players');
     $('tip').textContent = back
       ? 'CV and audio sockets are available in Reason. Return to the front to edit the sound.'
@@ -210,7 +212,7 @@
     infoTimer = setTimeout(hint, 4400);
   }
   function visible(w) {
-    const n = (+(val('manual_bowing') >= 0.5) * 7 + stroke()) * 4 + page;
+    const n = (+(val('manual_bowing') >= 0.5) * 7 + raw('articulation')) * 4 + page;
     return w.mask[n] === '1' && (!w.visibility_switch || raw('keyswitches') === 1);
   }
   function which(w) {
@@ -336,7 +338,7 @@
       const loading = Promise.all(
         m.textures[key].paths.map(async (path) => {
           const image = new Image();
-          image.src = './art/' + path;
+          image.src = './art/' + path + '?v=057d2';
           await image.decode();
           return image;
         })
@@ -476,7 +478,7 @@
     b.onfocus = () => show(k);
   }
   function overlay() {
-    const stamp = [view(), page, hand(), stroke(), raw('keyswitches')].join('/');
+    const stamp = [view(), page, hand(), raw('articulation'), raw('keyswitches')].join('/');
     if (outline === stamp) return;
     outline = stamp;
     const focus = document.activeElement?.id;
@@ -615,7 +617,7 @@
       '<?xml version="1.0"?>',
       '<JukeboxPatch version="1.0">',
       '    <DeviceNameInEnglish>Streng Bowed Strings</DeviceNameInEnglish>',
-      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.57.0d1">',
+      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.57.0d2">',
       '        <Object name="custom_properties">'
     ];
     keys.forEach((k, i) => {
@@ -651,7 +653,7 @@
         'JukeboxPatch > Properties[deviceProductID="cz.protocodus.Streng"][deviceVersion] > Object[name="custom_properties"]'
       );
       const version = obj?.parentElement.getAttribute('deviceVersion');
-      if (!['0.56.0d1', '0.57.0d1'].includes(version) || p.querySelector('parsererror'))
+      if (!['0.56.0d1', '0.57.0d1', '0.57.0d2'].includes(version) || p.querySelector('parsererror'))
         throw Error('Wrong device or version');
       const vals = patches[0].values.slice(),
         seen = new Set();
@@ -961,7 +963,7 @@
     sendGate(n, v);
     highlight();
     draw();
-    if (hand() === 2) hint();
+    if (hand(stroke()) === 2) hint();
   }
   function finger(e) {
     const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-note]'),
@@ -987,7 +989,7 @@
         const a = el('button');
         a.textContent = nameOf(i + 24) + ' ' + t;
         a.onclick = () => strike('cue', i + 24, 96);
-        if (i === 7) a.disabled = hand() === 2 || hand() === 3;
+        if (i === 7) a.disabled = hand(stroke()) === 2 || hand(stroke()) === 3;
         b.append(a);
       });
     else b.append('Enable the low keys to change strokes from MIDI 24–32.');

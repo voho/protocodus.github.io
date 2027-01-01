@@ -237,6 +237,14 @@ select.hot {
 .hot:focus-visible {
   outline: 2px solid var(--gold);
 }
+.hot[data-ctrl='player_page'] {
+  border-radius: 9px 9px 0 0;
+  outline-offset: -3px;
+}
+.hot[data-ctrl='player_page']:hover:not(:focus-visible) {
+  outline: none;
+  background: #ffdfa910 !important;
+}
 .hot[role='slider'] {
   cursor: ns-resize;
 }

@@ -142,7 +142,24 @@ try {
     ![...servedPaths].some((p) => p.endsWith('.wav') || p.endsWith('.wasm')),
     'No audio download until the user plays'
   );
-  await tab(page, 2).click();
+  // The brass edge should open only under the selected button. Test the
+  // decoded canvas so the check also sees resampling and sprite offsets.
+  for (const active of [0, 1, 3, 2]) {
+    await tab(page, active).click();
+    await page.waitForFunction((index) => {
+      const rack = document.querySelector('#rack');
+      if (rack.dataset.ready !== 'true') return false;
+      const row = rack.getContext('2d').getImageData(0, 552, rack.width, 1).data;
+      const tabs = window.StrengArt.view.front.filter((w) => w.prop === 'player_page' && w.kind === 'radio_button');
+      const selected = tabs.find((w) => w.index === index);
+      for (let x = tabs[0].x + 2; x < tabs.at(-1).x + tabs.at(-1).w - 2; x++) {
+        const d = Math.min(x - selected.x, selected.x + selected.w - x);
+        if (d >= 2 && row[x * 8] > 62) return false;
+        if (d <= -1 && row[x * 8] < 63) return false;
+      }
+      return true;
+    }, active);
+  }
   assert.equal(await page.locator('[data-ctrl^=mic_]').count(), 4);
   await page.keyboard.down('KeyA');
   await page.waitForFunction(() => window.stringQA.peaks.every((x) => x > 0.001));
@@ -223,7 +240,7 @@ try {
   const saved = page.waitForEvent('download');
   await page.click('#save');
   const bytes = await readFile(await (await saved).path());
-  assert.ok(bytes.toString().includes('deviceVersion="0.57.0d1"'));
+  assert.ok(bytes.toString().includes('deviceVersion="0.57.0d2"'));
   assert.equal((bytes.toString().match(/<Value property=/g) || []).length, 52);
   await page.setInputFiles('#localFile', {
     name: 'My local patch.repatch',
@@ -233,11 +250,19 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('#patch').selectedOptions[0].text.includes('My local patch')
   );
-  // Both builds use the same controls, ranges and patch layout.
+  // The Shop fix didn't change controls, ranges or patch layout.
+  await page.setInputFiles('#localFile', {
+    name: 'First 057 patch.repatch',
+    mimeType: 'application/xml',
+    buffer: Buffer.from(bytes.toString().replace('deviceVersion="0.57.0d2"', 'deviceVersion="0.57.0d1"'))
+  });
+  await page.waitForFunction(() =>
+    document.querySelector('#patch').selectedOptions[0].text.includes('First 057 patch')
+  );
   await page.setInputFiles('#localFile', {
     name: 'Previous patch.repatch',
     mimeType: 'application/xml',
-    buffer: Buffer.from(bytes.toString().replace('deviceVersion="0.57.0d1"', 'deviceVersion="0.56.0d1"'))
+    buffer: Buffer.from(bytes.toString().replace('deviceVersion="0.57.0d2"', 'deviceVersion="0.56.0d1"'))
   });
   await page.waitForFunction(() =>
     document.querySelector('#patch').selectedOptions[0].text.includes('Previous patch')
