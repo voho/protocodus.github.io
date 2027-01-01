@@ -4178,7 +4178,7 @@ export function createProps(THREE, shading) {
   cairns.mesh.name = 'cairns';
   const furniture = [pisteMarkers, safetyNets, snags, hayBarns, cairns];
   // A net is mesh and a marker a stick: neither has a shadow worth a second draw
-  pisteMarkers.mesh.castShadow = safetyNets.mesh.castShadow = false;
+  pisteMarkers.mesh.userData.noShadow = safetyNets.mesh.userData.noShadow = true;
   const markerBlue = new THREE.Color('#1f6fd6');
   const markerRed = new THREE.Color('#d8281c');
   const markerBlack = new THREE.Color('#1c1d20');
