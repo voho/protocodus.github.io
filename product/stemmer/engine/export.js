@@ -421,6 +421,7 @@ function buildId3TextFrame(id, text) {
 
 /** Prepends a minimal UTF-8 ID3v2.4 header (TIT2 + TSSE, synchsafe sizes) to MP3 bytes. */
 export function prependId3v24(mp3Bytes, meta = {}) {
+  if (!(mp3Bytes instanceof Uint8Array) || mp3Bytes.buffer?.detached) return mp3Bytes;
   const frames = [];
   const title = cleanMetaText(meta?.title, 255);
   const software = cleanMetaText(meta?.software ?? 'Protocodus Stemmer', 128);
@@ -457,7 +458,7 @@ function buildInfoSubchunk(id, text) {
 
 /** Appends a standard RIFF LIST/INFO metadata chunk after `data`, keeping offsets 0..43 untouched. */
 export function appendWavInfo(wavBytes, meta = {}) {
-  if (wavBytes.byteLength < 44) return wavBytes;
+  if (!(wavBytes instanceof Uint8Array) || wavBytes.buffer?.detached || wavBytes.byteLength < 44) return wavBytes;
   if (wavBytes[0] !== 0x52 || wavBytes[1] !== 0x49 || wavBytes[2] !== 0x46 || wavBytes[3] !== 0x46) return wavBytes; // 'RIFF'
   if (wavBytes[8] !== 0x57 || wavBytes[9] !== 0x41 || wavBytes[10] !== 0x56 || wavBytes[11] !== 0x45) return wavBytes; // 'WAVE'
   const subchunks = [];
@@ -490,7 +491,7 @@ export function appendWavInfo(wavBytes, meta = {}) {
 
 /** Inserts a minimal FLAC VORBIS_COMMENT block (type 4: TITLE + ENCODER) right after STREAMINFO. */
 export function insertFlacVorbisComment(flacBytes, meta = {}) {
-  if (flacBytes.byteLength < 42) return flacBytes;
+  if (!(flacBytes instanceof Uint8Array) || flacBytes.buffer?.detached || flacBytes.byteLength < 42) return flacBytes;
   if (flacBytes[0] !== 0x66 || flacBytes[1] !== 0x4c || flacBytes[2] !== 0x61 || flacBytes[3] !== 0x43) return flacBytes; // 'fLaC'
   if ((flacBytes[4] & 0x7f) !== 0) return flacBytes; // STREAMINFO must be first
   const streamInfoLen = (flacBytes[5] << 16) | (flacBytes[6] << 8) | flacBytes[7];
@@ -537,7 +538,13 @@ export function insertFlacVorbisComment(flacBytes, meta = {}) {
 }
 
 export async function encodeStem(channels, sr, format, gain = 1, meta = null) {
+  if (!Array.isArray(channels) || !channels.length || !Number.isFinite(sr) || sr <= 0 || typeof format !== 'string') {
+    throw new Error('Invalid export arguments.');
+  }
   const [type, detail] = format.split('_');
+  if (type !== 'wav' && type !== 'flac' && type !== 'mp3') {
+    throw new Error(`Unsupported export format: ${format}`);
+  }
   const scaled = effectiveGain(format, gain);
   if (type === 'mp3') {
     const mp3 = await encodeMp3(channels, sr, Number(detail), scaled);

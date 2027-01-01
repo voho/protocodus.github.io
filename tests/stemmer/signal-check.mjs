@@ -1761,5 +1761,86 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
     { channels: [undefined, Float32Array.of(0.5)], gain: 1 },
     { channels: [Float32Array.of(0.25), Float32Array.of(0.25)], gain: 1 },
   ], 'wav_24'));
+
+  // Wave 7 deterministic seeded mutation fuzzing (containers, metadata, signal/worker helpers):
+  {
+    const rng = (() => {
+      let s = 20270101 >>> 0;
+      return () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    })();
+    const randInt = (n) => Math.floor(rng() * n);
+    const baseWav = await encodeStem([Float32Array.of(0.1, -0.1, 0.2), Float32Array.of(-0.2, 0.1, 0)], 44100, 'wav_16', 1, { title: 'Seed' });
+    const baseFlac = await encodeStem([Float32Array.of(0.1, -0.1, 0.2), Float32Array.of(-0.2, 0.1, 0)], 44100, 'flac_16', 1, { title: 'Seed' });
+    const baseMp3 = await encodeStem([Float32Array.from({ length: 2048 }, (_, i) => 0.2 * Math.sin(i * 0.1))], 44100, 'mp3_160', 1, { title: 'Seed' });
+    const nastyMetas = [
+      undefined, null, {}, { title: '', software: '' },
+      { title: '\u0000\u0001\u001f\u007f', software: '\n\t\r' },
+      { title: 12345, software: {} },
+      { title: '\ud800\udc00\ud800lone\udfff', software: 'šřčžýáíéůú日本語' },
+      { title: 'a'.repeat(5000), software: 'b'.repeat(5000) },
+    ];
+    for (let i = 0; i < 300; i++) {
+      const src = i % 3 === 0 ? baseWav : i % 3 === 1 ? baseFlac : baseMp3;
+      const mut = src.slice();
+      for (let f = 0, nf = 1 + randInt(5); f < nf; f++) mut[randInt(mut.length)] ^= 1 << randInt(8);
+      const start = randInt(Math.min(16, mut.length));
+      const end = start + randInt(mut.length - start + 1);
+      const view = mut.subarray(start, end);
+      const meta = nastyMetas[randInt(nastyMetas.length)];
+      assert.doesNotThrow(() => appendWavInfo(view, meta));
+      assert.doesNotThrow(() => insertFlacVorbisComment(view, meta));
+      assert.doesNotThrow(() => prependId3v24(view, meta));
+    }
+    // Non-Uint8Array and detached buffers must return safely without throwing.
+    const detached = new Uint8Array(64);
+    structuredClone(detached, { transfer: [detached.buffer] });
+    for (const bad of [null, undefined, {}, 'RIFF', 42, new ArrayBuffer(50), new Uint16Array(25), detached]) {
+      assert.doesNotThrow(() => appendWavInfo(bad, { title: 'x' }));
+      assert.doesNotThrow(() => insertFlacVorbisComment(bad, { title: 'x' }));
+      assert.doesNotThrow(() => prependId3v24(bad, { title: 'x' }));
+    }
+    // Unsupported format / invalid export args reject cleanly.
+    await assert.rejects(() => encodeStem([Float32Array.of(0.1)], 44100, 'ogg_128'), /Unsupported export format/i);
+    await assert.rejects(() => encodeStem([], 44100, 'wav_16'), /Invalid export arguments/i);
+    await assert.rejects(() => encodeStem([Float32Array.of(0.1)], 0, 'wav_16'), /Invalid export arguments/i);
+    // Odd/malformed gains and bitrates stay finite and non-negative.
+    for (const g of [undefined, null, NaN, Infinity, -Infinity, -1, 0, 1e-300, 1e300, '0.5', {}]) {
+      const outW = effectiveGain('wav_24', g);
+      const outM = effectiveGain('mp3_160', g);
+      assert.ok(Number.isFinite(outW) && outW >= 0 && Number.isFinite(outM) && outM >= 0);
+    }
+    for (const br of [undefined, null, NaN, Infinity, -1, 0, 8, 64, 128, 160, 192, 320, 99999, 'abc']) {
+      const s = mp3ScaleForBitrate(br);
+      assert.ok(Number.isFinite(s) && s > 0);
+    }
+    // mirror() always returns an integer strictly inside [0, length - 1] (0 for invalid length/index).
+    for (const idx of [-1e15, -1, 0, 1, 1.5, 1e15, 1e308, NaN, Infinity, -Infinity]) {
+      for (const len of [-10, -1, 0, 1, 2, 3, 17, 1000, 2.7, NaN, Infinity]) {
+        const m = mirror(idx, len);
+        assert.ok(Number.isInteger(m), `mirror(${idx}, ${len}) must be integer (got ${m})`);
+        if (Number.isFinite(len) && Math.trunc(len) > 0) {
+          assert.ok(m >= 0 && m < Math.trunc(len), `mirror(${idx}, ${len}) OOB: ${m}`);
+        } else {
+          assert.equal(m, 0);
+        }
+      }
+    }
+    assert.equal(chunkCount(0), 0);
+    assert.equal(chunkCount(-5), 0);
+    assert.equal(chunkCount(NaN), 0);
+    // worker.js helper fuzz.
+    for (const msg of [null, undefined, {}, new Error('HTTP 503'), new Error('HTTP 404'), new Error('HTTP 429'), new Error('HTTP 999')]) {
+      assert.doesNotThrow(() => isRetryableDownloadError(msg));
+    }
+    for (const ch of [[], [new Float32Array(0)], [Float32Array.of(NaN, Infinity, -Infinity, 1e-45, -1e38)]]) {
+      const r = analyzeChunk(ch);
+      assert.ok(Number.isFinite(r.scale) && r.scale > 0);
+    }
+  }
 }
 console.log('Stemmer signal and model file checks passed.');

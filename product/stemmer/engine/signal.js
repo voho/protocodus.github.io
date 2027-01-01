@@ -410,10 +410,13 @@ function getF16Table() {
 
 /** Index into a signal of `length` samples that is mirrored at both ends, without repeating the ends. */
 export function mirror(i, length) {
-  if (length <= 1 || !Number.isFinite(i)) return 0;
-  const period = 2 * (length - 1);
-  const at = ((i % period) + period) % period;
-  return at < length ? at : period - at;
+  if (!Number.isFinite(length) || length <= 1 || !Number.isFinite(i)) return 0;
+  const n = Math.trunc(length);
+  if (n <= 1) return 0;
+  const idx = Math.trunc(i);
+  const period = 2 * (n - 1);
+  const at = ((idx % period) + period) % period;
+  return at < n ? at : period - at;
 }
 
 /** The chunk that starts `HOP` samples before `index * HOP` for songs longer than `CHUNK`.
@@ -478,6 +481,7 @@ export function readChunk(channels, index, out) {
 }
 
 export function chunkCount(length) {
+  if (!Number.isFinite(length) || length <= 0) return 0;
   return length <= CHUNK ? Math.ceil(length / HOP) : Math.ceil((length + HOP) / HOP);
 }
 
