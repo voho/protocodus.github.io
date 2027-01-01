@@ -5173,8 +5173,7 @@ await checkAsync('wave12b: zero-copy appendWavInfoParts parity, live full-track 
     const single = appendWavInfo(base, meta);
     const rawCopy = base.slice();
     const [head, trailer] = appendWavInfoParts(rawCopy, meta);
-    assert.equal(head, head, 'appendWavInfoParts must return the input buffer in place');
-    assert.equal(head, rawCopy);
+    assert.equal(head, rawCopy, 'appendWavInfoParts must return the input buffer in place');
     const joined = new Uint8Array(head.byteLength + trailer.byteLength);
     joined.set(head, 0);
     joined.set(trailer, head.byteLength);
@@ -5203,6 +5202,8 @@ await checkAsync('wave12b: zero-copy appendWavInfoParts parity, live full-track 
   assert.match(appSrc, /beforeunload[\s\S]*state\.result && !state\.downloaded/);
   assert.match(appSrc, /asParts: true/);
   assert.match(appSrc, /config\.protectClear && config\.strength > 0 \? fullTrackProfile\(audio, sr\)/);
+  assert.match(appSrc, /sanitizeFilename\(result\.name,\s*'podcast-podcare',\s*\{\s*suffix:\s*`\$\{format\.tag\}\.\$\{format\.ext\}`\s*\}\)/);
+  assert.match(appSrc, /sanitizeFilename\(state\.result\.name,\s*'podcast-podcare',\s*\{\s*suffix:\s*'-report\.json'\s*\}\)/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

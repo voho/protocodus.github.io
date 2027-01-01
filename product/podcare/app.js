@@ -24,7 +24,7 @@ import { Transcript } from './transcript.js';
 import { mp3Info, readMp3 } from './dsp/mp3-input.js';
 import { inspectRecording } from './dsp/recording.js';
 import { localNumber, preferredLanguage, setLanguage, startLanguage, t } from './i18n.js';
-import { audioButton, audioSize, fileButton, triggerDownload } from '../../assets/js/audio-downloads.js';
+import { audioButton, audioSize, fileButton, sanitizeFilename, triggerDownload } from '../../assets/js/audio-downloads.js';
 import { BROWSER, IN_APP, IOS, crashWatch } from '../../assets/js/crash.js';
 
 startLanguage();
@@ -1424,7 +1424,7 @@ async function downloadResult(button) {
     result.downloads[format.value] = { sampleRate: effectiveSr, sizeBytes, qc };
     renderQc();
     renderDownloads();
-    const filename = `${result.name}${format.tag}.${format.ext}`;
+    const filename = sanitizeFilename(result.name, 'podcast-podcare', { suffix: `${format.tag}.${format.ext}` });
     const payload = trailer ? new Blob([bytes, trailer], { type: mimeType }) : bytes;
     triggerDownload(payload, filename, mimeType);
     state.downloaded = true;
@@ -1450,7 +1450,7 @@ function reportText() {
 
 function downloadReport() {
   if (!state.result) return;
-  triggerDownload(reportText(), `${state.result.name}-report.json`, 'application/json');
+  triggerDownload(reportText(), sanitizeFilename(state.result.name, 'podcast-podcare', { suffix: '-report.json' }), 'application/json');
 }
 
 // ---------------------------------------------------------------------------
