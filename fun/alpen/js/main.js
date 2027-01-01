@@ -24,7 +24,7 @@ import { createFramePacer } from './frame-pacer.js';
 import { RENDER, RIDER, SCORE, PROPS, GRADE, HARD, SOFT } from './config.js';
 import {
   createTerrain, heightAt, nearestCenter, corridorHalfAt, beyondLipAt,
-  getTerrainMaterialAt, guideAt, chapterNameAt, pipeAt,
+  getTerrainMaterialAt, guideAt, chapterNameAt, pipeAt, waysAt,
 } from './terrain.js';
 import { createProps } from './props.js';
 import { createCanopy } from './canopy.js';
@@ -728,6 +728,21 @@ const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) 
 });
 if (snowmen) scene.add(snowmen.mesh);
 let snowmanHinted = false;
+
+/* A grand fork, said as it opens: nothing on the snow tells three or four
+   ways from a wide piste until the islands rise, and by then a rider has
+   taken one without having chosen. */
+const waysAhead = [];
+let waysSaid = 1;
+function announceWays(playing) {
+  const ways = waysAt(rider.pos.z - 90, waysAhead).length;
+  if (playing && ways > 2 && waysSaid <= 2) {
+    hud.banner(ways === 3 ? 'Three ways down' : 'Four ways down', 0, 'near', {
+      kicker: 'The piste parts · take any, they meet again below', hold: 2.6,
+    });
+  }
+  waysSaid = ways;
+}
 
 // Not in the daily race, where an arch is the finish
 const traps = race ? null : createSpeedTraps(THREE, shading, goalStore, {
@@ -2660,6 +2675,7 @@ function frame(now) {
         }
       }
       traps.update(rider, w.night, playing);
+      announceWays(playing);
       showLetters(playing);
       // After everything this frame paid, so the result is the score shown
       if (session) {

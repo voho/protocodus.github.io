@@ -102,7 +102,7 @@
    only stopped being in the middle of the run. */
 
 import {
-  heightAt, nearestCenter, corridorHalfAt, centersAt, normalFrom, SNOWPACK, getTerrainMaterialAt,
+  heightAt, nearestCenter, corridorHalfAt, centersAt, waysAt, normalFrom, SNOWPACK, getTerrainMaterialAt,
   chapterTreesAt, gateSlotsIn, guideAt, sideHitsIn, torHeightAt, pillowHeightAt,
 } from './terrain.js';
 import { createModelUpgrader } from './importedModels.js';
@@ -4297,15 +4297,29 @@ export function createProps(THREE, shading) {
   }
 
 
+  /* The two ways either side of one of a fork's islands. A fork of three or
+     four has more than one island, and which is keyed on the place, so the
+     callers draw no more random numbers than they did for a fork of two. */
+  const allWays = [];
+  const isle = [0, 0];
+  function islandAt(z) {
+    const n = waysAt(z, allWays).length;
+    const j = n > 2 ? Math.floor(hash2(Math.floor(z * 3), 977, 229) * (n - 1)) : 0;
+    isle[0] = allWays[j];
+    isle[1] = allWays[Math.min(j + 1, n - 1)];
+    return isle;
+  }
+
   /* A fork island is useful habitat for low vegetation. Decorative stone
      stays beyond the outer lips so it never blocks either branch. */
   function vergeXAt(z, side, distance, islandDraw, spreadDraw) {
     centersAt(z, centres);
     const half = corridorHalfAt(z);
     if (centres[0] !== centres[1] && islandDraw < 0.30) {
-      const gap = (centres[1] - centres[0]) * 0.5 - half;
+      islandAt(z);
+      const gap = (isle[1] - isle[0]) * 0.5 - half;
       if (gap > 2.2) {
-        return (centres[0] + centres[1]) * 0.5
+        return (isle[0] + isle[1]) * 0.5
           + (spreadDraw * 2 - 1) * (gap - 1.2);
       }
     }
@@ -4539,6 +4553,9 @@ export function createProps(THREE, shading) {
       const island = centres[0] !== centres[1] && rnd() < 0.25;
       let x;
       if (island) {
+        // From here this tree's pair is the island's own two ways
+        centres[0] = islandAt(z)[0];
+        centres[1] = isle[1];
         const gap = (centres[1] - centres[0]) / 2 - half;
         if (gap < 5.0) continue;
         x = (centres[0] + centres[1]) / 2 + (rnd() * 2 - 1) * (gap - 2.2);

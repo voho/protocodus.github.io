@@ -353,6 +353,28 @@ export const TERRAIN = {
     chance: 0.80,
     span: 300,        // metres the fork stays open
     split: 72,        // half-separation at full opening
+    /* And not every fork is a fork of two. A grand fork takes two windows
+       together and offers three ways (the first share of `grand`) or four (up
+       to the second); the other pairs keep their ordinary forks. It is
+       `grandSpan` metres long. Its first parting puts two ways `grandFirst`
+       either side of the middle and is done by the first of the `second`
+       fractions of the way in; between the two fractions, and again mirrored
+       on the way out, each of those parts again by `grandSecond` either side.
+       One parting ends where the next begins because their slopes add, and
+       the far rings of the mesh cannot carry a wall that crosses the fall
+       line much faster than an ordinary fork's does. With three ways only one side parts twice
+       and the lone way stands at `grandLone` of its distance. Every way sways
+       up to `sway` metres on its own phase. The spacings have to clear the
+       corridor and its bands, as `split` does, or the islands close. */
+    grand: [0.2, 0.42],
+    grandSpan: 980,
+    grandFirst: 132,
+    grandSecond: 66,
+    grandLone: 0.75,
+    grandDrop: 0.7,   // of `drop` below: how far one way of a pair stands over its twin
+    second: [0.3, 0.5],
+    sway: 10,
+    swayFreq: 0.021,
     /* And the two branches do not have to be at the same height.
 
        A fork where both ways are level is a choice with no content — the

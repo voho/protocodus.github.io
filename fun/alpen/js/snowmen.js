@@ -13,7 +13,7 @@
 import { compose } from './geom.js';
 import { kickersIn } from './bigair.js';
 import { onHutGround } from './huts.js';
-import { centersAt, corridorHalfAt, guideAt, heightAt, nearestCenter, pipeAt, sideHitsIn } from './terrain.js';
+import { outsideAt, corridorHalfAt, guideAt, heightAt, nearestCenter, pipeAt, sideHitsIn } from './terrain.js';
 import { hash2 } from './noise.js';
 
 export const SNOWMEN = {
@@ -36,7 +36,6 @@ const MOST = 18;         // drawn at once
 
 const hits = [];
 const kickers = [];
-const centres = [0, 0];
 
 /* Every snowman standing in [zLo, zHi): where, how big, and which family
    (`cell`) and member (`n`) it is. */
@@ -57,8 +56,9 @@ export function snowmenIn(zLo, zHi, out = []) {
     const lean = line - centre;
     let side = Math.abs(lean) > 1 ? -Math.sign(lean) : hash2(cell, HASH, 3) < 0.5 ? -1 : 1;
     // Where the run has forked, the outside edge: the inside one is the island's
-    const [left, right] = centersAt(z, centres);
-    if (right - left > 1) side = centre < (left + right) / 2 ? -1 : 1;
+    const outside = outsideAt(line, z);
+    if (outside === null) continue;
+    if (outside) side = outside;
     const x = centre + side * (half - S.edgeIn);
     if (Math.abs(x - line) < S.lineClear || onHutGround(x, z)) continue;
     // Not on the face of a side hit, where a rider is looking at the lip

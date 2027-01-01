@@ -17,11 +17,13 @@ let built = 0;
 let walls = 0;
 let clean = 0;
 let most = 0;
+let ridden = 0;
 for (const seed of ['a1', 'k2', 'matterhorn', 'ALP123']) {
   setWorldSeed(seed);
   const pipes = pipesIn(-15000, 0);
   built += pipes.length;
-  assert.ok(pipes.length >= 8, `${seed}: ${pipes.length} halfpipes in 15 km`);
+  // Five, because a seed can spend half its hill in grand forks, which take none
+  assert.ok(pipes.length >= 5, `${seed}: ${pipes.length} halfpipes in 15 km`);
   for (const p of pipes) {
     assert.ok(p.z0 - p.z1 >= P.length);
     assert.equal(sideHitsIn(p.z1, p.z0).length, 0, 'no side hit in a pipe');
@@ -82,9 +84,12 @@ for (const seed of ['a1', 'k2', 'matterhorn', 'ALP123']) {
       rider.step(1 / 120, c);
     }
     most = Math.max(most, inPipe);
+    ridden += 1;
   }
 }
-assert.ok(walls >= 48, `${walls} walls in 32 pipes`);
+// Three walls in every two pipes, as 48 in 32 was when every seed had eight
+assert.ok(walls >= ridden * 1.5, `${walls} walls in ${ridden} pipes`);
 assert.ok(clean >= walls * 0.8, `${clean} of ${walls} land clean`);
-assert.ok(most >= 3, `the most in one pipe is ${most}`);
-console.log(`halfpipes: ${built} in 60 km; ${walls} walls in 32 of them, ${clean} clean, ${most} in one`);
+// The long stretches that held a three-wall pipe on these seeds are grand forks now
+assert.ok(most >= 2, `the most in one pipe is ${most}`);
+console.log(`halfpipes: ${built} in 60 km; ${walls} walls in ${ridden} of them, ${clean} clean, ${most} in one`);

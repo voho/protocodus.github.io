@@ -35,7 +35,7 @@
    meshes of their own — see `NPC_POLE`. */
 
 import {
-  heightAt, nearestCenter, centersAt, guideAt, pipeAt, rockBandAt,
+  heightAt, nearestCenter, centersAt, waysAt, guideAt, pipeAt, rockBandAt,
 } from './terrain.js';
 import { compose } from './geom.js';
 import { RENDER } from './config.js';
@@ -1808,12 +1808,18 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
         npc.sPhase += dt * TURN_RATE;
         const edge = Math.sin(npc.sPhase);
         const sTurn = edge * 12.0;
-        centersAt(npc.z, npcCentres);
-        if (npcCentres[1] - npcCentres[0] < 1e-6) npc.branch = 0;
+        waysAt(npc.z, npcCentres);
+        const ways = npcCentres.length;
+        if (ways === 1) npc.branch = 0;
         else if (!npc.branch) {
-          npc.branch = Math.abs(npc.x - npcCentres[0]) < Math.abs(npc.x - npcCentres[1]) ? -1 : 1;
+          // One more than the way's index, so that zero still means "whole"
+          let near = 0;
+          for (let i = 1; i < ways; i++) {
+            if (Math.abs(npc.x - npcCentres[i]) < Math.abs(npc.x - npcCentres[near])) near = i;
+          }
+          npc.branch = near + 1;
         }
-        let targetX = (npc.branch > 0 ? npcCentres[1] : npcCentres[0]) + sTurn;
+        let targetX = npcCentres[npc.branch ? Math.min(npc.branch, ways) - 1 : 0] + sTurn;
         // Through a halfpipe they keep to its floor, and line up for it early
         const g = guideAt(npc.z);
         const pipe = pipeAt(g, npc.z) || pipeAt(g, npc.z - 40);
