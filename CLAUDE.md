@@ -9,9 +9,12 @@ sources and tools, their licenses, and when to use each.
 The site's job is to send visitors to the Reason Shop to buy or try the
 devices (owner, 2026-12-22).
 
+- Device pages follow one layout and one way of writing:
+  [docs/product-pages.md](docs/product-pages.md). Read it before you add or
+  edit one. `npm run test:static` fails on a page that departs from it.
 - Every band of a product page in the Shop ends with a Buy and a Try it free
-  button to its Shop page; the hero carries the official Shop badge and a
-  Try it free link. `scripts/shop-cta.mjs` writes them from
+  button to its Shop page; the hero carries the official Shop badge with
+  the same two buttons beside it. `scripts/shop-cta.mjs` writes them from
   `product/STORE_SNAPSHOT.json` (a `"price": "free"` listing gets one Get it
   free button), `scripts/render-media.mjs` writes the one in the media band,
   and `npm run test:static` fails on a page or band without one. Run both

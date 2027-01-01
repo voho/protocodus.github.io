@@ -19,18 +19,21 @@ export const shopUrl = (entry, content) => {
 };
 const free = entry => entry.price === 'free';
 
+// Buy and Try, or Get for a free listing.
+function shopLinks(entry, name, id, indent) {
+  const link = (kind, style, label) => `${indent}<a class="btn ${style}" href="${shopUrl(entry, `${id}_shop_${kind}`)}" data-analytics-cta="${id}_shop_${kind}" data-analytics-action="open_shop">${label} <span aria-hidden="true">↗</span></a>`;
+  return free(entry)
+    ? link('get', 'btn-primary', `Get ${name} free`)
+    : `${link('buy', 'btn-primary', `Buy ${name}`)}\n${link('try', 'btn-secondary', 'Try it free')}`;
+}
+
 // The block that closes a section; place is the section id, which keeps each CTA id unique on the page.
 export function shopCta(product, name, place) {
   const entry = listing(product);
   if (!entry) return '';
-  const id = place.replaceAll('-', '_');
-  const buy = free(entry)
-    ? `<a class="btn btn-primary" href="${shopUrl(entry, `${id}_shop_get`)}" data-analytics-cta="${id}_shop_get" data-analytics-action="open_shop">Get ${name} free <span aria-hidden="true">↗</span></a>`
-    : `<a class="btn btn-primary" href="${shopUrl(entry, `${id}_shop_buy`)}" data-analytics-cta="${id}_shop_buy" data-analytics-action="open_shop">Buy ${name} <span aria-hidden="true">↗</span></a>
-          <a class="btn btn-secondary" href="${shopUrl(entry, `${id}_shop_try`)}" data-analytics-cta="${id}_shop_try" data-analytics-action="open_shop">Try it free <span aria-hidden="true">↗</span></a>`;
   return `        <!-- shop-cta:start -->
         <div class="shop-cta">
-          ${buy}
+${shopLinks(entry, name, place.replaceAll('-', '_'), '          ')}
           <span class="shop-cta-note">${free(entry) ? 'Free in the Reason Shop' : 'Reason Shop · free trial download'}</span>
         </div>
         <!-- shop-cta:end -->
@@ -48,13 +51,11 @@ async function render(check) {
     // Every band after the hero, whatever its id; the hero carries the Shop badge.
     next = next.replace(/(<section\b[^>]*\bid="([^"]+)"[^>]*>[\s\S]*?)(      <\/div>\n    <\/section>)/g,
       (match, body, place, end) => place === 'top' ? match : body + shopCta(entry.product, name, place) + end);
-    // The hero's official badge buys; a trial link beside it serves visitors who want to try first.
-    next = next.replace(/\n              <a class="detail-link" href="[^"]*utm_content=hero_shop_try"[^\n]*/g, '');
-    if (!free(entry)) {
-      const badge = /(<a class="shop-badge[^\n]*data-analytics-cta="hero_shop"[^\n]*<\/a>)/;
-      if (!badge.test(next)) throw new Error(`${entry.product}: missing hero Shop badge`);
-      next = next.replace(badge, `$1\n              <a class="detail-link" href="${shopUrl(entry, 'hero_shop_try')}" data-analytics-cta="hero_shop_try" data-analytics-action="open_shop">Try it free <span aria-hidden="true">↗</span></a>`);
-    }
+    // The hero opens with the official badge, which says the device is on sale, and the same calls beside it.
+    next = next.replace(/\n              <a class="[^"]*" href="[^"]*utm_content=hero_shop_(?:buy|try|get)"[^\n]*/g, '');
+    const badge = /(<a class="shop-badge[^\n]*data-analytics-cta="hero_shop"[^\n]*<\/a>)/;
+    if (!badge.test(next)) throw new Error(`${entry.product}: missing hero Shop badge`);
+    next = next.replace(badge, `$1\n${shopLinks(entry, name, 'hero', '              ')}`);
     const sections = [...next.matchAll(/<section\b[^>]*\bid="([^"]+)"/g)].map(m => m[1]).filter(id => id !== 'top');
     const ctas = (next.match(/<!-- shop-cta:start -->/g) || []).length;
     if (ctas !== sections.length) throw new Error(`${entry.product}: ${ctas} Shop calls for ${sections.length} sections`);

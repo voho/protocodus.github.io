@@ -5,6 +5,10 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## New page layout — 1 January 2027
+
+All 31 device pages now follow [docs/product-pages.md](product-pages.md) (owner, 2027-01-01): availability and a claim, panels and demos, five answers, and a version history for players. Everything newer than the Shop's version is one Next update entry. The notes below on "source only" versions and introductions to the histories describe the pages before this. The device facts are unchanged: Rack main `2af587fb`, and `16c0f912` for Furry, Streng and Perec.
+
 ## New pages — 1 January 2027
 
 Furry, Streng and Perec have pages (owner, 2027-01-01), so every device on Rack main (`16c0f912`) now has one. None is in the Shop, so none has a Buy or Try button.

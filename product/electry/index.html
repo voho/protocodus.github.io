@@ -40,7 +40,7 @@
   }
 }
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20261222">
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20270101">
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -123,17 +123,18 @@
       <div class="wrap instrument-layout">
         <div class="statement">
           <div class="instrument-intro">
-            <span class="product-kicker">Modelled electric guitar · Reason Rack Extension (in development)</span>
+            <span class="product-kicker">Modelled electric guitar · Reason Rack Extension</span>
             <h1 class="hero-title">Electry</h1>
-            <p class="hero-sub">A modelled six-string electric guitar with three-coil five-way and two-coil three-way pickups, picked and fretted by two modelled hands from your keyboard. Play direct or switch to the built-in valve amp, three cabinets, dual studio microphones and room ambience.</p>
+            <p class="hero-claim">Two hands, six strings, three valve amps.</p>
+            <div class="hero-actions">
+              <span class="product-status">In development · not in the Reason Shop yet</span>
+              <a href="#details" class="detail-link" data-analytics-cta="hero_details" data-analytics-action="view_details">What it does <span aria-hidden="true">↓</span></a>
+            </div>
+            <p class="availability-note">Made for Reason 14 or later. Latest version 3.14.13f1, 1 January 2027. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
           </div>
           <div class="instrument-actions">
+            <p class="hero-sub">An electric guitar played from your keyboard, with three-pickup and two-pickup models, three valve amps, three cabinets and two microphones built in. No samples.</p>
             <ul class="instrument-facts" aria-label="Electry highlights"><li>Three-coil &amp; two-coil</li><li>Built-in valve amp &amp; mics</li><li>15 keyswitches</li></ul>
-            <div class="hero-actions">
-              <span class="product-status">In development</span>
-              <a href="#details" class="detail-link" data-analytics-cta="hero_details" data-analytics-action="view_details">Explore Electry <span aria-hidden="true">↓</span></a>
-            </div>
-            <p class="availability-note">Rack Extension in development. Latest build is 3.14.8f1 (31 December 2026), with palm mutes that stay even through long runs, a hand that plans rolled chords and two mics you can line up. Not yet in the Reason Shop. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a>.</p>
           </div>
         </div>
         <figure class="shot hero-shot">
@@ -145,26 +146,10 @@
       </div>
     </section>
 
-    <section class="band" id="details">
-      <div class="wrap">
-        <div class="head">
-          <span class="tag">The guitar</span>
-          <h2 class="title">Six strings, two guitars and a full amp rig.</h2>
-          <p class="lede">Strings, bridge, pickups and guitar wiring are physically modelled rather than sampled, feeding the direct sound, three valve amps, three cabinets with two microphones and room sound or spring reverb. Play, Amp and Cab each have a tab, and the mixer stays in view on all three.</p>
-        </div>
-        <ul class="features">
-          <li><h3>S-style or T-style guitar</h3><p>The S-style has three pickups and a five-way switch, the T-style two pickups and a three-way switch, each with its own passive tone circuit and active coils lit on the fretboard. Double track puts one guitar on each side, with small differences in tuning, pick position and timing.</p></li>
-          <li><h3>Pick position, attack &amp; feel</h3><p>Position moves the pick along the string, Pick goes from thin to heavy or to Fingers, Strum spreads a chord over up to 40 ms, Release sets finger lift noise and Feel adds natural player variations. Lookahead gives the hand 100 ms to prepare fret shifts and rolled chords; turn it off for live playing.</p></li>
-          <li><h3>Valve amps, cabs, mics &amp; string mic</h3><p>Three valve amps with Clean, Overdrive and Distortion channels and three cabinets, each switched on or off, two placed microphones that Match times lines up, room sound and spring reverb. Chain plays the last active stage, Parallel blends DI, amp and cabinet, Low and High shape the amp input and the cabinet mics, and the string mic sends the sound of the strings and body to the output, room, amp or cabinet.</p></li>
-          <li><h3>Keyswitches, string solo &amp; wheels</h3><p>Keys switch dead notes, legato, slides, slide-ins, harmonics, pinch harmonics, whole and half bends, vibrato, stroke direction, fingers and damp, and six String solo keys keep a melody on one string; every key is clickable. In Combined mode the pitch wheel bends the last fretted note up to a whole tone or dives the bridge; Whammy moves the bridge both ways.</p></li>
-        </ul>
-      </div>
-    </section>
-
     <section class="band band-well" id="rack">
       <div class="wrap edition-layout">
         <div class="edition-copy">
-          <span class="tag">In the rack</span>
+          <span class="tag">Back panel</span>
           <h2 class="title">Record every stage on its own.</h2>
           <p class="lede">FX Send and FX Return patch a pedal between the guitar and the amp while the DI stays dry. Beside the stereo Main out and Note and Gate CV, seven stereo recording pairs carry the DI, amp, cabinet and string mic before the faders and the three pickups before volume and tone (the middle one on the S-style). Lookahead, the wheel mode and 1x, 2x or 4x oversampling sit on the back.</p>
         </div>
@@ -174,111 +159,83 @@
             <span class="shot-caption">Rear panel · 3.14.8f1 development build <span>View full size <span aria-hidden="true">↗</span></span></span>
           </a>
         </figure>
+        <dl class="platforms specs" aria-label="Electry specifications">
+          <div><dt>Format</dt><dd>Rack Extension for Reason 14 or later · 11U</dd></div>
+          <div><dt>Audio &amp; CV</dt><dd>Stereo Main out, seven stereo recording outputs, stereo FX Send and Return, Note and Gate CV</dd></div>
+          <div><dt>Patches</dt><dd>19 factory patches, Init included</dd></div>
+        </dl>
       </div>
     </section>
 
-    <section class="band" id="requirements">
-      <div class="wrap workflow-layout">
-        <div>
-          <span class="tag">Reason Rack Extension</span>
-          <h2 class="title">19 patches across clean, crunch and lead.</h2>
-          <p class="lede">Init and 18 factory patches for both guitars, from S Clean Studio and S Funk Quack to T Country Twang, Blues, Rock and Metal, each level-matched to −12 VU on Reason’s meter.</p>
+    <section class="band" id="details">
+      <div class="wrap">
+        <div class="head">
+          <span class="tag">Inside Electry</span>
+          <h2 class="title">Guitar parts that move like a guitarist.</h2>
         </div>
-        <aside class="info-card compatibility" aria-label="Electry requirements and availability">
-          <h3>Requirements &amp; availability</h3>
-          <dl class="platforms">
-            <div><dt>Format</dt><dd>Rack Extension for Reason 14 or later · 11U</dd></div>
-            <div><dt>Audio &amp; CV</dt><dd>Stereo Main out, seven stereo recording outputs, stereo FX Send and Return, Note and Gate CV</dd></div>
-            <div><dt>Patches</dt><dd>19 factory patches, Init included</dd></div>
-            <div><dt>Availability</dt><dd>In development</dd></div>
-          </dl>
-        </aside>
+        <ul class="answers">
+          <li><h3>What it models</h3><p>An S-style and a T-style guitar, their pickups and tone circuits, the picking and fretting hands, three valve amps, three cabinets, studio mics and a spring reverb.</p></li>
+          <li><h3>How it works</h3><p>The fretting hand finds a playable shape for your notes, the pick strikes a physical string, and the pickups send it to the amp, speaker and mics.</p></li>
+          <li><h3>Why it’s good</h3><p>Chugs, slides, pinch harmonics and bends come from the same strings, and strokes vary like a player’s. Seven stereo outputs let you re-amp or mix each stage.</p></li>
+          <li><h3>How it sounds</h3><p>Glassy and quacking clean, country twang, edge-of-breakup blues, or tight, heavy high gain.</p></li>
+          <li><h3>In your songs</h3><p>Write riffs with palm mutes on a key, double-track one performance left and right, or record the direct sound and choose the amp later.</p></li>
+        </ul>
+        <h3 class="key-features-title">What you can control</h3>
+        <ul class="key-features">
+          <li>Fifteen keyswitches for playing techniques</li>
+          <li>Double track with its own tuning and timing</li>
+          <li>Clean, Overdrive and Distortion on every amp</li>
+          <li>FX Send and Return for pedals before the amp</li>
+          <li>String mic for the sound of strings and body</li>
+          <li>Pitch wheel bends a note or dives the bridge</li>
+        </ul>
       </div>
     </section>
 
     <section class="band band-well" id="versions">
       <div class="wrap">
         <div class="head">
-          <span class="tag">Rack Extension version history</span>
-          <h2 class="title">Electry version history.</h2>
-          <p class="lede">In development for Reason; 3.14.8f1 (31 December 2026) is the latest build. A newer version, 3.14.13f1 (1 January 2027), is source only: palm mutes on the low strings are tighter, String Mic follows the pick through them and the string through a deep dive, and monitoring String Mic while you record it uses less CPU.</p>
+          <span class="tag">Version history</span>
+          <h2 class="title">What’s new in Electry.</h2>
         </div>
         <div class="version-history">
-          <article data-development-version="3.14.3f2 – 3.14.8f1">
-            <h3>3.14.3f2 – 3.14.8f1 <span>Development builds · 31 December 2026 · 3.14.8f1 built</span></h3>
-            <p>Palm mutes keep their motion through long runs; the wrist used to settle to one side after seventeen strokes. On the T-style, the pick lingers on lighter notes and turns onto its edge on accents. String Mic starts at its set levels on the first pick. On the fretboard, held strings glow gold, strings still ringing show a thin amber line and open strings get a ring beside the nut.</p>
+          <article data-development-version="3.14.13f1">
+            <h3>3.14.13f1 <span>Latest version · 1 January 2027</span></h3>
+            <ul>
+              <li>Palm mutes stay even through long runs and are tighter on the low strings.</li>
+              <li>Recording the String Mic uses less CPU.</li>
+              <li>The fretboard shows held, ringing and open strings in different colours.</li>
+            </ul>
           </article>
           <article data-development-version="3.14.3f1">
-            <h3>3.14.3f1 <span>Development build · 31 December 2026 · built</span></h3>
-            <p>Roll the keys of a chord with Lookahead on, and the hand chooses its shape before the first pick. A low E can keep ringing under a chord. Accented picks clear the plain strings faster, and the G at fret 12 sustains after a hard stroke. Match times lines up the two cabinet mics, and Hold for mono checks Main while the recording outputs stay separate. Stereo patches start with both mics lined up, and Rock 2 Stereo, Metal 2 Stereo and S Hot Rod Lead leave more room for accents.</p>
+            <h3>3.14.3f1 <span>31 December 2026</span></h3>
+            <ul>
+              <li>The hand plans rolled chords, and a low E can keep ringing under them.</li>
+              <li>Match times lines up the two cabinet mics, and Hold for mono checks the mix.</li>
+              <li>Accents have more room in three high-gain patches.</li>
+            </ul>
           </article>
-          <article data-development-version="3.13.0f1">
-            <h3>3.13.0f1 <span>Development update · 28 December 2026 · source only</span></h3>
-            <p>Soft picking is rounder, accents have more edge, and the string mic gives the low strings more weight. Lookahead gives the fretting hand 100 ms instead of 50.</p>
+          <article data-development-version="3.12.10f1 to 3.13.0f1">
+            <h3>3.12.10f1 to 3.13.0f1 <span>19–28 December 2026</span></h3>
+            <ul>
+              <li>FX Send and Return, partial barre chords and bends over MPE.</li>
+              <li>Chords on the low strings are clearer, and accents have more edge.</li>
+              <li>Close chords and overlapping keys no longer lose notes.</li>
+              <li>Patches with an amp use 11 to 36% less CPU.</li>
+            </ul>
           </article>
-          <article data-development-version="3.12.42f1">
-            <h3>3.12.42f1 <span>Development build · 28 December 2026 · built</span></h3>
-            <p>Repeated notes, chugs and dead notes vary about a quarter less from stroke to stroke, so they are steadier but still not alike. Blues 3 Double, Metal 3 Double, Rock 1 Plain, Rock 3 Double and T Spring Surf are 0.5 to 0.6 dB quieter, back at their usual level.</p>
+          <article data-development-version="3.0.0f3 to 3.12.8f1">
+            <h3>3.0.0f3 to 3.12.8f1 <span>8–18 December 2026</span></h3>
+            <ul>
+              <li>Three valve amps, spring reverb, Double, the String Mic, the three-tab panel and seven recording outputs.</li>
+              <li>Firmer, heavier palm-muted chugs.</li>
+            </ul>
           </article>
-          <article data-development-version="3.12.41f1">
-            <h3>3.12.41f1 <span>Development build · 27 December 2026 · built</span></h3>
-            <p>With an amp on, the guitar uses 11 to 36% less CPU in the factory patches, measured on the engine alone. A low E struck with the pitch wheel held down no longer jumps to full level and falls silent, and a Main cable plugged in during sound fades in.</p>
-          </article>
-          <article data-development-version="3.12.24f1 – 3.12.40f1">
-            <h3>3.12.24f1 – 3.12.40f1 <span>Development builds · 25–26 December 2026 · 3.12.40f1 built</span></h3>
-            <p>The wound strings’ overtones are in tune, so chords on the low strings are clearer. Finger plucks are fuller, and hammer-ons are softer and more even. Chugs and dead notes vary from stroke to stroke, and a pinch harmonic keeps its note. The Vibrato key eases in and out, bends work over MPE, and eight patches have new levels.</p>
-          </article>
-          <article data-development-version="3.12.10f1 – 3.12.22f1">
-            <h3>3.12.10f1 – 3.12.22f1 <span>Development builds · 19–23 December 2026 · 3.12.22f1 built</span></h3>
-            <p>FX Send and FX Return on the back patch a pedal between the guitar and the amp while the DI stays dry. Every note of a close chord sounds however the keys land, and changing chords with keys overlapping no longer drops notes. The fretting hand can use a partial barre. Hammer-ons and pull-offs sit under the picked note before them, and clean amp channels break up when Gain passes 7. The picking hand drifts between strokes, so repeated notes jump less in level, and Double and the String Mic use less CPU.</p>
-          </article>
-          <article data-development-version="3.12.5f1 – 3.12.8f1">
-            <h3>3.12.5f1 – 3.12.8f1 <span>Development updates · 18 December 2026 · source only</span></h3>
-            <p>Palm-muted chugs get a firmer attack, more low-end weight and better-balanced body, close chugs and mutes run on without a break, the pick catches and vibrates on the string, and repeated strokes vary. The adapter gets fixes and host contract tests.</p>
-          </article>
-          <article data-development-version="3.12.4f1">
-            <h3>3.12.4f1 <span>Development update · 16 December 2026 · source only</span></h3>
-            <p>The pick strikes and pushes the string as it did in 3.11, the amp is measured again so the loudest chords stay out of the red, and changing guitar during a note fades between them; every patch is level-matched to −12 VU again.</p>
-          </article>
-          <article data-development-version="3.6.1d1 – 3.12.0f1">
-            <h3>3.6.1d1 – 3.12.0f1 <span>Development builds · 11–16 December 2026 · 3.12.0f1 built</span></h3>
-            <p>Play, Amp and Cab get their own tabs on a new 11U panel with a mixer always in view, Chain or Parallel routing, Amp input EQ, Cab Low and High and a string mic that can feed the output, room, amp or cabinet. The back adds seven stereo recording outputs. Hard strokes brush the frets, Damp stops a chord, the T-style bridge takes a ’64 voicing, and the engine uses less CPU. 19 patches, Clean to Metal.</p>
-          </article>
-          <article data-development-version="3.5.0d1 – 3.6.0d1">
-            <h3>3.5.0d1 – 3.6.0d1 <span>Development updates · 10–11 December 2026 · source only</span></h3>
-            <p>A String Mic with Level and phase on the Amp page that hears the strings, neck and body, the cabinet keeping the level, wheel ends labelled, and in Double either guitar may play a little late.</p>
-          </article>
-          <article data-development-version="3.3.0d1 – 3.4.0d1">
-            <h3>3.3.0d1 – 3.4.0d1 <span>Development builds · 10 December 2026 · 3.4.0d1 built</span></h3>
-            <p>Amp Mix and Cab Mix with dry phase switches, and the strings now feel three measured neck and body modes, with dead and live frets where a real guitar has them.</p>
-          </article>
-          <article data-development-version="3.2.0f1">
-            <h3>3.2.0f1 <span>Release candidate · 10 December 2026 · built</span></h3>
-            <p>Three tube amp models with Clean, Overdrive and Distortion gain staging, a vintage three-spring reverb before the speaker, Double mode with two guitars and cabinets, a 10U panel with six curated studio microphones, 1x, 2x or 4x oversampling, Articulation Timing with Sync, and 19 paired patches at -12 VU.</p>
-          </article>
-          <article data-development-version="3.0.0f3">
-            <h3>3.0.0f3 <span>Release candidate · 8 December 2026 · built</span></h3>
-            <p>Pins canonical Electry 3.0.0 (re-aligning build numbering with the canonical repo after earlier 3.0.1f1/3.1.1f2 development builds) with shared ProtocodusDSP v0.25.0 components, Retra Studio vector chassis and controls, independent cabinet bypass, per-mic Volume, Pan and Phase invert with Copy controls, Init plus 13 factory patches and trademark-clean model names.</p>
-          </article>
-          <article data-development-version="3.0.0f1">
-            <h3>3.0.0f1 <span>Release candidate · 2 December 2026 · built</span></h3>
-            <p>Moves the built-in valve amp onto the shared ProtocodusDSP AmpStage with continuous 10 ms knob smoothing, 2× Kaiser halfband oversampling and factory amp/guitar patches.</p>
-          </article>
-          <article data-development-version="2.12.0d1 – 2.13.0f1">
-            <h3>2.12.0d1 – 2.13.0f1 <span>Development builds · 1–2 December 2026 · 2.13.0f1 built</span></h3>
-            <p>Adds the built-in Amp page with three cabinets, eight dual-mic models and overhead room view, upgrades left/right-hand biomechanics and eliminates fretted-release clicks.</p>
-          </article>
-          <article data-development-version="2.11.2d1">
-            <h3>2.11.2d1 <span>Development update · 25 November 2026 · source only</span></h3>
-            <p>With Fingers latched, a chord is plucked from its lowest string up whatever stroke was latched before.</p>
-          </article>
-          <article data-development-version="2.10.0f1">
-            <h3>2.10.0f1 <span>Release candidate · 24 November 2026 · built</span></h3>
-            <p>A harder strum is a faster strum; adds the two-coil model beside the three-coil model with its 3-way switch and fixed bridge, strums that ring into the next chord and a peak limiter.</p>
-          </article>
-          <article data-development-version="2.5.0f1 – 2.6.2f1">
-            <h3>2.5.0f1 – 2.6.2f1 <span>Development milestones · 19–23 November 2026</span></h3>
-            <p>Introduced the fretboard panel, five-way pickup selector, 15 keyswitched articulations, string-solo saddle lamps and modelled passive tone stack.</p>
+          <article data-development-version="2.5.0f1 to 2.13.0f1">
+            <h3>2.5.0f1 to 2.13.0f1 <span>19 November – 2 December 2026</span></h3>
+            <ul>
+              <li>The fretboard panel, the two guitar models and the first built-in amp.</li>
+            </ul>
           </article>
         </div>
       </div>

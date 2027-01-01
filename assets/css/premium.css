@@ -55,3 +55,27 @@
 .preset-list h3 { display: flex; justify-content: space-between; gap: 1rem; font-size: 1rem; font-weight: 500; }
 .preset-list h3 span { color: var(--fg-faint); font-size: 0.875rem; font-weight: 400; }
 .preset-list audio { color-scheme: dark; display: block; width: 100%; margin-top: 0.75rem; }
+/* Device pages: availability and claim, panels and sound, five answers, versions (docs/product-pages.md). */
+.hero-claim { margin-top: 1rem; max-width: 22ch; color: var(--fg); font-size: clamp(1.5rem, 1.1rem + 1.5vw, 2.15rem); font-weight: 500; line-height: 1.2; letter-spacing: -0.035em; text-wrap: balance; }
+.instrument-hero .shop-badge { margin: 0 calc(100% - 11rem) 0 0; padding-left: 0; }
+.product-page .instrument-facts { margin-top: 1.25rem; }
+.answers { max-width: 64rem; }
+.answers li { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 0.5rem 2rem; padding-block: 1.25rem; border-top: 1px solid var(--line-lift); }
+.answers h3, .key-features-title { color: var(--fg); font-size: 1.0625rem; font-weight: 500; line-height: 1.6; letter-spacing: -0.015em; }
+.answers p { max-width: 68ch; color: var(--fg-muted); line-height: 1.7; }
+.key-features-title { margin-top: 2.5rem; }
+.key-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 2.5rem; max-width: 64rem; margin-top: 1rem; }
+.key-features li, .version-history li { position: relative; padding-left: 1.1rem; color: var(--fg-muted); line-height: 1.6; }
+.key-features li::before, .version-history li::before { content: ""; position: absolute; left: 0; top: 0.65em; width: 5px; height: 5px; border-radius: 50%; background: var(--signal, var(--accent)); }
+.version-history ul { display: grid; gap: 0.4rem; margin-top: 0.85rem; }
+.version-history .dev-panels { margin-block: 1.5rem 0; }
+.specs { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0 2rem; margin-top: 0; }
+.specs > div { display: block; padding-block: 1rem; border-top: 1px solid var(--line-lift); border-bottom: 0; }
+.specs dd { margin-top: 0.3rem; }
+.edition-layout:has(.specs) { row-gap: 2rem; }
+.edition-layout .shop-cta { margin-top: 0; }
+.specs + .availability-note { grid-column: 1 / -1; max-width: 80ch; margin-top: 0; }
+@media (max-width: 880px) { .instrument-hero .hero-actions { margin-top: 1.25rem; } }
+@media (max-width: 640px) {
+  .answers li, .key-features { grid-template-columns: 1fr; }
+}

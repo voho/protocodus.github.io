@@ -40,7 +40,7 @@
   }
 }
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20261222">
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20270101">
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -123,17 +123,18 @@
       <div class="wrap instrument-layout">
         <div class="statement">
           <div class="instrument-intro">
-            <span class="product-kicker">Modelled electric bass · Reason Rack Extension (in development)</span>
+            <span class="product-kicker">Modelled electric bass · Reason Rack Extension</span>
             <h1 class="hero-title">Basstra</h1>
-            <p class="hero-sub">A four-string electric bass for Reason played from your keyboard. Strings, bridge, split-coil pickup, passive controls and cable load are modelled rather than sampled, feeding the direct output or a built-in bass amp, three cabinets and two of six studio microphones, with a live fretboard showing where both hands play.</p>
+            <p class="hero-claim">The bass, the bassist and the whole rig in one device.</p>
+            <div class="hero-actions">
+              <span class="product-status">In development · not in the Reason Shop yet</span>
+              <a href="#details" class="detail-link" data-analytics-cta="hero_details" data-analytics-action="view_details">What it does <span aria-hidden="true">↓</span></a>
+            </div>
+            <p class="availability-note">Made for Reason 14 or later. Latest version 3.14.6f1, 31 December 2026. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
           </div>
           <div class="instrument-actions">
+            <p class="hero-sub">A four-string electric bass played from your keyboard, with a built-in amp, three cabinets and two studio microphones. Strings, pickups and wiring are modelled, not sampled.</p>
             <ul class="instrument-facts" aria-label="Basstra highlights"><li>Split-coil pickup</li><li>Built-in amp &amp; three cabs</li><li>Slap, pop, bends &amp; slides</li></ul>
-            <div class="hero-actions">
-              <span class="product-status">In development</span>
-              <a href="#details" class="detail-link" data-analytics-cta="hero_details" data-analytics-action="view_details">Explore Basstra <span aria-hidden="true">↓</span></a>
-            </div>
-            <p class="availability-note">Rack Extension in development. Latest build is 3.14.4f1 (31 December 2026), with clearer finger accents on the J-style, roundwound or flatwound strings and two mics you can line up. Not yet in the Reason Shop. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a>.</p>
           </div>
         </div>
         <figure class="shot hero-shot">
@@ -145,26 +146,10 @@
       </div>
     </section>
 
-    <section class="band" id="details">
-      <div class="wrap">
-        <div class="head">
-          <span class="tag">The bass</span>
-          <h2 class="title">Four strings, two basses and a full amp rig.</h2>
-          <p class="lede">Play through the split pickup on the P-style bass or blend the neck and bridge pickups on the J-style, then go direct or through an amp, a cabinet and two microphones. Play, Amp and Cab each have a tab, and the mixer stays in view on all three.</p>
-        </div>
-        <ul class="features">
-          <li><h3>P or J, and the plucking hand</h3><p>Volume and Tone shape the passive electronics and cable load (the J adds a bridge pickup), roundwound or flatwound strings set the tone, and Age makes the upper harmonics fade sooner. Position moves the plucking hand towards the bridge for a sharper attack, Pick goes from fingers to heavy picks, Strum rolls chords up to 40 ms, Release adjusts lift noise, Feel adds player variation and Timing (Free or Sync) with Length sets the pace of strums, slides, bends and vibrato.</p></li>
-          <li><h3>Articulations, styles &amp; string solo</h3><p>Ten articulations (C-2 to A-2) for ghost notes, legato, slides, harmonics, bends and staccato, five styles (Fingers, Thumb, Down, Alternate and Slap), held Pop and Damp, and four String solo keys that keep a line on one string, all clickable on the front. Sync ties slides and bends to the song tempo.</p></li>
-          <li><h3>Amp, cabinet &amp; mixer</h3><p>Tube Studio, Rock Stack or Solid Punch with Clean, Overdrive and Distortion channels, Contour and three bands of EQ, then a 1x15, 8x10 or 4x10 cabinet with two placed, panned microphones and room sound. Match times lines the microphones up. Amp and Cab switch on and off on their own; Chain plays the last active stage and Parallel blends DI, amp and cabinet.</p></li>
-          <li><h3>Wheels, pedal &amp; lookahead</h3><p>Pitch bend pulls up to two semitones, Mod wheel palm-mutes, aftertouch adds vibrato and sustain pedal lets notes ring. Fretting Lookahead (100 ms, compensated by Reason, or off for live playing) prepares fret shifts, slides and rolled chords, and 1x, 2x or 4x oversampling on the back waits for notes to fade before it changes.</p></li>
-        </ul>
-      </div>
-    </section>
-
     <section class="band band-well" id="rack">
       <div class="wrap edition-layout">
         <div class="edition-copy">
-          <span class="tag">In the rack</span>
+          <span class="tag">Back panel</span>
           <h2 class="title">Record every stage on its own.</h2>
           <p class="lede">FX Send and FX Return patch a pedal between the bass and the amp while the DI stays dry. Beside the stereo Main out and Note and Gate CV, the back has pre-fader outputs for the DI, the amp and the stereo cabinet, and the pickups before volume and tone (the bridge pickup on the J-style bass), so each can go to its own mixer channel.</p>
         </div>
@@ -174,88 +159,83 @@
             <span class="shot-caption">Rear panel · 3.14.4f1 development build <span>View full size <span aria-hidden="true">↗</span></span></span>
           </a>
         </figure>
+        <dl class="platforms specs" aria-label="Basstra specifications">
+          <div><dt>Format</dt><dd>Rack Extension for Reason 14 or later · 11U</dd></div>
+          <div><dt>Compass</dt><dd>20 frets, MIDI notes 28 to 63, plus 23 to 27 on the slackened E string</dd></div>
+          <div><dt>Audio &amp; CV</dt><dd>Stereo Main out; DI, amp, stereo cabinet and pickup recording outputs; FX Send and stereo FX Return; Note and Gate CV</dd></div>
+          <div><dt>Patches</dt><dd>18 factory patches, Init included</dd></div>
+        </dl>
       </div>
     </section>
 
-    <section class="band" id="requirements">
-      <div class="wrap workflow-layout">
-        <div>
-          <span class="tag">Reason Rack Extension</span>
-          <h2 class="title">18 patches from clean studio to rock stack.</h2>
-          <p class="lede">Init and 17 factory patches, among them J Fingers, Slap Crisp, Clean Studio and Rock Stack, level-matched on Reason’s meter.</p>
+    <section class="band" id="details">
+      <div class="wrap">
+        <div class="head">
+          <span class="tag">Inside Basstra</span>
+          <h2 class="title">A finished bass track from one device.</h2>
         </div>
-        <aside class="info-card compatibility" aria-label="Basstra requirements and availability">
-          <h3>Requirements &amp; availability</h3>
-          <dl class="platforms">
-            <div><dt>Format</dt><dd>Rack Extension for Reason 14 or later · 11U</dd></div>
-            <div><dt>Compass</dt><dd>20 frets, MIDI notes 28 to 63, plus 23 to 27 on the slackened E string</dd></div>
-            <div><dt>Audio &amp; CV</dt><dd>Stereo Main out; DI, amp, stereo cabinet and pickup recording outputs; FX Send and stereo FX Return; Note and Gate CV</dd></div>
-            <div><dt>Patches</dt><dd>18 factory patches, Init included</dd></div>
-            <div><dt>Availability</dt><dd>In development</dd></div>
-          </dl>
-        </aside>
+        <ul class="answers">
+          <li><h3>What it models</h3><p>A P-style bass with a split pickup and a J-style with neck and bridge pickups, their passive electronics and cable, three amps, three cabinets and six microphones.</p></li>
+          <li><h3>How it works</h3><p>Two modelled hands fret and pluck physical strings. The pickups hear the strings, then feed the amp, the speaker and two placed mics.</p></li>
+          <li><h3>Why it’s good</h3><p>Slap, pop, slides and ghost notes come from the same strings as your fingered notes, so a line stays one performance. Every stage has its own output for re-amping.</p></li>
+          <li><h3>How it sounds</h3><p>Deep and round with flatwounds, growling with roundwounds near the bridge, clean and direct or driven through an 8x10.</p></li>
+          <li><h3>In your songs</h3><p>Lay down a fingered verse, a slap bridge and a distorted chorus with one instrument, then blend DI and mics like a real session.</p></li>
+        </ul>
+        <h3 class="key-features-title">What you can control</h3>
+        <ul class="key-features">
+          <li>Ten articulations and five playing styles on keys</li>
+          <li>Roundwound or flatwound strings, with Age</li>
+          <li>Clean, Overdrive and Distortion on three amps</li>
+          <li>Two mics with Match times to line them up</li>
+          <li>Timing syncs slides and bends to the song</li>
+          <li>A live fretboard shows both hands</li>
+        </ul>
       </div>
     </section>
 
     <section class="band band-well" id="versions">
       <div class="wrap">
         <div class="head">
-          <span class="tag">Rack Extension version history</span>
-          <h2 class="title">Basstra version history.</h2>
-          <p class="lede">In development for Reason; 3.14.4f1 (31 December 2026) is the latest build. A newer version, 3.14.6f1 (31 December 2026), is source only: a level changed in silence is in place from the first pluck.</p>
+          <span class="tag">Version history</span>
+          <h2 class="title">What’s new in Basstra.</h2>
         </div>
         <div class="version-history">
-          <article data-development-version="3.14.3f2 – 3.14.4f1">
-            <h3>3.14.3f2 – 3.14.4f1 <span>Development builds · 31 December 2026 · 3.14.4f1 built</span></h3>
-            <p>On the J-style, the finger leaves the string faster when you dig in, and more of the tap against a fret reaches the pickup. Light strokes and the P-style are unchanged. On the fretboard, held strings glow gold, strings still ringing show a thin amber line and open strings get a ring beside the nut.</p>
+          <article data-development-version="3.14.6f1">
+            <h3>3.14.6f1 <span>Latest version · 31 December 2026</span></h3>
+            <ul>
+              <li>Digging in on the J-style gives a quicker, clickier attack.</li>
+              <li>The fretboard shows held, ringing and open strings in different colours.</li>
+              <li>A level changed in silence is in place from the first pluck.</li>
+            </ul>
           </article>
           <article data-development-version="3.14.3f1">
-            <h3>3.14.3f1 <span>Development build · 31 December 2026 · built</span></h3>
-            <p>Choose roundwound or flatwound strings, whatever their age; Vintage Flatwound now plays the flat set. Slaps on the low strings sit closer to the D, high notes ring beyond the first hit, and hard plucks have a quicker fret tick. With Lookahead on, the hand can prepare a rolled chord, and a low E can keep ringing under a three-note chord. Match times lines up the two cabinet mics, and Hold for mono checks Main while the recording outputs stay separate. Six amp sounds leave more room for accents.</p>
+            <h3>3.14.3f1 <span>31 December 2026</span></h3>
+            <ul>
+              <li>Choose roundwound or flatwound strings.</li>
+              <li>Match times lines up the two cabinet mics, and Hold for mono checks the mix.</li>
+              <li>Slaps are more even between strings, and high notes ring longer.</li>
+            </ul>
           </article>
-          <article data-development-version="3.13.0f1">
-            <h3>3.13.0f1 <span>Development update · 28 December 2026 · source only</span></h3>
-            <p>Light plucks leave less winding noise, a firm stroke can touch the frets, and each string’s fundamental is slightly stronger. Lookahead gives the fretting hand 100 ms instead of 50.</p>
+          <article data-development-version="3.12.5f1 to 3.13.0f1">
+            <h3>3.12.5f1 to 3.13.0f1 <span>19–28 December 2026</span></h3>
+            <ul>
+              <li>FX Send and Return patch a pedal between the bass and the amp.</li>
+              <li>Close chords and overlapping keys no longer lose notes.</li>
+              <li>Overtones stay in tune, and hammer-ons and pull-offs sit better in a line.</li>
+              <li>Rock Stack and Tube Studio use 27 to 33% less CPU.</li>
+            </ul>
           </article>
-          <article data-development-version="3.12.31f1">
-            <h3>3.12.31f1 <span>Development build · 27 December 2026 · built</span></h3>
-            <p>Rock Stack and Tube Studio use 27 to 33% less CPU, measured on the engine alone. A low E struck with the pitch wheel held down can no longer run away to full level, and a Main cable plugged in during sound fades in.</p>
-          </article>
-          <article data-development-version="3.12.15f2 – 3.12.30f1">
-            <h3>3.12.15f2 – 3.12.30f1 <span>Development builds · 25–26 December 2026 · 3.12.30f1 built</span></h3>
-            <p>Overtones stay in tune up to 4 kHz. Hammer-ons are 3 dB softer and pull-offs 2.5 dB softer, and a pop starts 3 to 4 cents sharp instead of 6 to 7. Slack strings leave the frets cleanly, slides keep ringing and notes bent over MPE hold their pitch. The Vibrato key eases in and out, and the loudest playing stays out of the red.</p>
-          </article>
-          <article data-development-version="3.12.5f1 – 3.12.15f1">
-            <h3>3.12.5f1 – 3.12.15f1 <span>Development builds · 19–23 December 2026 · 3.12.15f1 built</span></h3>
-            <p>FX Send and FX Return on the back patch a pedal between the pickup jack and the amp while the DI stays dry. Every note of a close chord sounds however the keys land, and changing chords with keys overlapping no longer drops notes. The plucking hand drifts between strokes, so repeated notes jump less in level. The slap thumb responds to light touches, and slaps on the D and G strings sit with the E and A. The fretboard shows the P or J pickups, and the amps use less CPU.</p>
-          </article>
-          <article data-development-version="3.12.2f1">
-            <h3>3.12.2f1 <span>Development update · 18 December 2026 · source only</span></h3>
-            <p>DSP fixes from canonical Basstra, lower CPU use and stricter Rack adapter checks; the 18 patches move to 3.12.2f1.</p>
-          </article>
-          <article data-development-version="3.5.0d1 – 3.12.1f1">
-            <h3>3.5.0d1 – 3.12.1f1 <span>Development builds · 10–16 December 2026 · 3.12.1f1 built</span></h3>
-            <p>The J-style bass joins the P-style, with a Bridge pickup. Play, Amp and Cab get their own tabs on a new 11U panel with a mixer always in view, Chain or Parallel routing, Amp input EQ and Cab Low and High. The back adds pre-fader DI, amp, cabinet and pickup recording outputs. Slap and pop hit the frets, slides land on the fret shown, Damp stops a chord, fast repeats get a new stroke, and the engine uses less CPU. 18 patches.</p>
-          </article>
-          <article data-development-version="3.2.0f1">
-            <h3>3.2.0f1 <span>Development update · 10 December 2026 · source only</span></h3>
-            <p>A 10U panel, six curated studio microphones with automatic mono centring when one is on and diffuse room ambience, Clean, Overdrive and Distortion channels, slap and pop with fret bounce and fretwire clack, String age, Timing (Free or Sync), 1x, 2x or 4x oversampling, and Init plus 15 patches.</p>
-          </article>
-          <article data-development-version="3.0.2f1">
-            <h3>3.0.2f1 <span>Release candidate · 8 December 2026 · built</span></h3>
-            <p>Pins canonical Basstra 3.0.2 with ProtocodusDSP v0.25.0 shared modules, Retra Studio vector graphics, independent cabinet bypass, per-mic Volume, Pan and Phase invert with Copy controls, trademark-clean panel labels and all 10 patches calibrated at -11 VU.</p>
-          </article>
-          <article data-development-version="0.5.0f1">
-            <h3>0.5.0f1 <span>Release candidate · 2 December 2026 · built</span></h3>
-            <p>Natural string stiffness and dispersion, asymmetric split-coil magnetic proximity, progressive fret-crown bloom, low-mid wood body resonance, warmer bass cabinets and BassAmp voicing, and all 10 patches calibrated to -11 VU.</p>
-          </article>
-          <article data-development-version="0.4.0f1">
-            <h3>0.4.0f1 <span>Release candidate · 2 December 2026 · built</span></h3>
-            <p>Moves amp, cabinets, dual movable room mics and room blend onto the shared 9U Amp page grid.</p>
+          <article data-development-version="3.2.0f1 to 3.12.1f1">
+            <h3>3.2.0f1 to 3.12.1f1 <span>10–16 December 2026</span></h3>
+            <ul>
+              <li>The J-style bass, slap and pop, the three-tab panel and separate recording outputs.</li>
+            </ul>
           </article>
           <article data-development-version="0.3.0f1">
-            <h3>0.3.0f1 <span>Development build · 2 December 2026 · built</span></h3>
-            <p>First complete 9U Rack Extension with Play and Amp pages, keyswitches, string solo keys and Note/Gate CV.</p>
+            <h3>0.3.0f1 <span>2 December 2026</span></h3>
+            <ul>
+              <li>The first complete version with Play and Amp pages.</li>
+            </ul>
           </article>
         </div>
       </div>

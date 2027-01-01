@@ -40,7 +40,7 @@
   }
 }
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20261222">
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20270101">
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -125,15 +125,16 @@
           <div class="instrument-intro">
             <span class="product-kicker">Stereo motion effect · Reason Rack Extension</span>
             <h1 class="hero-title">Fluxor</h1>
-            <p class="hero-sub">A snare sets a spring rattling. A bass note changes the pitch of a spark. Listen to the hats swing from left to right while the kick stays near the center.</p>
+            <p class="hero-claim">Every hit moves something.</p>
+            <div class="hero-actions">
+              <span class="product-status">In development · not in the Reason Shop yet</span>
+              <a href="#listen" class="detail-link" data-analytics-cta="hero_listen" data-analytics-action="listen_demo">Hear Fluxor <span aria-hidden="true">↓</span></a>
+            </div>
+            <p class="availability-note">Made for Reason 14 or later. Latest version 1.6.3f1, 29 December 2026. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
           </div>
           <div class="instrument-actions">
+            <p class="hero-sub">A stereo motion effect driven by your playing. A snare rattles a spring, a bass note changes the pitch of a spark, and the hats swing from side to side while the kick stays near the centre.</p>
             <ul class="instrument-facts" aria-label="Fluxor highlights"><li>Four linked stages</li><li>20 factory patches</li><li>Four CV outputs</li></ul>
-            <div class="hero-actions">
-              <span class="product-status">In development</span>
-              <a href="#details" class="detail-link" data-analytics-cta="hero_details" data-analytics-action="view_details">Explore Fluxor <span aria-hidden="true">↓</span></a>
-            </div>
-            <p class="availability-note">Release candidate 1.6.3f1 · 29 December 2026. Fluxor is not yet available in the Reason Shop. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
           </div>
         </div>
         <figure class="shot hero-shot">
@@ -145,21 +146,25 @@
       </div>
     </section>
 
-    <section class="band" id="details">
-      <div class="wrap">
-        <div class="head">
-          <span class="tag">Playing Fluxor</span>
-          <h2 class="title">Listen between the hits.</h2>
-          <p class="lede">Load Init Rattle Orbit on a drum loop. Set Link depth to 15% to hear the four stages work independently. Choose Impact and raise Link depth. Listen for the spring changing the sound of the next spark.</p>
+    <section class="band band-well" id="rack">
+      <div class="wrap edition-layout">
+        <div class="edition-copy">
+          <span class="tag">Back panel</span>
+          <h2 class="title">Let the drums play a filter.</h2>
+          <p class="lede">Run a drum loop through Fluxor and patch Spark flash to the cutoff CV input of a filter on a sustained chord. Adjust the filter’s input trim until only the strongest hits open it all the way.</p>
         </div>
-        <ul class="features">
-          <li><h3>Spring</h3><p>Choose Bounce for a gentle bend or Rattle to hear the spring strike its stops, brighter the harder it hits. Jump lifts a ring against gravity on sharp attacks.</p></li>
-          <li><h3>Spark</h3><p>Snap closes a gap on each attack. In Arc, the pitch of the discharge follows the sound you play. Choose Both to hear the moving plate bend that pitch.</p></li>
-          <li><h3>Smear</h3><p>Chirp spreads a sharp hit into a metallic tail. Brake slows a spinning filter on each hit. Hear the difference between Copper Afterimage and Copper Lenz Brake.</p></li>
-          <li><h3>Stereo and Motion</h3><p>Orbit moves the highs across the center. Steps moves through five positions, including center. An accent can skip a step. Latch can hold one side for several hits before it flips. Motion sets the speed and memory.</p></li>
-          <li><h3>Link depth</h3><p>Balance connects all four stages through a shared supply and magnetic core. Swirl feeds the stereo movement back into the circuit. Float links the spring to the brake wheel. Even with the stages apart, the virtual pickup coils warm and cool as you play. That adds a slight drift to repeated notes.</p></li>
-          <li><h3>Level and limiting</h3><p>Use Dry / Wet to bring back the original attack. Set the limiter to −1.5 or −0.5 dB and watch the GR meter for gain reduction, or switch the limiter off.</p></li>
-        </ul>
+        <figure class="shot">
+          <a class="screenshot-link" href="fluxor-rack-rear.webp?v=19fb80d960d7" aria-label="View the Fluxor Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
+            <img src="fluxor-rack-rear.webp?v=19fb80d960d7" width="1508" height="690" loading="lazy" decoding="async" alt="Fluxor rear panel with oversampling switches, stereo audio jacks, eight CV inputs with trims and outputs for Spark flash, Wheel speed, Stereo angle and Magnet hold">
+            <span class="shot-caption">Rear panel · 1.6.3f1 release candidate <span>View full size <span aria-hidden="true">↗</span></span></span>
+          </a>
+        </figure>
+        <dl class="platforms specs" aria-label="Fluxor specifications">
+          <div><dt>Format</dt><dd>Fluxor Magnetic Field · 5U Rack Extension</dd></div>
+          <div><dt>Host</dt><dd>Reason 14 or later</dd></div>
+          <div><dt>Audio</dt><dd>Mono or stereo in, stereo out</dd></div>
+          <div><dt>CV</dt><dd>Eight inputs, four outputs</dd></div>
+        </dl>
       </div>
     </section>
 
@@ -178,106 +183,64 @@
     </section>
     <!-- product-media:end -->
 
-    <section class="band band-well" id="rack">
-      <div class="wrap edition-layout">
-        <div class="edition-copy">
-          <span class="tag">On the back</span>
-          <h2 class="title">Let the drums play a filter.</h2>
-          <p class="lede">Run a drum loop through Fluxor and patch Spark flash to the cutoff CV input of a filter on a sustained chord. Adjust the filter’s input trim until only the strongest hits open it all the way.</p>
-          <p class="lede">Wheel speed sends a second unipolar signal. Stereo angle and Magnet hold send bipolar signals. The eight CV inputs each have their own trim.</p>
-          <p class="lede">All 20 patches start at 2× to keep bright hits clear. Choose 1× to save CPU or 4× for harder drive. Use the OS readout next to the patch name or the switches on the back. The spring and triggers keep the same timing.</p>
-        </div>
-        <figure class="shot">
-          <a class="screenshot-link" href="fluxor-rack-rear.webp?v=19fb80d960d7" aria-label="View the Fluxor Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
-            <img src="fluxor-rack-rear.webp?v=19fb80d960d7" width="1508" height="690" loading="lazy" decoding="async" alt="Fluxor rear panel with oversampling switches, stereo audio jacks, eight CV inputs with trims and outputs for Spark flash, Wheel speed, Stereo angle and Magnet hold">
-            <span class="shot-caption">Rear panel · 1.6.3f1 release candidate <span>View full size <span aria-hidden="true">↗</span></span></span>
-          </a>
-        </figure>
-      </div>
-    </section>
-
-    <section class="band" id="requirements">
-      <div class="wrap workflow-layout">
-        <div>
-          <span class="tag">In the rack</span>
-          <h2 class="title">Start with one of 20 patches.</h2>
-          <p class="lede">For a light touch, try Pocket Relay, one of six subtle patches. Six more make the effect more pronounced. Listen for the snare moving through the center in Quantum Hall Steps. The eight creative patches go further. Brass Tacks strips the beat down to short metallic attacks.</p>
-          <p class="lede">The two colored marks on each of the six performance dials sit at 15% and 85%. Play between them, turn left for reverse action or go past the right mark for overload.</p>
-        </div>
-        <aside class="info-card compatibility" aria-label="Fluxor requirements and availability">
-          <h3>Requirements &amp; availability</h3>
-          <dl class="platforms">
-            <div><dt>Format</dt><dd>Fluxor Magnetic Field · 5U Rack Extension</dd></div>
-            <div><dt>Host</dt><dd>Reason 14 or later</dd></div>
-            <div><dt>Audio</dt><dd>Mono or stereo in, stereo out</dd></div>
-            <div><dt>CV</dt><dd>Eight inputs, four outputs</dd></div>
-            <div><dt>Availability</dt><dd>In development</dd></div>
-          </dl>
-        </aside>
-      </div>
-    </section>
-
-    <section class="band band-well" id="versions">
+    <section class="band band-well" id="details">
       <div class="wrap">
         <div class="head">
-          <span class="tag">Rack Extension</span>
-          <h2 class="title">Fluxor version history.</h2>
-          <p class="lede">Fluxor is in development for Reason 14. The latest candidate is 1.6.3f1. The video above features an earlier build.</p>
+          <span class="tag">Inside Fluxor</span>
+          <h2 class="title">Movement that follows the groove, not an LFO.</h2>
+        </div>
+        <ul class="answers">
+          <li><h3>What it models</h3><p>Four small machines: a spring with stops, an electric spark, a magnetic brake wheel and a stereo pair of pickup coils.</p></li>
+          <li><h3>How it works</h3><p>Each hit pushes the machines, and they share one supply and one magnetic core. Link depth sets how strongly each one disturbs the next.</p></li>
+          <li><h3>Why it’s good</h3><p>The movement comes from your audio, so it lands on the beat and changes with the performance. It adapts to quiet and loud tracks alike.</p></li>
+          <li><h3>How it sounds</h3><p>Bent and springy, electric and snapping, or smeared into short metallic tails.</p></li>
+          <li><h3>In your songs</h3><p>Give a static drum loop a stereo life of its own, make a plain bass line spit sparks, or let the drums open a filter on a pad through CV.</p></li>
+        </ul>
+        <h3 class="key-features-title">What you can control</h3>
+        <ul class="key-features">
+          <li>Bounce or Rattle on the spring</li>
+          <li>Snap, Arc or Both on the spark</li>
+          <li>Chirp or Brake on the smear</li>
+          <li>Orbit, Steps or Latch for stereo motion</li>
+          <li>20 patches, from subtle to destroyed</li>
+          <li>Eight CV inputs and four CV outputs</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band" id="versions">
+      <div class="wrap">
+        <div class="head">
+          <span class="tag">Version history</span>
+          <h2 class="title">What’s new in Fluxor.</h2>
         </div>
         <div class="version-history">
           <article data-development-version="1.6.3f1">
-            <h3>1.6.3f1 <span>Release candidate · 29 December 2026 · built</span></h3>
-            <p>Try Steps or Latch on a soft bass line. The stereo position changes more smoothly at the start of each note. All 20 patches keep their settings and start at 2×.</p>
+            <h3>1.6.3f1 <span>Latest version · 29 December 2026</span></h3>
+            <ul>
+              <li>Steps and Latch move more smoothly at the start of soft notes.</li>
+            </ul>
           </article>
           <article data-development-version="1.6.2f1">
-            <h3>1.6.2f1 <span>Release candidate · 29 December 2026 · built</span></h3>
-            <p>Steps now has a center position. You can hear the midrange move more clearly from hit to hit. Latch holds its side longer. The pickup coils add a little drift as they warm up and cool down.</p>
-            <p>Eight new patches bring the bank to 20. The previous 12 keep their settings. Songs using Steps and Latch can sound different.</p>
+            <h3>1.6.2f1 <span>29 December 2026</span></h3>
+            <ul>
+              <li>Steps gains a centre position, and Latch holds its side longer.</li>
+              <li>Eight new patches make 20. Songs that use Steps or Latch can sound different.</li>
+            </ul>
           </article>
-          <article data-development-version="1.6.1f1">
-            <h3>1.6.1f1 <span>Release candidate · 28 December 2026 · built</span></h3>
-            <p>Spark follows the sound of the note, Orbit sweeps across center and the four stages share a circuit. All 12 patches have new settings. Copper Afterimage and Reverse Current replace Clean Parallel Shimmer and Subtle Studio Flux.</p>
-            <p><strong>Check older songs.</strong> Zero now drives the reverse end. Set Spring, Spark, Smear, Stereo or Link depth to 15% to switch that amount off. Motion stays active.</p>
+          <article data-development-version="1.6.0f1 to 1.6.1f1">
+            <h3>1.6.0f1 to 1.6.1f1 <span>28 December 2026</span></h3>
+            <ul>
+              <li>Spark follows the note, Orbit sweeps across the centre and all stages share one circuit.</li>
+              <li>Motion keeps more of a centred sound in mono.</li>
+              <li>Zero now drives the reverse end: set a dial to 15% to switch it off in older songs.</li>
+            </ul>
           </article>
-          <article data-development-version="1.6.0f1">
-            <h3>1.6.0f1 <span>Release candidate · 28 December 2026 · built</span></h3>
-            <p>Orbit, Steps and Latch keep more of a centered sound in mono. CV changes follow their event timing. The panels, meters and display have clearer labels.</p>
-          </article>
-          <article data-development-version="1.5.4f1">
-            <h3>1.5.4f1 <span>27 December 2026 · source only</span></h3>
-            <p>Turning Smear up from zero or switching to Latch under a sound no longer clicks.</p>
-          </article>
-          <article data-development-version="1.5.3f2">
-            <h3>1.5.3f2 <span>Release candidate · 25 December 2026 · built</span></h3>
-            <p>Switching the power, plugging cables, using only the right input or turning the limiter on or off no longer clicks, and the outputs fade in. Recoil starts from zero.</p>
-          </article>
-          <article data-development-version="1.5.3f1">
-            <h3>1.5.3f1 <span>Release candidate · 23 December 2026 · built</span></h3>
-            <p>Rattle’s clacks and Arc’s sparks are as loud in a song at 96 or 192 kHz as at 48 kHz. Impact Corona Snap plays at the input’s level, and the copper cools within a hit or two, so Brake sounds the same early and late in a song.</p>
-          </article>
-          <article data-development-version="1.1.1f2 – 1.5.0f1">
-            <h3>1.1.1f2 – 1.5.0f1 <span>Release candidates · 23 December 2026 · superseded</span></h3>
-            <p>Fluxor now adapts to what you play: its movements follow the spacing of the hits and its forces follow the playing level, so a quiet track moves it as much as a loud one. The stages share a power supply, a magnetic core and heat, and Link depth sets how closely. Spark reacts to hits instead of level, Snap glides instead of jumping, and the spring stiffens as it moves. Every combination of modes stays within 1.5 dB of the input on a drum loop, mode changes glide instead of clicking, and it uses less CPU. The 12 patches were retuned, and the name is now Fluxor Magnetic Field.</p>
-          </article>
-          <article data-development-version="1.1.1f1">
-            <h3>1.1.1f1 <span>Release candidate · 23 December 2026</span></h3>
-            <p>New instances and all 12 factory patches start at 2× oversampling. Saved choices stay as you left them. The GR meter follows the limiter’s actual gain reduction, and changes you make in bypass take effect as soon as the effect comes back in.</p>
-          </article>
-          <article data-development-version="1.1.0d1">
-            <h3>1.1.0d1 <span>Development build · 23 December 2026</span></h3>
-            <p>Choose 1×, 2× or 4× oversampling on the back. The spring stays quiet until you play, switching modes clears old tails, and the Stereo angle and Spark flash outputs now track the sound more closely.</p>
-          </article>
-          <article data-development-version="1.0.0d3">
-            <h3>1.0.0d3 <span>Development build · 23 December 2026</span></h3>
-            <p>Metal switches and amber lights show the active modes. The stage and output dials now match, and the rear audio and CV sockets line up. The sound and patch settings stay the same.</p>
-          </article>
-          <article data-development-version="1.0.0d2">
-            <h3>1.0.0d2 <span>Development build · 23 December 2026</span></h3>
-            <p>Link depth moved to the left. The live display now lines up with the dials below it. The folded view gained stereo meters.</p>
-          </article>
-          <article data-development-version="1.0.0d1">
-            <h3>1.0.0d1 <span>First development version · 22 December 2026</span></h3>
-            <p>The first rack layout connected four stages, eight CV inputs and four CV outputs, with 12 factory patches.</p>
+          <article data-development-version="1.0.0d1 to 1.5.4f1">
+            <h3>1.0.0d1 to 1.5.4f1 <span>22–27 December 2026</span></h3>
+            <ul>
+              <li>The first four-stage versions, then motion that adapts to your playing level and far fewer clicks.</li>
+            </ul>
           </article>
         </div>
       </div>

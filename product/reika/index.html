@@ -40,7 +40,7 @@
   }
 }
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20261222">
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20270101">
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -125,15 +125,16 @@
           <div class="instrument-intro">
             <span class="product-kicker">Japanese vocal synth · Reason Rack Extension</span>
             <h1 class="hero-title">Reika</h1>
-            <p class="hero-sub">Play a key and she sings a Japanese syllable. The mod wheel chooses which of the 101, and one slider takes her voice from a retro robot to a human singer.</p>
+            <p class="hero-claim">Press a key and she sings.</p>
+            <div class="hero-actions">
+              <span class="product-status">In development · not in the Reason Shop yet</span>
+              <a href="#listen" class="detail-link" data-analytics-cta="hero_listen" data-analytics-action="listen_demo">Hear Reika <span aria-hidden="true">↓</span></a>
+            </div>
+            <p class="availability-note">Made for Reason 14 or later. Latest version 1.0.2f1, 31 December 2026. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
           </div>
           <div class="instrument-actions">
+            <p class="hero-sub">A Japanese vocal synth. The mod wheel chooses one of 101 syllables, and one slider takes her voice from a retro robot to a human singer.</p>
             <ul class="instrument-facts" aria-label="Reika highlights"><li>Robot to human</li><li>101 syllables</li><li>25 factory patches</li></ul>
-            <div class="hero-actions">
-              <span class="product-status">In development</span>
-              <a href="#presets" class="detail-link" data-analytics-cta="hero_details" data-analytics-action="view_details">Hear Reika <span aria-hidden="true">↓</span></a>
-            </div>
-            <p class="availability-note">Release candidate 1.0.0f6 · 27 December 2026. Reika is not yet available in the Reason Shop. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
           </div>
         </div>
         <figure class="shot hero-shot">
@@ -142,6 +143,32 @@
             <span class="shot-caption">Front panel · 1.0.0f6 release candidate <span>View full size <span aria-hidden="true">↗</span></span></span>
           </a>
         </figure>
+      </div>
+    </section>
+
+    <section class="band band-well" id="rack">
+      <div class="wrap edition-layout">
+        <div class="edition-copy">
+          <span class="tag">Back panel</span>
+          <h2 class="title">Every syllable, printed with its number.</h2>
+          <p class="lede">Flip the rack to find the mod wheel position of all 101 syllables in one table, ready to copy into the sequencer.</p>
+          <p class="lede">Note and Gate CV let a sequencer in the rack play her. When the pitch changes while the gate stays open, she sings on in the same breath.</p>
+          <p class="lede">Four more CV inputs move Naturalism, Size, Color and Smile while she sings, each with its own trim.</p>
+        </div>
+        <figure class="shot">
+          <a class="screenshot-link" href="reika-rack-rear.webp?v=cf62a8c0e338" aria-label="View the Reika Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
+            <img src="reika-rack-rear.webp?v=cf62a8c0e338" width="1508" height="828" loading="lazy" decoding="async" alt="Reika rear panel with a table of 101 Japanese syllables and their mod wheel positions, Note and Gate CV inputs, trimmed Naturalism, Size, Color and Smile CV inputs and the stereo output">
+            <span class="shot-caption">Rear panel · 1.0.0f6 release candidate <span>View full size <span aria-hidden="true">↗</span></span></span>
+          </a>
+        </figure>
+        <dl class="platforms specs" aria-label="Reika specifications">
+          <div><dt>Format</dt><dd>6U instrument Rack Extension</dd></div>
+          <div><dt>Host</dt><dd>Reason 14 or later</dd></div>
+          <div><dt>Audio</dt><dd>Stereo out</dd></div>
+          <div><dt>CV</dt><dd>Note and Gate inputs; Naturalism, Size, Color and Smile inputs with trims</dd></div>
+          <div><dt>Language</dt><dd>Japanese syllables</dd></div>
+        </dl>
+        <p class="availability-note">The human voice is adapted from NIT SONG070 F001, © 2004–2015 Nagoya Institute of Technology, Department of Computer Science, <a href="https://creativecommons.org/licenses/by/3.0/" class="text-link" data-analytics-cta="voice_licence" data-analytics-action="open_external">CC BY 3.0</a>. The recordings were analysed into spectra and used to train a small neural network; none is played. Neither the singer nor the institute endorses Reika.</p>
       </div>
     </section>
 
@@ -160,7 +187,6 @@
     </section>
     <!-- product-media:end -->
 
-    <!-- preset-demos:start -->
     <section class="band band-well preset-demos" id="presets" aria-labelledby="presets-title">
       <div class="wrap">
         <div class="head">
@@ -216,101 +242,69 @@
         </ol>
       </div>
     </section>
-    <!-- preset-demos:end -->
 
     <section class="band" id="details">
       <div class="wrap">
         <div class="head">
-          <span class="tag">Playing Reika</span>
+          <span class="tag">Inside Reika</span>
           <h2 class="title">One voice, from machine to person.</h2>
-          <p class="lede">At 0% Naturalism gives you a crisp synthetic voice of the early 2000s, dead on pitch. At 100% she sings with breath, drift and vibrato learned from a real singer. Every step between is still one voice, never two layers, so you can automate the slider through a phrase.</p>
         </div>
-        <ul class="features">
-          <li><h3>Syllables on the mod wheel</h3><p>Leave the wheel at 0 and each note sings a random syllable, never the same one twice in a row. Positions 1 to 101 choose one, and the lit dial and speech bubble show it.</p></li>
-          <li><h3>Turn a held note</h3><p>Move the wheel under a held note and the vowel glides into the next. The consonant waits until the wheel comes to rest.</p></li>
-          <li><h3>Write a lyric</h3><p>Draw the mod wheel as steps in the sequencer, one just before each note. <i lang="ja-Latn">Sakura</i> is 22, 8, 92.</p></li>
-          <li><h3>Solo, Chord &amp; Double</h3><p>Solo joins overlapping notes on one breath. Chord gives up to four keys a singer each. Double sings your line with two slightly different voices, left and right.</p></li>
-          <li><h3>On Beat</h3><p>Consonants start early so the vowel lands on the note. It adds 80 ms, which Reason makes up for when a song plays; switch it off to play live.</p></li>
-          <li><h3>Shape the singer</h3><p>Size, Color and Smile change whose voice it is. Breath runs from none to a whisper, Husk makes her raspy, and Vibrato, Glide, Consonants and Room set how she sings.</p></li>
+        <ul class="answers">
+          <li><h3>What it models</h3><p>A singing voice: breath, consonants, vowels, drift and vibrato, from a crisp early-2000s synthetic voice to a human one.</p></li>
+          <li><h3>How it works</h3><p>The human end is sung by a small neural network trained on the spectra of a real singer. No recording is played, and every step of Naturalism is a single voice.</p></li>
+          <li><h3>Why it’s good</h3><p>You can automate the way from robot to person inside one phrase. Move the wheel under a held note and the vowel glides into the next.</p></li>
+          <li><h3>How it sounds</h3><p>Glossy and dead on pitch at 0%. Breathy, warm and slightly imperfect at 100%.</p></li>
+          <li><h3>In your songs</h3><p>Sketch a vocal hook without a singer, hum a wordless layer behind a chorus, or write a Japanese lyric with mod wheel steps.</p></li>
         </ul>
-      </div>
-    </section>
-
-    <section class="band band-well" id="rack">
-      <div class="wrap edition-layout">
-        <div class="edition-copy">
-          <span class="tag">On the back</span>
-          <h2 class="title">Every syllable, printed with its number.</h2>
-          <p class="lede">Flip the rack to find the mod wheel position of all 101 syllables in one table, ready to copy into the sequencer.</p>
-          <p class="lede">Note and Gate CV let a sequencer in the rack play her. When the pitch changes while the gate stays open, she sings on in the same breath.</p>
-          <p class="lede">Four more CV inputs move Naturalism, Size, Color and Smile while she sings, each with its own trim.</p>
-        </div>
-        <figure class="shot">
-          <a class="screenshot-link" href="reika-rack-rear.webp?v=cf62a8c0e338" aria-label="View the Reika Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
-            <img src="reika-rack-rear.webp?v=cf62a8c0e338" width="1508" height="828" loading="lazy" decoding="async" alt="Reika rear panel with a table of 101 Japanese syllables and their mod wheel positions, Note and Gate CV inputs, trimmed Naturalism, Size, Color and Smile CV inputs and the stereo output">
-            <span class="shot-caption">Rear panel · 1.0.0f6 release candidate <span>View full size <span aria-hidden="true">↗</span></span></span>
-          </a>
-        </figure>
-      </div>
-    </section>
-
-    <section class="band" id="requirements">
-      <div class="wrap workflow-layout">
-        <div>
-          <span class="tag">In the rack</span>
-          <h2 class="title">Start with one of 25 patches.</h2>
-          <p class="lede">Reika opens on Double NU, two voices humming. Seven numbered patches then climb from Robot to human duets, and three folders hold single sounds, <i lang="ja-Latn">a</i>, <i lang="ja-Latn">e</i>, <i lang="ja-Latn">i</i>, <i lang="ja-Latn">o</i>, <i lang="ja-Latn">u</i> and <i lang="ja-Latn">nu</i>, sung by a robot, by a person and by two.</p>
-          <p class="availability-note">The human voice is adapted from NIT SONG070 F001, © 2004–2015 Nagoya Institute of Technology, Department of Computer Science, <a href="https://creativecommons.org/licenses/by/3.0/" class="text-link" data-analytics-cta="voice_licence" data-analytics-action="open_external">CC BY 3.0</a>. The recordings were analysed into spectra and used to train a small neural network; none is played. Neither the singer nor the institute endorses Reika.</p>
-        </div>
-        <aside class="info-card compatibility" aria-label="Reika requirements and availability">
-          <h3>Requirements &amp; availability</h3>
-          <dl class="platforms">
-            <div><dt>Format</dt><dd>6U instrument Rack Extension</dd></div>
-            <div><dt>Host</dt><dd>Reason 14 or later</dd></div>
-            <div><dt>Audio</dt><dd>Stereo out</dd></div>
-            <div><dt>CV</dt><dd>Note and Gate inputs; Naturalism, Size, Color and Smile inputs with trims</dd></div>
-            <div><dt>Language</dt><dd>Japanese syllables</dd></div>
-            <div><dt>Availability</dt><dd>In development</dd></div>
-          </dl>
-        </aside>
+        <h3 class="key-features-title">What you can control</h3>
+        <ul class="key-features">
+          <li>101 syllables, chosen or random</li>
+          <li>Solo, Chord and Double</li>
+          <li>On Beat puts the vowel on the note</li>
+          <li>Size, Color and Smile change whose voice it is</li>
+          <li>Breath, Husk, Vibrato, Glide and Room</li>
+          <li>25 patches and CV for four voice controls</li>
+        </ul>
       </div>
     </section>
 
     <section class="band band-well" id="versions">
       <div class="wrap">
         <div class="head">
-          <span class="tag">Rack Extension</span>
-          <h2 class="title">Reika version history.</h2>
-          <p class="lede">In development for Reason 14; 1.0.0f6 is the latest build. A newer version, 1.0.2f1 (31 December 2026), is source only.</p>
+          <span class="tag">Version history</span>
+          <h2 class="title">What’s new in Reika.</h2>
         </div>
         <div class="version-history">
           <article data-development-version="1.0.2f1">
-            <h3>1.0.2f1 <span>Release candidate · 31 December 2026 · source only</span></h3>
-            <p>With On Beat on, moving the wheel for an older note no longer changes the syllable of the next chord.</p>
+            <h3>1.0.2f1 <span>Latest version · 31 December 2026</span></h3>
+            <ul>
+              <li>Moving the wheel for an older note no longer changes the syllable of the next chord.</li>
+            </ul>
           </article>
-          <article data-development-version="1.0.0f3 – 1.0.0f6">
-            <h3>1.0.0f3 – 1.0.0f6 <span>Release candidates · 27 December 2026 · 1.0.0f6 built</span></h3>
-            <p>Four CV inputs on the back move Naturalism, Size, Color and Smile, each with its own trim. Changing the syllable no longer clicks, Chord sings chords again, and the thump in some consonants is gone. Robot consonants end cleanly, low notes start promptly and On Beat holds its timing under dense automation. The 25 patches have new levels, and the voice uses less CPU.</p>
+          <article data-development-version="1.0.0f3 to 1.0.0f6">
+            <h3>1.0.0f3 to 1.0.0f6 <span>27 December 2026</span></h3>
+            <ul>
+              <li>CV inputs for Naturalism, Size, Color and Smile.</li>
+              <li>Syllables change without clicks, low notes start promptly and Chord sings chords again.</li>
+            </ul>
           </article>
           <article data-development-version="1.0.0f1">
-            <h3>1.0.0f1 <span>Release candidate · 27 December 2026 · built</span></h3>
-            <p>The robot becomes a glossy synthetic singer of the early 2000s, and the human voice gains smoother breath, clearer consonants and livelier pitch. Naturalism moves evenly along its whole range, with no jump in the middle. Clicks on low, husky notes are gone, and the 25 patches have new levels.</p>
+            <h3>1.0.0f1 <span>27 December 2026</span></h3>
+            <ul>
+              <li>A glossier robot, a human voice with smoother breath and clearer consonants, and no jump between them.</li>
+            </ul>
           </article>
-          <article data-development-version="0.5.1f2 – 0.5.3f2">
-            <h3>0.5.1f2 – 0.5.3f2 <span>Release candidates · 26 December 2026 · superseded</span></h3>
-            <p>A new bank of 25 patches steps from one robot to two human voices, all with On Beat on. Human notes grow into their full level and are never quite still. Notes no longer hang when the same key is played over itself, and the picture follows the sustain pedal.</p>
-          </article>
-          <article data-development-version="0.3.0d1 – 0.4.0d1">
-            <h3>0.3.0d1 – 0.4.0d1 <span>Development builds · 26 December 2026</span></h3>
-            <p>Color, Smile and Husk change whose voice it is. Double adds a second singer, On Beat puts the vowel on the note, and Breath and Consonants run from none through natural to extreme.</p>
-          </article>
-          <article data-development-version="0.2.0d1 – 0.2.0d3">
-            <h3>0.2.0d1 – 0.2.0d3 <span>Development builds · 25–26 December 2026</span></h3>
-            <p>A new human voice sung by a small neural network. Turning the mod wheel under a held note turns its syllable, and the panel becomes a sixties table radio with a singer who blinks and turns her head.</p>
+          <article data-development-version="0.2.0d1 to 0.5.3f2">
+            <h3>0.2.0d1 to 0.5.3f2 <span>25–26 December 2026</span></h3>
+            <ul>
+              <li>The human voice, Double, On Beat, the radio panel with the singer and 25 patches.</li>
+            </ul>
           </article>
           <article data-development-version="0.1.1d1">
-            <h3>0.1.1d1 <span>First development version · 25 December 2026</span></h3>
-            <p>Every key sings one of 101 syllables, chosen by the mod wheel or at random, with Naturalism from robot to human, Solo and Chord, Note and Gate CV and eight patches.</p>
+            <h3>0.1.1d1 <span>25 December 2026</span></h3>
+            <ul>
+              <li>The first version: 101 syllables, Solo and Chord.</li>
+            </ul>
           </article>
         </div>
       </div>

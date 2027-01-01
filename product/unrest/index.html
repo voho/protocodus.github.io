@@ -40,7 +40,7 @@
   }
 }
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20261222">
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20270101">
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -123,17 +123,18 @@
       <div class="wrap instrument-layout">
         <div class="statement">
           <div class="instrument-intro">
-            <span class="product-kicker">Resonance suppressor · Reason Rack Extension (in development)</span>
+            <span class="product-kicker">Resonance suppressor · Reason Rack Extension</span>
             <h1 class="hero-title">Unrest</h1>
-            <p class="hero-sub">A self-tuning resonance suppressor: it tracks narrow harsh, whistling or boxy peaks while they last and cuts only the excess, with zero-phase spectral cuts or a 32-band parametric EQ.</p>
+            <p class="hero-claim">Takes out the harshness, keeps the body.</p>
+            <div class="hero-actions">
+              <span class="product-status">In development · not in the Reason Shop yet</span>
+              <a href="#details" class="detail-link" data-analytics-cta="hero_details" data-analytics-action="view_details">What it does <span aria-hidden="true">↓</span></a>
+            </div>
+            <p class="availability-note">Made for Reason 14 or later. Latest version 1.0.0f12, 25 December 2026. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
           </div>
           <div class="instrument-actions">
+            <p class="hero-sub">A self-tuning resonance suppressor. It follows narrow harsh, whistling or boxy peaks while they last and cuts only the excess.</p>
             <ul class="instrument-facts" aria-label="Unrest highlights"><li>32-band EQ + Linear phase</li><li>L/R or M/S with Balance</li><li>44 factory patches</li></ul>
-            <div class="hero-actions">
-              <span class="product-status">In development</span>
-              <a href="#details" class="detail-link" data-analytics-cta="hero_details" data-analytics-action="view_details">Explore Unrest <span aria-hidden="true">↓</span></a>
-            </div>
-            <p class="availability-note">Rack Extension in development. Latest build is 1.0.0f12 (25 December 2026), with Focus to target or protect a band on the spectrum and a new bank of 44 patches. Not yet in the Reason Shop. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a>.</p>
           </div>
         </div>
         <figure class="shot hero-shot">
@@ -145,28 +146,10 @@
       </div>
     </section>
 
-    <section class="band" id="details">
-      <div class="wrap">
-        <div class="head">
-          <span class="tag">Suppression</span>
-          <h2 class="title">Cuts resonances, keeps the body of the track.</h2>
-          <p class="lede">Its detector separates narrow standing resonances, whistling overtones and boxy build-up from the musical contour underneath, and cuts only the excess while it lasts, instead of leaving fixed notches behind after a note moves on.</p>
-        </div>
-        <ul class="features">
-          <li><h3>Linear, Normal &amp; Ahead</h3><p>Linear cuts in zero phase, 2048 samples late at 1x and compensated by Reason; Normal is a zero-delay 32-band self-tuning parametric EQ; Ahead looks 1024 samples ahead so a cut is in place when a hit arrives.</p></li>
-          <li><h3>Focus &amp; Target</h3><p>Drag up on the spectrum to tame a frequency or down to protect it, and pull the bracket ends to set the width. Click Target to set the detection range around a ringing note.</p></li>
-          <li><h3>Strength, Max cut &amp; Sharpness</h3><p>Strength sets how readily it cuts and Max cut how deep, from 1 to 36 dB. Sharpness narrows the cuts, Resolution sets how long they persist, and Soft or Hard picks gentle or surgical cutting.</p></li>
-          <li><h3>Timing, range &amp; Guard</h3><p>Attack and Release set how fast cuts engage and recover, Guard eases off on drum hits, plucks and consonants, and Low cut, High cut and Tilt keep the cutting where it belongs.</p></li>
-          <li><h3>Stereo, Sidechain &amp; Delta</h3><p>L/R or M/S with Independence from linked to free and a Balance between the two; Sidechain lets another track steer the cuts, and Delta listen plays only what Unrest removes.</p></li>
-          <li><h3>Analog circuits, Mix &amp; Output</h3><p>Iron, Tube or Opto EQ circuits with Drive shape the active cuts and leave untouched audio clean; Mix blends delay-compensated dry audio back in and Output trims the level.</p></li>
-        </ul>
-      </div>
-    </section>
-
     <section class="band band-well" id="rack">
       <div class="wrap edition-layout">
         <div class="edition-copy">
-          <span class="tag">In the rack</span>
+          <span class="tag">Back panel</span>
           <h2 class="title">Main stereo pair and a sidechain on the back.</h2>
           <p class="lede">Patch the main stereo pair in and out, and send a lead vocal or a snare into the stereo Sidechain inputs so it steers where the cuts land. A signal-flow drawing shows the detector, the dynamic EQ and the analog circuit. There are no CV inputs.</p>
         </div>
@@ -176,63 +159,71 @@
             <span class="shot-caption">Rear panel · 1.0.0f9 development build <span>View full size <span aria-hidden="true">↗</span></span></span>
           </a>
         </figure>
+        <dl class="platforms specs" aria-label="Unrest specifications">
+          <div><dt>Format</dt><dd>Rack Extension for Reason 14 or later · 8U</dd></div>
+          <div><dt>Audio &amp; CV</dt><dd>Stereo main I/O, stereo Sidechain In, no CV; latency by mode, compensated by Reason</dd></div>
+          <div><dt>Patches</dt><dd>44 factory patches (Init, 16 to start with, 27 in folders)</dd></div>
+        </dl>
       </div>
     </section>
 
-    <section class="band" id="requirements">
-      <div class="wrap workflow-layout">
-        <div>
-          <span class="tag">Reason Rack Extension</span>
-          <h2 class="title">Forty-four patches, 16 to start with.</h2>
-          <p class="lede">Init and 16 starting patches sit at the top, from Start - Light Touch to Mix - Keep the Air, with 27 more in Bus and Stereo, Circuits, Instruments, Live, Rescue and Sidechain.</p>
+    <section class="band" id="details">
+      <div class="wrap">
+        <div class="head">
+          <span class="tag">Inside Unrest</span>
+          <h2 class="title">An EQ that moves with the problem.</h2>
         </div>
-        <aside class="info-card compatibility" aria-label="Unrest requirements and availability">
-          <h3>Requirements &amp; availability</h3>
-          <dl class="platforms">
-            <div><dt>Format</dt><dd>Rack Extension for Reason 14 or later · 8U</dd></div>
-            <div><dt>Audio &amp; CV</dt><dd>Stereo main I/O, stereo Sidechain In, no CV; latency by mode, compensated by Reason</dd></div>
-            <div><dt>Patches</dt><dd>44 factory patches (Init, 16 to start with, 27 in folders)</dd></div>
-            <div><dt>Availability</dt><dd>In development</dd></div>
-          </dl>
-        </aside>
+        <ul class="answers">
+          <li><h3>What it does</h3><p>It finds resonances that stick out of a sound, turns down only those, and lets go as soon as they pass.</p></li>
+          <li><h3>How it works</h3><p>A detector separates narrow peaks from the musical shape underneath. Cuts are made in zero phase, or by 32 self-tuning EQ bands with no delay.</p></li>
+          <li><h3>Why it’s good</h3><p>A fixed notch stays behind after the note moves on and thins the sound. These cuts last only as long as the resonance.</p></li>
+          <li><h3>How it sounds</h3><p>Smoother and less tiring, without a dull top. Iron, Tube or Opto circuits can colour the cuts if you want character.</p></li>
+          <li><h3>In your songs</h3><p>Tame a harsh vocal, cymbals or a resonant synth, and push the mix louder without pain. A sidechain lets the vocal decide where a guitar gives way.</p></li>
+        </ul>
+        <h3 class="key-features-title">What you can control</h3>
+        <ul class="key-features">
+          <li>Linear, Normal and Ahead modes</li>
+          <li>Drag on the spectrum to tame or protect a band</li>
+          <li>Strength, Max cut and Sharpness</li>
+          <li>Guard eases off on hits and consonants</li>
+          <li>L/R or M/S with Balance</li>
+          <li>Delta plays only what is removed</li>
+        </ul>
       </div>
     </section>
 
     <section class="band band-well" id="versions">
       <div class="wrap">
         <div class="head">
-          <span class="tag">Rack Extension version history</span>
-          <h2 class="title">Unrest version history.</h2>
-          <p class="lede">In development for Reason; build 1.0.0f12 (25 December 2026) is the latest.</p>
+          <span class="tag">Version history</span>
+          <h2 class="title">What’s new in Unrest.</h2>
         </div>
         <div class="version-history">
           <article data-development-version="1.0.0f12">
-            <h3>1.0.0f12 <span>Release candidate · 25 December 2026 · built</span></h3>
-            <p>The Tube stage no longer ticks when a deep cut closes, the device comes back from Off without a click, and input cables fade over 10 ms.</p>
+            <h3>1.0.0f12 <span>Latest version · 25 December 2026</span></h3>
+            <ul>
+              <li>Deep cuts close without ticks in Tube, and power and cables no longer click.</li>
+            </ul>
           </article>
-          <article data-development-version="1.0.0f6 – 1.0.0f11">
-            <h3>1.0.0f6 – 1.0.0f11 <span>Release candidates · 21–22 December 2026 · 1.0.0f11 built</span></h3>
-            <p>Drag on the spectrum to tame or protect a band with the new Focus, Width and Amount knobs, or click Target to set the detection range around a ringing note. Soft waits for a note to dominate before it cuts quiet overtones, which changes some existing patches. Moving peaks are tracked in Normal, circuit and latency changes are smooth on held notes, and an optional FFT buffer spreads the work in Linear and Ahead. The bank is rebuilt as 44 patches, and the panel gets a larger display and a new wordmark.</p>
+          <article data-development-version="1.0.0f6 to 1.0.0f11">
+            <h3>1.0.0f6 to 1.0.0f11 <span>21–22 December 2026</span></h3>
+            <ul>
+              <li>Focus tames or protects a band on the spectrum, and Target aims at a ringing note.</li>
+              <li>Moving peaks are tracked in Normal.</li>
+              <li>A rebuilt bank of 44 patches and a larger display. Some existing patches sound different.</li>
+            </ul>
           </article>
-          <article data-development-version="1.0.0f4">
-            <h3>1.0.0f4 <span>Release candidate · 15 December 2026 · built</span></h3>
-            <p>The realtime controller binds Phase Mode, Oversampling and the sample rate as Reason’s testing build requires, so the device creates there; latency values and sound are unchanged.</p>
+          <article data-development-version="1.0.0f1 to 1.0.0f4">
+            <h3>1.0.0f1 to 1.0.0f4 <span>22 November – 15 December 2026</span></h3>
+            <ul>
+              <li>32 self-tuning bands, Stereo Balance and the Iron, Tube and Opto circuits.</li>
+            </ul>
           </article>
-          <article data-development-version="1.0.0f3">
-            <h3>1.0.0f3 <span>Release candidate · 24 November 2026 · built</span></h3>
-            <p>Oversampling moves to the back’s Signal flow bay and keeps an editable front readout, so it can be mapped with Remote but not automated. The sound and every patch are unchanged.</p>
-          </article>
-          <article data-development-version="1.0.0f2">
-            <h3>1.0.0f2 <span>Release candidate · 22 November 2026 · built</span></h3>
-            <p>Removes shared module-level Lua display scratch tables for strict Reason read-only VM execution, validated across all 65 factory patches.</p>
-          </article>
-          <article data-development-version="1.0.0f1">
-            <h3>1.0.0f1 <span>Production candidate · 22 November 2026 · built</span></h3>
-            <p>Upgrades Normal/Ahead processing to 32 self-tuning parametric EQ bands, adds continuous Stereo Balance (−100% L/M to +100% R/S), smooths Sharpness and transient protection, adds dry-compensated Iron/Tube/Opto stages, dynamic mode PDC and SIMD optimization.</p>
-          </article>
-          <article data-development-version="0.4.0d1">
-            <h3>0.1.0d1 – 0.4.6f2 <span>Early development · November 2026</span></h3>
-            <p>Introduced the 8U analyzer panel, external sidechain suppression, Mid/Side mode and 65-patch factory library.</p>
+          <article data-development-version="0.1.0d1 to 0.4.6f2">
+            <h3>0.1.0d1 to 0.4.6f2 <span>November 2026</span></h3>
+            <ul>
+              <li>The first versions: spectrum display, sidechain and Mid/Side.</li>
+            </ul>
           </article>
         </div>
       </div>

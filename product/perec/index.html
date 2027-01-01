@@ -40,7 +40,7 @@
   }
 }
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20261222">
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20270101">
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -123,17 +123,18 @@
       <div class="wrap instrument-layout">
         <div class="statement">
           <div class="instrument-intro">
-            <span class="product-kicker">Modelled percussion &amp; drum machine · Reason Rack Extension (in development)</span>
+            <span class="product-kicker">Modelled percussion &amp; drum machine · Reason Rack Extension</span>
             <h1 class="hero-title">Perec</h1>
-            <p class="hero-sub">Sixteen pads, each holding a modelled drum, cymbal, gong, woodblock, shaker or analog drum machine voice. Every stroke is a stick, mallet or hand landing on an object that may still be ringing, so how hard you play changes the sound as well as the level.</p>
+            <p class="hero-claim">33 instruments on 16 pads. Not one sample.</p>
+            <div class="hero-actions">
+              <span class="product-status">In development · not in the Reason Shop yet</span>
+              <a href="#presets" class="detail-link" data-analytics-cta="hero_listen" data-analytics-action="listen_demo">Hear Perec <span aria-hidden="true">↓</span></a>
+            </div>
+            <p class="availability-note">Made for Reason 14 or later. Latest version 0.7.8d1, 31 December 2026. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
           </div>
           <div class="instrument-actions">
+            <p class="hero-sub">Sixteen pads, each holding a modelled drum, cymbal, gong, woodblock, shaker or analog drum machine voice. How hard you play changes the sound as well as the level.</p>
             <ul class="instrument-facts" aria-label="Perec highlights"><li>16 pads</li><li>33 models</li><li>13 kits</li></ul>
-            <div class="hero-actions">
-              <span class="product-status">In development</span>
-              <a href="#details" class="detail-link" data-analytics-cta="hero_details" data-analytics-action="view_details">Explore Perec <span aria-hidden="true">↓</span></a>
-            </div>
-            <p class="availability-note">Rack Extension in development. This page shows 0.7.8d1 (31 December 2026), which is source only: there is no build yet. Not yet in the Reason Shop. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a>.</p>
           </div>
         </div>
         <figure class="shot hero-shot">
@@ -145,24 +146,28 @@
       </div>
     </section>
 
-    <section class="band" id="details">
-      <div class="wrap">
-        <div class="head">
-          <span class="tag">The pads</span>
-          <h2 class="title">A drum machine with no samples in it.</h2>
-          <p class="lede">Skins, metal plates, bars and hollow bodies are physically modelled, and the analog drum machine voices are solved from their circuits. Click a pad to choose what it holds and shape it in the editor below.</p>
+    <section class="band band-well" id="rack">
+      <div class="wrap edition-layout">
+        <div class="edition-copy">
+          <span class="tag">Back panel</span>
+          <h2 class="title">Every pad has its own way out.</h2>
+          <p class="lede">Each of the sixteen pads has a Gate input, a stereo output and four CV inputs with trim knobs, beside the main stereo output, Note and Gate CV, and Pitch and Mod CV. The kits play dry, so your own reverb sets the room.</p>
         </div>
-        <ul class="features">
-          <li><h3>33 models</h3><p>A drum kit with kick, snare, tom, hi-hat and cymbal. Conga, bongo, cajón, darbuka, frame drum, tabla, mridangam, kanjira, kendang and taiko. Triangle, Chinese gong and singing bowl. Claves, woodblock, udu, teponaztli, maguaré and shaker.</p></li>
-          <li><h3>Nine synth drums</h3><p>Kick, Snare, Clap, Hat, Ride and Crash 08, and Kick, Snare and Clap 09, each an analog drum machine voice modelled from its circuit, with the controls that voice had.</p></li>
-          <li><h3>Knobs that fit the drum</h3><p>Up to four knobs change with the model: a conga has Tune, Stroke, Damp and Size, a kick drum Tune, Muffle, Beater and Reso. Under each knob, and under Level and Pan, two small knobs set how far velocity and the mod wheel move it.</p></li>
-          <li><h3>Build your own kit</h3><p>Clear a pad, or move or copy it to the pad beside it. The pads play from C1 to D♯2 and repeat up and down the keyboard, and the pitch wheel bends the whole kit by up to two semitones.</p></li>
-        </ul>
+        <figure class="shot">
+          <a class="screenshot-link" href="perec-rack-rear.webp?v=b73e4d64b682" aria-label="View the Perec Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
+            <img src="perec-rack-rear.webp?v=b73e4d64b682" width="1508" height="1104" loading="lazy" decoding="async" alt="Perec rear panel with the stereo main output and, for each of the sixteen pads, a Gate input, a stereo output and four CV inputs with trim knobs">
+            <span class="shot-caption">Rear panel · 0.7.8d1 panel preview <span>View full size <span aria-hidden="true">↗</span></span></span>
+          </a>
+        </figure>
+        <dl class="platforms specs" aria-label="Perec specifications">
+          <div><dt>Format</dt><dd>Rack Extension for Reason 14 or later · 8U instrument</dd></div>
+          <div><dt>Audio &amp; CV</dt><dd>Stereo main output, 16 stereo pad outputs, 16 Gate inputs, 64 pad CV inputs with trims, Note, Gate, Pitch and Mod CV</dd></div>
+          <div><dt>Patches</dt><dd>13 factory kits</dd></div>
+        </dl>
       </div>
     </section>
 
-    <!-- preset-demos:start -->
-    <section class="band band-well preset-demos" id="presets" aria-labelledby="presets-title">
+    <section class="band preset-demos" id="presets" aria-labelledby="presets-title">
       <div class="wrap">
         <div class="head">
           <span class="tag">Demos</span>
@@ -213,66 +218,63 @@
         </ol>
       </div>
     </section>
-    <!-- preset-demos:end -->
 
-    <section class="band" id="rack">
-      <div class="wrap edition-layout">
-        <div class="edition-copy">
-          <span class="tag">In the rack</span>
-          <h2 class="title">Every pad has its own way out.</h2>
-          <p class="lede">Each of the sixteen pads has a Gate input, a stereo output and four CV inputs with trim knobs, beside the main stereo output, Note and Gate CV, and Pitch and Mod CV. The kits play dry, so your own reverb sets the room.</p>
+    <section class="band band-well" id="details">
+      <div class="wrap">
+        <div class="head">
+          <span class="tag">Inside Perec</span>
+          <h2 class="title">A drum machine that reacts like a drum.</h2>
         </div>
-        <figure class="shot">
-          <a class="screenshot-link" href="perec-rack-rear.webp?v=b73e4d64b682" aria-label="View the Perec Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
-            <img src="perec-rack-rear.webp?v=b73e4d64b682" width="1508" height="1104" loading="lazy" decoding="async" alt="Perec rear panel with the stereo main output and, for each of the sixteen pads, a Gate input, a stereo output and four CV inputs with trim knobs">
-            <span class="shot-caption">Rear panel · 0.7.8d1 panel preview <span>View full size <span aria-hidden="true">↗</span></span></span>
-          </a>
-        </figure>
-      </div>
-    </section>
-
-    <section class="band band-well" id="requirements">
-      <div class="wrap workflow-layout">
-        <div>
-          <span class="tag">Reason Rack Extension</span>
-          <h2 class="title">Thirteen kits around the world and back.</h2>
-          <p class="lede">Studio Kit, Latin, Middle East, India, Asia, Africa and the Americas, Metals, Woods, Pop Kit, Rock Kit, Jazz Kit, Synth Kit 08 and Synth Kit 09, each with all sixteen pads filled.</p>
-        </div>
-        <aside class="info-card compatibility" aria-label="Perec requirements and availability">
-          <h3>Requirements &amp; availability</h3>
-          <dl class="platforms">
-            <div><dt>Format</dt><dd>Rack Extension for Reason 14 or later · 8U instrument</dd></div>
-            <div><dt>Audio &amp; CV</dt><dd>Stereo main output, 16 stereo pad outputs, 16 Gate inputs, 64 pad CV inputs with trims, Note, Gate, Pitch and Mod CV</dd></div>
-            <div><dt>Patches</dt><dd>13 factory kits</dd></div>
-            <div><dt>Availability</dt><dd>In development</dd></div>
-          </dl>
-        </aside>
+        <ul class="answers">
+          <li><h3>What it models</h3><p>33 instruments: a drum kit, hand drums such as conga, tabla and darbuka, taiko, gongs, woodblocks and shakers, and nine analog drum machine voices.</p></li>
+          <li><h3>How it works</h3><p>Each stroke is a stick, mallet or hand landing on a skin, plate or bar that may still be ringing. The drum machine voices are solved from their circuits.</p></li>
+          <li><h3>Why it’s good</h3><p>A second hit meets a drum that is still moving, so rolls and repeats do not sound like one recording fired twice. Each model shows only the knobs that drum needs.</p></li>
+          <li><h3>How it sounds</h3><p>Dry and close, from a tight studio kit to blooming gongs and the punch of 08 and 09 machines.</p></li>
+          <li><h3>In your songs</h3><p>Build kits no one else has: a tabla beside an 08 kick. Every pad has its own output, so each drum can get its own effects.</p></li>
+        </ul>
+        <h3 class="key-features-title">What you can control</h3>
+        <ul class="key-features">
+          <li>13 kits, all sixteen pads filled</li>
+          <li>Up to four knobs fitted to each drum</li>
+          <li>Velocity and mod wheel amounts under every knob</li>
+          <li>Clear, Move and Copy pads</li>
+          <li>Pitch wheel bends the whole kit</li>
+          <li>Gate, stereo output and four CV inputs per pad</li>
+        </ul>
       </div>
     </section>
 
     <section class="band" id="versions">
       <div class="wrap">
         <div class="head">
-          <span class="tag">Rack Extension version history</span>
-          <h2 class="title">Perec version history.</h2>
-          <p class="lede">In development for Reason; 0.7.8d1 (31 December 2026) is the latest version. Every version so far is source only. Those before 0.7.0d1 were called Perec4 and were never released.</p>
+          <span class="tag">Version history</span>
+          <h2 class="title">What’s new in Perec.</h2>
         </div>
         <div class="version-history">
           <article data-development-version="0.7.8d1">
-            <h3>0.7.8d1 <span>Development update · 31 December 2026 · source only</span></h3>
-            <p>The first hit on a pad plays at that pad’s own level, pan and output from the start, while other drums keep ringing.</p>
+            <h3>0.7.8d1 <span>Latest version · 31 December 2026</span></h3>
+            <ul>
+              <li>The first hit on a pad has the right level, pan and output from its start.</li>
+            </ul>
           </article>
           <article data-development-version="0.7.0d1">
-            <h3>0.7.0d1 <span>Development update · 29 December 2026 · source only</span></h3>
-            <p>Sixteen pads with one editor below, Clear, Move and Copy, nine synth drums and two synth kits. Every kit fills all sixteen pads and plays dry. Each pad gets its Gate, its own stereo output and four CV inputs.</p>
+            <h3>0.7.0d1 <span>29 December 2026</span></h3>
+            <ul>
+              <li>Sixteen pads, nine synth drums and two synth kits.</li>
+              <li>A gate, a stereo output and four CV inputs for every pad.</li>
+            </ul>
           </article>
           <article data-development-version="0.5.1d1">
-            <h3>0.5.1d1 <span>Development update · 29 December 2026 · source only</span></h3>
-            <p>As Perec4, with four drums. The kick, snare, tom, hi-hat and cymbal are set against recorded kits, gongs and cymbals bloom on hard strokes, and Pop, Rock and Jazz Kit arrive.</p>
+            <h3>0.5.1d1 <span>29 December 2026</span></h3>
+            <ul>
+              <li>Kick, snare, tom, hi-hat and cymbal set against recorded kits, and the Pop, Rock and Jazz kits.</li>
+            </ul>
           </article>
-          <article data-development-version="0.1.0d1 – 0.2.1d1">
-            <h3>0.1.0d1 – 0.2.1d1 <span>Development updates · 16–17 December 2026 · source only</span></h3>
-            <p>As Perec4: the first versions with four drums, the small Vel and Mod knobs under each control, and a pitch wheel that bends them all.</p>
+          <article data-development-version="0.1.0d1 to 0.2.1d1">
+            <h3>0.1.0d1 to 0.2.1d1 <span>16–17 December 2026</span></h3>
+            <ul>
+              <li>The first versions, with four drums.</li>
+            </ul>
           </article>
         </div>
       </div>
