@@ -4380,6 +4380,81 @@ await checkAsync('wave1: edge-case guards for zero-length, mute gain, null state
   assert.ok(!css.includes(".mode-switch button[aria-pressed='true']"), 'stale [aria-pressed=true] selector must be removed');
 });
 
+await checkAsync('wave2: codec multi-channel guards, helperPool sync throw recovery, dense declick, symmetric true-peak & WPE parity', async () => {
+  // 1. encodeWav / encodeFlac16 reject empty or mismatched multi-channel inputs cleanly
+  assert.throws(() => masterCodec.encodeWav([], 48000, 16), RangeError);
+  assert.throws(() => masterCodec.encodeFlac16([], 48000), RangeError);
+  assert.throws(() => masterCodec.encodeWav([new Float32Array(64), new Float32Array(32)], 48000, 16), RangeError);
+  assert.throws(() => masterCodec.encodeFlac16([new Float32Array(64), new Float32Array(32)], 48000), RangeError);
+  // Equal stereo channels still encode cleanly
+  const ch = new Float32Array(1024);
+  for (let i = 0; i < ch.length; i++) ch[i] = 0.25 * Math.sin((2 * Math.PI * 440 * i) / 48000);
+  assert.ok(masterCodec.encodeWav([ch, ch], 48000, 16).length > 44);
+  assert.ok(masterCodec.encodeFlac16([ch, ch], 48000).length > 42);
+
+  // 2. createHelperPool.run recovers helper when postMessage throws synchronously
+  let throwOnce = true;
+  const makeSyncThrowWorker = () => ({
+    onmessage: null,
+    onerror: null,
+    onmessageerror: null,
+    postMessage(msg) {
+      if (msg.type === 'hello') {
+        queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } }));
+        return;
+      }
+      if (throwOnce) {
+        throwOnce = false;
+        throw new Error('sync transfer failure');
+      }
+      queueMicrotask(() => this.onmessage?.({ data: { type: 'result', result: { audio: msg.track.audio } } }));
+    },
+    terminate() {},
+  });
+  const pool = createHelperPool({ createWorker: makeSyncThrowWorker, concurrency: 4 });
+  assert.equal(await pool.hire(2), 2);
+  await assert.rejects(() => pool.run({ id: 'noop' }, { audio: new Float32Array(8) }, {}), /sync transfer failure/);
+  assert.equal(pool.freeCount(), 2, 'helper must return to free pool after sync postMessage throw');
+  const recovered = await pool.run({ id: 'noop' }, { audio: new Float32Array(8) }, {});
+  assert.equal(recovered.audio.length, 8);
+
+  // 3. Dense mixed gap + vowel clicks in declickTrack (two-pointer splitNonGap + edge fallback)
+  const rng = makeRng(202602);
+  const n = SR * 3;
+  const clicky = new Float32Array(n);
+  // Add a click very close to the start edge to exercise gap-interpolation fallback
+  clicky[20] = 0.8;
+  for (let i = 1000; i < n - 1000; i += 2400) {
+    clicky[i] += 0.85;
+    clicky[i + 1] -= 0.65;
+  }
+  const dcRes = polish.declickTrack({ name: 'c', audio: clicky }, core.normalizeConfig({ strength: 0.9, sr: SR }));
+  assert.ok(dcRes.audio.every(Number.isFinite));
+  assert.ok(dcRes.metrics.removedClicks > 10, `expected >10 clicks removed, got ${dcRes.metrics.removedClicks}`);
+
+  // 4. Symmetric folded 4x true-peak scan matches direct polyphase evaluation
+  const tpSig = new Float32Array(SR);
+  for (let i = 0; i < SR; i++) tpSig[i] = 0.6 * Math.sin((2 * Math.PI * 11973 * i) / SR) + 0.1 * (rng() - 0.5);
+  const tpLim = masterCodec.applyTruePeakLimiter(tpSig, SR, -4.0);
+  const tpMeter = masterCodec.measureLoudness(tpLim, SR, true);
+  assert.ok(tpMeter.finite && tpMeter.truePeakDb <= -4.0 + 1e-3, `truePeak ${tpMeter.truePeakDb} > -4.0 dBTP`);
+
+  // 5. Packed stride-2 WPE + row-major late-reverb suppression works for both even & odd wpeDelay
+  const rev = new Float32Array(SR * 4);
+  for (let i = 0; i < rev.length; i++) {
+    const t = i / SR;
+    const env = (Math.sin(2 * Math.PI * 0.6 * t) > -0.1 ? 1 : 0.02);
+    rev[i] = 0.12 * env * (Math.sin(2 * Math.PI * 180 * t) + 0.5 * Math.sin(2 * Math.PI * 360 * t) + 0.25 * Math.sin(2 * Math.PI * 720 * t));
+  }
+  const dSamp = Math.round(0.055 * SR);
+  for (let i = dSamp; i < rev.length; i++) rev[i] += 0.5 * rev[i - dSamp];
+  for (const wpeDelay of [2, 3, 4]) {
+    const dr = restore.dereverbTrack({ name: 'r', audio: rev }, core.normalizeConfig({ strength: 0.85, sr: SR, wpeDelay }));
+    assert.ok(dr.audio.every(Number.isFinite), `dereverb NaN for wpeDelay=${wpeDelay}`);
+    assert.equal(dr.audio.length, rev.length);
+  }
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

@@ -99,11 +99,18 @@ function lpcCoeffs(x, order, regRel = 0.0) {
 
   const r = new Float64Array(order + 1);
   for (let lag = 0; lag <= order; lag++) {
-    let sum = 0.0;
+    let s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
     const lim = n - lag;
-    for (let i = 0; i < lim; i++) {
-      sum += x[i] * x[i + lag];
+    const lim4 = lim & ~3;
+    let i = 0;
+    for (; i < lim4; i += 4) {
+      s0 += x[i] * x[i + lag];
+      s1 += x[i + 1] * x[i + 1 + lag];
+      s2 += x[i + 2] * x[i + 2 + lag];
+      s3 += x[i + 3] * x[i + 3 + lag];
     }
+    let sum = (s0 + s1) + (s2 + s3);
+    for (; i < lim; i++) sum += x[i] * x[i + lag];
     r[lag] = sum;
   }
   if (r[0] <= 1e-12 || !Number.isFinite(r[0])) return a;
@@ -608,13 +615,18 @@ function selectiveDeclick(audio, sr, threshold, ctx = {}, clear = false) {
     if (rms < 1e-7) continue;
 
     const a = lpcCoeffs(wBuf.subarray(0, wLen), order, 1e-8);
+    // Hoist the 16 LPC coefficients into locals to eliminate inner-loop bounds checks.
+    const a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3];
+    const a4 = a[4], a5 = a[5], a6 = a[6], a7 = a[7];
+    const a8 = a[8], a9 = a[9], a10 = a[10], a11 = a[11];
+    const a12 = a[12], a13 = a[13], a14 = a[14], a15 = a[15];
     // Compute forward residual across the whole window for MAD scale estimate.
     let resCount = 0, maxResidual = 0;
     for (let i = order; i < wLen; i++) {
-      let pred = 0.0;
-      for (let k = 0; k < order; k++) {
-        pred += a[k] * wBuf[i - 1 - k];
-      }
+      const pred = a0 * wBuf[i - 1] + a1 * wBuf[i - 2] + a2 * wBuf[i - 3] + a3 * wBuf[i - 4]
+        + a4 * wBuf[i - 5] + a5 * wBuf[i - 6] + a6 * wBuf[i - 7] + a7 * wBuf[i - 8]
+        + a8 * wBuf[i - 9] + a9 * wBuf[i - 10] + a10 * wBuf[i - 11] + a11 * wBuf[i - 12]
+        + a12 * wBuf[i - 13] + a13 * wBuf[i - 14] + a14 * wBuf[i - 15] + a15 * wBuf[i - 16];
       const residual = Math.abs(wBuf[i] - pred);
       absRes[resCount++] = residual;
       if (residual > maxResidual) maxResidual = residual;
@@ -654,10 +666,10 @@ function selectiveDeclick(audio, sr, threshold, ctx = {}, clear = false) {
       inClick.fill(1, runStart, runEnd);
     };
     for (let i = order; i < scanEnd; i++) {
-      let pred = 0.0;
-      for (let k = 0; k < order; k++) {
-        pred += a[k] * cleanHist[i - 1 - k];
-      }
+      const pred = a0 * cleanHist[i - 1] + a1 * cleanHist[i - 2] + a2 * cleanHist[i - 3] + a3 * cleanHist[i - 4]
+        + a4 * cleanHist[i - 5] + a5 * cleanHist[i - 6] + a6 * cleanHist[i - 7] + a7 * cleanHist[i - 8]
+        + a8 * cleanHist[i - 9] + a9 * cleanHist[i - 10] + a10 * cleanHist[i - 11] + a11 * cleanHist[i - 12]
+        + a12 * cleanHist[i - 13] + a13 * cleanHist[i - 14] + a14 * cleanHist[i - 15] + a15 * cleanHist[i - 16];
       const err = Math.abs(wBuf[i] - pred);
       errs[i] = err;
       if (err > limit) {
@@ -1749,6 +1761,10 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
   const xiFactor = DN_XI_H1 / (1.0 + DN_XI_H1);
   const xiPlus1 = 1.0 + DN_XI_H1;
   const logMinGain = Math.log(Math.max(minGain, 1e-12));
+  const minXiRatio = DN_XI_MIN / (1.0 + DN_XI_MIN);
+  const rawMinXiLogGH1 = Math.log(minXiRatio) + 0.5 * expIntE1(minXiRatio);
+  const minXiLogGH1 = !Number.isFinite(rawMinXiLogGH1) || rawMinXiLogGH1 > 0.0
+    ? 0.0 : rawMinXiLogGH1 < logMinGain ? logMinGain : rawMinXiLogGH1;
 
   for (let t = 0; t < nFrames; t++) {
     if ((t & 127) === 0) checkAbort(ctx);
@@ -1787,7 +1803,7 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
       }
 
       const arg = (y2 / noisePsd[k]) * xiFactor;
-      pH1Raw[k] = arg > 700.0 ? 1.0 : 1.0 / (1.0 + xiPlus1 * Math.exp(-arg));
+      pH1Raw[k] = arg > 40.0 ? 1.0 : 1.0 / (1.0 + xiPlus1 * Math.exp(-arg));
     }
 
     // Pass 2: 3-bin frequency-neighborhood SPP smoothing + adaptive decision-directed
@@ -1841,12 +1857,17 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
       if (pGain <= 0.0) {
         gSafe = minGain;
       } else {
-        const xRatio = xi / (1.0 + xi);
-        const nu = xRatio * (postSnr > 1.0 ? postSnr : 1.0);
-        // Compute log(gH1) directly to avoid exp -> log -> exp round-trip per STFT bin.
-        let logGH1 = Math.log(xRatio) + 0.5 * expIntE1(nu);
-        if (!Number.isFinite(logGH1) || logGH1 > 0.0) logGH1 = 0.0;
-        else if (logGH1 < logMinGain) logGH1 = logMinGain;
+        let logGH1;
+        if (xi === DN_XI_MIN && postSnr <= 1.0) {
+          logGH1 = minXiLogGH1;
+        } else {
+          const xRatio = xi / (1.0 + xi);
+          const nu = xRatio * (postSnr > 1.0 ? postSnr : 1.0);
+          // Compute log(gH1) directly to avoid exp -> log -> exp round-trip per STFT bin.
+          logGH1 = Math.log(xRatio) + 0.5 * expIntE1(nu);
+          if (!Number.isFinite(logGH1) || logGH1 > 0.0) logGH1 = 0.0;
+          else if (logGH1 < logMinGain) logGH1 = logMinGain;
+        }
 
         // Cohen OM-LSA geometric combination strictly bounded within [minGain, 1.0].
         const g = Math.exp(pGain * logGH1 + (1.0 - pGain) * logMinGain);
@@ -2007,29 +2028,47 @@ function interpSubbandT60(hz, subband, fallbackT60) {
  */
 function suppressLateReverb(re, im, yPower, nBins, nFrames, sr, t60, floorLin, subband = null) {
   const lag = Math.max(1, Math.round((LATE_DELAY_S * sr) / WPE_HOP));
+  if (lag >= nFrames) return;
   const alphaDd = 0.88;
   const df = sr / WPE_NFFT;
+  // Precompute per-bin constants/state (~20 KB, L1-resident) and sweep frames
+  // row-major so re/im/yPower accesses are strictly sequential (bit-exact).
+  const perFrameArr = new Float64Array(nBins);
+  const decayArr = new Float64Array(nBins);
+  const tailArr = new Float64Array(nBins);
+  const gArr = new Float64Array(nBins);
+  const prevGammaArr = new Float64Array(nBins);
   for (let f = 0; f < nBins; f++) {
     const t60f = Math.max(0.12, interpSubbandT60(f * df, subband, t60));
-    const perFrame = Math.pow(10.0, (-6.0 * WPE_HOP) / (t60f * sr));
-    const decay = 0.5 * Math.pow(perFrame, lag); // half: some of the energy is the voice itself
-    let tail = 0.0;
-    let g = 1.0;
-    let prevGamma = 1.0;
-    for (let t = lag; t < nFrames; t++) {
-      // Tail power lingers at the band's decay rate until newer sound replaces it.
-      tail = Math.max(tail * perFrame, decay * yPower[(t - lag) * nBins + f]);
-      const idx = t * nBins + f;
-      const power = re[idx] * re[idx] + im[idx] * im[idx];
+    const pf = Math.pow(10.0, (-6.0 * WPE_HOP) / (t60f * sr));
+    perFrameArr[f] = pf;
+    decayArr[f] = 0.5 * Math.pow(pf, lag); // half: some of the energy is the voice itself
+    gArr[f] = 1.0;
+    prevGammaArr[f] = 1.0;
+  }
+  for (let t = lag; t < nFrames; t++) {
+    const row = t * nBins;
+    const lagRow = (t - lag) * nBins;
+    for (let f = 0; f < nBins; f++) {
+      const dec = decayArr[f] * yPower[lagRow + f];
+      const nextTail = tailArr[f] * perFrameArr[f];
+      const tail = nextTail > dec ? nextTail : dec;
+      tailArr[f] = tail;
+      const idx = row + f;
+      const rv = re[idx];
+      const iv = im[idx];
+      const power = rv * rv + iv * iv;
       const gamma = Math.min(1e4, power / (tail + 1e-20));
       const excess = gamma > 1.0 ? gamma - 1.0 : 0.0;
-      const xi = alphaDd * (g * g * prevGamma) + (1.0 - alphaDd) * excess;
+      const prevG = gArr[f];
+      const xi = alphaDd * (prevG * prevG * prevGammaArr[f]) + (1.0 - alphaDd) * excess;
       const wiener = xi / (1.0 + xi);
-      const target = Math.max(floorLin, Math.min(1.0, wiener));
-      g = target > g ? 0.35 * g + 0.65 * target : 0.65 * g + 0.35 * target;
-      prevGamma = gamma;
-      re[idx] *= g;
-      im[idx] *= g;
+      const target = wiener < floorLin ? floorLin : wiener > 1.0 ? 1.0 : wiener;
+      const g = target > prevG ? 0.35 * prevG + 0.65 * target : 0.65 * prevG + 0.35 * target;
+      gArr[f] = g;
+      prevGammaArr[f] = gamma;
+      re[idx] = rv * g;
+      im[idx] = iv * g;
     }
   }
 }
@@ -2122,8 +2161,19 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
   const xRe = new Float64Array(nFrames);
   const xIm = new Float64Array(nFrames);
   const invW = new Float64Array(nFrames);
-  const wjRe = new Float64Array(nFrames);
-  const wjIm = new Float64Array(nFrames);
+  // Pack stride-2 WPE frames (t = 2*m, src = 2*(m - k - dHalf) + dPar) into contiguous
+  // half-length buffers so Hermitian Gram matrix accumulation runs strictly stride-1.
+  const dHalf = (delay + 1) >> 1;
+  const dPar = delay & 1;
+  const halfN = (nFrames + 1) >> 1;
+  const ypLen = (nFrames - dPar + 1) >> 1;
+  const yEvenRe = new Float64Array(halfN);
+  const yEvenIm = new Float64Array(halfN);
+  const ypRe = new Float64Array(ypLen);
+  const ypIm = new Float64Array(ypLen);
+  const invWp = new Float64Array(halfN);
+  const wpRe = new Float64Array(halfN);
+  const wpIm = new Float64Array(halfN);
 
   const k2 = taps * taps;
   const rRe = new Float64Array(k2);
@@ -2152,6 +2202,15 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
       if (pw > maxPower) maxPower = pw;
     }
     if (maxPower <= 1e-20) continue;
+    for (let m = 0; m < halfN; m++) {
+      yEvenRe[m] = yRe[m << 1];
+      yEvenIm[m] = yIm[m << 1];
+    }
+    for (let m = 0; m < ypLen; m++) {
+      const idx = (m << 1) + dPar;
+      ypRe[m] = yRe[idx];
+      ypIm[m] = yIm[idx];
+    }
 
     let binFailed = false;
     for (let it = 0; it < iterations; it++) {
@@ -2167,50 +2226,67 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
       }
       if (iterMaxP <= 1e-20) break;
       const eps = WPE_WEIGHT_FLOOR * iterMaxP;
-      for (let t = 0; t < nFrames; t++) {
+      for (let t = 0; t < nFrames; t += 2) {
         const pw = invW[t];
-        invW[t] = 1.0 / (pw > eps ? pw : eps);
+        invWp[t >> 1] = 1.0 / (pw > eps ? pw : eps);
       }
 
-      // Build lower triangle of Hermitian correlation matrix R and cross-correlation vector p.
+      // Build lower triangle of Hermitian correlation matrix R and cross-correlation vector p
+      // over contiguous stride-1 half-length buffers (4x unrolled dot products).
       for (let j = 0; j < taps; j++) {
-        const offJ = delay + WPE_TAP_STEP * j;
-        const firstJ = WPE_TAP_STEP * Math.ceil(offJ / WPE_TAP_STEP);
-        for (let t = firstJ; t < nFrames; t += WPE_TAP_STEP) {
-          const wt = invW[t];
-          const src = t - offJ;
-          wjRe[t] = wt * yRe[src];
-          wjIm[t] = wt * yIm[src];
+        const shiftJ = j + dHalf;
+        const m0J = shiftJ;
+        for (let m = m0J; m < halfN; m++) {
+          const wt = invWp[m];
+          const src = m - shiftJ;
+          wpRe[m] = wt * ypRe[src];
+          wpIm[m] = wt * ypIm[src];
         }
-        let pr = 0.0;
-        let pi = 0.0;
-        for (let t = firstJ; t < nFrames; t += WPE_TAP_STEP) {
-          const ar = wjRe[t];
-          const ai = wjIm[t];
-          const br = yRe[t];
-          const bi = yIm[t];
-          pr += ar * br + ai * bi;
-          pi += ai * br - ar * bi;
+        let pr0 = 0.0, pi0 = 0.0, pr1 = 0.0, pi1 = 0.0;
+        let m = m0J;
+        const mEnd2 = m0J + ((halfN - m0J) & ~1);
+        for (; m < mEnd2; m += 2) {
+          const ar0 = wpRe[m], ai0 = wpIm[m], br0 = yEvenRe[m], bi0 = yEvenIm[m];
+          const ar1 = wpRe[m + 1], ai1 = wpIm[m + 1], br1 = yEvenRe[m + 1], bi1 = yEvenIm[m + 1];
+          pr0 += ar0 * br0 + ai0 * bi0;
+          pi0 += ai0 * br0 - ar0 * bi0;
+          pr1 += ar1 * br1 + ai1 * bi1;
+          pi1 += ai1 * br1 - ar1 * bi1;
         }
-        pRe[j] = pr;
-        pIm[j] = pi;
+        if (m < halfN) {
+          const ar = wpRe[m], ai = wpIm[m], br = yEvenRe[m], bi = yEvenIm[m];
+          pr0 += ar * br + ai * bi;
+          pi0 += ai * br - ar * bi;
+        }
+        pRe[j] = pr0 + pr1;
+        pIm[j] = pi0 + pi1;
 
         for (let k = j; k < taps; k++) {
-          const offK = delay + WPE_TAP_STEP * k;
-          let rr = 0.0;
-          let ri = 0.0;
-          for (let t = WPE_TAP_STEP * Math.ceil(offK / WPE_TAP_STEP); t < nFrames; t += WPE_TAP_STEP) {
-            const ar = wjRe[t];
-            const ai = wjIm[t];
-            const src = t - offK;
-            const br = yRe[src];
-            const bi = yIm[src];
-            rr += ar * br + ai * bi;
-            ri += ai * br - ar * bi;
+          const shiftK = k + dHalf;
+          let rr0 = 0.0, ri0 = 0.0, rr1 = 0.0, ri1 = 0.0;
+          let mk = shiftK;
+          const mkEnd4 = shiftK + ((halfN - shiftK) & ~3);
+          for (; mk < mkEnd4; mk += 4) {
+            const sk = mk - shiftK;
+            const ar0 = wpRe[mk], ai0 = wpIm[mk], br0 = ypRe[sk], bi0 = ypIm[sk];
+            const ar1 = wpRe[mk + 1], ai1 = wpIm[mk + 1], br1 = ypRe[sk + 1], bi1 = ypIm[sk + 1];
+            const ar2 = wpRe[mk + 2], ai2 = wpIm[mk + 2], br2 = ypRe[sk + 2], bi2 = ypIm[sk + 2];
+            const ar3 = wpRe[mk + 3], ai3 = wpIm[mk + 3], br3 = ypRe[sk + 3], bi3 = ypIm[sk + 3];
+            rr0 += (ar0 * br0 + ai0 * bi0) + (ar2 * br2 + ai2 * bi2);
+            ri0 += (ai0 * br0 - ar0 * bi0) + (ai2 * br2 - ar2 * bi2);
+            rr1 += (ar1 * br1 + ai1 * bi1) + (ar3 * br3 + ai3 * bi3);
+            ri1 += (ai1 * br1 - ar1 * bi1) + (ai3 * br3 - ar3 * bi3);
+          }
+          for (; mk < halfN; mk++) {
+            const ar = wpRe[mk], ai = wpIm[mk];
+            const sk = mk - shiftK;
+            const br = ypRe[sk], bi = ypIm[sk];
+            rr0 += ar * br + ai * bi;
+            ri0 += ai * br - ar * bi;
           }
           const kj = k * taps + j;
-          rRe[kj] = rr;
-          rIm[kj] = -ri;
+          rRe[kj] = rr0 + rr1;
+          rIm[kj] = -(ri0 + ri1);
         }
       }
 

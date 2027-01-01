@@ -145,14 +145,28 @@ function scanPeaks(audio, sr = 0, from = 0, until = audio.length) {
     let top = 0;
     for (let i = start; i < end; i++) {
       const base = i - TP_HALF + 1;
-      const lo = Math.max(0, -base);
-      const hi = Math.min(TP_TAPS_PER_PHASE, n - base);
       let a = 0, b = 0, c = 0;
-      for (let j = lo; j < hi; j++) {
-        const sample = audio[base + j];
-        a += h1[j] * sample;
-        b += h2[j] * sample;
-        c += h3[j] * sample;
+      if (base >= 0 && base + TP_TAPS_PER_PHASE <= n) {
+        // h2 is strictly symmetric; h3 is the exact reverse of h1 (<=3.4e-16).
+        const last = base + TP_TAPS_PER_PHASE - 1;
+        for (let j = 0; j < TP_HALF; j++) {
+          const sL = audio[base + j];
+          const sR = audio[last - j];
+          const w1 = h1[j];
+          const w3 = h1[TP_TAPS_PER_PHASE - 1 - j];
+          a += w1 * sL + w3 * sR;
+          b += h2[j] * (sL + sR);
+          c += w3 * sL + w1 * sR;
+        }
+      } else {
+        const lo = Math.max(0, -base);
+        const hi = Math.min(TP_TAPS_PER_PHASE, n - base);
+        for (let j = lo; j < hi; j++) {
+          const sample = audio[base + j];
+          a += h1[j] * sample;
+          b += h2[j] * sample;
+          c += h3[j] * sample;
+        }
       }
       const x = audio[i], y = i + 1 < n ? audio[i + 1] : 0;
       top = Math.max(top, previous ? crest(previous, x, a) : Math.abs(x),
@@ -208,14 +222,27 @@ function findOvershootBlocks(audio, sr, ceilLin) {
     let top = 0;
     for (let i = start; i < end; i++) {
       const base = i - TP_HALF + 1;
-      const lo = Math.max(0, -base);
-      const hi = Math.min(TP_TAPS_PER_PHASE, n - base);
       let a = 0, b1 = 0, c = 0;
-      for (let j = lo; j < hi; j++) {
-        const sample = audio[base + j];
-        a += h1[j] * sample;
-        b1 += h2[j] * sample;
-        c += h3[j] * sample;
+      if (base >= 0 && base + TP_TAPS_PER_PHASE <= n) {
+        const last = base + TP_TAPS_PER_PHASE - 1;
+        for (let j = 0; j < TP_HALF; j++) {
+          const sL = audio[base + j];
+          const sR = audio[last - j];
+          const w1 = h1[j];
+          const w3 = h1[TP_TAPS_PER_PHASE - 1 - j];
+          a += w1 * sL + w3 * sR;
+          b1 += h2[j] * (sL + sR);
+          c += w3 * sL + w1 * sR;
+        }
+      } else {
+        const lo = Math.max(0, -base);
+        const hi = Math.min(TP_TAPS_PER_PHASE, n - base);
+        for (let j = lo; j < hi; j++) {
+          const sample = audio[base + j];
+          a += h1[j] * sample;
+          b1 += h2[j] * sample;
+          c += h3[j] * sample;
+        }
       }
       const x = audio[i], y = i + 1 < n ? audio[i + 1] : 0;
       const p = Math.max(
@@ -1216,7 +1243,22 @@ function quantizePcm16TpdfHp(audio, onSample) {
 // ---------------------------------------------------------------------------
 
 /** The encoders take a mono Float32Array, or an array of them with one for each channel. */
-const channelsOf = (audio) => (ArrayBuffer.isView(audio) ? [audio] : audio);
+function channelsOf(audio) {
+  const channels = ArrayBuffer.isView(audio) ? [audio] : audio;
+  if (!Array.isArray(channels) || channels.length === 0) {
+    throw new RangeError('At least one audio channel is required');
+  }
+  const len = channels[0]?.length;
+  if (!Number.isInteger(len) || len < 0) {
+    throw new RangeError('Invalid audio channel buffer');
+  }
+  for (let c = 1; c < channels.length; c++) {
+    if (!channels[c] || channels[c].length !== len) {
+      throw new RangeError(`Channel length mismatch: channel 0 has ${len} samples, channel ${c} has ${channels[c]?.length}`);
+    }
+  }
+  return channels;
+}
 
 /**
  * Encode audio to RIFF/WAVE bytes (16, 24, or 32-bit float).
@@ -1848,8 +1890,8 @@ export function encodeFlac16(audio, sr, inspectPcm) {
 
   const srCode = flacSampleRateCode(sr);
   // Fixed order 0..4 zigzag residuals on 16-bit PCM stay <= 1,048,576 (fits cleanly in Int32).
-  const resBuf = new Int32Array(BLOCK_SIZE);
-  const bestResBuf = new Int32Array(BLOCK_SIZE);
+  let resBuf = new Int32Array(BLOCK_SIZE);
+  let bestResBuf = new Int32Array(BLOCK_SIZE);
   let frameIndex = 0;
 
   for (let offset = 0; offset < nSamples; offset += BLOCK_SIZE) {
@@ -1915,7 +1957,9 @@ export function encodeFlac16(audio, sr, inspectPcm) {
             winSad = sad;
             winOrder = order;
             winCount = count;
-            bestResBuf.set(resBuf.subarray(0, count));
+            const tmp = bestResBuf;
+            bestResBuf = resBuf;
+            resBuf = tmp;
           }
         }
         if (winCount > 0) {

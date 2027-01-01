@@ -605,18 +605,35 @@ export function declickTrack(track, cfg, ctx = {}) {
   }
 
   const out = Float32Array.from(audio);
-  // Apply dual-band localized ducking on clicks riding on speech/vowels or non-gap clicks.
-  const lowNonGap = evLow.filter((ev) => !merged.some((m) => m.isGap && ev.k0 >= m.k0 && ev.k1 <= m.k1));
-  const hiNonGap = evHi.filter((ev) => !merged.some((m) => m.isGap && ev.k0 >= m.k0 && ev.k1 <= m.k1));
+  // Two-pointer O(N+M) partition separating non-gap events from isolated gap events.
+  const splitNonGap = (events) => {
+    const keep = [];
+    let mi = 0;
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      while (mi < merged.length && merged[mi].k1 < ev.k1) mi++;
+      const m = merged[mi];
+      if (!(m && m.isGap && ev.k0 >= m.k0 && ev.k1 <= m.k1)) keep.push(ev);
+    }
+    return keep;
+  };
+  const lowNonGap = splitNonGap(evLow);
+  const hiNonGap = splitNonGap(evHi);
   if (lowNonGap.length > 0) dcApplyBandDuck(out, audio, sosLow, eLow, lowNonGap, mix);
   if (hiNonGap.length > 0) dcApplyBandDuck(out, audio, sosHi, eHi, hiNonGap, mix);
 
   // Clean local interpolation for isolated gap clicks; fall back to dual-band ducking if too close to edge.
+  let li = 0;
+  let hi = 0;
   for (const m of merged) {
     if (!m.isGap) continue;
     if (!dcInterpolateGapClick(out, m.k0, m.k1, mix)) {
-      const lFallback = evLow.filter((ev) => ev.k0 >= m.k0 && ev.k1 <= m.k1);
-      const hFallback = evHi.filter((ev) => ev.k0 >= m.k0 && ev.k1 <= m.k1);
+      while (li < evLow.length && evLow[li].k0 < m.k0) li++;
+      const lFallback = [];
+      for (let j = li; j < evLow.length && evLow[j].k1 <= m.k1; j++) lFallback.push(evLow[j]);
+      while (hi < evHi.length && evHi[hi].k0 < m.k0) hi++;
+      const hFallback = [];
+      for (let j = hi; j < evHi.length && evHi[j].k1 <= m.k1; j++) hFallback.push(evHi[j]);
       if (lFallback.length > 0) dcApplyBandDuck(out, audio, sosLow, eLow, lFallback, mix);
       if (hFallback.length > 0) dcApplyBandDuck(out, audio, sosHi, eHi, hFallback, mix);
     }
