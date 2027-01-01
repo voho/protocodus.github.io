@@ -134,27 +134,27 @@ assert.ok(audio.beamVoice && audio.beamVoice !== firstBeam, 'subsequent holdBeam
 // 4. Effects.shocks() and Effects.groundLights() filter, sort, and reuse output buffers.
 const fx = new Effects();
 fx.rings.push(
-  { x: 100, y: 100, radius: 400, age: 0.1, life: 1, explosion: true, closing: false },
   { x: 100, y: 100, radius: 200, age: 0.1, life: 1, explosion: true, closing: false },
+  { x: 100, y: 100, radius: 400, age: 0.1, life: 1, explosion: true, closing: false },
   { x: 100, y: 100, radius: 400, age: 0.99, life: 1, explosion: true, closing: false },
   { x: 9999, y: 9999, radius: 400, age: 0.1, life: 1, explosion: true, closing: false },
   { x: 100, y: 100, radius: 400, age: 0.1, life: 1, explosion: true, closing: true },
 );
 const shocks1 = fx.shocks(800, 600);
 assert.equal(shocks1.length, 2);
-assert.ok(shocks1[0].strength >= shocks1[1].strength, 'shocks sorted descending by strength');
+assert.ok(shocks1[0].strength > shocks1[1].strength, 'shocks sorted descending by strength');
 const shocks2 = fx.shocks(800, 600);
 assert.equal(shocks2, shocks1, 'shocks reuses output array');
 
 fx.lights.push(
-  { x: 200, y: 200, radius: 120, age: 0.1, life: 1, color: '#ffbb6b', fire: true },
   { x: 200, y: 200, radius: 50, age: 0.1, life: 1, color: '#ff9e7d', fire: false },
+  { x: 200, y: 200, radius: 120, age: 0.1, life: 1, color: '#ffbb6b', fire: true },
   { x: 200, y: 200, radius: 80, age: 0.99, life: 1, color: '#ffbb6b', fire: true },
   { x: 9999, y: 9999, radius: 100, age: 0.1, life: 1, color: '#ffbb6b', fire: true },
 );
 const lights1 = fx.groundLights(800, 600);
 assert.equal(lights1.length, 2);
-assert.ok(lights1[0].power * lights1[0].radius >= lights1[1].power * lights1[1].radius, 'lights sorted descending');
+assert.ok(lights1[0].power * lights1[0].radius > lights1[1].power * lights1[1].radius, 'lights sorted descending');
 const lights2 = fx.groundLights(800, 600);
 assert.equal(lights2, lights1, 'groundLights reuses output array');
 

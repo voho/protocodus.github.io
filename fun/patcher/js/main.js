@@ -273,7 +273,7 @@ async function boot() {
     try {
       canvas.setPointerCapture(event.pointerId);
     } catch {
-      if (event.isTrusted) return;
+      if (event.isTrusted) { cancelSelection(); return; }
     }
     if (tapAnchor === cell) { cancelSelection(); return; }
     const anchor = tapAnchor >= 0 ? tapAnchor : cell;

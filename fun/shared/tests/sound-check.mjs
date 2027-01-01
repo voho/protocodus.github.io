@@ -138,5 +138,8 @@ vis();
 sound.next(); // off -> all (calls ensure())
 assert.equal(resumes.length, resumesBeforeClosed, 'closed context never calls resume()');
 assert.equal(suspends, suspendsBeforeClosed, 'closed context never calls suspend()');
+const nodesBeforeClosedPlay = nodes.length;
+sound.number(2);
+assert.equal(nodes.length, nodesBeforeClosedPlay, 'closed context creates zero nodes even when sound is on');
 
 console.log('Shared sound checks passed: interrupted resume, full node/panner/share disconnect, bed disconnect on throwing stop(), closed-context guards.');

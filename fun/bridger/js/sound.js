@@ -243,13 +243,25 @@ export function createSound() {
   }
   function stopEngine() {
     if (!engine) return;
+    const active = engine;
+    engine = null;
     const now = context.currentTime;
     // Release even when a player presses Stop at full volume. Ten time
     // constants take the waveform below -86 dB before the sources end.
-    engine.gain.gain.setTargetAtTime(0, now, 0.02);
-    try { engine.motor.stop(now + 0.2); } catch { /* Already stopped or closed. */ }
-    try { engine.rolling.stop(now + 0.2); } catch { /* Already stopped or closed. */ }
-    engine = null;
+    active.gain.gain.setTargetAtTime(0, now, 0.02);
+    let failed = false;
+    try { active.motor.stop(now + 0.2); } catch { failed = true; }
+    try { active.rolling.stop(now + 0.2); } catch { failed = true; }
+    if (failed) {
+      active.motor.disconnect();
+      active.exhaust.disconnect();
+      active.motorGain.disconnect();
+      active.rolling.disconnect();
+      active.surface.disconnect();
+      active.rollingGain.disconnect();
+      active.gain.disconnect();
+      active.position.disconnect();
+    }
   }
   /* The river, the wind and the ground during a crossing. */
   function startAir(c) {
@@ -267,9 +279,9 @@ export function createSound() {
   function stopAir() {
     if (!air) return;
     const now = context.currentTime;
-    for (const { source, gain } of Object.values(air)) {
+    for (const { source, filter, gain } of Object.values(air)) {
       gain.gain.setTargetAtTime(0, now, 0.12);
-      try { source.stop(now + 1.2); } catch { /* Already stopped or closed. */ }
+      try { source.stop(now + 1.2); } catch { source.disconnect(); filter.disconnect(); gain.disconnect(); }
     }
     air = null;
   }
@@ -472,7 +484,7 @@ export function createSound() {
         rolling.connect(surface).connect(rollingGain).connect(motorGain);
         motor.start();
         rolling.start();
-        engine = { gain, position, motor, exhaust, rolling, rollingGain, started: now, beams: car.axles.map(a => a.beam) };
+        engine = { gain, position, motor, exhaust, motorGain, rolling, surface, rollingGain, started: now, beams: car.axles.map(a => a.beam) };
       }
       const front = car.axles[0], rear = car.axles.at(car.id === 'truck' || car.id === 'rocket' ? -1 : 1);
       const grade = (front.y - rear.y) / Math.max(1, front.x - rear.x);

@@ -111,22 +111,42 @@ for (const kind of ['train', 'bike', 'car']) {
   const created = nodes.slice(before);
   const panners = created.filter((n) => n.kind === 'panner');
   assert.equal(panners.length, 1, `${kind} horn allocates one StereoPanner`);
-  for (const n of created) if (n.onended) n.onended();
+  const sources = created.filter((n) => n.onended);
+  for (let i = 0; i < sources.length; i++) {
+    sources[i].onended();
+    if (i < sources.length - 1) assert.equal(panners[0].disconnected, false, `${kind} horn keeps panner connected until last source ends`);
+  }
   for (const n of created) {
     assert.equal(n.disconnected, true, `${kind} horn disconnected ${n.kind}`);
   }
 }
 
 // 4. stopEngine() / stopAir() survive throwing source.stop()
+const engineStart = nodes.length;
 sound.engine(true, {
   id: 'car',
   state: 'driving',
   speed: 6,
   axles: [{ x: 2, y: 0, beam: -1, load: 1 }, { x: 0, y: 0, beam: -1, load: 1 }],
 });
+const engineNodes = nodes.slice(engineStart);
+const loopingStart = nodes.length;
 sound.weather(true, 0.4, 0, 0);
+const airNodes = nodes.slice(loopingStart);
 forceStopThrow = true;
+let thrownCount = 0;
+for (const n of nodes) {
+  const origStop = n.stop?.bind(n);
+  if (origStop) n.stop = (...args) => {
+    try { return origStop(...args); }
+    catch (err) { thrownCount++; throw err; }
+  };
+}
 sound.toggle(); // disables sound -> calls stopEngine() and stopAir()
+assert.ok(thrownCount >= 5, `expected engine+air stop() calls to throw (got ${thrownCount})`);
+assert.ok(engineNodes.length >= 8, `expected engine nodes created (got ${engineNodes.length})`);
+for (const n of engineNodes) assert.equal(n.disconnected, true, `engine ${n.kind} disconnected on stop throw`);
+for (const n of airNodes) assert.equal(n.disconnected, true, `air ${n.kind} disconnected on stop throw`);
 assert.equal(sound.enabled, false, 'toggle cleanly disables even when stop() throws');
 
 console.log('Bridger sound checks passed: interrupted resume, node disconnect on horn/tone/noise, throwing stop().');

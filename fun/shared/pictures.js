@@ -127,8 +127,9 @@ export function createPictures({ dialog, sound, storage = globalThis.localStorag
     if (held?.id !== event.pointerId) return;
     held.moved ||= Math.hypot(event.clientX - held.from[0], event.clientY - held.from[1]) > 5;
     if (!held.moved) return;
-    const box = held.box || (held.box = scene.getBoundingClientRect());
+    const box = held.box || scene.getBoundingClientRect();
     if (!box.width || !box.height) return;
+    held.box = box;
     const { item, node, dx, dy } = held;
     item.x = clamp((event.clientX - box.left) / box.width + dx, 0, 1);
     item.y = clamp((event.clientY - box.top) / box.height + dy, 0, 1);
