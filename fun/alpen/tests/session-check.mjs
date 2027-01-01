@@ -1,6 +1,6 @@
 // Run with: node tests/session-check.mjs
 import assert from 'node:assert/strict';
-import { SESSION, sessionMedal, countdownText, createSession } from '../js/session.js';
+import { sessionTarget, SESSION, sessionMedal, countdownText, createSession } from '../js/session.js';
 
 assert.equal(countdownText(120), '2:00');
 assert.equal(countdownText(64.2), '1:05');
@@ -38,6 +38,18 @@ assert.match(session.status(), /8,000 points\. Your best is 31,000\./);
 session.reset();
 result = session.update(SESSION.seconds + 1, 64000);
 assert.match(session.status(), /64,000 points · Gold\. Your best yet\./);
+
+// While riding: the nearest thing still above the score
+assert.equal(sessionTarget(0, 0), 'Bronze in 12,000');
+assert.equal(sessionTarget(11999.5, 0), 'Bronze in 1');
+assert.equal(sessionTarget(12000, 0), 'Silver in 18,000');
+assert.equal(sessionTarget(12000, 20000), 'Your best in 8,001');
+assert.equal(sessionTarget(20001, 20000), 'Silver in 9,999');
+assert.equal(sessionTarget(61000, 0), 'Gold');
+assert.equal(sessionTarget(61000, 64000), 'Your best in 3,001');
+assert.equal(sessionTarget(65000, 64000), 'Gold · your best yet');
+assert.equal(session.share('https://x/?session=2027-01-01'),
+  'Alpen, trick session of 1 January: 64,000 points (Gold) https://x/?session=2027-01-01');
 
 // Kept for the day, and only for the day
 assert.equal(createSession(storage, '2027-01-01').best, 64000);

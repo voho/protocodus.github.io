@@ -49,7 +49,7 @@ import { createRivals } from './rivals.js';
 import { createLetters, letterCue, LETTERS } from './letters.js';
 import { createSnowmen } from './snowmen.js';
 import { createSpeedTraps } from './speedtrap.js';
-import { countdownText, createSession, SESSION } from './session.js';
+import { countdownText, createSession, SESSION, sessionTarget } from './session.js';
 import { createPhotoMode } from './photo.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
@@ -727,9 +727,21 @@ function showSession() {
   raceClock.hidden = false;
   const left = countdownText(session.left);
   if (clock.textContent !== left) clock.textContent = left;
-  const best = session.best ? `Best ${scoreText.format(session.best)}` : '';
-  if (behind.textContent !== best) behind.textContent = best;
+  // Worded again only when the score has moved, which is not every frame
+  const score = Math.floor(game.score);
+  if (score !== sessionScore) {
+    sessionScore = score;
+    behind.textContent = sessionTarget(score, session.best);
+  }
+  // The last five seconds are counted out loud
+  const second = Math.ceil(session.left);
+  if (second !== sessionSecond) {
+    if (second <= 5 && second > 0 && second < sessionSecond) audio.chime(1);
+    sessionSecond = second;
+  }
 }
+let sessionScore = -1;
+let sessionSecond = 0;
 const scoreText = new Intl.NumberFormat('en-US');
 
 function onSession(result) {
@@ -779,11 +791,13 @@ function showSessionMenu() {
   if (!pauseTitle) pauseTitle = title.innerHTML;
   if (session.over) title.textContent = 'Time.';
   else title.innerHTML = pauseTitle;
+  raceCopy.hidden = !session.best;
 }
 let pauseTitle = '';
 if (session) {
   showSessionMenu();
   curtain.querySelector('.restart-run').textContent = 'Restart the session';
+  raceCopy.textContent = 'Copy my score';
   sessionLink.textContent = 'Leave the session and ride freely';
   sessionLink.nextElementSibling.remove();
   raceLink.parentElement.hidden = true;
@@ -799,7 +813,9 @@ raceLink.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropa
 raceCopy.addEventListener('click', async (e) => {
   e.stopPropagation();
   try {
-    await navigator.clipboard.writeText(race.share(new URL(`?race=${race.day}`, window.location.href).href));
+    const link = (query) => new URL(query, window.location.href).href;
+    await navigator.clipboard.writeText(race ? race.share(link(`?race=${race.day}`))
+      : session.share(link(`?session=${session.day}`)));
     raceCopy.textContent = 'Copied';
   } catch { raceCopy.textContent = 'Copying was blocked'; }
 });

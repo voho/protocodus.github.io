@@ -5,6 +5,8 @@
    and the score when the clock runs out is the result. Like the race, the
    day is the seed and the best is kept on this device. */
 
+import { dayName } from './race.js';
+
 export const SESSION = {
   seconds: 120,
   // Points, the best first
@@ -14,6 +16,17 @@ const KEY = 'alpen.session';
 const fmt = new Intl.NumberFormat('en-US');
 
 export const sessionMedal = (score) => SESSION.medals.find(([, par]) => score >= par)?.[0] ?? null;
+
+/* What a rider part of the way through is riding for: the nearest of the
+   medals and the day's best still above them, and what they hold when there
+   is nothing left above. */
+export function sessionTarget(score, best) {
+  const marks = SESSION.medals.map(([name, par]) => [name, par]);
+  if (best) marks.push(['Your best', best + 1]);
+  const above = marks.filter(([, par]) => par > score).sort((a, b) => a[1] - b[1])[0];
+  if (above) return `${above[0]} in ${fmt.format(Math.ceil(above[1] - score))}`;
+  return best ? 'Gold · your best yet' : 'Gold';
+}
 
 /* "1:05", counted down so that 0:00 is shown only when it is over. */
 export function countdownText(seconds) {
@@ -70,5 +83,8 @@ export function createSession(storage, day) {
       : `Two minutes for the most points. Bronze from ${fmt.format(next[1])}.`;
   }
 
-  return Object.assign(session, { reset, update, status });
+  const share = (url) => `Alpen, trick session of ${dayName(day)}: ${fmt.format(best)} points${
+    sessionMedal(best) ? ` (${sessionMedal(best)})` : ''} ${url}`;
+
+  return Object.assign(session, { reset, update, status, share });
 }
