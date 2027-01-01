@@ -434,9 +434,10 @@ export async function recognizeWhisper(model, audio, requested) {
   }
   const { last_hidden_state } = encOut;
   disposeOutputs(encOut, [last_hidden_state]);
-  const feed = { encoder_hidden_states: last_hidden_state, use_cache_branch: new ort.Tensor('bool', Uint8Array.of(0), [1]) };
+  const feed = { encoder_hidden_states: last_hidden_state };
   const keys = decoder.inputNames.filter(k => k.startsWith('past_key_values.'));
   try {
+    feed.use_cache_branch = new ort.Tensor('bool', Uint8Array.of(0), [1]);
     for (const key of keys) feed[key] = new ort.Tensor('float32', new Float32Array(0), [1, 8, 0, 64]);
 
     // On subsequent calls use the original encoder keys and update only

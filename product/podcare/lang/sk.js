@@ -484,4 +484,6 @@ export default {
   'Step # of #: {name}': 'Krok # z #: {name}',
   'Two microphones': 'Dva mikrofóny',
   'Cleaned up': 'Vyčistené',
+  'Transcript worker stopped': 'Prepis sa neočakávane zastavil',
+  'Transcript message could not be read': 'Správu prepisu sa nepodarilo prečítať',
 };

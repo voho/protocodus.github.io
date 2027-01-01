@@ -651,6 +651,65 @@ export async function checkTranscript() {
       };
       await assert.rejects(() => Transcript.prototype._ask.call(fakeAsk, { type: 'piece' }, () => {}), /DataCloneError/);
       assert.equal(fakeAsk.waiting, null, 'sync postMessage throw must clear waiting');
+
+      // wave6: _rest(false) terminates stale replacement before hiring a new one
+      Object.defineProperty(globalThis.navigator, 'onLine', { value: true, configurable: true });
+      let staleReplTerminated = 0;
+      let pinged = 0;
+      const fakeRestOnline = {
+        job: {},
+        waiting: null,
+        worker: { terminate() {} },
+        replacement: { terminate() { staleReplTerminated++; } },
+        _hire: () => ({ postMessage(msg) { if (msg.type === 'ping') pinged++; }, terminate() {} }),
+      };
+      Transcript.prototype._rest.call(fakeRestOnline, false);
+      assert.equal(staleReplTerminated, 1, '_rest(false) must terminate stale replacement');
+      assert.equal(pinged, 1);
+
+      // wave6: _hire() ignores null message, terminates worker on error & messageerror
+      const origWorker = globalThis.Worker;
+      const listenersByWorker = [];
+      globalThis.Worker = class FakeWorker {
+        constructor() {
+          this.listeners = new Map();
+          this.terminated = 0;
+          listenersByWorker.push(this);
+        }
+        addEventListener(type, fn) {
+          if (!this.listeners.has(type)) this.listeners.set(type, []);
+          this.listeners.get(type).push(fn);
+        }
+        emit(type, ev) {
+          for (const fn of this.listeners.get(type) || []) fn(ev);
+        }
+        terminate() { this.terminated++; }
+      };
+      try {
+        const fakeCtx = { worker: null, replacement: null, waiting: null };
+        const w1 = Transcript.prototype._hire.call(fakeCtx);
+        fakeCtx.worker = w1;
+        let rejErr = null;
+        fakeCtx.waiting = { id: 1, reject: (e) => { rejErr = e; }, resolve() {}, onProgress() {} };
+        w1.emit('message', { data: null });
+        w1.emit('message', { data: 'bad' });
+        assert.equal(rejErr, null, 'null/non-object messages must be ignored');
+        w1.emit('messageerror', { preventDefault() {} });
+        assert.ok(rejErr instanceof Error && /could not be read/i.test(rejErr.message));
+        assert.equal(w1.terminated, 1, 'messageerror must terminate worker');
+        assert.equal(fakeCtx.worker, null);
+
+        const w2 = Transcript.prototype._hire.call(fakeCtx);
+        fakeCtx.worker = w2;
+        let rejErr2 = null;
+        fakeCtx.waiting = { id: 2, reject: (e) => { rejErr2 = e; }, resolve() {}, onProgress() {} };
+        w2.emit('error', { message: 'boom', preventDefault() {} });
+        assert.ok(rejErr2 instanceof Error && /boom/.test(rejErr2.message));
+        assert.equal(w2.terminated, 1, 'error must terminate worker');
+        assert.equal(fakeCtx.worker, null);
+      } finally {
+        globalThis.Worker = origWorker;
+      }
     } finally {
       if (origOnLine) Object.defineProperty(globalThis.navigator, 'onLine', origOnLine);
       else delete globalThis.navigator.onLine;

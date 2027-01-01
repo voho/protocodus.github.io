@@ -408,6 +408,7 @@ export class Transcript {
   _hire() {
     const worker = new Worker(new URL('./dsp/transcribe-worker.js', import.meta.url), { type: 'module' });
     worker.addEventListener('message', ({ data }) => {
+      if (!data || typeof data !== 'object') return;
       if (data.ready && this.replacement === worker) {
         this.replacement = null;
         this.worker?.terminate();
@@ -420,12 +421,21 @@ export class Transcript {
       else if (data.error) waiting.reject(new Error(data.error));
       else waiting.resolve(data);
     });
+    const fail = (message) => {
+      if (this.replacement === worker) this.replacement = null;
+      if (this.worker === worker) {
+        this.worker = null;
+        this.waiting?.reject(new Error(message));
+      }
+      try { worker.terminate(); } catch { /* ignore */ }
+    };
     worker.addEventListener('error', (event) => {
       event.preventDefault();
-      if (this.replacement === worker) this.replacement = null;
-      if (this.worker !== worker) return;
-      this.worker = null;
-      this.waiting?.reject(new Error(event.message));
+      fail(event.message || 'Transcript worker stopped');
+    });
+    worker.addEventListener('messageerror', (event) => {
+      event.preventDefault?.();
+      fail('Transcript message could not be read');
     });
     return worker;
   }
@@ -448,6 +458,7 @@ export class Transcript {
     try {
       if (!this.worker) this.worker = this._hire();
       else {
+        this.replacement?.terminate();
         this.replacement = this._hire();
         this.replacement.postMessage({ type: 'ping' });
       }

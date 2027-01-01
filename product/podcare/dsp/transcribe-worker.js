@@ -455,10 +455,12 @@ function holes(words, sound) {
 export async function listen({ session, tokens }, audio, language, beam) {
   if (session.listen) return session.listen(audio, language, beam);
   const { data, frames } = features(audio);
-  const audioSignal = new ort.Tensor('float32', data, [1, BANDS, frames]);
-  const length = new ort.Tensor('int64', [BigInt(frames)], [1]);
+  let audioSignal;
+  let length;
   let out;
   try {
+    audioSignal = new ort.Tensor('float32', data, [1, BANDS, frames]);
+    length = new ort.Tensor('int64', [BigInt(frames)], [1]);
     out = await session.run({ audio_signal: audioSignal, length });
     return readWords(out.logprobs.data, tokens);
   } finally {
@@ -605,7 +607,7 @@ export function transcriptQueue(send, loadModel = start) {
     if (data.type === 'ping') return send({ ready: true });
     if (data.type === 'load') latest = data;
     const job = latest;
-    queue = queue.then(() => handle(data, job));
+    queue = queue.then(() => handle(data, job)).catch(() => {});
     return queue;
   };
 }

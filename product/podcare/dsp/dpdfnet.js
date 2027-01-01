@@ -248,11 +248,13 @@ export async function estimateWithSession(audio, gain, onHop, { session, initial
   const frame = new Float32Array(N);
   const tail = new Float32Array(HOP);
   const samples = new Float32Array(HOP);
-  const spec = new ort.Tensor('float32', new Float32Array(N + 2), [1, 1, HOP + 1, 2]);
-  let state = new ort.Tensor('float32', new Float32Array(STATE), [STATE]);
-  state.data.set(initial);
+  let spec;
+  let state;
   const count = Math.ceil(audio.length / HOP) + DELAY + 1;
   try {
+    spec = new ort.Tensor('float32', new Float32Array(N + 2), [1, 1, HOP + 1, 2]);
+    state = new ort.Tensor('float32', new Float32Array(STATE), [STATE]);
+    state.data.set(initial);
     for (let f = 0; f < count; f++) {
       if (f % 16 === 0) {
         ctx.checkAbort?.();

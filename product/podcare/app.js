@@ -1819,8 +1819,12 @@ window.addEventListener('beforeunload', (e) => {
 });
 window.addEventListener('pagehide', (event) => {
   clearTimeout(toastTimer);
-  clearTimeout(copyTimer);
-  clearTimeout(dragTimer);
+  if (copyTimer) {
+    clearTimeout(copyTimer);
+    copyTimer = null;
+    $('transcript-copy').textContent = t('Copy text');
+  }
+  clearDropHighlight();
   clearTimeout(state.live.timer);
   state.live.timer = null;
   player.pause();
@@ -1857,7 +1861,7 @@ function mountDemo() {
   };
   const download = () => {
     const save = button('Download', () => {
-      const link = el('a', { href: './sample/after.mp3', download: 'podcare-sample.mp3', hidden: true, 'data-analytics-ignore': '' });
+      const link = el('a', { href: './sample/after.mp3', download: 'podcare-sample.mp3', rel: 'noopener', tabIndex: -1, 'aria-hidden': 'true', hidden: true, 'data-analytics-ignore': '' });
       document.body.appendChild(link);
       try { link.click(); }
       finally { link.remove(); }
@@ -1885,7 +1889,11 @@ async function loadPrint(path) {
   const ctx = canvas.getContext('2d');
   ctx.drawImage(image, 0, 0);
   const { data } = ctx.getImageData(0, 0, image.width, image.height);
-  return { ink: data.filter((_, i) => i % 4 === 0), cols: image.width, rows: image.height };
+  canvas.width = 0;
+  canvas.height = 0;
+  const ink = new Uint8ClampedArray(image.width * image.height);
+  for (let i = 0; i < ink.length; i++) ink[i] = data[i * 4];
+  return { ink, cols: image.width, rows: image.height };
 }
 
 // ---------------------------------------------------------------------------

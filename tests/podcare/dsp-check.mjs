@@ -4786,6 +4786,83 @@ await checkAsync('wave5: fuzz boundaries, empty-token CTC hang fix, malformed WA
   assert.ok(resOut.audio !== ring || resOut.metrics.notches.length === 0, 'must not mutate caller input');
 });
 
+await checkAsync('wave6: player _start/_silence throw safety, dpdfnet spec cleanup, and consistency polish', async () => {
+  const { readFileSync } = await import('node:fs');
+
+  // 1. StudioPlayer._start() detaches gain/nodes and stops playing on createBuffer / start() throw
+  const origWin = globalThis.window;
+  let gainDisconn = 0;
+  let nodeDisconn = 0;
+  let state = 'running';
+  function makeCtx() {
+    this.state = state;
+    this.currentTime = 0;
+    this.destination = {};
+    this.addEventListener = () => {};
+    this.removeEventListener = () => {};
+    this.resume = async () => {};
+    this.close = async () => { this.state = 'closed'; };
+    this.createGain = () => ({
+      gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() { if (this.throwCancel) throw new Error('closed'); } },
+      connect() {},
+      disconnect() { gainDisconn++; },
+    });
+    this.createBuffer = () => { throw new Error('OOM'); };
+    this.createBufferSource = () => ({
+      buffer: null,
+      loop: false,
+      onended: null,
+      connect() {},
+      disconnect() { nodeDisconn++; },
+      start() { throw new Error('start failed'); },
+      stop() {},
+    });
+  }
+  globalThis.window = { AudioContext: makeCtx };
+  try {
+    let changes = 0;
+    const p = new StudioPlayer({ onChange: () => { changes++; }, onTime: () => {} });
+    p.add('ep', { audio: new Float32Array(1024), sr: 48000 });
+    p.play('ep');
+    assert.equal(p.playing, false, 'failed createBuffer must leave playing=false');
+    assert.equal(p.voice, null, 'failed createBuffer must leave voice=null');
+    assert.ok(gainDisconn >= 1, 'failed _start must disconnect created gain node');
+
+    // _silence() must detach cleanly even when ctx.state === 'closed'
+    let closedGainDisconn = 0;
+    p.ctx = { state: 'closed', currentTime: 0 };
+    p.voice = { nodes: new Set([{ disconnect() { nodeDisconn++; }, onended: () => {} }]), gain: { disconnect() { closedGainDisconn++; }, gain: { cancelScheduledValues() { throw new Error('should not be called'); } } } };
+    p._silence();
+    assert.equal(p.voice, null);
+    assert.equal(closedGainDisconn, 1);
+    assert.ok(nodeDisconn >= 1);
+  } finally {
+    globalThis.window = origWin;
+  }
+
+  // 2. Source-level & runtime checks verifying ORT tensors are allocated inside try/finally
+  const dpdfSrc = readFileSync(new URL('../../product/podcare/dsp/dpdfnet.js', import.meta.url), 'utf8');
+  assert.match(dpdfSrc, /let spec;\s*let state;[\s\S]*try\s*\{\s*spec = new ort\.Tensor/);
+  await assert.rejects(
+    () => estimateWithSession(new Float32Array(960), 1, () => {}, { session: { async run() { throw new Error('unused'); } }, initial: new Float32Array(200000) }),
+    RangeError,
+  );
+  const whisperSrc = readFileSync(new URL('../../product/podcare/dsp/whisper.js', import.meta.url), 'utf8');
+  assert.match(whisperSrc, /try\s*\{\s*feed\.use_cache_branch = new ort\.Tensor/);
+  const twSrc = readFileSync(new URL('../../product/podcare/dsp/transcribe-worker.js', import.meta.url), 'utf8');
+  assert.match(twSrc, /try\s*\{\s*audioSignal = new ort\.Tensor[\s\S]*length = new ort\.Tensor/);
+  assert.match(twSrc, /queue = queue\.then\(\(\) => handle\(data, job\)\)\.catch\(\(\) => \{\}\);/);
+
+  // 3. Source-level checks for consistency findings in app.js & style.css
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /copyTimer\s*=\s*null;[\s\S]*Copy text/);
+  assert.match(appSrc, /clearDropHighlight\(\);/);
+  assert.match(appSrc, /rel:\s*'noopener',\s*tabIndex:\s*-1,\s*'aria-hidden':\s*'true'/);
+  assert.match(appSrc, /canvas\.width\s*=\s*0;\s*canvas\.height\s*=\s*0;/);
+  const cssSrc = readFileSync(new URL('../../product/podcare/style.css', import.meta.url), 'utf8');
+  assert.match(cssSrc, /@media print\s*\{[\s\S]*#error-dismiss/);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

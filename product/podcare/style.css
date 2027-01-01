@@ -619,6 +619,7 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
   #transcript-exports,
   #transcript-search,
   #download-qc,
+  #error-dismiss,
   .diff {
     display: none !important;
   }

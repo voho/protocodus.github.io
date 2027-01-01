@@ -452,37 +452,71 @@ export class StudioPlayer {
     let queued = 0;
     const queueNext = () => {
       if (!long || pos === audio.length) return;
-      const { node: next, bufOffset: nextOff } = prepare();
-      next.start(voice.startedAt + queued / sr, nextOff / sr);
-      queued += next.buffer.length - nextOff;
+      let next;
+      try {
+        const prepared = prepare();
+        next = prepared.node;
+        next.start(voice.startedAt + queued / sr, prepared.bufOffset / sr);
+        queued += next.buffer.length - prepared.bufOffset;
+      } catch {
+        if (next) {
+          nodes.delete(next);
+          disposeAudioNode(next);
+        }
+        if (this.voice === voice && !nodes.size) {
+          this.voice = null;
+          disposeAudioNode(voice.gain);
+          this.playing = false;
+          this._stopTick();
+          this.onChange();
+        }
+      }
     };
-    const { node: first, bufOffset } = prepare();
-    queued = first.buffer.length - (long ? bufOffset : 0);
     this._silence();
     const now = this.ctx.currentTime;
-    this.voice = voice;
-    voice.startedAt = now;
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(level, now + FADE_S);
-    first.start(now, long ? bufOffset / sr : offset);
-    queueNext();
+    try {
+      const { node: first, bufOffset } = prepare();
+      queued = first.buffer.length - (long ? bufOffset : 0);
+      this.voice = voice;
+      voice.startedAt = now;
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(level, now + FADE_S);
+      first.start(now, long ? bufOffset / sr : offset);
+      queueNext();
+    } catch {
+      if (this.voice === voice) this.voice = null;
+      this._detachNodes(voice);
+      this.playing = false;
+      this._stopTick();
+      this.onChange();
+    }
   }
 
   _silence() {
     const { voice } = this;
     if (!voice) return;
     this.voice = null;
+    if (!this.ctx || this.ctx.state === 'closed') {
+      this._detachNodes(voice);
+      return;
+    }
     const now = this.ctx.currentTime;
-    voice.gain.gain.cancelScheduledValues(now);
-    voice.gain.gain.setTargetAtTime(0, now, FADE_S / 3);
-    for (const node of voice.nodes) {
-      try { node.stop(now + FADE_S * 2); } catch { /* already ended or unstarted */ }
+    try {
+      voice.gain.gain.cancelScheduledValues(now);
+      voice.gain.gain.setTargetAtTime(0, now, FADE_S / 3);
+      for (const node of voice.nodes) {
+        try { node.stop(now + FADE_S * 2); } catch { /* already ended or unstarted */ }
+      }
+    } catch {
+      this._detachNodes(voice);
+      return;
     }
     const entry = { timer: null, voice };
     entry.timer = setTimeout(() => {
       this._fadeTimers.delete(entry);
       this._detachNodes(voice);
     }, Math.ceil(FADE_S * 3000));
+    entry.timer?.unref?.();
     this._fadeTimers.add(entry);
   }
 
