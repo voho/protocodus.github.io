@@ -68,7 +68,7 @@ export function createInput(act) {
       const dead = (v) => (Math.abs(v) > 0.14 ? Math.sign(v) * (Math.abs(v) - 0.14) / 0.86 : 0);
       const px = dead(pad.axes[0]), py = -dead(pad.axes[1]);
       if (px || py) { use('gamepad'); x = px; y = py; rate = 30; }
-      look = { x: dead(pad.axes[2]) || look.x, y: dead(pad.axes[3]) || look.y };
+      look = { x: dead(pad.axes[2]), y: dead(pad.axes[3]) };
       press(pad, 0, 'go'); press(pad, 9, 'pause'); press(pad, 3, 'camera'); press(pad, 8, 'restart');
     }
     input.x += Math.max(-rate * dt, Math.min(rate * dt, x - input.x));
