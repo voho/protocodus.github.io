@@ -212,7 +212,7 @@ function track(event, extra) {
 function syncHud() {
   const s = sim.stats;
   const remote = sim.armedBomb();
-  const key = [s.orcsRemaining, s.destruction, s.spent, s.ready, s.cleared, remote?.material, sim.side, inputMode, s.chest].join('/');
+  const key = `${s.orcsRemaining}/${s.destruction}/${s.spent}/${s.ready}/${s.cleared}/${remote?.material}/${sim.side}/${inputMode}/${s.chest}`;
   if (key === lastStats) return;
   lastStats = key;
   $('orcs').textContent = s.orcsRemaining + ' / ' + s.orcsTotal;
@@ -868,7 +868,12 @@ function advanceSim(seconds, frame) {
 // What a phone does in the hand, in milliseconds. Browsers without a motor lack vibrate.
 const BUZZES = { launch: () => 12, explosion: ({ strength }) => 25 + 45 * strength, 'engine-hit': () => 60, 'engine-wreck': () => 180 };
 function buzz(events) {
-  const longest = Math.max(0, ...events.map((e) => BUZZES[e.type]?.(e) ?? 0));
+  let longest = 0;
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    const ms = BUZZES[e.type]?.(e) ?? 0;
+    if (ms > longest) longest = ms;
+  }
   if (longest) navigator.vibrate?.(longest);
 }
 
@@ -928,12 +933,17 @@ window.addEventListener('hashchange', () => {
   requestFortress(readFortress());
 });
 
+let soundActivated = false;
 function activateSound(event) {
   if (!ready || !soundOn || event.target.closest?.('#sound-button')) return;
-  audio.unlock();
-  music.activate();
-  window.removeEventListener('pointerup', activateSound);
-  window.removeEventListener('keydown', activateSound);
+  const activates = event.type === 'pointerup' ||
+    (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key?.length === 1 || event.key === 'Enter' || event.key === ' '));
+  if (!activates) return;
+  if (!audio.isRunning()) audio.unlock();
+  if (!soundActivated) {
+    soundActivated = true;
+    music.activate();
+  }
 }
 window.addEventListener('pointerup', activateSound);
 window.addEventListener('keydown', activateSound);

@@ -686,7 +686,7 @@ export function createAudio() {
         mix = bus;
         master = output;
       }
-      if (context.state !== 'running') context.resume()?.catch(() => {});
+      if (context.state !== 'running' && context.state !== 'closed') context.resume()?.catch(() => {});
     } catch {
       /* Sound is optional when a device is unavailable. */
     }
@@ -699,7 +699,9 @@ export function createAudio() {
     master.gain.setTargetAtTime(enabled ? 0.55 : 0, now, 0.008);
     if (!enabled) {
       pauseWeather();
-      for (const source of active.keys()) source.stop(now + 0.025);
+      for (const source of active.keys()) {
+        try { source.stop(now + 0.025); } catch { /* Already stopped or closed. */ }
+      }
       nextTime.clear();
     }
   }
@@ -738,7 +740,7 @@ export function createAudio() {
   function fadeLoop(loop, now, fade) {
     if (!loop) return;
     loop.gain.gain.setTargetAtTime(0, now, fade);
-    loop.source.stop(now + 6 * fade);
+    try { loop.source.stop(now + 6 * fade); } catch { /* Already stopped or closed. */ }
   }
 
   function fadeThunder(now) {
@@ -812,8 +814,13 @@ export function createAudio() {
     nextShout = now + 9 + Math.random() * 12;
     if (!waiting || !sim.orcsRemaining) return;
     if (sim.lost) return { type: 'orc-laugh', strength: 0.5 };
-    const orcs = Array.from(sim.entities.values()).filter((e) => e.kind === 'orc' && !e.fainted && !sim.isFrozen(e));
-    const orc = orcs[Math.floor(Math.random() * orcs.length)];
+    const pool = sim.guards ?? sim.entities.values();
+    let orc = null, count = 0;
+    for (const e of pool) {
+      if (e.kind !== 'orc' || e.fainted || sim.isFrozen(e)) continue;
+      count++;
+      if (Math.random() * count < 1) orc = e;
+    }
     return orc && { type: 'orc-shout', x: orc.x, strength: 0.1 };
   }
 
@@ -935,5 +942,8 @@ export function createAudio() {
       source.start(now + (event.type === 'fracture' && ordered.length > 1 ? 0.018 + Math.random() * 0.012 : 0));
     }
   }
-  return { prepare, prepareWeather, unlock, setEnabled, play, pauseWeather };
+  function isRunning() {
+    return Boolean(context && context.state === 'running');
+  }
+  return { prepare, prepareWeather, unlock, isRunning, setEnabled, play, pauseWeather };
 }

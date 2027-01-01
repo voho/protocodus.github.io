@@ -358,7 +358,11 @@ export function createView(field, panorama, source, hud) {
     if (e.button !== 0) return;
     moved = pointers.size > 0;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, originX: e.clientX, originY: e.clientY });
-    field.setPointerCapture(e.pointerId);
+    try {
+      field.setPointerCapture(e.pointerId);
+    } catch {
+      if (e.isTrusted) { pointers.delete(e.pointerId); return; }
+    }
     if (pointers.size === 2) {
       const [a, b] = pointers.values();
       pinchDistance = Math.hypot(a.x - b.x, a.y - b.y);
@@ -395,10 +399,22 @@ export function createView(field, panorama, source, hud) {
     p.x = e.clientX;
     p.y = e.clientY;
   });
-  field.addEventListener('pointerup', (e) => pointers.delete(e.pointerId));
+  function syncPinch() {
+    if (pointers.size === 2) {
+      const [a, b] = pointers.values();
+      pinchDistance = Math.hypot(a.x - b.x, a.y - b.y);
+    } else if (pointers.size < 2) {
+      pinchDistance = 0;
+    }
+  }
+  field.addEventListener('pointerup', (e) => {
+    pointers.delete(e.pointerId);
+    syncPinch();
+  });
   for (const event of ['pointercancel', 'lostpointercapture']) {
     field.addEventListener(event, (e) => {
       if (pointers.delete(e.pointerId)) moved = true;
+      syncPinch();
     });
   }
   const observer = new ResizeObserver(() => {

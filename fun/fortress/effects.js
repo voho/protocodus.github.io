@@ -982,7 +982,9 @@ export function createEffects() {
     // The garrison carries enough light to stay in sight.
     for (const guard of sim.guards) add(guard.x, guard.y, guard.ward?.up ? 95 : 46, guard.ward?.up ? 0.6 : 0.42);
     // Each crew works by a lantern after dark.
-    for (const sling of Object.values(sim.level.catapults)) add(sling.x, sling.y + 24, 150, 0.68);
+    const { left, right } = sim.level.catapults;
+    if (left) add(left.x, left.y + 24, 150, 0.68);
+    if (right) add(right.x, right.y + 24, 150, 0.68);
     glows.length = n;
     return glows;
   }

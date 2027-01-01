@@ -1242,7 +1242,7 @@ export function createRenderer(canvas) {
     aimKey: '',
   };
   let stamps = new WeakMap(), stampPhase, stampDensity = 0;
-  const blockStamps = new Map(), pending = [];
+  const blockStamps = new Map(), pending = [], bodyList = [];
   function pieceStamp(b) {
     let stamp = stamps.get(b);
     if (!stamp) {
@@ -1365,7 +1365,10 @@ export function createRenderer(canvas) {
       if (event.type !== 'launch') continue;
       state.launchTime = t;
     }
-    const bodies = sim.bodies;
+    bodyList.length = 0;
+    const source = sim.entities ? sim.entities.values() : sim.bodies;
+    for (const e of source) bodyList.push(e);
+    const bodies = bodyList;
     const wind = sim.wind ?? sim.level?.wind ?? 0;
     effects.update(
       events,
@@ -1439,7 +1442,9 @@ export function createRenderer(canvas) {
     const cameraX = shake.x - view.x,
       cameraY = shake.y - view.y;
     for (const b of bodies) {
-      if (b.x + b.width < view.x || b.x - b.width > view.x + view.width) continue;
+      const reach = Math.max(b.width, b.height);
+      if (b.x + reach < view.x || b.x - reach > view.x + view.width ||
+          b.y + reach + 24 < view.y || b.y - reach - 24 > view.y + view.height) continue;
       const angle = b.angle || 0,
         cos = Math.cos(angle),
         sin = Math.sin(angle);
@@ -1486,7 +1491,7 @@ export function createRenderer(canvas) {
     if (options.aiming !== false) {
       // A gust changes the upcoming arc even while the pointer stays still.
       const windFrame = sim.level?.gust ? Math.floor(sim.weatherTick / 6) : 0;
-      const key = [sim.side, ammo, angle, power, options.aimTargetX, windFrame, sim.terrainVersion].join('/');
+      const key = `${sim.side}/${ammo}/${angle}/${power}/${options.aimTargetX}/${windFrame}/${sim.terrainVersion}`;
       if (state.aimKey !== key) {
         state.aimKey = key;
         state.aim = prepareTrajectory(ctx, sim.trajectory(ammo, angle, power), options.aimTargetX);
