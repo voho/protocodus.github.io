@@ -183,6 +183,7 @@ export function effectiveGain(format, gain = 1) {
 }
 
 function accumulateStem(out, channels, gain, p, maxLen, sanitize) {
+  if (!channels?.[0]) return;
   const isMono = !channels[1];
   const srcL = channels[0];
   const srcR = isMono ? srcL : channels[1];

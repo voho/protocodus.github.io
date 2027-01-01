@@ -725,8 +725,12 @@ export async function runPipeline({ count, prepare, startGpu, flush, yieldLoop, 
 if (typeof postMessage === 'function') {
   onmessage = async ({ data }) => {
     if (!data || typeof data !== 'object') return;
-    job = data.id;
+    if (data.type === 'cancel') {
+      if (data.id === undefined || job === data.id) job = undefined;
+      return;
+    }
     if (data.type !== 'split') return;
+    job = data.id;
     const { id } = data;
     let channels = Array.isArray(data.channels) ? data.channels : null;
     // Support mono songs sent as a single channel without doubling full-song RAM.

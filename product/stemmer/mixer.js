@@ -30,13 +30,47 @@ export class Mixer {
     this._unbindRecovery = null;
   }
 
+  _rebuildTracks() {
+    const bus = this._ensureBus();
+    const now = finiteOr(this.ctx.currentTime, 0);
+    for (const track of this.tracks) {
+      disposeAudioNode(track.gain);
+      disposeAudioNode(track.panner);
+      const gain = this.ctx.createGain();
+      const panner = typeof this.ctx.createStereoPanner === 'function' ? this.ctx.createStereoPanner() : null;
+      if (panner) {
+        gain.connect(panner);
+        panner.connect(bus);
+      } else {
+        gain.connect(bus);
+      }
+      track.gain = gain;
+      track.panner = panner;
+      const target = this.targetGain(track);
+      if (Number.isFinite(target)) {
+        if (gain.gain.setValueAtTime) gain.gain.setValueAtTime(target, now);
+        else gain.gain.value = target;
+      }
+      if (panner?.pan) {
+        const pan = clampPan(track.pan ?? 0);
+        if (panner.pan.setValueAtTime) panner.pan.setValueAtTime(pan, now);
+        else panner.pan.value = pan;
+      }
+    }
+  }
+
   /** Browsers allow sound only from a click, so the context is made here and resumed in play(). */
   get context() {
-    if (this.ctx?.state === 'closed') {
+    const wasClosed = this.ctx?.state === 'closed';
+    if (wasClosed) {
+      this._clearPending();
       this._unbindRecovery?.();
       this._unbindRecovery = null;
       this.ctx = null;
       this.bus = null;
+      this.nodes = null;
+      this.playing = false;
+      this._awaitingResume = false;
     }
     if (!this.ctx) {
       const Ctor = this.AudioContextCtor || globalThis.AudioContext || globalThis.webkitAudioContext;
@@ -45,6 +79,7 @@ export class Mixer {
         onStateChange: () => this._handleStateChange(),
         shouldResume: (state) => this.playing && state === 'interrupted',
       });
+      if (wasClosed && this.tracks.length) this._rebuildTracks();
     }
     return this.ctx;
   }

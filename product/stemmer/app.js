@@ -91,6 +91,10 @@ function loadModel() {
   // Pass low-ram via Worker.name so iPadOS 13+ (desktop UA) is capped at concurrency 3 before worker start.
   worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: isLowRamDevice() ? 'low-ram' : '' });
   worker.onmessage = ({ data }) => receive[data?.type]?.(data);
+  worker.onmessageerror = (event) => {
+    event.preventDefault?.();
+    receive.error({ loading: !state.job, message: 'worker message could not be read' });
+  };
   worker.onerror = (event) => {
     event.preventDefault();
     receive.error({ loading: !state.job, message: event.message || 'the model could not start' });
@@ -258,7 +262,7 @@ function split() {
   track('stemmer_split_start');
   working('split');
   state.job = {
-    id: ++jobs, startedAt: performance.now(), done: 0, count: 0, peak: 1,
+    id: ++jobs, startedAt: performance.now(), done: 0, count: 0,
     buffers,
   };
   showRows(ROWS.map((i) => ({ ...STEMS[i], index: i, buffer: state.job.buffers[i] })));
@@ -272,7 +276,16 @@ function split() {
     worker.postMessage({ type: 'split', id: state.job.id, channels }, channels.map((channel) => channel.buffer));
   } catch (err) {
     endJob();
-    showSong();
+    if (state.song?.buffer) {
+      showSong();
+    } else {
+      for (const { wave, cancelScrub } of rows) {
+        cancelScrub?.();
+        wave.remove();
+      }
+      rows = [];
+      $('rows').replaceChildren();
+    }
     showSplit();
     showError(`Could not start splitting: ${err?.message || err}`);
   }
@@ -301,6 +314,7 @@ function showWork() {
 
 function addChunk({ done, count, from, stems }) {
   const { job } = state;
+  if (!job) return;
   job.firstAt ||= performance.now();
   Object.assign(job, { done, count, lastAt: performance.now() });
   for (const row of rows) {
@@ -308,8 +322,7 @@ function addChunk({ done, count, from, stems }) {
     if (!channels[0].length) continue;
     if (from < 0 || from + channels[0].length > row.buffer.length) continue;
     channels.forEach((channel, c) => row.buffer.copyToChannel(channel, c, from));
-    const chunkPeak = row.wave.add(channels, from);
-    if (chunkPeak > job.peak) job.peak = chunkPeak;
+    row.wave.add(channels, from);
   }
   showWork();
   if (done < count) return;
@@ -495,6 +508,9 @@ function showRows(list) {
           if (event.pointerType === 'mouse') return;
           downX = event.clientX;
           downY = event.clientY;
+        });
+        input.addEventListener('pointercancel', () => {
+          lastTap = 0;
         });
         input.addEventListener('pointerup', (event) => {
           if (event.pointerType === 'mouse' || input.disabled) return;
@@ -1187,7 +1203,13 @@ window.addEventListener('pagehide', (event) => {
   if (mixer.playing) mixer.pause();
   if (!event.persisted) {
     state.exportCancel?.();
-    if (state.job) clearInterval(state.job.timer);
+    if (state.job) {
+      clearInterval(state.job.timer);
+      state.job.buffers = null;
+      state.job = null;
+    }
+    state.stems = null;
+    state.song = null;
     worker?.terminate();
     worker = null;
     for (const { wave } of rows) wave.remove();

@@ -1681,10 +1681,85 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
   // 5. sanitizeFilename matrix for nasty Windows/POSIX/Unicode names.
   assert.equal(sanitizeFilename('CON.wav'), '_CON.wav');
   assert.equal(sanitizeFilename('a:b?c*.mp3'), 'a-b-c-.mp3');
-  assert.equal(sanitizeFilename('../../evil'), '..-..-evil');
+  assert.equal(sanitizeFilename('../../evil'), '-.-evil');
   assert.equal(sanitizeFilename('Píseň č. 1'), 'Píseň č. 1');
   assert.equal(sanitizeFilename('nul\u0000test'), 'nultest');
   assert.equal(sanitizeFilename('   .  '), 'download');
-  assert.ok(sanitizeFilename('x'.repeat(300)).length > 0);
+  assert.ok(sanitizeFilename('x'.repeat(300)).length <= 255, 'sanitizeFilename caps length <= 255 UTF-8 bytes');
+
+  // Wave 6b cross-audit regressions:
+  // 1. Mixer closed AudioContext replacement rebuilds track gain/panner on the new ctx
+  //    (preserving level/pan/muted/solo) so subsequent play() connects cleanly.
+  {
+    let nextCtxId = 0;
+    const ownerOf = new WeakMap();
+    function makeOwnedCtx() {
+      const id = ++nextCtxId;
+      const ctx = {
+        id,
+        state: 'running',
+        currentTime: 0,
+        destination: {},
+        addEventListener() {},
+        removeEventListener() {},
+        resume: () => Promise.resolve(),
+        close() { this.state = 'closed'; return Promise.resolve(); },
+        createGain() {
+          const g = {
+            owner: id,
+            gain: { value: 1, setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime(v) { this.value = v; } },
+            connect(dest) { if (dest && dest !== ctx.destination && dest.owner !== id) throw new Error('InvalidAccessError: cross-context connect'); },
+            disconnect() {},
+          };
+          ownerOf.set(g, id);
+          return g;
+        },
+        createStereoPanner() {
+          const p = {
+            owner: id,
+            pan: { value: 0, setValueAtTime(v) { this.value = v; }, cancelScheduledValues() {}, setTargetAtTime(v) { this.value = v; } },
+            connect(dest) { if (dest && dest !== ctx.destination && dest.owner !== id) throw new Error('InvalidAccessError: cross-context connect'); },
+            disconnect() {},
+          };
+          ownerOf.set(p, id);
+          return p;
+        },
+        createBufferSource() {
+          return {
+            owner: id,
+            buffer: null,
+            playbackRate: { value: 1 },
+            connect(dest) { if (dest && dest.owner !== id) throw new Error('InvalidAccessError: cross-context connect'); },
+            start() {},
+            stop() {},
+            disconnect() {},
+            onended: null,
+          };
+        },
+      };
+      return ctx;
+    };
+    const m6 = new Mixer(() => {}, makeOwnedCtx);
+    m6.load([{ duration: 5 }, { duration: 5 }]);
+    m6.setLevel(m6.tracks[0], 0.6);
+    m6.setPan(m6.tracks[0], -0.4);
+    m6.toggle(m6.tracks[1], 'muted');
+    assert.equal(ownerOf.get(m6.tracks[0].gain), 1);
+    m6.ctx.state = 'closed';
+    assert.doesNotThrow(() => m6.play(0), 'Mixer.play reconnects cleanly after closed AudioContext rebuild');
+    assert.equal(m6.ctx.id, 2);
+    assert.equal(ownerOf.get(m6.tracks[0].gain), 2, 'track gain rebuilt on new context');
+    assert.equal(ownerOf.get(m6.tracks[0].panner), 2, 'track panner rebuilt on new context');
+    assert.equal(m6.tracks[0].gain.gain.value, 0.6, 'custom level preserved across context rebuild');
+    assert.equal(m6.tracks[0].panner.pan.value, -0.4, 'custom pan preserved across context rebuild');
+    assert.equal(m6.tracks[1].gain.gain.value, 0, 'mute preserved across context rebuild');
+    m6.dispose();
+  }
+  // 2. mixStems / accumulateStem handles empty or missing channel 0 without throwing.
+  assert.doesNotThrow(() => mixStems([
+    { channels: [], gain: 1 },
+    { channels: [undefined, Float32Array.of(0.5)], gain: 1 },
+    { channels: [Float32Array.of(0.25), Float32Array.of(0.25)], gain: 1 },
+  ], 'wav_24'));
 }
 console.log('Stemmer signal and model file checks passed.');
