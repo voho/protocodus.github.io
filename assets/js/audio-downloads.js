@@ -199,7 +199,8 @@ export function sanitizeFilename(filename, fallback = 'download') {
     .replace(/\.{2,}/g, '.')
     .replace(/^[. ]+/, '')
     .replace(/[. ]+$/, '');
-  if (utf8Len(clean) > MAX_FILENAME_BYTES) {
+  // A JS string of <= 85 UTF-16 code units can never exceed 255 UTF-8 bytes.
+  if (clean.length * 3 > MAX_FILENAME_BYTES && utf8Len(clean) > MAX_FILENAME_BYTES) {
     const dot = clean.lastIndexOf('.');
     const hasExt = dot > 0 && clean.length - dot <= 12 && utf8Len(clean.slice(dot)) <= 24;
     const ext = hasExt ? clean.slice(dot) : '';
