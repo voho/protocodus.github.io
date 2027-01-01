@@ -2247,6 +2247,17 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       assert.match(cssSrc, /-webkit-user-select:\s*all;\s*user-select:\s*all;/, 'style.css adds -webkit-user-select: all for Safari .youtube-cmd');
       const workerSrc = await readFile(new URL('../../product/stemmer/engine/worker.js', import.meta.url), 'utf8');
       assert.match(workerSrc, /finally\s*\{\s*if \(job === id\) job = undefined;/, 'worker.js clears job ID in finally so later GPU device loss is not dropped');
+      // Regression (Round 5a): orphan mouse-drag guard on waveform pointermove + focus restoration for #save-zip / Cancel export.
+      assert.match(
+        appSrc,
+        /if \(event\.pointerType === 'mouse' && !event\.buttons\)\s*\{\s*abortDrag\(event\);\s*return;\s*\}/,
+        'app.js cancels orphan mouse drag when button is released outside waveform before slop',
+      );
+      assert.match(
+        appSrc,
+        /exportRestoreFocus = document\.activeElement[\s\S]*?if \(restore\?\.isConnected && !restore\.disabled && document\.activeElement === document\.body\)/,
+        'app.js restores focus to #save-zip / export trigger after export completes or is cancelled',
+      );
     }
     assert.equal(isRetryableDownloadError(new Error('TypeError: Load failed')), true, 'Safari Load failed is retryable');
     assert.equal(isRetryableDownloadError(new Error('TypeError: Error in input stream')), true, 'Firefox input stream error is retryable');

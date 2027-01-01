@@ -511,6 +511,10 @@ function showRows(list) {
     });
     paper.addEventListener('pointermove', (event) => {
       if (!drag || event.pointerId !== drag.id || state.job) return;
+      if (event.pointerType === 'mouse' && !event.buttons) {
+        abortDrag(event);
+        return;
+      }
       const dx = Math.abs(event.clientX - drag.startX);
       const dy = Math.abs(event.clientY - drag.startY);
       if (!drag.moved) {
@@ -921,8 +925,11 @@ function createExportRunner() {
   };
 }
 
+let exportRestoreFocus = null;
+
 function beginExport(runner) {
   showError('');
+  exportRestoreFocus = document.activeElement?.isConnected ? document.activeElement : null;
   state.saving = true;
   working('export');
   state.exportCancel = () => {
@@ -937,6 +944,8 @@ function beginExport(runner) {
 }
 
 function endExport(runner) {
+  const restore = exportRestoreFocus;
+  exportRestoreFocus = null;
   state.exportCancel = null;
   $('cancel-export').hidden = true;
   runner.close();
@@ -945,6 +954,9 @@ function endExport(runner) {
   renderDownloads();
   showSplit();
   mixerChanged();
+  if (restore?.isConnected && !restore.disabled && document.activeElement === document.body) {
+    restore.focus?.({ preventScroll: true });
+  }
 }
 
 function handleExportError(error, type) {
