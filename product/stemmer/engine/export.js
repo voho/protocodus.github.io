@@ -329,8 +329,12 @@ export async function stemsTruePeakGainAsync(sources, format = 'wav_24', {
     for (let c = 0; c < chCount; c++) {
       const totalLen = isAudioBuffer ? (src.length || 0) : (src[c]?.length || 0);
       if (!totalLen) continue;
-      const rStart = range ? Math.max(0, Math.min(totalLen, Math.floor(range.startSample || 0))) : 0;
-      const rEnd = range ? Math.max(rStart, Math.min(totalLen, Math.ceil(range.endSample ?? totalLen))) : totalLen;
+      const rStart = range && Number.isFinite(range.startSample)
+        ? Math.max(0, Math.min(totalLen, Math.floor(range.startSample)))
+        : 0;
+      const rEnd = range && Number.isFinite(range.endSample)
+        ? Math.max(rStart, Math.min(totalLen, Math.ceil(range.endSample)))
+        : totalLen;
       const spanLen = rEnd - rStart;
       if (!spanLen) continue;
       const ch = isAudioBuffer ? null : src[c];
@@ -780,9 +784,13 @@ export async function encodeStem(channels, sr, format, gain = 1, meta = null) {
   if (type !== 'wav' && type !== 'flac' && type !== 'mp3') {
     throw new Error(`Unsupported export format: ${format}`);
   }
+  if (type === 'flac' && detail !== '16') {
+    throw new Error(`Unsupported FLAC bit depth: ${detail || format}`);
+  }
   const scaled = effectiveGain(format, gain);
   if (type === 'mp3') {
-    const mp3 = await encodeMp3(channels, sr, Number(detail), scaled);
+    const mp3Channels = channels.length > 2 ? downmixToStereo(channels) : channels;
+    const mp3 = await encodeMp3(mp3Channels, sr, Number(detail), scaled);
     return meta ? prependId3v24(mp3, meta) : mp3;
   }
   if (scaled !== 1) for (const channel of channels) for (let i = 0; i < channel.length; i++) channel[i] *= scaled;

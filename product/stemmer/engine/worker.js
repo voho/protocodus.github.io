@@ -738,10 +738,18 @@ export async function runPipeline({ count, prepare, startGpu, flush, yieldLoop, 
       prev = null;
     }
 
-    await yieldLoop();
-    if (isCancelled()) return;
-
-    const next = index + 1 < count ? prepare(index + 1) : null;
+    let next;
+    try {
+      await yieldLoop();
+      if (isCancelled()) {
+        if (gpuPromise) await gpuPromise.catch(() => null);
+        return;
+      }
+      next = index + 1 < count ? prepare(index + 1) : null;
+    } catch (err) {
+      if (gpuPromise) await gpuPromise.catch(() => null);
+      throw err;
+    }
 
     if (gpuPromise) {
       curr.masks = await gpuPromise;

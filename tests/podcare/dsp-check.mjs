@@ -2246,10 +2246,10 @@ check('codec: encodeWav 16/24/32 header and round-trip fidelity', () => {
   // Inline 16-bit WAV TPDF-HP quantization must stay bit-identical across mono/stereo lengths.
   const wavHashes = [
     [0, '531cd597b25052b4', '4872b61c768dff94'],
-    [1, 'c00744703f8b1cc4', '9d971b49d8bb189f'],
-    [123, 'bb49d9aa76ed05fe', 'a6655f655f14256a'],
-    [4096, '00aa8202d19204f3', '8cc485300b24da40'],
-    [4097, '5b53c076a34a0acb', '679adeb29e04583a'],
+    [1, 'c00744703f8b1cc4', 'b4fe7ce398029d02'],
+    [123, 'bb49d9aa76ed05fe', 'fc464e23166f80cf'],
+    [4096, '00aa8202d19204f3', '07214e43320e7e7b'],
+    [4097, '5b53c076a34a0acb', 'f2ba421cf4bc4e48'],
   ];
   for (const [len, monoHash, stereoHash] of wavHashes) {
     const m = new Float32Array(len);
@@ -2272,8 +2272,10 @@ check('codec: encodeWav 16/24/32 header and round-trip fidelity', () => {
 });
 
 await checkAsync('delivery: appendWavInfo writes even-aligned RIFF LIST/INFO without altering offsets 0..43 or raw exports', async () => {
-  const oddAudio = sine(1001, 440, 0.3, 48000); // odd 24-bit mono byte length (44 + 3003 = 3047)
-  const raw = masterCodec.encodeWav(oddAudio, 48000, 24);
+  const oddAudio = sine(1001, 440, 0.3, 48000); // odd 24-bit mono data size (44 + 3003 = 3047, padded to 3048)
+  const padded = masterCodec.encodeWav(oddAudio, 48000, 24);
+  assert.equal(padded.byteLength, 3048, 'encodeWav emits spec-compliant even-aligned RIFF WAV');
+  const raw = padded.subarray(0, padded.byteLength - 1);
   assert.equal(raw.byteLength % 2, 1, 'fixture must exercise odd-length base WAV padding');
   const tagged = appendWavInfo(raw, { title: 'Epizoda č. 1 — Test\n\tTitle' });
   assert.equal(tagged.byteLength % 2, 0, 'LIST/INFO output must be even-aligned');
@@ -6028,6 +6030,89 @@ await checkAsync('wave5d: seeded poison/extreme-SR/binary fuzz invariants across
   // Verify zero dangling abSizeTarget call in stemmer/app.js & 63/63 ts-check milestone
   const stemSrc = readFileSync(new URL('../../product/stemmer/app.js', import.meta.url), 'utf8');
   assert.doesNotMatch(stemSrc, /\babSizeTarget\s*\(/, 'no dangling abSizeTarget call in stemmer/app.js');
+});
+
+await checkAsync('wave6: helper-pool handoff guard, Stemmer gpuPromise drain, decorrelated dither, WAV/FLAC SR & pad, encodeStem guards, truePeak NaN range', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { createHelperPool } = await import('../../product/podcare/dsp/worker.js');
+  const stemExport = await import('../../product/stemmer/engine/export.js');
+  const stemWorker = await import('../../product/stemmer/engine/worker.js');
+
+  // 1. Decorrelated per-channel TPDF-HP dither in stereo 16-bit WAV
+  const zeros = new Float32Array(1000);
+  const stereoWav = masterCodec.encodeWav([zeros, zeros], 44100, 16);
+  const wv = new DataView(stereoWav.buffer, stereoWav.byteOffset, stereoWav.byteLength);
+  let identical = 0;
+  for (let i = 0; i < 1000; i++) {
+    if (wv.getInt16(44 + i * 4, true) === wv.getInt16(44 + i * 4 + 2, true)) identical++;
+  }
+  assert.ok(identical < 900, `stereo 16-bit WAV dither must be decorrelated across channels (identical=${identical}/1000)`);
+
+  // 2. WAV trailing pad byte on odd-length mono 24-bit + SR validation
+  const odd24 = masterCodec.encodeWav([new Float32Array(3)], 48000, 24);
+  assert.equal(odd24.byteLength, 54, 'odd-length mono 24-bit WAV includes RIFF trailing pad byte');
+  const ov = new DataView(odd24.buffer, odd24.byteOffset, odd24.byteLength);
+  assert.equal(ov.getUint32(4, true), 46, 'RIFF size includes pad byte');
+  assert.equal(ov.getUint32(40, true), 9, 'data size stays exact odd byte count');
+  assert.throws(() => masterCodec.encodeWav([new Float32Array(4)], 0, 16), RangeError);
+  assert.throws(() => masterCodec.encodeFlac16([new Float32Array(4)], 0), RangeError);
+  assert.throws(() => masterCodec.encodeFlac16([new Float32Array(4)], 655351), RangeError);
+
+  // 3. encodeStem rejects flac_24 & downmixes >2ch MP3 safely; stemsTruePeakGainAsync handles NaN range
+  await assert.rejects(() => stemExport.encodeStem([new Float32Array(100)], 44100, 'flac_24'), /FLAC bit depth/);
+  const loud = new Float32Array(1024).fill(2.0);
+  const tpGain = await stemExport.stemsTruePeakGainAsync([[loud, loud]], 'wav_16', { range: { startSample: NaN, endSample: NaN } });
+  assert.ok(tpGain < 0.6, `NaN range must fall back to full scan and attenuate clipping audio (got ${tpGain})`);
+
+  // 4. createHelperPool.run rejects cleanly if terminated during microtask handoff
+  const workers = [];
+  const pool = createHelperPool({
+    maxWorkers: 2,
+    concurrency: 4,
+    createWorker() {
+      const w = {
+        onmessage: null, onerror: null, onmessageerror: null, terminated: false,
+        postMessage(msg) {
+          if (msg.type === 'hello') queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } }));
+          else w.finish = () => this.onmessage?.({ data: { type: 'result', result: { audio: msg.track.audio } } });
+        },
+        terminate() { this.terminated = true; },
+      };
+      workers.push(w);
+      return w;
+    },
+  });
+  assert.equal(await pool.hire(2), 2);
+  const p1 = pool.run({ id: 'a' }, { audio: new Float32Array(4) }, {});
+  const p2 = pool.run({ id: 'b' }, { audio: new Float32Array(4) }, {});
+  const p3 = pool.run({ id: 'c' }, { audio: new Float32Array(4) }, {});
+  workers[1].finish();
+  await Promise.resolve();
+  pool.terminate();
+  await assert.rejects(p3, /stopped|terminated/i);
+  await Promise.allSettled([p1, p2]);
+
+  // 5. stemmer/engine/worker.js runPipeline drains gpuPromise on cancel/throw (no unhandledRejection)
+  let unhandled = null;
+  const onUnhandled = (err) => { unhandled = err; };
+  process.once('unhandledRejection', onUnhandled);
+  try {
+    let cancelled = false;
+    await stemWorker.runPipeline({
+      count: 2,
+      prepare: (i) => ({ i }),
+      startGpu: () => Promise.reject(new Error('gpu-boom')),
+      flush: () => {},
+      yieldLoop: async () => { cancelled = true; },
+      isCancelled: () => cancelled,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(unhandled, null, `unexpected unhandledRejection: ${unhandled}`);
+  } finally {
+    process.removeListener('unhandledRejection', onUnhandled);
+  }
+  const stemExpSrc = readFileSync(new URL('../../product/stemmer/engine/export.js', import.meta.url), 'utf8');
+  assert.match(stemExpSrc, /const mp3Channels = channels\.length > 2 \? downmixToStereo\(channels\) : channels;/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

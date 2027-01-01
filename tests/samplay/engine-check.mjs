@@ -1099,9 +1099,12 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const acidShot = buildAcidChunk({ bpm: 95, bars: null, seconds: 2.5, loop: false, midiNote: null });
   assert.equal(new DataView(acidShot.buffer).getUint32(8, true), 0x01, 'one-shot flag set when not looping');
 
-  // Odd-frame 24-bit mono WAV has odd byteLength -> padded by 1 byte before appended chunk.
-  const oddWav = encodeWav([new Float32Array(3)], 44100, 24);
-  assert.equal(oddWav.byteLength & 1, 1, '3-frame 24-bit mono WAV is odd length');
+  // Odd-frame 24-bit mono WAV now emits a spec-compliant trailing pad byte (54 bytes);
+  // also pass the unpadded 53-byte slice to confirm appendWavChunks still handles odd inputs.
+  const evenWav = encodeWav([new Float32Array(3)], 44100, 24);
+  assert.equal(evenWav.byteLength, 54, '3-frame 24-bit mono WAV includes RIFF trailing pad byte');
+  const oddWav = evenWav.subarray(0, evenWav.byteLength - 1);
+  assert.equal(oddWav.byteLength & 1, 1, 'unpadded 3-frame 24-bit mono WAV slice is odd length');
   const padded = appendWavChunks(oddWav, [smpl, acid]);
   const pdv = new DataView(padded.buffer, padded.byteOffset, padded.byteLength);
   const smplOff = oddWav.byteLength + 1;

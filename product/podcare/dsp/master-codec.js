@@ -1220,11 +1220,11 @@ function deliveryReport(m, durationS, cfg) {
 // Deterministic Triangular High-Pass Dither (matching ffmpeg triangular_hp)
 // ---------------------------------------------------------------------------
 
-function quantizePcm16TpdfHp(audio, onSample) {
+function quantizePcm16TpdfHp(audio, onSample, seed = 0x6d2b79f5) {
   const n = audio.length;
   const pcm = onSample ? null : new Int16Array(n);
-  // Deterministic xorshift32 PRNG for reproducible output
-  let state = 0x6d2b79f5;
+  // Deterministic xorshift32 PRNG for reproducible output (salted per channel so stereo dither is decorrelated)
+  let state = (seed >>> 0) || 0x6d2b79f5;
   let prevR = 0.0;
   for (let i = 0; i < n; i++) {
     state ^= state << 13;
@@ -1275,16 +1275,27 @@ export function encodeWav(audio, sr, bitDepth = 16) {
     throw new Error(`Unsupported WAV bit depth: ${bitDepth} (expected 16, 24, or 32)`);
   }
   const channels = channelsOf(audio);
+  const rate = Math.round(sr);
+  if (!Number.isFinite(sr) || rate < 1 || rate > 0xffffffff) {
+    throw new RangeError(`Invalid WAV sample rate: ${sr}`);
+  }
   const n = channels[0].length;
   const bytesPerSample = bitDepth / 8;
   const frameBytes = channels.length * bytesPerSample;
+  if (rate * frameBytes > 0xffffffff) {
+    throw new RangeError(`WAV byte rate exceeds 32-bit RIFF limit: ${rate * frameBytes}`);
+  }
   const dataBytes = n * frameBytes;
-  const out = new Uint8Array(44 + dataBytes);
+  const padByte = dataBytes & 1;
+  if (36 + dataBytes + padByte > 0xffffffff) {
+    throw new RangeError(`WAV size exceeds 4 GiB RIFF limit (${dataBytes} data bytes)`);
+  }
+  const out = new Uint8Array(44 + dataBytes + padByte);
   const view = new DataView(out.buffer);
 
   // RIFF header
   out.set([0x52, 0x49, 0x46, 0x46], 0); // "RIFF"
-  view.setUint32(4, 36 + dataBytes, true);
+  view.setUint32(4, 36 + dataBytes + padByte, true);
   out.set([0x57, 0x41, 0x56, 0x45], 8); // "WAVE"
 
   // fmt chunk
@@ -1292,8 +1303,8 @@ export function encodeWav(audio, sr, bitDepth = 16) {
   view.setUint32(16, 16, true);
   view.setUint16(20, bitDepth === 32 ? 3 : 1, true); // IEEE float=3, PCM=1
   view.setUint16(22, channels.length, true);
-  view.setUint32(24, sr, true);
-  view.setUint32(28, sr * frameBytes, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * frameBytes, true);
   view.setUint16(32, frameBytes, true);
   view.setUint16(34, bitDepth, true);
 
@@ -1305,11 +1316,12 @@ export function encodeWav(audio, sr, bitDepth = 16) {
     let off = 44 + c * bytesPerSample;
     if (bitDepth === 16) {
       // Quantize directly into the output WAV buffer (avoids a full-length Int16Array temp per channel).
+      const chSeed = ((0x6d2b79f5 + Math.imul(c, 0x9e3779b1)) >>> 0) || 1;
       quantizePcm16TpdfHp(samples, (q) => {
         out[off] = q & 0xff;
         out[off + 1] = (q >> 8) & 0xff;
         off += frameBytes;
-      });
+      }, chSeed);
     } else if (bitDepth === 24) {
       for (let i = 0; i < n; i++, off += frameBytes) {
         const s = Number.isFinite(samples[i]) ? Math.max(-1.0, Math.min(1.0, samples[i])) : 0.0;
@@ -1858,7 +1870,13 @@ export function encodeFlac16(audio, sr, inspectPcm) {
   if (inputChannels.length > 8) {
     throw new RangeError(`FLAC supports at most 8 channels (got ${inputChannels.length}).`);
   }
-  const channels = inputChannels.map((c) => quantizePcm16TpdfHp(c));
+  const rate = Math.round(sr);
+  if (!Number.isFinite(sr) || rate < 1 || rate > 655350) {
+    throw new RangeError(`Invalid FLAC sample rate: ${sr} (expected 1..655350 Hz)`);
+  }
+  const channels = inputChannels.map((c, idx) => (
+    quantizePcm16TpdfHp(c, undefined, ((0x6d2b79f5 + Math.imul(idx, 0x9e3779b1)) >>> 0) || 1)
+  ));
   const nSamples = channels[0].length;
   inspectPcm?.(...channels);
 
@@ -1889,7 +1907,7 @@ export function encodeFlac16(audio, sr, inspectPcm) {
   bw.writeBits(0, 24);
   bw.writeBits(0, 24);
   // sample_rate (20 bits), channels-1 (3 bits), bps-1 (5 bits = 15 -> 16-bit)
-  bw.writeBits(sr, 20);
+  bw.writeBits(rate, 20);
   bw.writeBits(channels.length - 1, 3);
   bw.writeBits(15, 5);
   // total_samples (36 bits)
@@ -1898,7 +1916,7 @@ export function encodeFlac16(audio, sr, inspectPcm) {
   // 16-byte MD5 signature
   for (let i = 0; i < 16; i++) bw.writeByte(md5[i]);
 
-  const srCode = flacSampleRateCode(sr);
+  const srCode = flacSampleRateCode(rate);
   // Fixed order 0..4 zigzag residuals on 16-bit PCM stay <= 1,048,576 (fits cleanly in Int32).
   let resBuf = new Int32Array(BLOCK_SIZE);
   let bestResBuf = new Int32Array(BLOCK_SIZE);

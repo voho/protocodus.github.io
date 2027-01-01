@@ -170,6 +170,7 @@ export function createHelperPool({
       }
       waiting.push({ resolve, reject });
     });
+    if (!alive.has(helper)) throw new Error('A worker stopped');
     let dead = false;
     try {
       return await new Promise((resolve, reject) => {
