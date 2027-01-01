@@ -584,9 +584,65 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
       if (a > chPeak) chPeak = a;
     };
 
+    if (rate === 0.5 && taps === 25) {
+      // Exact -12 st octave-down fast path: even samples copy input directly (delta at phase=0, cutoff=1),
+      // odd samples convolve against the single L1-resident phase=128 row.
+      let eStart = iStart;
+      if (eStart & 1) eStart = Math.min(outLen, eStart + 1);
+      let eEnd = iEnd - (iEnd & 1);
+      if (eEnd < eStart) eEnd = eStart;
+      for (let i = 0; i < eStart; i++) evalBoundary(i);
+      const r = 128 * 25;
+      for (let i = eStart; i < eEnd; i += 2) {
+        const idx = i >> 1;
+        const ev = input[idx];
+        out[i] = ev;
+        const ae = ev < 0 ? -ev : ev;
+        if (ae > chPeak) chPeak = ae;
+        const s = idx - 12;
+        const odd =
+          (input[s] * table[r] + input[s + 1] * table[r + 1] + input[s + 2] * table[r + 2] + input[s + 3] * table[r + 3] + input[s + 4] * table[r + 4]) +
+          (input[s + 5] * table[r + 5] + input[s + 6] * table[r + 6] + input[s + 7] * table[r + 7] + input[s + 8] * table[r + 8] + input[s + 9] * table[r + 9]) +
+          (input[s + 10] * table[r + 10] + input[s + 11] * table[r + 11] + input[s + 12] * table[r + 12] + input[s + 13] * table[r + 13] + input[s + 14] * table[r + 14]) +
+          (input[s + 15] * table[r + 15] + input[s + 16] * table[r + 16] + input[s + 17] * table[r + 17] + input[s + 18] * table[r + 18] + input[s + 19] * table[r + 19]) +
+          (input[s + 20] * table[r + 20] + input[s + 21] * table[r + 21] + input[s + 22] * table[r + 22] + input[s + 23] * table[r + 23] + input[s + 24] * table[r + 24]);
+        out[i + 1] = odd;
+        const ao = odd < 0 ? -odd : odd;
+        if (ao > chPeak) chPeak = ao;
+      }
+      for (let i = eEnd; i < outLen; i++) evalBoundary(i);
+      if (chPeak > peak) peak = chPeak;
+      return out;
+    }
+
     for (let i = 0; i < iStart; i++) evalBoundary(i);
 
-    if (taps === 25) {
+    if (rate === 2 && halfSupport === 27 && taps === 55) {
+      // Exact +12 st octave-up fast path: phase=0 is symmetric and stays in one 220-byte cache line.
+      const center = table[27];
+      for (let i = iStart; i < iEnd; i++) {
+        const idx = i << 1;
+        const s = idx - 27;
+        const e = idx + 27;
+        let a0 = input[idx] * center;
+        let a1 = 0;
+        let a2 = 0;
+        let a3 = 0;
+        for (let k = 0; k < 24; k += 4) {
+          a0 += (input[s + k] + input[e - k]) * table[k];
+          a1 += (input[s + k + 1] + input[e - k - 1]) * table[k + 1];
+          a2 += (input[s + k + 2] + input[e - k - 2]) * table[k + 2];
+          a3 += (input[s + k + 3] + input[e - k - 3]) * table[k + 3];
+        }
+        const acc = (a0 + a1) + (a2 + a3)
+          + (input[s + 24] + input[e - 24]) * table[24]
+          + (input[s + 25] + input[e - 25]) * table[25]
+          + (input[s + 26] + input[e - 26]) * table[26];
+        out[i] = acc;
+        const a = acc < 0 ? -acc : acc;
+        if (a > chPeak) chPeak = a;
+      }
+    } else if (taps === 25) {
       // Specialized straight-line 25-tap kernel for all downward pitch shifts (-12..-1 st, halfSupport=12).
       for (let i = iStart; i < iEnd; i++) {
         const pos = i * rate;
@@ -694,24 +750,19 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
 
   const left = new Float32Array(frames);
   const right = new Float32Array(frames);
-  for (let i = 0; i < copyLen; i++) {
-    const l = rawStereo[i];
-    const r = rawStereo[decodedLen + i];
-    left[i] = Number.isFinite(l) ? l : 0;
-    right[i] = Number.isFinite(r) ? r : 0;
+  if (copyLen > 0) {
+    left.set(rawStereo.subarray(0, copyLen));
+    right.set(rawStereo.subarray(decodedLen, decodedLen + copyLen));
   }
   const tailLeft = safeTail > 0 ? new Float32Array(safeTail) : null;
   const tailRight = safeTail > 0 ? new Float32Array(safeTail) : null;
   if (safeTail > 0) {
-    for (let i = 0; i < safeTail; i++) {
-      const l = rawStereo[frames + i];
-      const r = rawStereo[decodedLen + frames + i];
-      tailLeft[i] = Number.isFinite(l) ? l : 0;
-      tailRight[i] = Number.isFinite(r) ? r : 0;
-    }
+    tailLeft.set(rawStereo.subarray(frames, frames + safeTail));
+    tailRight.set(rawStereo.subarray(decodedLen + frames, decodedLen + frames + safeTail));
   }
 
   // Fuse global DC mean removal into the 5 Hz DC-blocking high-pass (single pass, zero start ringing),
+  // using a single post-sum finiteness check to avoid per-sample branches in the hot copy path,
   // then continue the exact HPF state through the optional loop tail for a seamless wrap boundary.
   const safeSr = Number.isFinite(sr) && sr > 0 ? sr : SR;
   const dcR = Math.exp((-2 * Math.PI * 5) / safeSr);
@@ -721,6 +772,14 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
     if (copyLen > 0) {
       let sum = 0;
       for (let i = 0; i < copyLen; i++) sum += ch[i];
+      if (!Number.isFinite(sum)) {
+        sum = 0;
+        for (let i = 0; i < copyLen; i++) {
+          const v = ch[i];
+          if (Number.isFinite(v)) sum += v;
+          else ch[i] = 0;
+        }
+      }
       const mean = sum / copyLen;
       if (Math.abs(mean) > 1e-6) subMean = mean;
     }
@@ -735,7 +794,8 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
     }
     if (tail) {
       for (let i = 0; i < safeTail; i++) {
-        const x = tail[i] - subMean;
+        const tv = tail[i];
+        const x = (Number.isFinite(tv) ? tv : 0) - subMean;
         const y = x - prevX + dcR * prevY;
         prevX = x;
         prevY = y;
@@ -756,9 +816,8 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
       channels = [right];
     } else if (forcedMonoMode === 'sum') {
       monoMode = 'sum';
-      const mono = new Float32Array(frames);
-      for (let i = 0; i < frames; i++) mono[i] = 0.5 * (left[i] + right[i]);
-      channels = [mono];
+      for (let i = 0; i < frames; i++) left[i] = 0.5 * (left[i] + right[i]);
+      channels = [left];
     } else {
       // Phase-safe fold-down: if L/R are strongly out of phase, summing cancels the signal.
       let eL = 0;
@@ -781,18 +840,16 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
         channels = [monoMode === 'left' ? left : right];
       } else {
         monoMode = 'sum';
-        const mono = new Float32Array(frames);
-        for (let i = 0; i < frames; i++) mono[i] = 0.5 * (left[i] + right[i]);
-        channels = [mono];
+        for (let i = 0; i < frames; i++) left[i] = 0.5 * (left[i] + right[i]);
+        channels = [left];
       }
     }
     if (safeTail > 0) {
       if (monoMode === 'left') tailChannels = [tailLeft];
       else if (monoMode === 'right') tailChannels = [tailRight];
       else {
-        const tailMono = new Float32Array(safeTail);
-        for (let i = 0; i < safeTail; i++) tailMono[i] = 0.5 * (tailLeft[i] + tailRight[i]);
-        tailChannels = [tailMono];
+        for (let i = 0; i < safeTail; i++) tailLeft[i] = 0.5 * (tailLeft[i] + tailRight[i]);
+        tailChannels = [tailLeft];
       }
     }
   } else {

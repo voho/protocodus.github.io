@@ -2654,4 +2654,45 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   }
 }
 
+// 35. Wave 8 perf regressions: octave-up/down resamplePitch fast paths (+12/-12 st) and
+// postprocessCore memcpy + post-sum finite check + in-place mono sum reuse.
+{
+  // Exact -12 st interior even samples copy input directly; tiny lengths & loop modes stay finite.
+  const m12In = Float32Array.from({ length: 200 }, (_, i) => 0.4 * Math.sin((2 * Math.PI * 7 * i) / 200));
+  const m12Out = resamplePitch([m12In], -12, { loop: false })[0];
+  assert.equal(m12Out.length, 400);
+  for (let idx = 14; idx < 185; idx++) {
+    assert.equal(m12Out[idx * 2], m12In[idx], `-12 st even sample[${idx * 2}] exact copy`);
+  }
+  for (const len of [1, 2, 12, 13, 24, 25, 26, 27, 28, 54, 55, 56, 200]) {
+    const s = Float32Array.from({ length: len }, (_, i) => 0.35 * Math.sin((2 * Math.PI * 3 * i) / Math.max(1, len)));
+    for (const st of [-12, 12]) {
+      for (const loop of [false, true]) {
+        const res = resamplePitch([s], st, { loop })[0];
+        assert.ok(res.length >= 1 && res.every(Number.isFinite), `octave fast path len=${len} st=${st} loop=${loop}`);
+      }
+    }
+  }
+
+  // +12 st symmetric phase=0 output preserves symmetry on symmetric pulse.
+  const symIn = new Float32Array(256);
+  symIn[128] = 0.5;
+  const p12Out = resamplePitch([symIn], 12, { loop: false })[0];
+  assert.ok(Math.abs(p12Out[63] - p12Out[65]) < 1e-6, '+12 st symmetric impulse response');
+
+  // postprocessWithLoop mono in-place sum + post-sum finiteness check matches postprocessAudio bit-for-bit.
+  const dirtyMonoLen = 4410 + 1024;
+  const dirtyMono = new Float32Array(2 * dirtyMonoLen);
+  for (let i = 0; i < dirtyMonoLen; i++) {
+    dirtyMono[i] = i === 100 ? NaN : i === 200 ? Infinity : 0.3 * Math.sin((2 * Math.PI * 220 * i) / 44100);
+    dirtyMono[dirtyMonoLen + i] = i === 300 ? -Infinity : 0.25 * Math.sin((2 * Math.PI * 220 * i) / 44100);
+  }
+  dirtyMono[4410 + 5] = NaN;
+  const pwM = postprocessWithLoop(dirtyMono, 4410, 'mono', 44100);
+  const paM = postprocessAudio(dirtyMono, 4410, 'mono', 44100);
+  assert.deepEqual(pwM.channels[0], paM[0], 'in-place mono sum matches postprocessAudio bit-for-bit');
+  assert.ok(pwM.channels[0].every(Number.isFinite));
+  assert.ok(pwM.loopPatch.wrapHead[0].every(Number.isFinite));
+}
+
 console.log('Samplay engine checks passed.');
