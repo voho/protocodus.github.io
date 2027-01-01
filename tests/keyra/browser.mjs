@@ -133,6 +133,12 @@ async function exercise(browser) {
   await page.mouse.up();
   assert.equal(await pressed(page, 64), 'false');
 
+  assert.equal(await page.locator('#microphones .channel').count(), 6);
+  await page.locator('#control-invertUnder').click();
+  assert.equal(await page.locator('#control-invertUnder').getAttribute('aria-pressed'), 'true');
+  await page.locator('#control-invertUnder').click();
+  assert.equal(await page.locator('#control-micUnder').inputValue(), '0');
+  assert.equal(await page.locator('#control-softHammer').inputValue(), '0');
   const presets = page.locator('#presets button');
   assert.equal(await presets.count(), 15);
   for (let index = 0; index < await presets.count(); ++index) {

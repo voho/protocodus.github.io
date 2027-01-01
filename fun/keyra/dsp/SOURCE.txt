@@ -1,2 +1,2 @@
-Built by scripts/keyra/build-dsp.sh from protocodus/dsp-product-lib 3be3d49e2eb4f3afcbb95a99a46ffd577b2b37b3 (Products/Keyra)
-with protocodus/dsp-shared-lib 6d91c92c028eb255e15198dff913c8e3a7925bb8 (the product library's External/ProtocodusDSP gitlink).
+Built by scripts/keyra/build-dsp.sh from protocodus/dsp-product-lib 4d2828e2bc6de89ab3af26a5d511048652c5bd81 (Products/Keyra)
+with protocodus/dsp-shared-lib 0cd9ba5d096a927bc2a79194907f964aace1b4d4 (the product library's External/ProtocodusDSP gitlink).

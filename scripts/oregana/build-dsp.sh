@@ -53,4 +53,4 @@ NOTICE
 "${CXX:-c++}" -std=c++17 -I"$build/Source/DSP" -I"$shared/Source" "$site/scripts/oregana/export-metadata.cpp" -o "$build/export-metadata"
 "$build/export-metadata" > "$site/fun/oregana/metadata.js"
 shared_pin=$(git -C "$source_checkout" rev-parse "$revision:External/ProtocodusDSP")
-printf 'Built by scripts/oregana/build-dsp.sh from protocodus/dsp-product-lib %s (Products/Oregana)\nwith protocodus/dsp-shared-lib %s (the product library'"'"'s External/ProtocodusDSP gitlink).\n' "$revision" "$shared_pin" > "$site/fun/oregana/dsp/SOURCE.txt"
+printf 'Built by scripts/oregana/build-dsp.sh from protocodus/dsp-product-lib %s (Products/Oregana and Products/Churech/Source/DSP/Nave.h)\nwith protocodus/dsp-shared-lib %s (the product library'"'"'s External/ProtocodusDSP gitlink).\n' "$revision" "$shared_pin" > "$site/fun/oregana/dsp/SOURCE.txt"
