@@ -16,7 +16,10 @@
 .samplibro-intro { max-width: 50ch; margin: 1.6rem auto 0; font-size: clamp(1.1rem, 1.7vw, 1.25rem); color: var(--fg-muted); line-height: 1.7; }
 .samplibro-hero .hero-actions { justify-content: center; margin-top: 2rem; }
 .p-samplibro .btn-primary { border-radius: 6px; box-shadow: 0 4px 16px #0002; }
-.p-samplibro [data-os-download]:is(:hover, :focus-visible) { background: white; box-shadow: 0 0 0 4px var(--accent-subtle); }
+.p-samplibro [data-os-download]:focus-visible { background: white; box-shadow: 0 0 0 4px var(--accent-subtle); }
+@media (hover: hover) and (pointer: fine) {
+  .p-samplibro [data-os-download]:hover { background: white; box-shadow: 0 0 0 4px var(--accent-subtle); }
+}
 .samplibro-tour-link { font-size: .9rem; padding: .8rem; }
 .samplibro-platform-line { display: flex; justify-content: center; gap: 1.2rem; flex-wrap: wrap; margin-top: 1.3rem; font-size: .72rem; color: var(--fg-muted); }
 .samplibro-platform-line span { color: #8c93a8; }
@@ -119,7 +122,7 @@
   .samplibro-compare-scroll { margin-top: 2rem; }
 }
 /* Comparison table: scrolls sideways on narrow screens with the feature column pinned. */
-.samplibro-compare-scroll { max-width: 100%; overflow-x: auto; margin-top: 3rem; border: 1px solid var(--line); border-radius: 10px; }
+.samplibro-compare-scroll { max-width: 100%; overflow-x: auto; margin-top: 3rem; border: 1px solid var(--line); border-radius: 10px; contain: layout style; }
 .samplibro-compare { width: 100%; min-width: 68rem; border-collapse: collapse; font-size: .8rem; }
 .samplibro-compare th, .samplibro-compare td { padding: .7rem .6rem; border-bottom: 1px solid var(--line); text-align: center; vertical-align: middle; }
 .samplibro-compare thead th { font-weight: 500; font-size: .82rem; vertical-align: bottom; }

@@ -391,38 +391,58 @@
     }, { threshold: 0.25 });
     document.querySelectorAll('section[id], footer[id], .product-card, a.game, a.fun-link').forEach(element => observer.observe(element));
   }
+  const SCROLL_DEPTHS = [25, 50, 75, 90, 100];
   const depths = new Set();
-  function scrollDepth() {
+  let scrollQueued = false;
+  function checkScrollDepth() {
+    scrollQueued = false;
     if (!isEnabled() || document.hidden) return;
     const height = document.documentElement.scrollHeight - window.innerHeight;
     if (height <= 0) return;
     const percent = Math.min(100, Math.round(window.scrollY / height * 100));
-    [25, 50, 75, 90, 100].forEach(depth => {
+    for (const depth of SCROLL_DEPTHS) {
       if (percent >= depth && !depths.has(depth)) { depths.add(depth); track('scroll_depth', { percent: depth }); }
-    });
+    }
+    if (depths.size === SCROLL_DEPTHS.length) window.removeEventListener('scroll', scrollDepth);
+  }
+  function scrollDepth() {
+    if (depths.size === SCROLL_DEPTHS.length || scrollQueued) return;
+    if (typeof window.requestAnimationFrame === 'function') {
+      scrollQueued = true;
+      window.requestAnimationFrame(checkScrollDepth);
+    } else {
+      checkScrollDepth();
+    }
   }
   window.addEventListener('scroll', scrollDepth, { passive: true });
 
   // Sparse active-time milestones; no background timer or unload request loop.
+  const ENGAGEMENT_MILESTONES = [10, 30, 60, 180, 600];
   let activeSince = document.hidden ? null : performance.now();
   let elapsed = 0;
   const milestones = new Set();
+  let engagementTimer = null;
   function engagement() {
     const now = performance.now();
     if (activeSince !== null && isEnabled()) elapsed += now - activeSince;
     activeSince = document.hidden || !isEnabled() ? null : now;
-    [10, 30, 60, 180, 600].forEach(seconds => {
+    for (const seconds of ENGAGEMENT_MILESTONES) {
       if (elapsed >= seconds * 1000 && !milestones.has(seconds)) {
         milestones.add(seconds); track('engagement_time', { duration_seconds: seconds });
       }
-    });
+    }
+    if (milestones.size === ENGAGEMENT_MILESTONES.length && engagementTimer !== null) {
+      window.clearInterval(engagementTimer);
+      engagementTimer = null;
+    }
   }
-  window.setInterval(engagement, 10000);
+  engagementTimer = window.setInterval(engagement, 10000);
   document.addEventListener('visibilitychange', engagement);
   window.addEventListener('pagehide', () => { engagement(); activeSince = null; });
   window.addEventListener('pageshow', () => { activeSince = document.hidden ? null : performance.now(); });
 
   // Report categories and safe source paths, never error messages or stack data.
+  const ERROR_TYPES = new Set(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AbortError']);
   let errorCount = 0;
   window.addEventListener('error', event => {
     if (errorCount >= 5 || !isEnabled()) return;
@@ -435,7 +455,6 @@
     if (errorCount >= 5 || !isEnabled()) return;
     errorCount++;
     const name = event.reason?.name;
-    const types = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AbortError'];
-    track('exception', { error_type: types.includes(name) ? name : 'unhandled_rejection', action: 'unhandled_rejection', fatal: false });
+    track('exception', { error_type: ERROR_TYPES.has(name) ? name : 'unhandled_rejection', action: 'unhandled_rejection', fatal: false });
   });
 })();
