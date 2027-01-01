@@ -344,11 +344,11 @@ const deform = `
       } else if (role.y > 2.5 && role.y < 3.5) {
         // A hat presses the hair flat.
         vec3 crown = vec3(0., 1.675, .03);
-        p = crown + (p - crown) * (1. - .08 * step(.1, fract(look.w)) * smoothstep(1.67, 1.71, p.y));
+        p = crown + (p - crown) * (1. - .08 * step(.1, fract(look.w)) * smoothstep(1.69, 1.735, p.y));
       }
       if (part == 3 || role.z < 2.5 || role.z > 4.5) {
         // So do the shoulders, below the collar.
-        if (part == 3 && role.y > 1.5 && role.y < 2.5) p.xz = mix(p.xz, vec2(p.x * .55, p.z * .5 + .008), smoothstep(1.492, 1.462, p.y + (outfit == 4. ? .015 : -.012) - .05 * smoothstep(.05, .0, p.z)));
+        if (part == 3 && role.y > 1.5 && role.y < 2.5) p.xz = mix(p.xz, vec2(p.x * .55, p.z * .5 + .008), smoothstep(1.492, 1.462, p.y - (outfit == 4. ? 0. : .012) - .05 * smoothstep(.05, .0, p.z)));
         if (part == 3) p.yz -= vec2(.021, .006) * role.z * shoutOf(foot);
         // No two heads are alike.
         float jaw = smoothstep(1.66, 1.57, p.y), long_ = fract(look.z * 71.3) - .5;
@@ -516,8 +516,8 @@ const dress = `
       diffuseColor.rgb = mix(base, base * vec3(1.04, .88, .86), .6 * clamp(flush_, 0., 1.));
       diffuseColor.rgb *= .95 + .08 * lump(at * 210.) + .04 * lump(at * 900.);
       // The roots of the hair, so that it does not end at a hard edge.
-      float edge = mix(1.573, mix(1.655, 1.728, smoothstep(.066, .09, at.z)), smoothstep(-.005, .03, at.z));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03, .02, .014) * lit, .7 * smoothstep(edge - .006, edge + .012, y + .006 * lump(at * 500.)) * step(x, .074));
+      float deep = at.z - (woman ? .025 : 0.), edge = mix(1.573, mix(1.655, 1.728, smoothstep(.074, .1, deep)), smoothstep(-.005, .03, deep));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03, .02, .014) * lit, .7 * smoothstep(edge - .006, edge + .012, y + .006 * lump(at * 500.)) * step(x, .079));
       // Shade in the sockets, in the nostrils, under the lip and the jaw.
       vec2 lid = vec2(x - .0327, y - 1.6655);
       float socket = 1. - smoothstep(.55, 1.7, length(vec2(lid.x, lid.y - .002) / vec2(.017, .010)));

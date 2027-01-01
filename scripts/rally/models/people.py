@@ -545,7 +545,7 @@ def strands(seed, count=70, wave=0.5):
 def hairline(front, temple, ear, nape):
     def edge(az):
         a = abs(az)
-        y = np.interp(a, [0, 0.55, 0.95, 1.2, 1.38, 1.6, 1.8, 2.0, 2.3, math.pi], [front, front - 0.001, (front * 2 + temple) / 3, temple, ear + 0.01, ear + 0.03, ear + 0.015, (ear + nape) / 2, nape + 0.004, nape])
+        y = np.interp(a, [0, 0.55, 0.95, 1.2, 1.38, 1.6, 1.8, 2.0, 2.3, math.pi], [front, front - 0.001, (front + temple) / 2, temple - 0.008, ear, ear + 0.03, ear + 0.015, (ear + nape) / 2, nape + 0.004, nape])
         return float(y + 0.0035 * math.sin(az * 23) * math.sin(az * 9 + 1) * (a < 1.3))
     return edge
 
