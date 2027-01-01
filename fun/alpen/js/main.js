@@ -816,6 +816,8 @@ function showSessionMenu() {
   if (session.over) title.textContent = 'Time.';
   else title.innerHTML = pauseTitle;
   raceCopy.hidden = !session.best;
+  // "Ride again" is the restart
+  curtain.querySelector('.restart-run').hidden = session.over;
 }
 let pauseTitle = '';
 if (session) {

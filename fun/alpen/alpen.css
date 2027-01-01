@@ -197,7 +197,6 @@ kbd {
 .race-today { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 14px; color: var(--muted); font-size: var(--ui-label); }
 .race-today a { color: var(--accent); font-weight: 600; text-underline-offset: 4px; }
 .race-today a:hover { color: var(--paper); }
-.race-today[hidden] { display: none; }
 .race-today + .race-today { margin-top: 6px; }
 .go-hint { margin-top: 11px; color: var(--muted); font-size: var(--ui-label); letter-spacing: 0.04em; }
 .menu-notice { margin-top: 14px; color: var(--accent); font-size: var(--ui-copy); }
