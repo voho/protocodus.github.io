@@ -494,32 +494,36 @@ const kernels = Array.from({ length: TO }, (_, phase) => {
   };
 });
 
+// Pre-flatten resampler kernels into one contiguous Float64Array + tiny L1-resident mono window.
+const kernelMaxTaps = Math.max(...kernels.map((k) => k.taps.length));
+const kernelOffset = Int32Array.from(kernels, (k) => k.offset);
+const kernelLen = Int32Array.from(kernels, (k) => k.taps.length);
+const kernelGrid = new Float64Array(TO * kernelMaxTaps);
+for (let p = 0; p < TO; p++) kernelGrid.set(kernels[p].taps, p * kernelMaxTaps);
+const MONO_WIN_LEN = 2 * WIDTH + FROM;
+const monoWin = new Float64Array(MONO_WIN_LEN);
+
 function toEarRateMono(left, right) {
   const inLen = left.length;
-  let phase = 0;
-  let base = -WIDTH;
-  for (let i = 0; i < EAR_LENGTH; i++) {
-    const { offset, taps } = kernels[phase];
-    const start = base + offset;
-    const kLen = taps.length;
-    let sum = 0;
-    if (start >= 0 && start + kLen <= inLen) {
-      for (let k = 0; k < kLen; k++) {
-        const idx = start + k;
-        sum += taps[k] * (left[idx] + right[idx]);
-      }
+  let outIdx = 0;
+  for (let base = -WIDTH; outIdx < EAR_LENGTH; base += FROM) {
+    // Sum L+R once per 171-sample block instead of 12.5x per sample inside the tap loop.
+    if (base >= 0 && base + MONO_WIN_LEN <= inLen) {
+      for (let j = 0; j < MONO_WIN_LEN; j++) monoWin[j] = left[base + j] + right[base + j];
     } else {
-      const k0 = start < 0 ? -start : 0;
-      const k1 = Math.min(kLen, inLen - start);
-      for (let k = k0; k < k1; k++) {
-        const idx = start + k;
-        sum += taps[k] * (left[idx] + right[idx]);
+      for (let j = 0; j < MONO_WIN_LEN; j++) {
+        const idx = base + j;
+        monoWin[j] = idx >= 0 && idx < inLen ? left[idx] + right[idx] : 0;
       }
     }
-    earAudio[i] = sum;
-    if (++phase === TO) {
-      phase = 0;
-      base += FROM;
+    const endPhase = Math.min(TO, EAR_LENGTH - outIdx);
+    for (let phase = 0; phase < endPhase; phase++) {
+      const start = kernelOffset[phase];
+      const kLen = kernelLen[phase];
+      const tOff = phase * kernelMaxTaps;
+      let sum = 0;
+      for (let k = 0; k < kLen; k++) sum += kernelGrid[tOff + k] * monoWin[start + k];
+      earAudio[outIdx++] = sum;
     }
   }
   return earAudio;

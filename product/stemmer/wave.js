@@ -107,10 +107,12 @@ export class Wave {
     const bar = 2 * dpr;
     const gap = dpr;
     const stride = bar + gap;
+    const colScale = WAVE_COLUMNS / width;
     for (let x = 0; x < width; x += stride) {
       let peak = 0;
-      const last = Math.max(1, Math.floor(((x + stride) / width) * WAVE_COLUMNS));
-      for (let i = Math.floor((x / width) * WAVE_COLUMNS); i < last && i < WAVE_COLUMNS; i++) {
+      const first = Math.floor(x * colScale);
+      const last = Math.max(first + 1, Math.floor((x + stride) * colScale));
+      for (let i = first; i < last && i < WAVE_COLUMNS; i++) {
         if (peaks[i] > peak) peak = peaks[i];
       }
       // The square root lifts quiet parts, which are what tells one stem from another.

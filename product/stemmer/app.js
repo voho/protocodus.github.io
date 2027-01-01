@@ -622,7 +622,7 @@ function showTime() {
     showTime.lastRows = rows;
   }
   for (const { head, paper } of rows) {
-    head.style.left = pct;
+    if (head.style.left !== pct) head.style.left = pct;
     if (updateAria) {
       paper.setAttribute('aria-valuenow', rounded);
       paper.setAttribute('aria-valuetext', valueText);
