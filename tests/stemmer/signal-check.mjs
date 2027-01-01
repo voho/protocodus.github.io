@@ -11,7 +11,7 @@ import {
   analyzeChunk, bindDeviceLost, checkAdapterLimits, fetchAssetOnce, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, prefetchConcurrency, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
 import { Mixer } from '../../product/stemmer/mixer.js';
-import { WAVE_COLUMNS, scanPeaksInto } from '../../product/stemmer/wave.js';
+import { WAVE_COLUMNS, Wave, scanPeaksInto } from '../../product/stemmer/wave.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
 
 // Every tensor is compared at 40 evenly spaced places with what PyTorch gives for the same signal and
@@ -1120,5 +1120,44 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(dirtyMax, 0.5, 'scanPeaksInto skips NaN and Infinity samples');
   assert.ok(dirtyPeaks.every((v) => Number.isFinite(v) && v <= 0.5), 'scanPeaksInto keeps all column peaks finite');
   assert.equal(Math.max(...dirtyPeaks), 0.5, 'scanPeaksInto preserves valid finite peak alongside non-finite samples');
+
+  // melSpectrogram edge cases: silence stays finite & uniform, impulse stays finite across all frames.
+  const silentMel = melSpectrogram([new Float32Array(CHUNK), new Float32Array(CHUNK)]);
+  const melFloor = silentMel[0];
+  assert.ok(Number.isFinite(melFloor) && silentMel.every((v) => v === melFloor), 'silent melSpectrogram is finite and uniform');
+  const impL = new Float32Array(CHUNK);
+  impL[1000] = 0.8;
+  const impMel = melSpectrogram([impL, new Float32Array(CHUNK)]);
+  assert.ok(impMel.every(Number.isFinite), 'impulse melSpectrogram emits only finite values');
+
+  // Wave.draw() handles null 2d context and wide high-DPR canvases (colScale < 1) without gaps.
+  const origRO = globalThis.ResizeObserver;
+  const origDpr = globalThis.devicePixelRatio;
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.devicePixelRatio = 2;
+  try {
+    const nullCanvas = { clientWidth: 400, clientHeight: 60, width: 0, height: 0, getContext: () => null };
+    const nullWave = new Wave(nullCanvas, '#000', 100);
+    assert.doesNotThrow(() => nullWave.draw(), 'Wave.draw ignores null 2d context');
+    nullWave.remove();
+
+    const rects = [];
+    const wideCanvas = {
+      clientWidth: 1920, // width = 3840 @ dpr=2, stride = 6 -> colScale < 1
+      clientHeight: 60,
+      width: 0,
+      height: 0,
+      getContext: () => ({ clearRect() {}, fillRect(x, y, w, h) { rects.push({ x, y, w, h }); }, fillStyle: '' }),
+    };
+    const wideWave = new Wave(wideCanvas, '#123', 1600);
+    wideWave.peaks.fill(0.25);
+    wideWave.draw();
+    assert.equal(rects.length, Math.ceil(3840 / 6), 'wide high-DPR Wave.draw draws every bar without skipping');
+    assert.ok(rects.every((r) => r.h > 20), 'narrow bars sample at least one peak column (no zero-height gaps)');
+    wideWave.remove();
+  } finally {
+    globalThis.ResizeObserver = origRO;
+    globalThis.devicePixelRatio = origDpr;
+  }
 }
 console.log('Stemmer signal and model file checks passed.');

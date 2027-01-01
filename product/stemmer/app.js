@@ -615,17 +615,22 @@ function showTime() {
   const pct = duration ? `${(100 * time) / duration}%` : '0%';
   const rounded = Math.round(time);
   const valueText = clock(time);
-  const updateAria = showTime.lastSec !== rounded || showTime.lastValueText !== valueText || showTime.lastRows !== rows;
+  const rowsChanged = showTime.lastRows !== rows;
+  const updateLeft = rowsChanged || showTime.lastPct !== pct;
+  const updateAria = rowsChanged || showTime.lastSec !== rounded || showTime.lastValueText !== valueText;
+  if (updateLeft) showTime.lastPct = pct;
   if (updateAria) {
     showTime.lastSec = rounded;
     showTime.lastValueText = valueText;
-    showTime.lastRows = rows;
   }
-  for (const { head, paper } of rows) {
-    if (head.style.left !== pct) head.style.left = pct;
-    if (updateAria) {
-      paper.setAttribute('aria-valuenow', rounded);
-      paper.setAttribute('aria-valuetext', valueText);
+  if (rowsChanged) showTime.lastRows = rows;
+  if (updateLeft || updateAria) {
+    for (const { head, paper } of rows) {
+      if (updateLeft) head.style.left = pct;
+      if (updateAria) {
+        paper.setAttribute('aria-valuenow', rounded);
+        paper.setAttribute('aria-valuetext', valueText);
+      }
     }
   }
   cancelAnimationFrame(showTime.frame);

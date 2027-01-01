@@ -36,7 +36,8 @@ const ENV_LEN = (FRAMES - 1) * STFT_HOP + NFFT;
 const PLANE = FRAMES * BINS;
 
 // Cached windows and overlap-add envelope computed once at module load.
-const EAR_WINDOW = hannWindow(EAR_NFFT);
+// Bake 0.5 into EAR_WINDOW so melSpectrogram's real/imag unpacking skips 4 multiplies per bin.
+const EAR_WINDOW = Float64Array.from(hannWindow(EAR_NFFT), (v) => 0.5 * v);
 const STFT_WINDOW = hannWindow(NFFT);
 const STFT_WINDOW_INV_N = Float64Array.from(STFT_WINDOW, (v) => v / NFFT);
 const INV_ENVELOPE = (() => {
@@ -606,16 +607,21 @@ export function melSpectrogram([left, right], out) {
   for (let frame = 0; frame < MEL_FRAMES; frame += 2) {
     fillEarPairBitrev(audio, frame);
     earFFT.forwardFromBitrev(earRe, earIm);
-    earMagA[0] = Math.sqrt(earRe[0] * earRe[0] + 1e-9);
-    earMagB[0] = Math.sqrt(earIm[0] * earIm[0] + 1e-9);
-    earMagA[EAR_HALF_NFFT] = Math.sqrt(earRe[EAR_HALF_NFFT] * earRe[EAR_HALF_NFFT] + 1e-9);
-    earMagB[EAR_HALF_NFFT] = Math.sqrt(earIm[EAR_HALF_NFFT] * earIm[EAR_HALF_NFFT] + 1e-9);
+    // EAR_WINDOW already includes 0.5, so DC/Nyquist double back and interior bins need no 0.5* factor.
+    const dcA = 2 * earRe[0];
+    const dcB = 2 * earIm[0];
+    const nyA = 2 * earRe[EAR_HALF_NFFT];
+    const nyB = 2 * earIm[EAR_HALF_NFFT];
+    earMagA[0] = Math.sqrt(dcA * dcA + 1e-9);
+    earMagB[0] = Math.sqrt(dcB * dcB + 1e-9);
+    earMagA[EAR_HALF_NFFT] = Math.sqrt(nyA * nyA + 1e-9);
+    earMagB[EAR_HALF_NFFT] = Math.sqrt(nyB * nyB + 1e-9);
     for (let k = 1; k < EAR_HALF_NFFT; k++) {
       const n = EAR_NFFT - k;
-      const ar = 0.5 * (earRe[k] + earRe[n]);
-      const ai = 0.5 * (earIm[k] - earIm[n]);
-      const br = 0.5 * (earIm[k] + earIm[n]);
-      const bi = 0.5 * (earRe[n] - earRe[k]);
+      const ar = earRe[k] + earRe[n];
+      const ai = earIm[k] - earIm[n];
+      const br = earIm[k] + earIm[n];
+      const bi = earRe[n] - earRe[k];
       earMagA[k] = Math.sqrt(ar * ar + ai * ai + 1e-9);
       earMagB[k] = Math.sqrt(br * br + bi * bi + 1e-9);
     }
