@@ -2605,6 +2605,12 @@ kbd {
   font-size: 16px;
   font-variant-numeric: tabular-nums;
 }
+#hud-place {
+  font: var(--label);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: #f3d27a;
+}
 #hud-gap[data-delta="ahead"] {
   color: #8be6a8;
 }

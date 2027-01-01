@@ -6,7 +6,7 @@ const three = new URL('../../../assets/vendor/three/three.module.min.js', import
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
 const [{ CARS }, { CONDITIONS, conditionById }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { createTiming, driveRoute }, { createRoute, loadLand, STAGES }, { readDuel, writeDuel }, { createRouteLayout }] =
   await Promise.all(['garage', 'conditions', 'crew', 'ghost', 'rivals', 'run', 'stages', 'duel', 'route'].map(name => import(`../${name}.js`)));
-const { CREWS, championship, crewLegTime, finished, legsOf, LEVELS, POINTS, RALLIES, rallyOf, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
+const { CREWS, championship, legField, placesIn, crewLegTime, finished, legsOf, LEVELS, POINTS, RALLIES, rallyOf, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
 for (const stage of STAGES) await loadLand(createRouteLayout(stage));
 const bases = new Map(STAGES.map(stage => [stage.id, createRoute(stage)]));
 
@@ -107,6 +107,17 @@ assert.ok(!validEvent({ ...won[1], rally: undefined }), 'another itinerary is no
   assert.ok(last.at(-1).you && last.at(-1).points === 3 * POINTS.at(-1));
 }
 const event = won[0];
+{
+  const field = legField(won[1], 2);
+  assert.equal(field.crews.length, CREWS.length);
+  assert.equal(field.before, won[1].times[0] + won[1].times[1]);
+  assert.deepEqual(placesIn(field, 0.5, 1), { leg: 1, rally: 1 }, 'the leader stays ahead while quicker than every crew');
+  assert.deepEqual(placesIn(field, 0.5, 1e4), { leg: 8, rally: 8 });
+  // At the finish the places are those of the classification.
+  const done = { ...won[1], times: won[1].times.slice(0, 3) };
+  done.times[2] = crewLegTime(done, 3, 2) + 0.005;
+  assert.equal(placesIn(field, 1, done.times[2]).rally, standings(done).find(row => row.you).place);
+}
 // The replay repeats the run from its pedals, including a recovery and a change of weather.
 {
   const { createVehicle, resetVehicle, setRoadWeather, stepVehicle } = await import('../physics.js');

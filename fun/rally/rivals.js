@@ -173,3 +173,22 @@ export function championship(events, driver = 'You') {
   const driven = rounds.filter(Boolean).length;
   return rows.map((row, i) => ({ ...row, place: i + 1, driven, final: driven === RALLIES.length }));
 }
+
+// The field of one leg: each crew's time on it and over the legs before it.
+export function legField(event, leg) {
+  const sum = (times) => times.slice(0, leg).reduce((a, b) => a + b, 0);
+  return {
+    before: sum(event.times),
+    crews: CREWS.map((_, i) => ({ time: crewLegTime(event, i, leg), before: sum(Array.from({ length: leg }, (_, l) => crewLegTime(event, i, l))) })),
+  };
+}
+// Places part-way through a leg, `elapsed` seconds in. `share` is the part of
+// its whole time that a crew needs to come this far.
+export function placesIn(field, share, elapsed) {
+  let leg = 1, rally = 1;
+  for (const crew of field.crews) {
+    if (crew.time * share < elapsed) leg++;
+    if (crew.before + crew.time * share < field.before + elapsed) rally++;
+  }
+  return { leg, rally };
+}

@@ -11,8 +11,8 @@ import { dailySeed } from '../shared/themes.js';
 import { createGhost, decodeTrace, encodeTrace } from './ghost.js';
 import { readDuel, writeDuel } from './duel.js';
 import {
-  CREWS, LEVELS, POINTS, RALLIES, SERVICE_BEFORE, championship, crewLegTime, damageBefore, finished, legsOf, medalFor, medalTimes, newEvent, rallyOf, repairCar,
-  repairSeconds, skillFor, standings, validEvent,
+  CREWS, LEVELS, POINTS, RALLIES, SERVICE_BEFORE, championship, crewLegTime, damageBefore, finished, legField, legsOf, medalFor, medalTimes, newEvent, placesIn,
+  rallyOf, repairCar, repairSeconds, skillFor, standings, validEvent,
 } from './rivals.js';
 
 const $ = (id) => document.getElementById(id);
@@ -833,6 +833,8 @@ function start(practice = null) {
       }
       onProgress(0.01, 'Timing the rival crew');
       let ghost = await prepareGhost(signal);
+      // The live places of a rally leg.
+      const field = mode === 'rally' ? legField(event, session.leg) : null;
       // A personal best set on this run can be chased on the next one.
       const outline = ghost ? carById(ghost.carId) : ghostChoice === 'best' && mode !== 'rally' ? car : null;
       if (retainedView) {
@@ -858,6 +860,10 @@ function start(practice = null) {
         newcomer: !Object.keys(records).length,
         getFit: () => ({ manual: gearbox === 'manual', fragile: mode === 'rally', damage: mode === 'rally' ? damageBefore(event, session.leg) : null }),
         getGhost: () => ghost,
+        placeAt: field && ((share, elapsed) => {
+          const places = placesIn(field, share, elapsed);
+          return session.leg ? `Leg P${places.leg} · Rally P${places.rally}` : `P${places.leg} of ${CREWS.length + 1}`;
+        }),
         view: retainedView,
         sound,
         getBestSplits: () => currentBest()?.splits,

@@ -49,6 +49,7 @@ export async function startRace({
   newcomer,
   practice: firstPractice,
   getGhost,
+  placeAt,
   view,
   sound,
   getBestSplits,
@@ -181,7 +182,7 @@ export async function startRace({
     shift = flight = 0;
     facts = { top: 0, jump: 0, sideways: 0, off: 0 };
     view.chase(null);
-    $('hud-gap').hidden = true;
+    $('hud-gap').hidden = $('hud-place').hidden = true;
     splits.length = 0;
     splitDisplayUntil = 0;
     settle();
@@ -599,6 +600,11 @@ export async function startRace({
       $('hud-gap').textContent = `${ghost.label} ${signed(gap)}`;
       $('hud-gap').dataset.delta = gap < 0 ? 'ahead' : 'behind';
     }
+    // The crews are taken to share out their time along the stage as the ghost does.
+    const place = placeAt && !practice && mode === 'running' && state.distance > 25
+      ? placeAt(ghost ? ghost.timeAt(state.distance) / ghost.time : state.distance / route.length, elapsed) : '';
+    $('hud-place').hidden = !place;
+    if (place && $('hud-place').textContent !== place) $('hud-place').textContent = place;
     map(reverse, state, ghost && mode === 'running' ? ghost.at(elapsed + ghostLag()) : null);
     if (perfReadout) {
       const { fps, detail, scale, drawn, reach, gpu, calls, triangles, sight } = view.getStats();
