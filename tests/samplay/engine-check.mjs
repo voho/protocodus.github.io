@@ -2824,6 +2824,7 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.ok(flacEst.bytes > 42, `audioSize('flac_16', buf) returns positive estimate (got ${flacEst.bytes})`);
   const workerSrc12 = await readFile(new URL('../../product/samplay/engine/worker.js', import.meta.url), 'utf8');
   assert.match(workerSrc12, /STALL_TIMEOUT_MS/, 'worker fetchAsset enforces no-progress stall timeout');
+  assert.match(appSrc12, /sanitizeFilename\(sample\.slug, 'sample', \{ suffix: `-\$\{index \+ 1\}\.\$\{ext\}` \}\)/, 'saveZip preserves index+ext suffix during 255B UTF-8 truncation');
 }
 
 console.log('Samplay engine checks passed.');

@@ -270,9 +270,13 @@ try {
   assert.equal(new Set([...before, ...after]).size, 7, 'three new samples beside the chosen one');
   assert.deepEqual(await rowTops(), topsSimilar, 'the samples do not move');
 
-  // Previous take restores the prior completed batch (skipping cancelled partial takes), and keyboard shortcuts toggle playback/loop.
+  // Previous take swaps completed batches without discarding current work.
   await page.click('#undo-take');
   assert.deepEqual(await subs(), before, 'Previous take restores prior batch');
+  await page.click('#undo-take');
+  assert.deepEqual(await subs(), after, 'Undo swap restores the replaced batch');
+  await page.click('#undo-take');
+  assert.deepEqual(await subs(), before, 'Swapping back returns to prior batch');
   await page.locator('h1').click();
   const loopWas = await page.getAttribute('#loop', 'aria-pressed');
   await page.keyboard.press('l');
@@ -281,6 +285,12 @@ try {
   await page.keyboard.press('2');
   await page.waitForFunction(() => document.querySelectorAll('.sample-row')[1].classList.contains('is-playing'));
   assert.match(await page.locator('.sample-paper').nth(1).getAttribute('aria-valuetext'), / of \d+\.\d+ seconds$/);
+  // Seeking row 0 while row 1 plays stops row 1 cleanly instead of leaving playheads desynced.
+  await page.locator('.sample-paper').nth(0).focus();
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => !document.querySelectorAll('.sample-row')[1].classList.contains('is-playing'));
+  await page.keyboard.press('2');
+  await page.waitForFunction(() => document.querySelectorAll('.sample-row')[1].classList.contains('is-playing'));
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelectorAll('.sample-row')[1].classList.contains('is-playing'));
   await page.keyboard.press('Space');
@@ -327,11 +337,29 @@ try {
   assert.equal(await page.innerText('#generate'), 'Generate 3 samples');
   await page.click('#generate');
   await page.waitForSelector('#save-all .file-download:enabled');
+  // Keyboard focus is restored to #generate after completing a generation batch (not dropped to body).
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'generate', 'restoreGenFocus keeps focus in studio after generate');
   const subsAfterPin = await subs();
   assert.equal(subsAfterPin[0], subsBeforePin[0], 'pinned sample stays intact across re-roll');
   assert.notEqual(subsAfterPin[1], subsBeforePin[1], 'unpinned sample gets a fresh variation');
   await page.locator('.sample-row .pin-btn').first().click();
   assert.equal(await page.innerText('#generate'), 'Generate 4 samples');
+
+  // 3-pinned Similar/Vary exits cleanly with a note without clobbering the undo take.
+  const subsBefore3Pin = await subs();
+  for (let p = 0; p < 3; p++) await page.locator('.sample-row .pin-btn').nth(p).click();
+  await page.locator('.sample-row [data-cta="similar"]').nth(3).click();
+  assert.match(await page.textContent('#gen-note'), /Unpin a sample to generate variations\./, '3-pinned Similar shows inline note');
+  assert.deepEqual(await subs(), subsBefore3Pin, '3-pinned Similar leaves all samples intact');
+  assert.ok(await page.locator('#undo-take').isVisible(), '3-pinned Similar preserves undo take');
+  for (let p = 0; p < 3; p++) await page.locator('.sample-row .pin-btn').nth(p).click();
+
+  // Pitched FLAC size estimate stays numeric (not '—').
+  await page.locator('#pitch').fill('5');
+  await page.locator('#pitch').dispatchEvent('input');
+  const pitchedFlacSize = await page.locator('.sample-row .formats [data-format="flac_16"] .format-size').first().textContent();
+  assert.match(pitchedFlacSize || '', /\d+(?:\.\d+)?\s*(?:B|KB|MB)$/, `pitched FLAC estimate is numeric (got "${pitchedFlacSize}")`);
+  await page.click('#pitch-reset');
 
   // Keyboard shortcut legend dialog opens via button, closes on Escape, and restores focus.
   await page.click('#shortcuts-btn');

@@ -1322,7 +1322,7 @@ async function saveZip(format) {
       zipLabel.textContent = `Packing ${idx + 1}/${ready.length}…`;
       const bytes = await encodeSample(sample, format);
       sample.sizes[format] = { bytes: bytes.byteLength };
-      entries.push({ name: sanitizeFilename(`${sample.slug}-${index + 1}.${ext}`), data: bytes });
+      entries.push({ name: sanitizeFilename(sample.slug, 'sample', { suffix: `-${index + 1}.${ext}` }), data: bytes });
     }
     const zipBlob = createZipBlob(entries);
     triggerDownload(zipBlob, `${ready[0].sample.slug}-samples.zip`, 'application/zip');
