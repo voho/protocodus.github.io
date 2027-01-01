@@ -251,6 +251,47 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
   assert.equal(navObservers.length, 2, 'vertical resize rebuilds IntersectionObserver');
   assert.equal(navObservers[0].disconnected, true);
 
+  // Test 4c: ChromeOS (CrOS) keeps generic release page instead of Linux AppImage;
+  // mobile-menu Tab trap from outside focus lands cleanly on first/last control.
+  const dlLink = {
+    href: 'https://github.com/protocodus/samplibro-public/releases/latest',
+    span: { textContent: 'Download free' },
+    querySelector() { return this.span; },
+  };
+  const crosWin = Object.assign(new EventTarget(), {
+    innerWidth: 1280,
+    innerHeight: 800,
+    navigator: { platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)', maxTouchPoints: 0 },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+  });
+  const menuLinkA = Object.assign(new EventTarget(), { getAttribute: () => '#a', focus() { crosDoc.activeElement = this; } });
+  const menuLinkB = Object.assign(new EventTarget(), { getAttribute: () => '#b', focus() { crosDoc.activeElement = this; } });
+  const menuToggle = Object.assign(new EventTarget(), { setAttribute() {}, focus() { crosDoc.activeElement = this; } });
+  const menuEl = Object.assign(new EventTarget(), {
+    hidden: false,
+    contains: (el) => el === menuLinkA || el === menuLinkB,
+    querySelectorAll: () => [menuLinkA, menuLinkB],
+  });
+  const crosDoc = Object.assign(new EventTarget(), {
+    hidden: false,
+    activeElement: { id: 'outside' },
+    documentElement: { classList: { add() {} }, style: {} },
+    body: { classList: { contains: () => false }, style: {} },
+    getElementById: (id) => (id === 'mobile-menu' ? menuEl : null),
+    querySelector: (s) => (s === '.menu-toggle' ? menuToggle : null),
+    querySelectorAll: (s) => (s === 'a[data-os-download]' ? [dlLink] : []),
+  });
+  runInNewContext(src, { window: crosWin, document: crosDoc, requestAnimationFrame: (cb) => cb() });
+  assert.equal(dlLink.href, 'https://github.com/protocodus/samplibro-public/releases/latest', 'ChromeOS keeps release page');
+  assert.equal(dlLink.span.textContent, 'Download free');
+  const shiftTab = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Tab', shiftKey: true });
+  crosDoc.dispatchEvent(shiftTab);
+  assert.equal(crosDoc.activeElement, menuLinkB, 'Shift+Tab from outside lands on last menu link');
+  crosDoc.activeElement = { id: 'outside' };
+  const fwdTab = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Tab', shiftKey: false });
+  crosDoc.dispatchEvent(fwdTab);
+  assert.equal(crosDoc.activeElement, menuToggle, 'Tab from outside lands on toggle');
+
   // Test 4b: Life pauses when scrolled out of view + step/draw benchmark.
   let rafCb = null;
   let rafQueued = 0;
@@ -342,6 +383,12 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
     closest: () => null,
     querySelector: () => null,
   };
+  const secondCard = {
+    matches: (s) => s === 'section[id], footer[id]',
+    id: 'contact',
+    closest: () => null,
+    querySelector: () => null,
+  };
   const win = {
     location: { href: 'https://protocodus.cz/', hostname: 'protocodus.cz', protocol: 'https:', pathname: '/', origin: 'https://protocodus.cz' },
     innerHeight: 500,
@@ -380,7 +427,7 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
     documentElement: { scrollHeight: 1500 },
     createElement: () => ({ addEventListener() {}, set src(v) { this._src = v; }, async: false }),
     querySelector: () => null,
-    querySelectorAll: (s) => (s.includes('.product-card') ? [badCard] : []),
+    querySelectorAll: (s) => (s.includes('.product-card') ? [badCard, secondCard] : []),
     addEventListener(type, fn) {
       if (!docListeners.has(type)) docListeners.set(type, []);
       docListeners.get(type).push(fn);
@@ -407,11 +454,13 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
   intervalFn();
   assert.equal(clearedIntervals, 1, 'engagement interval cleared after 600s milestone');
 
-  // Malformed card href in IntersectionObserver must not throw, and observer disconnects once done.
+  // Malformed card href in IntersectionObserver must not throw, and observer disconnects only after ALL targets are seen.
   assert.doesNotThrow(() => ioCallback([{ isIntersecting: true, target: badCard }]));
+  assert.equal(observerDisconnected, 0, 'IO stays active while second target remains unobserved');
+  ioCallback([{ isIntersecting: true, target: secondCard }]);
   assert.equal(observerDisconnected, 1, 'IO disconnects once all observed targets are seen');
 
-  // aria-disabled button & non-Element text-node target handled cleanly.
+  // aria-disabled button & change control ignored; non-Element text-node target handled cleanly.
   const eventsBefore = win.dataLayer.length;
   const ariaDisabledBtn = {
     disabled: false,
@@ -422,6 +471,15 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
   };
   for (const fn of docListeners.get('click') || []) fn({ target: ariaDisabledBtn, button: 0, type: 'click' });
   assert.equal(win.dataLayer.length, eventsBefore, 'aria-disabled button ignored');
+  const ariaDisabledSelect = {
+    disabled: false,
+    dataset: { analyticsCta: 'mode' },
+    hasAttribute: (k) => k === 'data-analytics-cta',
+    getAttribute: (k) => (k === 'aria-disabled' ? 'true' : null),
+    closest: (s) => (s.includes('select') ? ariaDisabledSelect : null),
+  };
+  for (const fn of docListeners.get('change') || []) fn({ target: ariaDisabledSelect });
+  assert.equal(win.dataLayer.length, eventsBefore, 'aria-disabled change control ignored');
   const activeBtn = {
     disabled: false,
     dataset: { analyticsCta: 'hero_open' },
@@ -466,6 +524,9 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
     const missing = imgs.filter(t => !/\bwidth=/.test(t) || !/\bheight=/.test(t));
     assert.deepEqual(missing, [], `${htmlPath} all images declare width and height`);
     assert.match(html, /fetchpriority="high"/, `${htmlPath} marks hero/LCP image with fetchpriority="high"`);
+    if (htmlPath === '../index.html') {
+      assert.match(html, /<img\b[^>]*podcare-card\.webp[^>]*fetchpriority="high"/, 'home first hero card carries fetchpriority="high"');
+    }
   }
 }
 

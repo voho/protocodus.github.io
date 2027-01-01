@@ -23,8 +23,8 @@
   if (downloads.length && nav) {
     const platform = (nav.userAgentData?.platform || nav.platform || '').toLowerCase();
     const agent = (nav.userAgent || '').toLowerCase();
-    // iPads report themselves as Macs, but with touch.
-    const mobile = /android|iphone|ipad|ipod/.test(agent) || nav.maxTouchPoints > 1 && platform.startsWith('mac');
+    // iPads report themselves as Macs with touch; Chromebooks report Linux with CrOS.
+    const mobile = /android|iphone|ipad|ipod|\bcros\b/.test(agent) || (nav.maxTouchPoints > 1 && platform.startsWith('mac'));
     const os = mobile ? null
       : platform.startsWith('mac') ? ['samplibro-macos.dmg', 'macOS']
       : platform.startsWith('win') ? ['samplibro-windows-setup.exe', 'Windows']
@@ -60,7 +60,7 @@
     links.forEach((link) => {
       link.addEventListener('click', () => {
         setMenu(false);
-        const href = link.getAttribute('href');
+        const href = link.getAttribute('href') || '';
         const target = href.startsWith('#') && document.getElementById(href.slice(1));
         if (target) {
           if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
@@ -77,7 +77,9 @@
       } else if (e.key === 'Tab') {
         const controls = [toggle, ...links];
         const current = controls.indexOf(document.activeElement);
-        const next = (current + (e.shiftKey ? -1 : 1) + controls.length) % controls.length;
+        const next = current === -1
+          ? (e.shiftKey ? controls.length - 1 : 0)
+          : (current + (e.shiftKey ? -1 : 1) + controls.length) % controls.length;
         e.preventDefault();
         controls[next].focus();
       }

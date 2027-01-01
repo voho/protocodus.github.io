@@ -742,7 +742,7 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   assert.match(css, /\.model\[data-state='preparing'\]\s*\.progress-track\s+i::after[\s\S]*?animation:\s*audio-shimmer/, 'preparing bar uses composited shimmer');
   assert.match(css, /:is\(button,\s*input,\s*select,\s*textarea,\s*\.file-download\):focus-visible/, 'form controls have focus-visible ring');
   assert.match(css, /contain:\s*layout style;/, 'row layout/style containment enabled');
-  assert.match(css, /\[role='slider'\][\s\S]*?touch-action:\s*pan-y pinch-zoom;/, 'sliders allow vertical scroll and pinch-zoom');
+  assert.match(css, /\.tool-studio\s+\[role='slider'\]\s*\{[^}]*touch-action:\s*pan-y pinch-zoom;/, 'sliders allow vertical scroll and pinch-zoom');
 }
 
 // 7. Quick benchmark (slice-by-8 CRC-32 vs reference byte-at-a-time + ZIP builder).
