@@ -16,7 +16,7 @@ import { Mixer } from '../../product/stemmer/mixer.js';
 import { WAVE_COLUMNS, Wave, scanPeaksInto } from '../../product/stemmer/wave.js';
 import { crc32, createZipBlob, sanitizeFilename } from '../../assets/js/audio-downloads.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
-import { checkAudioInvariants } from '../helpers/dsp-invariants.mjs';
+import { checkAudioInvariants, fuzzParser } from '../helpers/dsp-invariants.mjs';
 
 // Every tensor is compared at 40 evenly spaced places with what PyTorch gives for the same signal and
 // masks. reference.py beside this file writes reference.json.
@@ -2372,6 +2372,23 @@ checkAudioInvariants(
   'stemmer.sliceWithFades',
   ({ channels, sr, length }) => sliceWithFades(channels, sr, 0, length / sr, 5),
   { sampleRates: [16000, 44100, 48000, 96000], channels: [1, 2], maxAbs: 10, allowNaNInput: false },
+);
+fuzzParser(
+  'stemmer.extractYouTubeId',
+  (s) => {
+    const id = extractYouTubeId(s);
+    if (id !== null) assert.match(id, /^[A-Za-z0-9_-]{11}$/);
+    const cmd = buildYtDlpCommand(s);
+    if (cmd !== null) assert.ok(cmd.startsWith('yt-dlp -x --audio-format wav -- "https://www.youtube.com/watch?v='));
+  },
+  [
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://youtu.be/dQw4w9WgXcQ?t=10',
+    'https://youtube.com/shorts/dQw4w9WgXcQ',
+    'https://evil.com/watch?v=dQw4w9WgXcQ',
+    'https://youtube.com/watch?v=dQw4w9WgXcQ;rm -rf /',
+  ],
+  { iterations: 200, allowThrow: false },
 );
 
 console.log('Stemmer signal and model file checks passed.');

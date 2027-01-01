@@ -5530,7 +5530,7 @@ await checkAsync('bh-r6b: finishJob renderTracks, usePreset focus, reading mark 
   assert.match(workerSrc, /const liveAudio = \(lead > 0 \|\| outputAudio\.length > targetLen\) && targetLen > 0/);
 });
 
-await checkAsync('shared dsp-invariants: deessTrack matrix + decodeWavFallback fuzzing', async () => {
+await checkAsync('shared dsp-invariants: deessTrack matrix + decodeWavFallback fuzzing + dropouts NaN termination', async () => {
   checkAudioInvariants(
     'podcare.deessTrack',
     ({ channels, sr }) => polish.deessTrack(
@@ -5547,6 +5547,15 @@ await checkAsync('shared dsp-invariants: deessTrack matrix + decodeWavFallback f
       )?.audio ?? channels[0],
     },
   );
+  // Regression: NaN sample inside restoreDropoutsTrack must terminate (previously infinite-looped in findDropouts).
+  const nanTrack = Float32Array.from({ length: 1024 }, (_, i) => 0.2 * Math.sin(0.05 * i));
+  nanTrack[500] = NaN;
+  const nanRes = restore.restoreDropoutsTrack(
+    { name: 'nan', audio: nanTrack, sr: 48000, channels: 1 },
+    core.normalizeConfig({ dropouts: true, strength: 1 }),
+  );
+  assert.equal(nanRes.audio.length, nanTrack.length);
+
   const sampleWav = new Uint8Array(masterCodec.encodeWav([new Float32Array(256)], 48000, 16));
   fuzzParser('podcare.decodeWavFallback', (bytes) => core.decodeWavFallback(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), [sampleWav, new Uint8Array(0)], { iterations: 128 });
 });

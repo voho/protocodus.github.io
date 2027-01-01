@@ -166,7 +166,8 @@ function findDropouts(audio, sr, maxGapS) {
   const maxLen = Math.round(maxGapS * sr);
   const out = [];
   for (let j = 0; j < levels.length;) {
-    if (levels[j] > ceiling) { j++; continue; }
+    // Use negated comparison so NaN/non-finite RMS blocks advance j instead of looping forever.
+    if (!(levels[j] <= ceiling)) { j++; continue; }
     const i = j;
     let floor = 0;
     while (j < levels.length && levels[j] <= ceiling) floor = Math.max(floor, levels[j++]);

@@ -3324,5 +3324,19 @@ fuzzParser(
   ['', '0', '42', '4294967295', '-1', '99999999999999', 'abc'],
   { iterations: 128, allowThrow: false },
 );
+fuzzParser(
+  'samplay.composePrompt',
+  (input) => composePrompt({ prompt: input, durationMode: 'bars', bars: 2, bpm: 120, key: 'F minor', note: 'F1' }),
+  ['kick drum', 'ambient pad, 120 bpm', 'f1 race car in cm', '(dry, warm)', ';'],
+  { iterations: 200, allowThrow: false },
+);
+fuzzParser(
+  'samplay.toggleModifier',
+  (input) => {
+    for (const m of MODIFIERS) toggleModifier(input, m.phrase);
+  },
+  ['warm analog pad', 'dry close-miked, roomy', 'tight punchy drum loop', ''],
+  { iterations: 160, allowThrow: false },
+);
 
 console.log('Samplay engine checks passed.');
