@@ -355,16 +355,36 @@ export function wanderAt(z) {
    that keeps its ordinary forks of two. The first pair always does, so the
    top of every run is the piste it has always been. */
 function grandWays(pair) {
-  if (pair < 1) return 0;
+  return pair < 1 ? 0 : grandOf(pair).n;
+}
+
+/* Everything about a pair's grand fork that its hashes decide, remembered:
+   the rider's row, the mesh's rows and every prop and rider that asks where
+   the ways are all ask about the same one or two pairs, many times a frame. */
+const GRAND_CACHE = [0, 1].map(() => ({
+  seed: NaN, pair: -1, n: 0, top: 0, twice: 1, sidePhase: [0, 0], ownPhase: [0, 0, 0, 0],
+}));
+function grandOf(pair) {
+  const seed = getWorldSeed();
+  const e = GRAND_CACHE[pair & 1];
+  if (e.pair === pair && e.seed === seed) return e;
+  e.pair = pair;
+  e.seed = seed;
   const r = hash2(pair, 6143, 44);
-  return r < route.grand[0] ? 3 : r < route.grand[1] ? 4 : 0;
+  e.n = r < route.grand[0] ? 3 : r < route.grand[1] ? 4 : 0;
+  const window = route.period * 2;
+  e.top = -(pair * window) - (window - route.grandSpan) * hash2(pair, 991, 46);
+  // Which side parts a second time, when only one does
+  e.twice = hash2(pair, 3307, 45) < 0.5 ? -1 : 1;
+  e.sidePhase[0] = TAU * hash2(pair, 7, 45);
+  e.sidePhase[1] = TAU * hash2(pair, 9, 45);
+  for (let i = 0; i < 4; i++) e.ownPhase[i] = TAU * hash2(pair, i, 45);
+  return e;
 }
 
 /* How far through its grand fork z is, 0 at the top to 1 where it has closed. */
 function grandT(pair, z) {
-  const window = route.period * 2;
-  const top = -(pair * window) - (window - route.grandSpan) * hash2(pair, 991, 46);
-  return (top - z) / route.grandSpan;
+  return (grandOf(pair).top - z) / route.grandSpan;
 }
 
 /* Half the separation between the two branches, and zero wherever the run is
@@ -445,8 +465,8 @@ function waysFrom(z, mid, s, out) {
     wayTwin[0] = wayTwin[2] = -1;
     wayTwin[1] = wayTwin[3] = 1;
   } else {
-    // Which side parts a second time; the lone way stands a little closer in
-    const side = hash2(pair, 3307, 45) < 0.5 ? -1 : 1;
+    // The lone way stands a little closer in than the side that parts twice
+    const side = grandOf(pair).twice;
     const lone = -side * first * route.grandLone;
     const pairA = side * first - second;
     const pairB = side * first + second;
@@ -463,10 +483,11 @@ function waysFrom(z, mid, s, out) {
   }
   /* Two ways that have not parted yet sway as one: each way's own sway
      arrives with its second parting, and until then it rides its side's. */
+  const grand = grandOf(pair);
   for (let i = 0; i < n; i++) {
     out[i] += mid + route.sway * (
-      open * open * Math.sin(z * route.swayFreq + TAU * hash2(pair, 8 + waySide[i], 45))
-      + waySecond * Math.sin(z * route.swayFreq * 1.3 + TAU * hash2(pair, i, 45)));
+      open * open * Math.sin(z * route.swayFreq + grand.sidePhase[waySide[i] > 0 ? 1 : 0])
+      + waySecond * Math.sin(z * route.swayFreq * 1.3 + grand.ownPhase[i]));
   }
   return n;
 }
@@ -1199,6 +1220,9 @@ function makeContext() {
     ways: [0, 0, 0, 0],   // every way's centre, left to right
     wayN: 1,
     lift: [0, 0, 0, 0],   // how far each way stands above or below the mean
+    isleH: [0, 0, 0],     // a grand fork's island ridges: height, middle, half-width
+    isleX: [0, 0, 0],
+    isleW: [1, 1, 1],
     half: 0,
     powderW: 30,   // ungroomed snow band width — see TERRAIN.zones
     rockW: 50,     // rocky band width
@@ -1418,6 +1442,23 @@ function rowContext(z, ctx) {
     }
   }
   ctx.half = corridorHalfAt(z);
+  /* The islands of a grand fork stand up as ridges, which is what makes its
+     ways separate ways rather than lanes of one wide piste: a rider sees
+     ground between them and has to mean it to cross. A ridge grows with the
+     room its island has, so it rises out of nothing where two ways part and
+     sinks back where they meet, and it keeps `isle.clear` metres off both
+     corridors. It is entirely lateral relief, as the corridor's dish is, and
+     costs the fall line nothing. */
+  if (ctx.wayN > 2) {
+    const isle = route.isle;
+    for (let i = 0; i < ctx.wayN - 1; i++) {
+      const w = (ctx.ways[i + 1] - ctx.ways[i]) * 0.5 - ctx.half - isle.clear;
+      ctx.isleH[i] = w <= 0 ? 0 : isle.height * smoothstep(isle.room[0], isle.room[1], w)
+        * (0.55 + 0.45 * noise1(z * isle.freq, 6400 + i));
+      ctx.isleX[i] = (ctx.ways[i + 1] + ctx.ways[i]) * 0.5;
+      ctx.isleW[i] = Math.max(1, w);
+    }
+  }
   const zw = bandWidthsAt(z, ctxBandScratch);
   ctx.powderW = zw[0];
   ctx.rockW = zw[1];
@@ -1791,6 +1832,12 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
       weights += w;
     }
     h += lifted / weights;
+    for (let i = 0; ctx.wayN > 2 && i < ctx.wayN - 1; i++) {
+      if (ctx.isleH[i] <= 0) continue;
+      const u = (x - ctx.isleX[i]) / ctx.isleW[i];
+      const in1 = 1 - u * u;
+      if (in1 > 0) h += ctx.isleH[i] * in1 * in1;
+    }
   }
   const past = d - ctx.half;
   // Inside the groomed part, a shallow dish that gathers a drifting rider

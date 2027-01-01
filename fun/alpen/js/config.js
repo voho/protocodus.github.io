@@ -133,6 +133,8 @@ export const GRADE = {
   aoBias: 0.18,
   aoFade: [105, 175],
   rays: 0.58,
+  // The lens flare's strength when the whole sun is in the frame; 0 is none
+  flare: 0.5,
   rayDecay: 0.95,
   rayDensity: 0.72,
 
@@ -374,6 +376,11 @@ export const TERRAIN = {
     grandDrop: 0.7,   // of `drop` below: how far one way of a pair stands over its twin
     second: [0.3, 0.5],
     sway: 10,
+    /* The ridge on each of a grand fork's islands: up to `height` metres,
+       varying along the hill on `freq`, at full height once the island has
+       the second of `room` metres of half-width to stand in and none below
+       the first, and never closer than `clear` metres to a corridor. */
+    isle: { height: 9, freq: 0.013, room: [6, 26], clear: 7 },
     swayFreq: 0.021,
     /* And the two branches do not have to be at the same height.
 

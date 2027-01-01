@@ -235,8 +235,42 @@ const FRAG = `
   uniform float uFallSeed;
   uniform vec2 uFocus;
   uniform vec2 uResolution;
+  uniform vec2 uFlareSun;
+  uniform vec3 uFlareColor;
+  uniform float uFlare;
   varying vec2 vUv;
   ${SCENE_SAMPLE}
+
+  /* What the lens does with the sun when it is in the frame: a short
+     anamorphic streak through the disc and a string of soft ghosts on the
+     line from the sun through the middle of the picture, each the colour of
+     the coating that made it. It is measured against the bloom's own bright
+     texture at the sun, so a ridge, a tree or a cloud in front of the disc
+     puts the flare out exactly as it puts out the glare, and there is no
+     flare at all from a sun that is merely near the frame. */
+  float flareGhost(vec2 p, vec2 centre, float radius) {
+    float d = length(p - centre) / radius;
+    // A disc with a slightly brighter rim, as an aperture's image has
+    return (1.0 - smoothstep(0.82, 1.0, d)) * (0.55 + 0.45 * d * d);
+  }
+  vec3 lensFlare(vec2 uv) {
+    vec3 glare = texture2D(tBright, uFlareSun).rgb;
+    float seen = smoothstep(0.35, 1.6, dot(glare, vec3(0.2126, 0.7152, 0.0722)));
+    if (seen <= 0.0) return vec3(0.0);
+    vec2 aspect = vec2(uResolution.x / uResolution.y, 1.0);
+    vec2 p = uv * aspect;
+    vec2 sun = uFlareSun * aspect;
+    vec2 axis = vec2(0.5) * aspect - sun;
+    vec3 f = vec3(0.0);
+    f += vec3(1.00, 0.72, 0.42) * flareGhost(p, sun + axis * 0.42, 0.020) * 0.50;
+    f += vec3(0.50, 0.85, 1.00) * flareGhost(p, sun + axis * 0.78, 0.046) * 0.22;
+    f += vec3(0.62, 1.00, 0.70) * flareGhost(p, sun + axis * 1.22, 0.030) * 0.30;
+    f += vec3(1.00, 0.60, 0.80) * flareGhost(p, sun + axis * 1.58, 0.082) * 0.13;
+    f += vec3(0.55, 0.70, 1.00) * flareGhost(p, sun + axis * 2.05, 0.130) * 0.09;
+    vec2 off = p - sun;
+    f += vec3(0.70, 0.84, 1.00) * exp(-abs(off.y) * 170.0) * exp(-abs(off.x) * 2.6) * 0.55;
+    return f * uFlareColor * (uFlare * seen);
+  }
 
   vec3 linearToSrgb(vec3 c) {
     c = clamp(c, 0.0, 1.0);
@@ -361,6 +395,7 @@ const FRAG = `
     lin += texture2D(tWide, vUv).rgb * uBloomWide;
     // The disabled ray target is black; skip its full-resolution fetch.
     if (uRays > 0.0) lin += texture2D(tRays, vUv).rgb * uRays;
+    if (uFlare > 0.0) lin += lensFlare(vUv);
 
     /* The highlight shoulder, applied in linear light where it belongs.
 
@@ -718,6 +753,9 @@ export function createRetro(THREE, renderer) {
       uFallSeed: { value: 0 },
       uFocus: { value: new THREE.Vector2(0.5, 0.32) },
       uResolution: { value: new THREE.Vector2(BASE_W, BASE_H) },
+      uFlareSun: { value: new THREE.Vector2(0.5, 0.8) },
+      uFlareColor: { value: new THREE.Color(1, 1, 1) },
+      uFlare: { value: 0 },
     },
     vertexShader: VERT,
     fragmentShader: FRAG,
@@ -1152,6 +1190,11 @@ export function createRetro(THREE, renderer) {
     // The sun's own stop, straight from the weather — so the shafts follow
     // it from white noon to amber dusk without owning a colour of their own.
     if (color) rayMat.uniforms.uSunColor.value.copy(color);
+    // The lens flares only for a sun that is inside the frame
+    const inFrame = x > 0 && x < 1 && y > 0 && y < 1;
+    material.uniforms.uFlare.value = inFrame ? GRADE.flare * Math.min(1, strength) : 0;
+    material.uniforms.uFlareSun.value.set(x, y);
+    if (color) material.uniforms.uFlareColor.value.copy(color);
   }
 
   /* The split tone belongs to the atmosphere it is grading. A fixed cobalt
@@ -1235,6 +1278,10 @@ export function createRetro(THREE, renderer) {
     get dpr() { return dpr; },
     get scale() { return scale; },
     get samples() { return scene3d.samples; },
+    get flare() {
+      const u = material.uniforms;
+      return { strength: u.uFlare.value, x: u.uFlareSun.value.x, y: u.uFlareSun.value.y };
+    },
     get frameMs() { return averageFrame * 1000; },
     get gpuMs() { return gpuMs; },
     get gpuFreshShadowMs() { return gpuFreshShadowMs; },

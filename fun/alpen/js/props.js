@@ -4550,7 +4550,10 @@ export function createProps(THREE, shading) {
       // forked — sometimes on the island between the two, which is what
       // makes an island read as a place rather than a gap
       const side = rnd() < 0.5 ? -1 : 1;
-      const island = centres[0] !== centres[1] && rnd() < 0.25;
+      // Half of them in a grand fork, whose islands are what tell its ways
+      // apart from one wide piste
+      const island = centres[0] !== centres[1]
+        && rnd() < (waysAt(z, allWays).length > 2 ? 0.5 : 0.25);
       let x;
       if (island) {
         // From here this tree's pair is the island's own two ways
