@@ -3629,36 +3629,38 @@ await checkAsync('batch2: player disposal/tiny-clip/missing-key, strips 60fps DO
       // DC + Nyquist + bin-256 tone (exact q = HALF/2 = 256 bin in packed N/2=512 FFT)
       special[i] = 0.2 + 0.1 * (i & 1 ? -1 : 1) + 0.3 * Math.sin((2 * Math.PI * 256 * i) / 1024);
     }
-    const got = analysePrint(special, SR, 64);
-    const nfft = 1024, rows = 72, lowHz = 40, highHz = 12000, rangeDb = 58;
-    const win = Float64Array.from({ length: nfft }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / nfft));
-    const levels = new Float32Array(64 * rows);
-    const edges = Array.from({ length: rows + 1 }, (_, r) => (lowHz * (highHz / lowHz) ** (r / rows) * nfft) / SR);
-    const frame = new Float64Array(nfft);
-    const step = special.length / 64;
-    for (let c = 0; c < 64; c++) {
-      for (const part of [0.25, 0.75]) {
-        const start = Math.round((c + part) * step - nfft / 2);
-        for (let i = 0; i < nfft; i++) frame[i] = (special[start + i] || 0) * win[i];
-        const { re, im } = core.rfft(frame);
-        for (let r = 0; r < rows; r++) {
-          const from = Math.floor(edges[r]), to = Math.max(from + 1, Math.floor(edges[r + 1]));
-          let peak = 0;
-          for (let k = from; k < to && k < re.length; k++) peak = Math.max(peak, re[k] * re[k] + im[k] * im[k]);
-          const idx = (rows - 1 - r) * 64 + c;
-          levels[idx] = Math.max(levels[idx], peak);
+    for (const testSr of [16000, 44100]) {
+      const got = analysePrint(special, testSr, 64);
+      const nfft = 1024, rows = 72, lowHz = 40, highHz = 12000, rangeDb = 58;
+      const win = Float64Array.from({ length: nfft }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / nfft));
+      const levels = new Float32Array(64 * rows);
+      const edges = Array.from({ length: rows + 1 }, (_, r) => (lowHz * (highHz / lowHz) ** (r / rows) * nfft) / testSr);
+      const frame = new Float64Array(nfft);
+      const step = special.length / 64;
+      for (let c = 0; c < 64; c++) {
+        for (const part of [0.25, 0.75]) {
+          const start = Math.round((c + part) * step - nfft / 2);
+          for (let i = 0; i < nfft; i++) frame[i] = (special[start + i] || 0) * win[i];
+          const { re, im } = core.rfft(frame);
+          for (let r = 0; r < rows; r++) {
+            const from = Math.floor(edges[r]), to = Math.max(from + 1, Math.floor(edges[r + 1]));
+            let peak = 0;
+            for (let k = from; k < to && k < re.length; k++) peak = Math.max(peak, re[k] * re[k] + im[k] * im[k]);
+            const idx = (rows - 1 - r) * 64 + c;
+            levels[idx] = Math.max(levels[idx], peak);
+          }
         }
       }
+      const db = levels.map((v) => 10 * Math.log10(v + 1e-12));
+      const sorted = Float32Array.from(db).sort();
+      const loudest = Math.max(sorted[Math.floor(sorted.length * 0.995)], -30);
+      const refInk = new Uint8ClampedArray(db.length);
+      for (let i = 0; i < db.length; i++) {
+        const v = Math.max(0, Math.min(1, 1 + (db[i] - loudest) / rangeDb));
+        refInk[i] = 255 * v ** 1.5;
+      }
+      assert.deepEqual(got.ink, refInk, `print.analyse DC/Nyquist/bin-256 @${testSr}Hz must match rfft bit-for-bit`);
     }
-    const db = levels.map((v) => 10 * Math.log10(v + 1e-12));
-    const sorted = Float32Array.from(db).sort();
-    const loudest = Math.max(sorted[Math.floor(sorted.length * 0.995)], -30);
-    const refInk = new Uint8ClampedArray(db.length);
-    for (let i = 0; i < db.length; i++) {
-      const v = Math.max(0, Math.min(1, 1 + (db[i] - loudest) / rangeDb));
-      refInk[i] = 255 * v ** 1.5;
-    }
-    assert.deepEqual(got.ink, refInk, 'print.analyse DC/Nyquist/bin-256 must match rfft bit-for-bit');
   }
 
   // 2. StudioPlayer: missing keys, missing introS, tiny 30ms clip, _disposed after async resume rejection
@@ -3772,6 +3774,96 @@ await checkAsync('batch2: player disposal/tiny-clip/missing-key, strips 60fps DO
     createWorker: () => ({ postMessage() { throw new Error('blocked'); }, terminate() {} }),
   });
   assert.equal(await pool.hire(2), 0, 'sync postMessage throw in hire() resolves 0 cleanly');
+});
+
+await checkAsync('batch3: modelAsset AbortSignal + encodeFlac16 MD5/verbatim/click/NaN-Inf edge tests', async () => {
+  // 1. modelAsset honors pre-aborted, cache-reject-while-aborted, and mid-stream AbortSignal
+  const origFetch = globalThis.fetch;
+  const origCaches = globalThis.caches;
+  try {
+    let fetchCalls = 0;
+    let canceled = false;
+    globalThis.caches = undefined;
+    const pre = new AbortController();
+    pre.abort(new Error('pre-aborted'));
+    globalThis.fetch = async () => { fetchCalls++; throw new Error('should not fetch'); };
+    await assert.rejects(() => modelAsset(new URL('https://example.test/m.bin'), undefined, 8, { signal: pre.signal }), /pre-aborted/);
+    assert.equal(fetchCalls, 0);
+
+    // Cache rejection while aborted must surface the abort reason, not the storage error.
+    const cacheAbort = new AbortController();
+    globalThis.caches = {
+      async open() {
+        cacheAbort.abort(new Error('cache-aborted'));
+        throw new Error('SecurityError');
+      },
+    };
+    await assert.rejects(() => modelAsset(new URL('https://example.test/m.bin'), undefined, 8, { signal: cacheAbort.signal }), /cache-aborted/);
+    globalThis.caches = undefined;
+
+    const mid = new AbortController();
+    globalThis.fetch = async (_url, init) => {
+      assert.equal(init?.signal, mid.signal);
+      let step = 0;
+      return {
+        ok: true,
+        body: {
+          getReader() {
+            return {
+              async read() {
+                step++;
+                if (step === 1) return { done: false, value: new Uint8Array([1, 2, 3, 4]) };
+                mid.abort(new Error('mid-aborted'));
+                return { done: false, value: new Uint8Array([5, 6, 7, 8]) };
+              },
+              async cancel() { canceled = true; },
+              releaseLock() {},
+            };
+          },
+        },
+      };
+    };
+    await assert.rejects(() => modelAsset(new URL('https://example.test/m.bin'), undefined, 8, { signal: mid.signal }), /mid-aborted/);
+    assert.equal(canceled, true, 'mid-stream abort must cancel response reader');
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.caches = origCaches;
+  }
+
+  // 2. encodeFlac16 exact STREAMINFO MD5 across 56/64-byte padding boundaries (27/28/29/31/32/33/64 samples = 54..128 bytes)
+  const checkFlacMd5 = (sig, sr, label) => {
+    let capturedPcm;
+    const bytes = masterCodec.encodeFlac16(sig, sr, (pcm) => { capturedPcm = pcm; });
+    assert.equal(String.fromCharCode(...bytes.subarray(0, 4)), 'fLaC', label);
+    const md5Actual = Buffer.from(bytes.subarray(26, 42)).toString('hex');
+    const pcmBytes = Buffer.from(capturedPcm.buffer, capturedPcm.byteOffset, capturedPcm.byteLength);
+    const md5Expected = createHash('md5').update(pcmBytes).digest('hex');
+    assert.equal(md5Actual, md5Expected, `${label}: STREAMINFO MD5 mismatch`);
+    return { bytes, capturedPcm };
+  };
+  for (const len of [0, 1, 27, 28, 29, 31, 32, 33, 64, 4095, 4096, 4097]) {
+    const sig = new Float32Array(len);
+    for (let i = 0; i < len; i++) sig[i] = 0.3 * Math.sin(i * 0.05);
+    checkFlacMd5(sig, 48000, `len=${len}`);
+  }
+  // Full-scale alternating square wave triggers verbatim subframe (0x02) cleanly and stays MD5-exact.
+  const sq = Float32Array.from({ length: 4096 }, (_, i) => (i & 1 ? 1.0 : -1.0));
+  const { bytes: sqBytes } = checkFlacMd5(sq, 44100, 'square');
+  assert.ok(sqBytes.byteLength > 42 + 4096 * 2, 'verbatim square wave retains full uncompressed payload');
+  // Quiet tail block with a single +32767 click selects feasible higher k (k>=8 -> ~631 B) instead of verbatim (~1076 B).
+  const clickTail = new Float32Array(512);
+  clickTail[256] = 1.0;
+  const { bytes: clickBytes } = checkFlacMd5(clickTail, 48000, 'clickTail');
+  assert.ok(clickBytes.byteLength < 700, `quiet block with single click should compress via Rice, got ${clickBytes.byteLength} B`);
+  // NaN / +-Infinity sanitize cleanly to 0 before TPDF-HP dither (|pcm| <= 1 LSB) and match STREAMINFO MD5.
+  const messy = new Float32Array(4096);
+  messy[10] = NaN;
+  messy[20] = Infinity;
+  messy[30] = -Infinity;
+  const { capturedPcm: messyPcm } = checkFlacMd5(messy, 22050, 'messy');
+  assert.ok(Math.abs(messyPcm[10]) <= 1);
+  assert.ok(Math.abs(messyPcm[20]) <= 1);
+  assert.ok(Math.abs(messyPcm[30]) <= 1);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

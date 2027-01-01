@@ -1,9 +1,19 @@
 // Only static files are cached. Recordings, transcripts and results stay in memory.
-export async function modelAsset(url, onBytes, expectedSize) {
+function abortError(signal) {
+  if (signal?.reason !== undefined) return signal.reason;
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+export async function modelAsset(url, onBytes, expectedSize, { signal } = {}) {
+  const checkAbort = () => { if (signal?.aborted) throw abortError(signal); };
+  checkAbort();
   const valid = (bytes) => bytes.length > 0 && (!expectedSize || bytes.length === expectedSize);
   if (url.protocol === 'file:' && globalThis.process?.versions?.node) {
     const { readFile } = await import('node:fs/promises');
     const bytes = new Uint8Array(await readFile(url));
+    checkAbort();
     if (!valid(bytes)) throw new Error('Incomplete model file');
     onBytes?.(bytes.length);
     return bytes;
@@ -14,17 +24,22 @@ export async function modelAsset(url, onBytes, expectedSize) {
   try {
     cache = await globalThis.caches?.open('podcare-models-v1');
     const hit = await cache?.match(url.href);
+    checkAbort();
     if (hit?.ok) {
       const bytes = new Uint8Array(await hit.arrayBuffer());
+      checkAbort();
       if (valid(bytes)) {
         onBytes?.(bytes.length);
         return bytes;
       }
     }
   } catch {
+    checkAbort();
     cache = null;
   }
-  const response = await fetch(url);
+  checkAbort();
+  const response = await fetch(url, signal ? { signal } : undefined);
+  checkAbort();
   if (!response.ok) throw new Error(`${url.pathname.split('/').pop()}: HTTP ${response.status}`);
   const hasExpectedSize = Number.isInteger(expectedSize) && expectedSize > 0;
   let bytes;
@@ -36,6 +51,7 @@ export async function modelAsset(url, onBytes, expectedSize) {
     try {
       while (true) {
         const { done, value } = await reader.read();
+        checkAbort();
         if (done) break;
         const len = value.byteLength;
         if (len === 0) continue;
@@ -61,6 +77,7 @@ export async function modelAsset(url, onBytes, expectedSize) {
     try {
       while (true) {
         const { done, value } = await reader.read();
+        checkAbort();
         if (done) break;
         const len = value.byteLength;
         if (len === 0) continue;
@@ -83,6 +100,7 @@ export async function modelAsset(url, onBytes, expectedSize) {
     if (!valid(bytes)) throw new Error('Incomplete model file');
   } else {
     bytes = new Uint8Array(await response.arrayBuffer());
+    checkAbort();
     if (!valid(bytes)) throw new Error('Incomplete model file');
     onBytes?.(bytes.length);
   }
