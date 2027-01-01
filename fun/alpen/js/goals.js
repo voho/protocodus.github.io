@@ -53,7 +53,6 @@ export const GOALS = [
   { id: 'session-medal', text: 'Win a medal in a trick session', on: 'sessionMedal', need: 1, once: true },
   { id: 'km-25', text: 'Ride 25 km', on: 'metres', need: 25000, sum: true, unit: 'km' },
   { id: 'rival-5', text: 'Beat 5 rivals', on: 'rival', need: 5, sum: true },
-  { id: 'words-5', text: 'Collect 5 whole words', on: 'word', need: 5, sum: true },
   { id: 'powder-400', text: 'Ride a 400 m line through the powder', on: 'powder', need: 400, unit: 'm' },
   { id: 'railspin', text: 'Spin off a rail', on: 'railSpin', need: 1, once: true },
   { id: 'spin-900', text: 'Land a 900', on: 'spin', need: 900, once: true },
