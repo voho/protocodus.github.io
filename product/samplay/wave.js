@@ -50,8 +50,8 @@ export class Wave {
     this.peaks = null;
     this.lastW = 0;
     this.lastH = 0;
-    this.resize = new ResizeObserver(() => this.draw(true));
-    this.resize.observe(canvas);
+    this.resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.draw(true)) : null;
+    this.resize?.observe(canvas);
   }
 
   setBuffer(buffer) {
@@ -74,9 +74,9 @@ export class Wave {
   draw(fromResize = false) {
     const { canvas, peaks } = this;
     const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1));
-    const width = Math.round(canvas.clientWidth * dpr);
-    const height = Math.round(canvas.clientHeight * dpr);
-    if (!width || !height) return;
+    const width = Math.min(4096, Math.round(canvas.clientWidth * dpr));
+    const height = Math.min(1024, Math.round(canvas.clientHeight * dpr));
+    if (!(width > 0) || !(height > 0)) return;
     if (fromResize && width === this.lastW && height === this.lastH) return;
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
@@ -103,6 +103,12 @@ export class Wave {
   }
 
   remove() {
-    this.resize.disconnect();
+    this.resize?.disconnect();
+    this.resize = null;
+    this.peaks = null;
+    if (this.canvas) {
+      this.canvas.width = 0;
+      this.canvas.height = 0;
+    }
   }
 }

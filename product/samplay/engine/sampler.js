@@ -143,6 +143,7 @@ export function decodePieces(latlen, size) {
 
 /** Slices `latlen` steps from `start` out of a `[1, 64, 256]` channel-first latent. */
 export function sliceLatent(latent, latlen, start = 0, channels = LATENT_CHANNELS, fullLen = LATENT_STEPS) {
+  if (!Number.isFinite(latlen) || latlen <= 0) return new Float32Array(0);
   if (latlen >= fullLen) return latent;
   const out = new Float32Array(channels * latlen);
   for (let c = 0; c < channels; c++) {
@@ -419,6 +420,7 @@ export function applyStereoWidth(channels, width = 1) {
   if (Math.abs(w - 1) < 1e-6) return channels;
   const left = channels[0];
   const right = channels[1];
+  if (!left || !right) return channels;
   const n = Math.min(left.length, right.length);
   const outL = new Float32Array(n);
   const outR = new Float32Array(n);

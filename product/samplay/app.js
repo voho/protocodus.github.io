@@ -297,9 +297,13 @@ function getTrimmedBuffer(sample) {
     if (trimmed === base) {
       sample.trimmedBuffer = sample.buffer;
     } else {
-      const buf = new AudioBuffer({ numberOfChannels: trimmed.length, length: trimmed[0].length, sampleRate: sample.sr || SR });
-      trimmed.forEach((ch, c) => buf.copyToChannel(ch, c));
-      sample.trimmedBuffer = buf;
+      try {
+        const buf = new AudioBuffer({ numberOfChannels: trimmed.length, length: trimmed[0].length, sampleRate: sample.sr || SR });
+        trimmed.forEach((ch, c) => buf.copyToChannel(ch, c));
+        sample.trimmedBuffer = buf;
+      } catch {
+        return sample.buffer;
+      }
     }
   }
   return sample.trimmedBuffer;
@@ -318,11 +322,15 @@ function getLoopBuffer(sample) {
       if (tb === sample.buffer) {
         sample.trimmedLoopBuffer = getRawLoopBuffer(sample);
       } else {
-        const chs = Array.from({ length: tb.numberOfChannels }, (_, c) => tb.getChannelData(c));
-        const seamless = makeSeamlessLoop(chs, sample.sr || SR);
-        const buf = new AudioBuffer({ numberOfChannels: seamless.length, length: seamless[0].length, sampleRate: sample.sr || SR });
-        seamless.forEach((ch, c) => buf.copyToChannel(ch, c));
-        sample.trimmedLoopBuffer = buf;
+        try {
+          const chs = Array.from({ length: tb.numberOfChannels }, (_, c) => tb.getChannelData(c));
+          const seamless = makeSeamlessLoop(chs, sample.sr || SR);
+          const buf = new AudioBuffer({ numberOfChannels: seamless.length, length: seamless[0].length, sampleRate: sample.sr || SR });
+          seamless.forEach((ch, c) => buf.copyToChannel(ch, c));
+          sample.trimmedLoopBuffer = buf;
+        } catch {
+          return tb;
+        }
       }
     }
     return sample.trimmedLoopBuffer;
@@ -333,11 +341,15 @@ function getLoopBuffer(sample) {
 function getRawLoopBuffer(sample) {
   if (!sample) return null;
   if (!sample.loopBuffer) {
-    const base = Array.from({ length: sample.buffer.numberOfChannels }, (_, c) => sample.buffer.getChannelData(c));
-    const seamless = applyLoopPatch(base, sample.loopPatch);
-    const buf = new AudioBuffer({ numberOfChannels: seamless.length, length: seamless[0].length, sampleRate: sample.sr || SR });
-    seamless.forEach((ch, c) => buf.copyToChannel(ch, c));
-    sample.loopBuffer = buf;
+    try {
+      const base = Array.from({ length: sample.buffer.numberOfChannels }, (_, c) => sample.buffer.getChannelData(c));
+      const seamless = applyLoopPatch(base, sample.loopPatch);
+      const buf = new AudioBuffer({ numberOfChannels: seamless.length, length: seamless[0].length, sampleRate: sample.sr || SR });
+      seamless.forEach((ch, c) => buf.copyToChannel(ch, c));
+      sample.loopBuffer = buf;
+    } catch {
+      return sample.buffer;
+    }
   }
   return sample.loopBuffer;
 }
@@ -359,12 +371,16 @@ function getRenderedBuffer(sample, { forLoop = false } = {}) {
   // Keep a single lazy width slot per sample instead of caching 4 full stereo AudioBuffers.
   const key = `${forLoop ? 'loop' : 'shot'}:${state.trimStart ? 't' : 'r'}:${state.width}`;
   if (sample.widthKey !== key || !sample.widthBuffer) {
-    const chs = [base.getChannelData(0), base.getChannelData(1)];
-    const widened = applyStereoWidth(chs, state.width / 100);
-    const buf = new AudioBuffer({ numberOfChannels: 2, length: widened[0].length, sampleRate: sample.sr || SR });
-    widened.forEach((ch, c) => buf.copyToChannel(ch, c));
-    sample.widthKey = key;
-    sample.widthBuffer = buf;
+    try {
+      const chs = [base.getChannelData(0), base.getChannelData(1)];
+      const widened = applyStereoWidth(chs, state.width / 100);
+      const buf = new AudioBuffer({ numberOfChannels: 2, length: widened[0].length, sampleRate: sample.sr || SR });
+      widened.forEach((ch, c) => buf.copyToChannel(ch, c));
+      sample.widthKey = key;
+      sample.widthBuffer = buf;
+    } catch {
+      return base;
+    }
   }
   return sample.widthBuffer;
 }
@@ -592,17 +608,34 @@ function showError(text) {
 }
 
 function loadModel() {
+  if (state.job) {
+    endJob();
+    for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
+  }
   worker?.terminate();
+  worker = null;
   showError('');
   state.modelStartedAt = performance.now();
   setModel('downloading', 'Loading the model', '', 0);
   const isIpad = (navigator.maxTouchPoints || 0) > 1 && /Macintosh/i.test(navigator.userAgent);
   const workerName = state.light ? 'light' : isIpad ? 'ipad' : '';
-  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: workerName });
-  worker.onmessage = ({ data }) => receive[data.type]?.(data);
+  let nextWorker;
+  try {
+    nextWorker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: workerName });
+  } catch (error) {
+    receive.error({ loading: true, message: error?.message || 'the model could not start' });
+    return;
+  }
+  worker = nextWorker;
+  worker.onmessage = ({ data }) => {
+    if (data && typeof data === 'object') receive[data.type]?.(data);
+  };
   worker.onerror = (event) => {
     event.preventDefault();
     receive.error({ loading: !state.job, id: state.job?.id, message: event.message || 'the model could not start' });
+  };
+  worker.onmessageerror = () => {
+    receive.error({ loading: !state.job, id: state.job?.id, message: 'could not read message from the model worker' });
   };
 }
 
@@ -644,9 +677,20 @@ const receive = {
   sample(data) {
     if (data.id !== state.job?.id) return;
     const { seed, channels, loopPatch, sr, latent } = data;
+    if (!Array.isArray(channels) || !channels.length || !channels[0]?.length || !Number.isFinite(sr) || sr <= 0) {
+      receive.error({ loading: false, id: data.id, message: 'Decoded sample audio was empty or invalid.' });
+      return;
+    }
     const index = state.job.slots[data.index];
-    const buffer = new AudioBuffer({ numberOfChannels: channels.length, length: channels[0].length, sampleRate: sr });
-    channels.forEach((ch, c) => buffer.copyToChannel(ch, c));
+    if (!Number.isInteger(index) || index < 0 || index >= SAMPLE_COUNT) return;
+    let buffer;
+    try {
+      buffer = new AudioBuffer({ numberOfChannels: channels.length, length: channels[0].length, sampleRate: sr });
+      channels.forEach((ch, c) => buffer.copyToChannel(ch, c));
+    } catch (error) {
+      receive.error({ loading: false, id: data.id, message: error?.message || 'memory allocation failed' });
+      return;
+    }
     const sample = {
       buffer,
       loopPatch: loopPatch || null,
@@ -948,19 +992,23 @@ function generate(sourceIndex, noise) {
   updateActions();
 
   track('samplay_generate_start', { method: spec.channelsMode, duration_seconds: spec.seconds });
-  worker.postMessage({
-    type: 'generate',
-    id: state.job.id,
-    promptText: spec.text,
-    baseText: spec.baseText,
-    tagsText: spec.tagsText,
-    seconds: spec.seconds,
-    targetFrames: spec.targetFrames,
-    channelsMode: spec.channelsMode,
-    seeds,
-    from: source?.latent,
-    noise,
-  });
+  try {
+    worker.postMessage({
+      type: 'generate',
+      id: state.job.id,
+      promptText: spec.text,
+      baseText: spec.baseText,
+      tagsText: spec.tagsText,
+      seconds: spec.seconds,
+      targetFrames: spec.targetFrames,
+      channelsMode: spec.channelsMode,
+      seeds,
+      from: source?.latent,
+      noise,
+    });
+  } catch (error) {
+    receive.error({ loading: false, id: state.job.id, message: error?.message || String(error) });
+  }
 }
 
 function showWork() {
@@ -1197,6 +1245,7 @@ function encodeSample(sample, format) {
   exporter ||= (() => {
     const w = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
     w.onmessage = ({ data }) => {
+      if (!data || typeof data !== 'object') return;
       const entry = pendingExports.get(data.id);
       if (!entry) return;
       pendingExports.delete(data.id);
@@ -1310,9 +1359,21 @@ window.addEventListener('beforeunload', (event) => {
     event.returnValue = '';
   }
 });
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', (event) => {
   cancelAnimationFrame(updatePlayheads.frame);
+  cancelWidthRaf();
   if (player.playing) player.pause();
+  if (!event.persisted) {
+    if (state.job) {
+      clearInterval(state.job.timer);
+      state.job = null;
+    }
+    worker?.terminate();
+    worker = null;
+    failExporter('page closed');
+    rows.forEach((row) => row.wave.remove());
+    player.dispose();
+  }
 });
 const crashed = await lastCrash();
 if (crashed) {

@@ -223,6 +223,7 @@ export async function streamOrderedParts({
     }
     if (failed) throw failed;
   } finally {
+    ready.clear();
     signal?.removeEventListener?.('abort', onExternalAbort);
   }
 }
@@ -259,6 +260,7 @@ export async function createDitSession(ort, { wide, initialGraph = null, loadGra
     } catch (error) {
       lastError = error;
     } finally {
+      attempt.preloaded = null;
       graph = null;
     }
   }

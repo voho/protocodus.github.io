@@ -131,6 +131,7 @@ export function appendWavChunks(wavBytes, chunks) {
   const basePad = wavBytes.byteLength & 1;
   let extra = basePad;
   for (const c of valid) extra += c.byteLength + (c.byteLength & 1);
+  if (wavBytes.byteLength + extra > 0xffffffff) return wavBytes;
   const out = new Uint8Array(wavBytes.byteLength + extra);
   out.set(wavBytes, 0);
   let pos = wavBytes.byteLength + basePad;

@@ -5,8 +5,20 @@ import { resamplePitch } from './sampler.js';
 import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, midiToNoteName, noteToMidi, shiftKeyName, shiftMidiNote } from './wav-meta.js';
 
 export function encodeSampleBytes(channels, sr, format, meta = null) {
-  if (!channels?.length || !channels[0]?.length) {
+  if (!Array.isArray(channels) || !channels.length || !channels[0]?.length) {
     throw new Error('Sample audio is empty.');
+  }
+  if (!Number.isFinite(sr) || sr <= 0) {
+    throw new Error('Invalid sample rate.');
+  }
+  if (typeof format !== 'string' || !format) {
+    throw new Error('Invalid export format.');
+  }
+  const expectedLen = channels[0].length;
+  for (let c = 1; c < channels.length; c++) {
+    if (!channels[c] || channels[c].length !== expectedLen) {
+      throw new Error('Sample channels have mismatched lengths.');
+    }
   }
   const [type, detail] = format.split('_');
   const loop = Boolean(meta?.loop);
@@ -65,7 +77,10 @@ export function encodeSampleBytes(channels, sr, format, meta = null) {
 }
 
 if (typeof postMessage === 'function') {
-  onmessage = ({ data: { id, channels, sr, format, meta } }) => {
+  onmessage = (event) => {
+    const data = event?.data;
+    if (!data || typeof data !== 'object') return;
+    const { id, channels, sr, format, meta } = data;
     try {
       const bytes = encodeSampleBytes(channels, sr, format, meta);
       const out = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();

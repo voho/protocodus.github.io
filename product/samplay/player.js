@@ -107,7 +107,16 @@ export class SamplePlayer {
     if (this._disposed) return;
     const doc = this.env.document ?? globalThis.document;
     if (doc?.visibilityState !== 'visible' || !this.ctx) return;
-    if (this.ctx.state !== 'suspended' && this.ctx.state !== 'interrupted') return;
+    if (this.ctx.state !== 'suspended' && this.ctx.state !== 'interrupted') {
+      if (this.ctx.state === 'closed' && this.playing) {
+        this._interrupted = false;
+        this.playing = false;
+        this.position = 0;
+        this._stopNode(true);
+        this.onChange();
+      }
+      return;
+    }
     if (!this.playing && !this._interrupted) return;
     await this._resumeSafe();
     if (this._disposed || !this.ctx) return;
@@ -174,10 +183,13 @@ export class SamplePlayer {
     this.semitones = st;
     this.rate = nextRate;
     if (this.node?.source?.playbackRate) {
-      if (typeof this.node.source.playbackRate.setValueAtTime === 'function' && this.ctx) {
-        this.node.source.playbackRate.setValueAtTime(nextRate, Math.max(this.startedAt, this.ctx.currentTime));
-      } else {
-        this.node.source.playbackRate.value = nextRate;
+      const when = Math.max(this.startedAt, this.ctx?.currentTime ?? 0);
+      if (Number.isFinite(when) && Number.isFinite(nextRate)) {
+        if (typeof this.node.source.playbackRate.setValueAtTime === 'function' && this.ctx) {
+          this.node.source.playbackRate.setValueAtTime(nextRate, when);
+        } else {
+          this.node.source.playbackRate.value = nextRate;
+        }
       }
     }
     this.onChange();
@@ -224,21 +236,39 @@ export class SamplePlayer {
     this.position = this.loop
       ? (safeFrom >= buffer.duration ? 0 : Math.max(0, safeFrom))
       : (safeFrom >= endGuard ? 0 : Math.max(0, safeFrom));
-    this.startedAt = context.currentTime + 0.015;
+    const now = Number.isFinite(context.currentTime) ? context.currentTime : 0;
+    this.startedAt = now + 0.015;
 
-    const fade = context.createGain();
-    fade.gain.setValueAtTime(0, this.startedAt);
-    fade.gain.linearRampToValueAtTime(1, this.startedAt + FADE_S);
-    fade.connect(context.destination);
+    let fade;
+    let source;
+    try {
+      fade = context.createGain();
+      fade.gain.setValueAtTime(0, this.startedAt);
+      fade.gain.linearRampToValueAtTime(1, this.startedAt + FADE_S);
+      fade.connect(context.destination);
 
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-    source.loop = this.loop;
-    source.loopEnd = buffer.duration;
-    if (source.playbackRate) source.playbackRate.value = this.rate;
-    source.connect(fade);
-    const node = { source, fade, fadeStart: this.startedAt };
+      source = context.createBufferSource();
+      source.buffer = buffer;
+      source.loop = this.loop;
+      source.loopEnd = buffer.duration;
+      if (source.playbackRate && Number.isFinite(this.rate)) source.playbackRate.value = this.rate;
+      source.connect(fade);
+    } catch (err) {
+      console.warn?.('SamplePlayer setup failed:', err);
+      if (source) this._disconnectNode({ source, fade });
+      else if (fade) { try { fade.disconnect(); } catch {} }
+      this.playing = false;
+      this.onChange();
+      return;
+    }
+    const node = { source, fade, fadeStart: this.startedAt, timer: null };
     source.onended = () => {
+      if (node.timer) {
+        clearTimeout(node.timer);
+        this._pendingTimers.delete(node.timer);
+        node.timer = null;
+      }
+      this._pendingNodes.delete(node);
       this._disconnectNode(node);
       if (this.node !== node) return;
       this.node = null;
@@ -291,9 +321,14 @@ export class SamplePlayer {
   }
 
   _disconnectNode({ source, fade }) {
-    source.onended = null;
-    try { source.disconnect(); } catch {}
-    try { fade.disconnect(); } catch {}
+    if (source) {
+      source.onended = null;
+      try { source.disconnect(); } catch {}
+      try { source.buffer = null; } catch {}
+    }
+    if (fade) {
+      try { fade.disconnect(); } catch {}
+    }
   }
 
   _stopNode(immediate = false) {
@@ -323,10 +358,12 @@ export class SamplePlayer {
     }
     this._pendingNodes.add(node);
     const timer = setTimeout(() => {
+      node.timer = null;
       this._pendingTimers.delete(timer);
       this._pendingNodes.delete(node);
       this._disconnectNode(node);
     }, Math.ceil((2 * FADE_S + 0.05) * 1000));
+    node.timer = timer;
     this._pendingTimers.add(timer);
     timer?.unref?.();
   }
@@ -340,10 +377,13 @@ export class SamplePlayer {
     for (const timer of this._pendingTimers) clearTimeout(timer);
     this._pendingTimers.clear();
     for (const node of this._pendingNodes) {
+      node.timer = null;
       try { node.source.stop(0); } catch {}
       this._disconnectNode(node);
     }
     this._pendingNodes.clear();
+    this.buffers = [];
+    this.loopBuffers = [];
     const doc = this.env.document ?? globalThis.document;
     doc?.removeEventListener?.('visibilitychange', this._onVisibility);
     const ctx = this.ctx;

@@ -5,7 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, hasModifier, pickRandomPrompt, toggleModifier } from '../../product/samplay/engine/prompt.js';
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from '../../product/samplay/engine/history.js';
-import { computeWavePeaks } from '../../product/samplay/wave.js';
+import { Wave, computeWavePeaks } from '../../product/samplay/wave.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
 import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, cleanInfoText, formatWavComment, midiToNoteName, noteToMidi, shiftKeyName, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
@@ -2205,6 +2205,178 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
     assert.equal(out.byteOffset, 0, `${fmt} byteOffset === 0`);
     assert.equal(out.byteLength, out.buffer.byteLength, `${fmt} tight buffer`);
   }
+}
+
+// 30. Wave 3 memory leak & crash regressions: SamplePlayer node/buffer/timer cleanup over 50 cycles,
+// Wave canvas cap & remove teardown, malformed export/metadata/latent/stereo inputs,
+// streamOrderedParts chunk release, and createDitSession preloaded graph release.
+{
+  // 50 play/onended/stop/throw cycles with strict node/buffer/timer tracking.
+  let liveGains = 0;
+  let liveSources = 0;
+  let nonNullBuffers = 0;
+  let throwNextSource = false;
+  const createdSources = [];
+  const leakCtx = {
+    state: 'running',
+    currentTime: 0,
+    destination: {},
+    addEventListener() {},
+    removeEventListener() {},
+    close() {},
+    async resume() {},
+    createGain() {
+      liveGains += 1;
+      let disconnected = false;
+      return {
+        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+        connect() {},
+        disconnect() { if (!disconnected) { disconnected = true; liveGains -= 1; } },
+      };
+    },
+    createBufferSource() {
+      if (throwNextSource) {
+        throwNextSource = false;
+        throw new Error('source creation failed');
+      }
+      liveSources += 1;
+      let disconnected = false;
+      let _buf = null;
+      const src = {
+        get buffer() { return _buf; },
+        set buffer(v) {
+          if (_buf && !v) nonNullBuffers -= 1;
+          else if (!_buf && v) nonNullBuffers += 1;
+          _buf = v;
+        },
+        loop: false,
+        loopEnd: 0,
+        playbackRate: { value: 1 },
+        connect() {},
+        start() {},
+        stop() {},
+        disconnect() { if (!disconnected) { disconnected = true; liveSources -= 1; } },
+        onended: null,
+      };
+      createdSources.push(src);
+      return src;
+    },
+  };
+  const docListeners = new Map();
+  const fakeDoc = {
+    visibilityState: 'visible',
+    addEventListener(type, fn) { docListeners.set(type, fn); },
+    removeEventListener(type) { docListeners.delete(type); },
+  };
+  const lp = new SamplePlayer(() => {}, { createContext: () => leakCtx, document: fakeDoc });
+  lp.setBuffer(0, { duration: 2.0 });
+  for (let i = 0; i < 50; i++) {
+    lp.play(0, 0);
+    if (i % 2 === 0) {
+      lp.pause();
+      // Simulate natural onended finishing before the 70 ms timer fires.
+      createdSources[createdSources.length - 1].onended?.();
+    } else {
+      createdSources[createdSources.length - 1].onended?.();
+    }
+  }
+  assert.equal(lp._pendingTimers.size, 0, 'onended cancels pending disconnect timers');
+  assert.equal(lp._pendingNodes.size, 0, 'onended releases pending nodes immediately');
+  assert.equal(liveGains, 0, 'zero leaked GainNodes after 50 cycles');
+  assert.equal(liveSources, 0, 'zero leaked AudioBufferSourceNodes after 50 cycles');
+  assert.equal(nonNullBuffers, 0, 'every AudioBufferSourceNode.buffer nulled on disconnect');
+
+  // If createBufferSource throws after createGain connected, fade GainNode is still disconnected.
+  throwNextSource = true;
+  lp.play(0, 0);
+  assert.equal(lp.playing, false);
+  assert.equal(liveGains, 0, 'fade GainNode disconnected when createBufferSource throws');
+
+  // _handleVisibility handles closed AudioContext cleanly.
+  lp.play(0, 0);
+  leakCtx.state = 'closed';
+  await lp._handleVisibility();
+  assert.equal(lp.playing, false, 'visibility handler stops stuck playback on closed AudioContext');
+
+  // dispose releases buffers, listeners, timers, and nodes.
+  lp.dispose();
+  assert.equal(lp.buffers.length, 0, 'dispose clears buffers array');
+  assert.equal(lp.loopBuffers.length, 0, 'dispose clears loopBuffers array');
+  assert.equal(docListeners.size, 0, 'dispose removes visibilitychange listener');
+  assert.equal(liveGains, 0);
+  assert.equal(liveSources, 0);
+  assert.equal(nonNullBuffers, 0);
+
+  // Wave tolerates missing ResizeObserver, caps huge canvas dimensions, and releases backing store on remove().
+  const savedRO = globalThis.ResizeObserver;
+  const savedDpr = globalThis.devicePixelRatio;
+  try {
+    globalThis.ResizeObserver = undefined;
+    globalThis.devicePixelRatio = 3;
+    const fakeCanvas = {
+      clientWidth: 10000,
+      clientHeight: 5000,
+      width: 0,
+      height: 0,
+      getContext() { return { clearRect() {}, fillRect() {}, fillStyle: '' }; },
+    };
+    const w = new Wave(fakeCanvas, '#000');
+    w.setBuffer({ numberOfChannels: 1, getChannelData: () => new Float32Array(128).fill(0.2) });
+    assert.ok(fakeCanvas.width <= 4096 && fakeCanvas.height <= 1024, `Wave caps canvas size (${fakeCanvas.width}x${fakeCanvas.height})`);
+    w.remove();
+    assert.equal(fakeCanvas.width, 0, 'Wave.remove zeroes canvas width');
+    assert.equal(fakeCanvas.height, 0, 'Wave.remove zeroes canvas height');
+    assert.equal(w.peaks, null, 'Wave.remove releases peaks array');
+  } finally {
+    globalThis.ResizeObserver = savedRO;
+    globalThis.devicePixelRatio = savedDpr;
+  }
+
+  // encodeSampleBytes rejects malformed inputs cleanly.
+  const ch100 = new Float32Array(100);
+  assert.throws(() => encodeSampleBytes('bad', 44100, 'wav_24'), /empty/i);
+  assert.throws(() => encodeSampleBytes([ch100], 0, 'wav_24'), /sample rate/i);
+  assert.throws(() => encodeSampleBytes([ch100], NaN, 'wav_24'), /sample rate/i);
+  assert.throws(() => encodeSampleBytes([ch100], 44100, null), /format/i);
+  assert.throws(() => encodeSampleBytes([ch100, new Float32Array(50)], 44100, 'wav_24'), /mismatched/i);
+  assert.throws(() => encodeSampleBytes([ch100, null], 44100, 'wav_24'), /mismatched/i);
+
+  // insertFlacVorbisComment ignores malformed/giant STREAMINFO headers without crashing or allocating.
+  const badFlacLen = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0x80, 0xff, 0xff, 0xff, 0x00]);
+  assert.equal(insertFlacVorbisComment(badFlacLen, { title: 'Test' }), badFlacLen);
+  const truncFlac = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0x80, 0x00, 0x00, 0x22, 0x00]);
+  assert.equal(insertFlacVorbisComment(truncFlac, { title: 'Test' }), truncFlac);
+
+  // sliceLatent and applyStereoWidth malformed-input crash guards.
+  assert.equal(sliceLatent(new Float32Array(64), 0).length, 0);
+  assert.equal(sliceLatent(new Float32Array(64), -5).length, 0);
+  assert.equal(sliceLatent(new Float32Array(64), NaN).length, 0);
+  const nullPair = [null, null];
+  assert.equal(applyStereoWidth(nullPair, 1.5), nullPair);
+
+  // createDitSession drops initialGraph before fallback attempt.
+  let seenAttempts = 0;
+  const fakeOrt = {
+    InferenceSession: {
+      async create() {
+        seenAttempts += 1;
+        if (seenAttempts === 1) throw new Error('fp16 unsupported');
+        return { id: 'fp32-ok' };
+      },
+    },
+  };
+  const preloadedGraph = new Uint8Array([1, 2, 3]);
+  const ditRes = await createDitSession(fakeOrt, {
+    wide: false,
+    initialGraph: preloadedGraph,
+    loadGraph: async () => new Uint8Array([4, 5, 6]),
+    ditData: new Uint8Array(1),
+    webgpuEp: [],
+    extra: null,
+    files: { dit: { path: 'a' }, ditWide: { path: 'b' } },
+  });
+  assert.equal(ditRes.wide, true);
+  assert.equal(seenAttempts, 2);
 }
 
 console.log('Samplay engine checks passed.');

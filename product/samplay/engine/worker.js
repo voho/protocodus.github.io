@@ -79,17 +79,25 @@ async function loadWeights(meta, onBytes, concurrency = 3, signal = null) {
   const writer = inflator.writable.getWriter();
   const reader = inflator.readable.getReader();
 
+  let pumpError = null;
   const pumpOut = (async () => {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (writeAt + value.byteLength > rawSize) {
-        throw new Error(`Unexpected weights size: exceeded ${rawSize} bytes`);
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (writeAt + value.byteLength > rawSize) {
+          throw new Error(`Unexpected weights size: exceeded ${rawSize} bytes`);
+        }
+        out.set(value, writeAt);
+        writeAt += value.byteLength;
       }
-      out.set(value, writeAt);
-      writeAt += value.byteLength;
+    } catch (err) {
+      pumpError = err;
+      await reader.cancel(err).catch(() => {});
+      throw err;
     }
   })();
+  pumpOut.catch(() => {});
 
   try {
     await streamOrderedParts({
@@ -105,7 +113,7 @@ async function loadWeights(meta, onBytes, concurrency = 3, signal = null) {
   } catch (err) {
     await writer.abort(err).catch(() => {});
     await pumpOut.catch(() => {});
-    throw err;
+    throw pumpError || err;
   }
   if (writeAt !== rawSize) throw new Error(`Incomplete weights: got ${writeAt} of ${rawSize} bytes`);
   return out;
@@ -246,6 +254,7 @@ async function start() {
     engine = null;
     modelReady = false;
     condCache.clear();
+    releaseSessions(cond, dit, dec);
     postMessage({ type: 'error', loading: false, message: `WebGPU device lost: ${msg}` });
   });
 
@@ -274,11 +283,14 @@ async function getConditioning({ ort, cond, tokenize }, promptText, seconds, bas
   const { inputIds, attentionMask } = tokenize.withTags && baseText !== undefined
     ? tokenize.withTags(baseText, tagsText)
     : tokenize(promptText);
-  const idsTensor = new ort.Tensor('int64', inputIds, [1, 64]);
-  const maskTensor = new ort.Tensor('int64', attentionMask, [1, 64]);
-  const secTensor = new ort.Tensor('float32', new Float32Array([seconds]), [1]);
+  let idsTensor;
+  let maskTensor;
+  let secTensor;
   let condOut;
   try {
+    idsTensor = new ort.Tensor('int64', inputIds, [1, 64]);
+    maskTensor = new ort.Tensor('int64', attentionMask, [1, 64]);
+    secTensor = new ort.Tensor('float32', new Float32Array([seconds]), [1]);
     condOut = await cond.run({
       input_ids: idsTensor,
       attention_mask: maskTensor,
@@ -288,16 +300,20 @@ async function getConditioning({ ort, cond, tokenize }, promptText, seconds, bas
     condCache.set(key, entry);
     return entry;
   } finally {
-    idsTensor.dispose();
-    maskTensor.dispose();
-    secTensor.dispose();
-    condOut?.cross?.dispose();
-    condOut?.global?.dispose();
+    idsTensor?.dispose?.();
+    maskTensor?.dispose?.();
+    secTensor?.dispose?.();
+    condOut?.cross?.dispose?.();
+    condOut?.global?.dispose?.();
   }
 }
 
 /** With `from`, a sample's latent, generates variations of it: they start from it mixed with `noise` (0-1) instead of from noise alone. */
 async function generateSamples({ id, promptText, baseText, tagsText, seconds, targetFrames, channelsMode, seeds, from, noise: level, similarStrength = 'balanced' }) {
+  if (!Array.isArray(seeds) || seeds.length === 0) {
+    if (activeJob === id) postMessage({ type: 'done', id });
+    return;
+  }
   const ctx = await loading();
   if (activeJob !== id) return;
   const { ort, dit, dec, batched, piece } = ctx;
@@ -330,20 +346,23 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
       xBatch.set(initial(rngs[i]), i * LATENT_SIZE);
     }
 
-    const crossTensor = new ort.Tensor('float32', crossBatch, [totalSamples, 65, 768]);
-    const globalTensor = new ort.Tensor('float32', globalBatch, [totalSamples, 768]);
+    let crossTensor;
+    let globalTensor;
     try {
+      crossTensor = new ort.Tensor('float32', crossBatch, [totalSamples, 65, 768]);
+      globalTensor = new ort.Tensor('float32', globalBatch, [totalSamples, 768]);
       for (let step = 0; step < totalSteps; step++) {
         if (activeJob !== id) return false;
         postMessage({ type: 'progress', id, sample: 0, totalSamples, step: step + 1, totalSteps, stage: 'diffuse' });
 
         const tCurr = tt[step];
         const tNext = tt[step + 1];
-        const xTensor = new ort.Tensor('float32', xBatch, [totalSamples, LATENT_CHANNELS, LATENT_STEPS]);
-        const tTensor = new ort.Tensor('float32', new Float32Array(totalSamples).fill(tCurr), [totalSamples]);
-
+        let xTensor;
+        let tTensor;
         let ditOut;
         try {
+          xTensor = new ort.Tensor('float32', xBatch, [totalSamples, LATENT_CHANNELS, LATENT_STEPS]);
+          tTensor = new ort.Tensor('float32', new Float32Array(totalSamples).fill(tCurr), [totalSamples]);
           ditOut = await dit.run({ x: xTensor, t: tTensor, cross: crossTensor, global: globalTensor });
           let noiseBatch = null;
           if (tNext > 0) {
@@ -354,15 +373,15 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
           }
           xBatch = pingpongStep(xBatch, ditOut.v.data, tCurr, tNext, noiseBatch);
         } finally {
-          xTensor.dispose();
-          tTensor.dispose();
-          ditOut?.v?.dispose();
+          xTensor?.dispose?.();
+          tTensor?.dispose?.();
+          ditOut?.v?.dispose?.();
         }
         await new Promise((resolve) => { setTimeout(resolve, 0); });
       }
     } finally {
-      crossTensor.dispose();
-      globalTensor.dispose();
+      crossTensor?.dispose?.();
+      globalTensor?.dispose?.();
     }
 
     for (let i = 0; i < totalSamples; i++) {
@@ -372,9 +391,11 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
   };
 
   const denoiseSequential = async () => {
-    const crossTensor = new ort.Tensor('float32', cross, [1, 65, 768]);
-    const globalTensor = new ort.Tensor('float32', global, [1, 768]);
+    let crossTensor;
+    let globalTensor;
     try {
+      crossTensor = new ort.Tensor('float32', cross, [1, 65, 768]);
+      globalTensor = new ort.Tensor('float32', global, [1, 768]);
       for (let i = 0; i < totalSamples; i++) {
         if (activeJob !== id) return false;
         const rng = createRng(seeds[i]);
@@ -384,25 +405,27 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
           postMessage({ type: 'progress', id, sample: i + 1, totalSamples, step: step + 1, totalSteps, stage: 'diffuse' });
           const tCurr = tt[step];
           const tNext = tt[step + 1];
-          const xTensor = new ort.Tensor('float32', x, [1, LATENT_CHANNELS, LATENT_STEPS]);
-          const tTensor = new ort.Tensor('float32', new Float32Array([tCurr]), [1]);
+          let xTensor;
+          let tTensor;
           let ditOut;
           try {
+            xTensor = new ort.Tensor('float32', x, [1, LATENT_CHANNELS, LATENT_STEPS]);
+            tTensor = new ort.Tensor('float32', new Float32Array([tCurr]), [1]);
             ditOut = await dit.run({ x: xTensor, t: tTensor, cross: crossTensor, global: globalTensor });
             const noise = tNext > 0 ? randn(LATENT_SIZE, rng) : null;
             x = pingpongStep(x, ditOut.v.data, tCurr, tNext, noise);
           } finally {
-            xTensor.dispose();
-            tTensor.dispose();
-            ditOut?.v?.dispose();
+            xTensor?.dispose?.();
+            tTensor?.dispose?.();
+            ditOut?.v?.dispose?.();
           }
           await new Promise((resolve) => { setTimeout(resolve, 0); });
         }
         latents[i] = x;
       }
     } finally {
-      crossTensor.dispose();
-      globalTensor.dispose();
+      crossTensor?.dispose?.();
+      globalTensor?.dispose?.();
     }
     return true;
   };
@@ -430,17 +453,18 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
     const frames = latlen * DOWNSAMPLING_RATIO;
     const audio = new Float32Array(2 * frames);
     for (const { first, length, start, end } of decodePieces(latlen, piece)) {
-      const zTensor = new ort.Tensor('float32', sliceLatent(latents[sampleIdx], length, first), [1, LATENT_CHANNELS, length]);
+      let zTensor;
       let decOut;
       try {
+        zTensor = new ort.Tensor('float32', sliceLatent(latents[sampleIdx], length, first), [1, LATENT_CHANNELS, length]);
         decOut = await dec.run({ z: zTensor });
         for (let c = 0; c < 2; c++) {
           const at = c * length * DOWNSAMPLING_RATIO;
           audio.set(decOut.audio.data.subarray(at + (start - first) * DOWNSAMPLING_RATIO, at + (end - first) * DOWNSAMPLING_RATIO), c * frames + start * DOWNSAMPLING_RATIO);
         }
       } finally {
-        zTensor.dispose();
-        decOut?.audio?.dispose();
+        zTensor?.dispose?.();
+        decOut?.audio?.dispose?.();
       }
       if (activeJob !== id) return;
     }
@@ -461,7 +485,9 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
   if (activeJob === id) postMessage({ type: 'done', id });
 }
 
-onmessage = ({ data }) => {
+onmessage = (event) => {
+  const data = event?.data;
+  if (!data || typeof data !== 'object') return;
   if (data.type === 'cancel') {
     if (!data.id || activeJob === data.id) activeJob = 0;
     return;
