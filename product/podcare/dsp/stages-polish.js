@@ -1601,24 +1601,29 @@ function xtSpectra(tracks, sr, from, to, visit) {
   const nBins = XT_NFFT / 2 + 1;
   const win = hannWindow(XT_NFFT);
   const frame = new Float64Array(XT_NFFT);
-  const im = new Float64Array(XT_NFFT);
+  const pBuf = new Float64Array(nBins);
+  const rfftPlan = getPackedRfft(XT_NFFT);
   const power = tracks.map(() => new Float32Array(nBins));
   const tail = tracks.map(() => new Float32Array(nBins));
   for (let block = Math.max(0, from - XT_WARMUP_BLOCKS); block < to; block++) {
     const start = Math.round((block + 0.5) * XT_HOP - XT_NFFT / 2) * q;
     for (let t = 0; t < tracks.length; t++) {
       const { audio: a, gain = 1 } = tracks[t];
+      const pOut = power[t];
+      const tOut = tail[t];
       for (let j = 0; j < XT_NFFT; j++) {
         const at = start + j * q;
         let sum = 0.0;
         if (at >= 0 && at + q <= a.length) for (let i = 0; i < q; i++) sum += a[at + i];
         frame[j] = sum * gain * win[j];
       }
-      im.fill(0);
-      transformComplex(frame, im);
+      pBuf.fill(0);
+      packedRfftPower(rfftPlan, frame, pBuf, 1.0);
       for (let k = 0; k < nBins; k++) {
-        power[t][k] = frame[k] * frame[k] + im[k] * im[k];
-        tail[t][k] = Math.max(power[t][k], tail[t][k] * XT_TAIL);
+        const pk = pBuf[k];
+        pOut[k] = pk;
+        const decayed = tOut[k] * XT_TAIL;
+        tOut[k] = pk > decayed ? pk : decayed;
       }
     }
     if (block >= from) visit(block, power, tail);
@@ -1637,6 +1642,14 @@ function sharedPath(a, b, sr, times, candidates) {
   const size = width + radius * 2;
   const x = new Float32Array(size), y = new Float32Array(size);
   const sum = new Float64Array(radius * 2 + 1);
+  // FFT cross-correlation + O(1) prefix-sum energy replaces O(width * lags) brute force.
+  let fftLen = 1;
+  while (fftLen < size) fftLen <<= 1;
+  const fxRe = new Float64Array(fftLen);
+  const fxIm = new Float64Array(fftLen);
+  const fyRe = new Float64Array(fftLen);
+  const fyIm = new Float64Array(fftLen);
+  const prefixY2 = new Float64Array(size + 1);
   const n = Math.min(48, candidates.length);
   let valid = 0;
   for (let k = 0; k < n; k++) {
@@ -1650,22 +1663,34 @@ function sharedPath(a, b, sr, times, candidates) {
         p += a[i];
         q += b[i];
       }
-      x[j] = p - 0.92 * prevA;
-      y[j] = q - 0.92 * prevB;
+      const xj = p - 0.92 * prevA;
+      const yj = q - 0.92 * prevB;
+      x[j] = xj;
+      y[j] = yj;
+      prefixY2[j + 1] = prefixY2[j] + yj * yj;
       prevA = p;
       prevB = q;
       if (j >= radius && j < radius + width) aa += x[j] * x[j];
     }
     if (aa < 1e-14) continue;
     valid++;
+    fxRe.fill(0);
+    fxIm.fill(0);
+    fyRe.fill(0);
+    fyIm.fill(0);
+    for (let i = 0; i < width; i++) fxRe[i] = x[i + radius];
+    for (let i = 0; i < size; i++) fyRe[i] = y[i];
+    transformComplex(fxRe, fxIm, false);
+    transformComplex(fyRe, fyIm, false);
+    for (let i = 0; i < fftLen; i++) {
+      const xr = fxRe[i], xi = fxIm[i], yr = fyRe[i], yi = fyIm[i];
+      fyRe[i] = yr * xr + yi * xi;
+      fyIm[i] = yi * xr - yr * xi;
+    }
+    transformComplex(fyRe, fyIm, true);
     for (let lag = 0; lag < sum.length; lag++) {
-      let ab = 0, bb = 0;
-      for (let i = 0; i < width; i++) {
-        const v = y[i + lag];
-        ab += x[i + radius] * v;
-        bb += v * v;
-      }
-      sum[lag] += ab / Math.sqrt(aa * bb + 1e-24);
+      const bb = Math.max(0.0, prefixY2[lag + width] - prefixY2[lag]);
+      sum[lag] += fyRe[lag] / Math.sqrt(aa * bb + 1e-24);
     }
   }
   return valid >= 8 && sum.some(v => Math.abs(v) / valid >= 0.16);
@@ -1678,23 +1703,46 @@ function sharedPath(a, b, sr, times, candidates) {
 function xtBleed(tracks, sr, nBlocks) {
   const nBins = XT_NFFT / 2 + 1;
   const nSamples = Math.min(XT_SAMPLES, Math.floor(nBlocks / XT_SAMPLE_BLOCKS));
+  // When bounded sessions (<= 12k track-blocks, e.g. 2 tracks x 60 s or 4 tracks x 30 s)
+  // are already largely covered by xtBleed sampling, run one continuous xtSpectra pass and
+  // reuse the spectra directly inside crosstalkGains().
+  const reuseAll = tracks.length * nBlocks <= 12000 && nSamples * XT_SAMPLE_BLOCKS >= nBlocks;
   const powers = tracks.map(() => []);
   const tails = tracks.map(() => []);
   const times = [];
-  for (let s = 0; s < nSamples; s++) {
-    const from = Math.floor((s * (nBlocks - XT_SAMPLE_BLOCKS)) / Math.max(1, nSamples - 1));
-    xtSpectra(tracks, sr, from, from + XT_SAMPLE_BLOCKS, (block, power, tail) => {
+  if (reuseAll) {
+    xtSpectra(tracks, sr, 0, nBlocks, (block, power, tail) => {
       times.push(block);
       for (let t = 0; t < tracks.length; t++) {
         powers[t].push(power[t].slice());
         tails[t].push(tail[t].slice());
       }
     });
+  } else {
+    for (let s = 0; s < nSamples; s++) {
+      const from = Math.floor((s * (nBlocks - XT_SAMPLE_BLOCKS)) / Math.max(1, nSamples - 1));
+      xtSpectra(tracks, sr, from, from + XT_SAMPLE_BLOCKS, (block, power, tail) => {
+        times.push(block);
+        for (let t = 0; t < tracks.length; t++) {
+          powers[t].push(power[t].slice());
+          tails[t].push(tail[t].slice());
+        }
+      });
+    }
   }
-  const levels = powers.map((frames) => Float32Array.from(frames, (p) => 10.0 * Math.log10(p.reduce((a, b) => a + b, 0) + 1e-20)));
+  const levels = powers.map((frames) => {
+    const db = new Float32Array(frames.length);
+    for (let i = 0; i < frames.length; i++) {
+      const p = frames[i];
+      let sum = 0.0;
+      for (let b = 0; b < p.length; b++) sum += p[b];
+      db[i] = 10.0 * Math.log10(sum + 1e-20);
+    }
+    return db;
+  });
   const active = levels.map((db) => percentile(db, 95.0) + XT_ACTIVE_REL_DB);
 
-  return tracks.map((_, t) => tracks.map((_, k) => {
+  const bleed = tracks.map((_, t) => tracks.map((_, k) => {
     if (k === t) return null;
     // Blocks where k talks and t is clearly quieter: t holds what it overhears, and little else.
     const blocks = [];
@@ -1725,6 +1773,7 @@ function xtBleed(tracks, sr, nBlocks) {
     }
     return share;
   }));
+  return { bleed, cached: reuseAll ? { powers, tails } : null };
 }
 
 /**
@@ -1738,12 +1787,12 @@ export function crosstalkGains(tracks, sr, depthDb) {
   const hop = XT_HOP * Math.max(1, Math.round(sr / XT_SR));
   const nBlocks = Math.floor(Math.max(...tracks.map((t) => t.audio.length)) / hop);
   if (depthDb <= 0 || tracks.length < 2 || nBlocks < XT_SAMPLE_BLOCKS) return null;
-  const bleed = xtBleed(tracks, sr, nBlocks);
+  const { bleed, cached } = xtBleed(tracks, sr, nBlocks);
   if (bleed.every((row) => row.every((share) => share === null))) return null;
 
   const nBins = XT_NFFT / 2 + 1;
   const gains = tracks.map(() => new Float32Array(nBlocks));
-  xtSpectra(tracks, sr, 0, nBlocks, (block, power, tail) => {
+  const scoreBlock = (block, power, tail) => {
     for (let t = 0; t < tracks.length; t++) {
       let own = 0.0;
       let overheard = 0.0;
@@ -1759,7 +1808,20 @@ export function crosstalkGains(tracks, sr, depthDb) {
       const ownDb = 10.0 * Math.log10((own + 1e-20) / (overheard + 1e-20));
       gains[t][block] = depthDb * (clamp((ownDb - XT_OPEN_FROM_DB) / XT_OPEN_RANGE_DB, 0.0, 1.0) - 1.0);
     }
-  });
+  };
+  if (cached) {
+    const pBlock = new Array(tracks.length);
+    const tBlock = new Array(tracks.length);
+    for (let block = 0; block < nBlocks; block++) {
+      for (let t = 0; t < tracks.length; t++) {
+        pBlock[t] = cached.powers[t][block];
+        tBlock[t] = cached.tails[t][block];
+      }
+      scoreBlock(block, pBlock, tBlock);
+    }
+  } else {
+    xtSpectra(tracks, sr, 0, nBlocks, scoreBlock);
+  }
 
   for (const target of gains) {
     // A voice lasts: one block that stands out alone is a click or a peak of the bleed.

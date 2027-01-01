@@ -4138,7 +4138,7 @@ await checkAsync('batch7: core packed-RFFT stft/istft parity, odd-SR/tiny fuzz, 
     assert.ok(errOdd < 1e-3, `44099->48000 non-exact sine err: ${errOdd}`);
   }
   {
-    // >4096-sample single-section and multi-section sosfiltfilt match reference direct-form II transposed
+    // >4096-sample single-section and multi-section sosfiltfilt stay finite and preserve DC across block boundaries
     const longSig = Float32Array.from({ length: 12000 }, (_, i) => 0.3 * Math.sin(i * 0.04) + 0.1 * Math.cos(i * 0.25));
     for (const order of [2, 4]) {
       const sos = core.butterworthSos(order, 1200, 'lowpass', SR);
@@ -4220,6 +4220,62 @@ check('batch8: dehumTrack single-resample/packed-RFFT parity and deessTrack lazy
     burstOut += deSib.audio[i] * deSib.audio[i];
   }
   assert.ok(burstOut < burstIn * 0.85, `expected sibilance burst attenuation (${burstOut} vs ${burstIn})`);
+});
+
+check('batch9: crosstalkGains cached packed-RFFT/FFT sharedPath parity, 12s/35s dehum paths', () => {
+  // 1) crosstalkGains 2-speaker bleed session ducks idle mic and preserves active talker; clean returns null
+  const rng1 = makeRng(11), rng2 = makeRng(22);
+  const N = SR * 8;
+  const v1 = new Float32Array(N), v2 = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const t = i / SR;
+    const g1 = (t % 4) < 1.6 ? 1 : 0;
+    const g2 = (t % 4) >= 2.0 && (t % 4) < 3.6 ? 1 : 0;
+    v1[i] = g1 * (0.22 * Math.sin(2 * Math.PI * 155 * t) + 0.1 * Math.sin(2 * Math.PI * 465 * t) + 0.08 * (rng1() - 0.5));
+    v2[i] = g2 * (0.20 * Math.sin(2 * Math.PI * 210 * t) + 0.1 * Math.sin(2 * Math.PI * 630 * t) + 0.08 * (rng2() - 0.5));
+  }
+  const lag = 48;
+  const aBleed = new Float32Array(N), bBleed = new Float32Array(N);
+  const aClean = new Float32Array(N), bClean = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const n1 = 0.002 * (rng1() - 0.5), n2 = 0.002 * (rng2() - 0.5);
+    aBleed[i] = v1[i] + (i >= lag ? 0.08 * v2[i - lag] : 0) + n1;
+    bBleed[i] = v2[i] + (i >= lag ? 0.08 * v1[i - lag] : 0) + n2;
+    aClean[i] = v1[i] + n1;
+    bClean[i] = v2[i] + n2;
+  }
+  const bleedRes = polish.crosstalkGains([{ audio: aBleed, name: 'Host' }, { audio: bBleed, name: 'Guest' }], SR, 12);
+  assert.ok(bleedRes !== null, 'expected crosstalk detection on shared-path bleed');
+  assert.ok(bleedRes.gains[0].every(Number.isFinite) && bleedRes.gains[1].every(Number.isFinite));
+  // During 2.6..3.2 s Guest speaks alone -> Host mic must duck significantly while Guest stays near 0 dB
+  const b0 = Math.round(2.6 * SR / bleedRes.hop);
+  const b1 = Math.round(3.2 * SR / bleedRes.hop);
+  let hostSum = 0, guestSum = 0;
+  for (let b = b0; b < b1; b++) { hostSum += bleedRes.gains[0][b]; guestSum += bleedRes.gains[1][b]; }
+  assert.ok(hostSum / (b1 - b0) < -8.0, `expected idle Host duck < -8 dB, got ${(hostSum / (b1 - b0)).toFixed(2)}`);
+  assert.ok(guestSum / (b1 - b0) > -1.0, `expected active Guest near 0 dB, got ${(guestSum / (b1 - b0)).toFixed(2)}`);
+  assert.equal(polish.crosstalkGains([{ audio: aClean, name: 'Host' }, { audio: bClean, name: 'Guest' }], SR, 12), null);
+
+  // 2) dehumTrack 12 s hum (exercises phasor recurrence 64-step resync) and 35 s multi-chunk (> 31.5 s non-preX path)
+  const mkHum = (secs) => {
+    const x = new Float32Array(Math.round(SR * secs));
+    for (let i = 0; i < x.length; i++) {
+      const t = i / SR;
+      const env = 0.5 + 0.45 * Math.sin(2 * Math.PI * 0.4 * t);
+      x[i] = env * (0.22 * Math.sin(2 * Math.PI * 165 * t) + 0.12 * Math.sin(2 * Math.PI * 330 * t))
+        + 0.045 * Math.sin(2 * Math.PI * 50.03 * t)
+        + 0.025 * Math.sin(2 * Math.PI * 100.06 * t)
+        + 0.015 * Math.sin(2 * Math.PI * 150.09 * t);
+    }
+    return x;
+  };
+  const cfg = { sr: SR, strength: 0.8, dehumStrength: 0.8 };
+  const h12 = dehumTrack({ audio: mkHum(12), name: 'Host' }, cfg);
+  assert.ok(h12.metrics.f0 !== null && Math.abs(h12.metrics.f0 - 50.03) < 0.05, `12s f0: ${h12.metrics.f0}`);
+  assert.ok(h12.audio.every(Number.isFinite));
+  const h35 = dehumTrack({ audio: mkHum(35), name: 'Host' }, cfg);
+  assert.ok(h35.metrics.f0 !== null && Math.abs(h35.metrics.f0 - 50.03) < 0.05, `35s f0: ${h35.metrics.f0}`);
+  assert.ok(h35.audio.every(Number.isFinite));
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
