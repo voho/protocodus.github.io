@@ -154,7 +154,7 @@ export function revokeDelayForBytes(bytes) {
   return Math.min(MAX_REVOKE_MS, Math.max(MIN_REVOKE_MS, Math.ceil(bytes / REVOKE_BYTES_PER_MS)));
 }
 
-const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])([. ]|$)/i;
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\.|$)/i;
 const MAX_FILENAME_BYTES = 255;
 
 function utf8Len(str) {
@@ -241,9 +241,15 @@ export function sanitizeFilename(filename, fallback = 'download', { suffix = '' 
   if (!clean) return fallback;
   if (WINDOWS_RESERVED_NAME.test(clean)) {
     const prefixed = `_${clean}`;
-    clean = utf8Len(prefixed) > MAX_FILENAME_BYTES
-      ? `_${truncateUtf8Bytes(clean, MAX_FILENAME_BYTES - 1)}`
-      : prefixed;
+    if (utf8Len(prefixed) > MAX_FILENAME_BYTES) {
+      const dot = clean.lastIndexOf('.');
+      const hasExt = dot > 0 && clean.length - dot <= 12 && utf8Len(clean.slice(dot)) <= 24;
+      const ext = hasExt ? clean.slice(dot) : '';
+      const stem = hasExt ? clean.slice(0, dot) : clean;
+      clean = `_${truncateUtf8Bytes(stem, MAX_FILENAME_BYTES - 1 - utf8Len(ext)).replace(/[. ]+$/, '')}${ext}`;
+    } else {
+      clean = prefixed;
+    }
   }
   return clean;
 }

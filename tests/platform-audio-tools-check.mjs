@@ -493,6 +493,10 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     assert.equal(sanitizeFilename('track\r\n\0name.flac... '), 'trackname.flac');
     assert.equal(sanitizeFilename('CON.wav'), '_CON.wav');
     assert.equal(sanitizeFilename('CON .wav'), '_CON .wav');
+    assert.equal(sanitizeFilename('COM1   .mp3'), '_COM1   .mp3');
+    assert.equal(sanitizeFilename('Con te partirò - Vocals.wav'), 'Con te partirò - Vocals.wav');
+    assert.equal(sanitizeFilename('Aux - Mix.wav'), 'Aux - Mix.wav');
+    assert.equal(sanitizeFilename('CON ' + 'a'.repeat(247) + '.wav'), 'CON ' + 'a'.repeat(247) + '.wav');
     assert.equal(sanitizeFilename('nul'), '_nul');
     assert.equal(sanitizeFilename('COM1.mp3'), '_COM1.mp3');
     assert.equal(sanitizeFilename('LPT9.flac'), '_LPT9.flac');
@@ -515,8 +519,17 @@ function makeFakeDocument(ids = {}, lang = 'en') {
       const m = longIn.match(/\.(wav|flac|mp3)$/);
       if (m) assert.ok(out.endsWith(m[0]), `preserves extension ${m[0]}`);
     }
-    // Reserved name check applies after truncation edge case too.
+    // Reserved name check applies after truncation edge case too, and preserves extensions at 255 bytes.
     assert.equal(sanitizeFilename(`${'CON'.padEnd(255, ' ')} .wav`), '_CON.wav');
+    assert.equal(sanitizeFilename(`CON${' '.repeat(248)}.wav`), '_CON.wav');
+    assert.equal(sanitizeFilename(`CON.${'a'.repeat(247)}.wav`), `_CON.${'a'.repeat(246)}.wav`);
+    {
+      const utf8Reserved = sanitizeFilename(`CON.a${'é'.repeat(123)}.wav`);
+      const encReserved = utf8Enc.encode(utf8Reserved);
+      assert.equal(utf8Reserved, `_CON.a${'é'.repeat(122)}.wav`);
+      assert.ok(encReserved.byteLength <= 255, `utf8 reserved byte len ${encReserved.byteLength} <= 255`);
+      assert.equal(new TextDecoder('utf-8', { fatal: true }).decode(encReserved), utf8Reserved);
+    }
     // Suffix-preserving truncation keeps stem suffixes (e.g. ' - Vocals.wav') intact within 255 UTF-8 bytes.
     for (const [base, suffix] of [
       ['a'.repeat(300), ' - Vocals.wav'],
