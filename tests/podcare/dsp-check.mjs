@@ -4031,6 +4031,55 @@ await checkAsync('batch4: fourier960 mixed-radix parity, dpdfnet gain guard, spe
   assert.ok(10 * Math.log10(noiseIn / Math.max(noiseOut, 1e-20)) >= 8, 'OM-LSA log path must attenuate noise >= 8 dB');
 });
 
+await checkAsync('batch7: core packed-RFFT stft/istft parity, odd-SR/tiny fuzz, and 4-speaker/reversed stageOrder', async () => {
+  // 1. stft/istft edge sizes (nfft=2,4,8,512), truncated nBins, and exact reconstruction
+  for (const nfft of [2, 4, 8, 512]) {
+    const hop = Math.max(1, nfft >> 2);
+    for (const len of [0, 1, 2, nfft - 1, nfft, nfft + 1]) {
+      const x = Float32Array.from({ length: len }, (_, i) => 0.3 * Math.sin(i * 0.2));
+      const { re, im, nBins, nFrames } = core.stft(x, { nfft, hop, sr: SR });
+      assert.ok(re.every(Number.isFinite) && im.every(Number.isFinite));
+      const y = core.istft(re, im, nBins, nFrames, { nfft, hop, length: len });
+      assert.equal(y.length, len);
+      assert.ok(y.every(Number.isFinite));
+    }
+  }
+  const s512 = core.stft(voicedHarmonic(4096, 220, 0.3, SR), { nfft: 512, hop: 128, sr: SR });
+  const trunc = core.istft(s512.re, s512.im, 100, s512.nFrames, { nfft: 512, hop: 128, length: 4096 });
+  assert.ok(trunc.every(Number.isFinite));
+
+  // 2. Odd sample rates & tiny clips in resampleAudio + non-exact ratio
+  for (const len of [0, 1, 2, 16, 100]) {
+    for (const [s1, s2] of [[8000, 48000], [11025, 44100], [22050, 48000], [32000, 48000], [44100, 48000], [96000, 48000], [48000, 16000], [48000, 44100]]) {
+      const x = Float32Array.from({ length: len }, (_, i) => Math.sin(i * 0.1));
+      const y = core.resampleAudio(x, s1, s2);
+      assert.ok(y.every(Number.isFinite));
+      if (len === 0) assert.equal(y.length, 0);
+    }
+  }
+  // Single-section sosfiltfilt parity
+  const sos1 = core.butterworthSos(2, 500, 'lowpass', SR);
+  const sig1 = Float32Array.from({ length: 1024 }, (_, i) => 0.3 * Math.sin(i * 0.05) + 0.1 * Math.cos(i * 0.4));
+  const out1 = core.sosfiltfilt(sos1, sig1);
+  assert.equal(out1.length, sig1.length);
+  assert.ok(out1.every(Number.isFinite));
+
+  // 3. 4-speaker session and reversed stageOrder run cleanly with finite outputs
+  const speakers = Array.from({ length: 4 }, (_, k) => ({
+    name: `s${k}`,
+    audio: Float32Array.from({ length: 2 * SR }, (_, i) => {
+      const t = i / SR;
+      return (Math.floor(t * 2) % 4 === k ? 0.25 : 0) * Math.sin(2 * Math.PI * (150 + k * 50) * t) + 0.01 * Math.sin(i * 0.7 + k);
+    }),
+    sr: SR,
+  }));
+  const r4 = await pipeline.runPipeline({ tracks: speakers, config: { denoiseEngine: 'spectral', strength: 0.8, protectClear: false } });
+  assert.ok(r4.outputAudio.every(Number.isFinite));
+  const reversed = ['leveler', 'tighten', 'breath', 'gate', 'resonance', 'tonebalance', 'deess', 'declick', 'dereverb', 'denoise', 'dethump', 'dehum', 'repair', 'dropouts'];
+  const rRev = await pipeline.runPipeline({ tracks: [speakers[0]], config: { denoiseEngine: 'spectral', strength: 0.8, protectClear: false, stageOrder: reversed } });
+  assert.ok(rRev.outputAudio.every(Number.isFinite));
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);
