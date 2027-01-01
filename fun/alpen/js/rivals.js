@@ -117,7 +117,9 @@ export function createRivals(THREE, shading, world, spray, on) {
   const model = createRiderModel(THREE, shading);
   // The line they cut is there to be followed
   const trail = createTrail(THREE, shading);
-  model.root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  const meshes = [];
+  model.root.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; meshes.push(o); } });
+  let casting = true;
   group.add(model.root, model.shadow, trail.mesh);
 
   const inflated = shading.apply(new THREE.MeshStandardMaterial({
@@ -201,7 +203,13 @@ export function createRivals(THREE, shading, world, spray, on) {
     if (run.slot.k !== dressed) dress();
 
     const d = Math.hypot(rider.pos.x - player.pos.x, rider.pos.z - player.pos.z);
-    const near = d < 420;
+    /* A rider is 26,000 triangles and a skeleton to pose: at 260 m that is
+       twenty pixels of figure, and past 90 m its shadow is a few texels. */
+    const near = d < 260;
+    if ((d < 90) !== casting) {
+      casting = !casting;
+      for (const mesh of meshes) mesh.castShadow = casting;
+    }
     // Their spray comes out of the player's pool, so only where it can be seen
     if (dt > 0) trail.update(rider, dt, d < 70 && rider.state === 'ride' ? spray.edgeSample : null);
     model.root.visible = model.shadow.visible = near;
