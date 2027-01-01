@@ -345,6 +345,25 @@ function makeFakeDocument(ids = {}, lang = 'en') {
       { name: 'song - zpěv.flac', data: d2 },
     ], fixedDate).arrayBuffer());
     assert.deepEqual(inferredSize, refZip, 'blob entry infers size from blob.size when omitted');
+    // Zero-byte Blob entry + DOM-free crc32/createZipBlob safety (Web Worker import).
+    const savedDocW = globalThis.document;
+    try {
+      globalThis.document = undefined;
+      const emptyBytes = new Uint8Array(0);
+      const emptyCrc = crc32(emptyBytes);
+      assert.equal(emptyCrc, 0);
+      const zeroBlobZip = new Uint8Array(await createZipBlob([
+        { name: 'empty.wav', blob: new Blob([]), crc: emptyCrc, size: 0 },
+        { name: 'song - Vocals.wav', blob: new Blob([d1]), crc: crc32(d1), size: d1.byteLength },
+      ], fixedDate).arrayBuffer());
+      const zeroRefZip = new Uint8Array(await createZipBlob([
+        { name: 'empty.wav', data: emptyBytes },
+        { name: 'song - Vocals.wav', data: d1 },
+      ], fixedDate).arrayBuffer());
+      assert.deepEqual(zeroBlobZip, zeroRefZip, 'DOM-free zero-byte+data Blob ZIP is byte-exact');
+    } finally {
+      globalThis.document = savedDocW;
+    }
   }
 
   // ZIP32 >65,535-entry and >65,535-byte name overflow guards throw RangeError without allocating archives.
