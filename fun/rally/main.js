@@ -195,8 +195,9 @@ function renderScene() {
     if (shownScene === picture.dataset.scene) $('hero-scene').replaceChildren(...(last ? [last, picture] : [picture]));
   }).catch(() => {});
 }
+// A line along the foot of each stage button grows with the medals won there.
 const stageButtons = (chosen) => STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s === chosen}">
-      <i class="flag ${s.flag}" role="img" aria-label="${s.country}"></i><span>${s.name}</span>
+      <i class="flag ${s.flag}" role="img" aria-label="${s.country}"></i><span>${s.name}</span><i class="medals-won" style="--won:${medalRows(s).won / (CONDITIONS.length * 2)}"></i>
     </button>`).join('');
 const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th');
 function rallyButtons() {

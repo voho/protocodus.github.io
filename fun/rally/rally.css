@@ -911,6 +911,18 @@ svg:not(.symbols) {
   background: var(--white);
   color: #14181d;
 }
+.stage-choice button {
+  position: relative;
+  overflow: hidden;
+}
+.medals-won {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: #f3b93f;
+  transform: scaleX(var(--won));
+  transform-origin: left;
+}
 .stage-choice .flag {
   flex: none;
 }
