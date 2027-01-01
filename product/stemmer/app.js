@@ -437,8 +437,7 @@ function addChunk({ done, count, from, stems }) {
   state.stems = rows.map((row) => row.buffer);
   // Pre-cache 3 short excerpts per stem before playback so mix FLAC estimates never re-read full AudioBuffers (Firefox detach).
   for (const row of rows) {
-    const views = [0, 1].map((c) => row.buffer.getChannelData(c));
-    row.mixExcerpt = extractMixExcerpt(views);
+    row.mixExcerpt = extractMixExcerptFromBuffer(row.buffer, null);
   }
   // Compute exact 4x polyphase Kaiser-sinc true-peak gain lazily on first non-wav_32 export.
   state.gain = null;

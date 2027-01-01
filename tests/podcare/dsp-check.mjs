@@ -5718,7 +5718,7 @@ await checkAsync('wave3c: Podcare app.js/strips.js lifecycle guards, LAME CRC Xi
   // 6. Strips.relabel() preserves in-flight loading state and skips redundant refresh via _preservePrint
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /function canOpen\(step\) \{\s*if \(state\.reading\) return step === state\.step;/, 'canOpen locks to active step during reading');
-  assert.match(appSrc, /const hadEncode = state\.encodeWaiting\.size > 0;[\s\S]{0,260}if \(hadEncode && state\.worker\)/, 'clearEpisode terminates worker on abandoned encode');
+  assert.match(appSrc, /function clearEpisode\(\) \{\s*transcript\.drop\(\);[\s\S]{0,160}state\.encodeWaiting\.clear\(\);/, 'clearEpisode cancels pending encodes without terminating the offline-capable worker');
   assert.match(appSrc, /if \(!state\.tracks\.length\) \{\s*strips\.unmount\('live-before'\);\s*strips\.unmount\('live-after'\);/, 'resetLive unmounts orphaned live strips');
   assert.match(appSrc, /if \(live\.jobId\) \{\s*live\.settings = null;\s*state\.worker\?\.postMessage\(\{ type: 'stopLive' \}\);/, 'stopLive notifies worker');
   assert.match(appSrc, /if \(!own\.length\) \{\s*renderPresets\(\);\s*return;/, 'preset export skips empty export');

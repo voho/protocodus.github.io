@@ -481,8 +481,8 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
   .step-num { display: none; }
   .strip, .ledger .strip, #transcript-exports .strip-play { --play: 2.75rem; }
   .diff::before { inset: -0.625rem -0.45rem; }
-  .strip { grid-template-columns: var(--play) minmax(0, 1fr) auto; gap: 0.35rem 0.75rem; }
-  .ledger .strip { grid-template-columns: var(--play) 1.5rem minmax(0, 1fr) auto; gap: 0.35rem 0.5rem; }
+  .strip, .pair .strip { grid-template-columns: var(--play) minmax(0, 1fr) auto; gap: 0.35rem 0.75rem; }
+  .ledger .strip, .ledger .is-whole { grid-template-columns: var(--play) 1.5rem minmax(0, 1fr) auto; gap: 0.35rem 0.5rem; }
   .strip .strip-paper, .ledger .strip .strip-paper { grid-area: 2 / 1 / auto / -1; }
   .pair .strip .strip-paper, .ledger .is-whole .strip-paper { height: 3rem; }
   #live-after::before, #live-after .strip-paper { grid-area: 2 / 1 / auto / -1; }

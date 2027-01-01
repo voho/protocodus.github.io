@@ -2459,6 +2459,8 @@ fuzzParser(
   assert.match(sharedCss, /\.save-zip select \{[\s\S]*?padding: 0\.4rem 2\.4rem 0\.4rem 0\.65rem;/, '.save-zip select reserves chevron clearance');
   const stemCss = await readFile(new URL('../../product/stemmer/style.css', import.meta.url), 'utf8');
   assert.match(stemCss, /\.speed-select \{[\s\S]*?padding: 0\.35rem 2\.4rem 0\.35rem 0\.65rem;/, '.speed-select reserves chevron clearance');
+  assert.doesNotMatch(stemAppSrc, /\bextractMixExcerpt\(/, 'no dangling calls to renamed extractMixExcerpt');
+  assert.match(stemAppSrc, /row\.mixExcerpt = extractMixExcerptFromBuffer\(row\.buffer, null\);/, 'addChunk pre-caches excerpt via extractMixExcerptFromBuffer');
 }
 
 console.log('Stemmer signal and model file checks passed.');

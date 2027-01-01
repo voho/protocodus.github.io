@@ -1179,14 +1179,8 @@ function finishJob(result) {
 
 function clearEpisode() {
   transcript.drop();
-  const hadEncode = state.encodeWaiting.size > 0;
   for (const { reject } of state.encodeWaiting.values()) reject(new Error(t('Cancelled')));
   state.encodeWaiting.clear();
-  if (hadEncode && state.worker) {
-    workerProfiled.delete(state.worker);
-    state.worker.terminate();
-    state.worker = null;
-  }
   for (const key of [...strips.strips.keys()]) if (/^(original|final|stage:)/.test(key)) strips.unmount(key);
   player.remove((key) => /^(original|final|stage:|removed:)/.test(key));
   player.setTimeMap({ cuts: [], introS: 0 });
