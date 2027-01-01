@@ -2737,7 +2737,6 @@ function frame(now) {
       }
       traps.update(rider, w.night, playing);
       announceWays(playing);
-      drawWaysMap(playing, dt);
       showLetters(playing);
       // After everything this frame paid, so the result is the score shown
       if (session) {
@@ -2748,6 +2747,8 @@ function frame(now) {
       yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals?.run.phase !== 'racing',
         camera.aspect);
     }
+    // In the daily race too: its gates take one way, and the map shows which
+    drawWaysMap(game.mode === 'playing', dt);
 
     const center = nearestCenter(rider.pos.x, rider.pos.z);
     const half = corridorHalfAt(rider.pos.z);
