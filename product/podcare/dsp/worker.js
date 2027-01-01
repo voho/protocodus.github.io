@@ -266,6 +266,7 @@ async function helpWith({ stageId, track, cfg }) {
 
 // The live preview: one passage, cleaned again whenever a setting changes.
 const live = { jobId: null, passage: null, cache: [], profiles: new Map(), skipProfile: false, queue: Promise.resolve() };
+const cancelledEncodes = new Set();
 
 async function runLive({ jobId, passage, tracks, config }) {
   if (live.jobId !== jobId) return;
@@ -462,13 +463,20 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
     return;
   }
 
+  if (type === 'cancelEncode') {
+    if (jobId) cancelledEncodes.add(jobId);
+    return;
+  }
+
   if (type === 'encode') {
+    if (cancelledEncodes.delete(jobId)) return;
     try {
       const cfg = normalizeConfig(msg.config || {});
       const srcAudio = msg.audio instanceof Float32Array ? msg.audio : Float32Array.from(msg.audio || []);
       const srcSr = Number.isFinite(msg.sr) && msg.sr > 0 ? msg.sr : cfg.outSr;
       const targetSr = Number.isFinite(msg.outSr) && msg.outSr > 0 ? msg.outSr : srcSr;
       const workAudio = targetSr === srcSr ? srcAudio : resampleAudio(srcAudio, srcSr, targetSr);
+      if (cancelledEncodes.delete(jobId)) return;
 
       const { bytes, trailer = null, mimeType, ext, effectiveSr, qc } = await encodeFormat(
         workAudio,
@@ -478,6 +486,7 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
         msg.metadata || null,
         { asParts: Boolean(msg.asParts) },
       );
+      if (cancelledEncodes.delete(jobId)) return;
 
       const transfers = collectTransferables(trailer ? [bytes, trailer] : [bytes]);
       self.postMessage(
@@ -494,6 +503,7 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
         { transfer: transfers }
       );
     } catch (err) {
+      if (cancelledEncodes.delete(jobId)) return;
       self.postMessage({
         type: 'error',
         jobId,

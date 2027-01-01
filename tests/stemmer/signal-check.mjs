@@ -2448,7 +2448,7 @@ fuzzParser(
   const stemAppSrc = await readFile(new URL('../../product/stemmer/app.js', import.meta.url), 'utf8');
   assert.match(stemAppSrc, /const snapshot = list\.map\(\(\{ row, track \}\) => \(\{\s*row,\s*gain: track\.level \?\? 1,\s*pan: track\.pan \?\? 0,\s*\}\)\);/, 'saveMix snapshots gain/pan before yieldToPaint');
   assert.match(stemAppSrc, /const loopBusy = working \|\| state\.saving \|\| !hasTracks;/, 'loop controls disabled during state.saving');
-  assert.match(stemAppSrc, /function endJob\(\) \{\s*if \(!state\.job\) return;/, 'endJob guards null state.job');
+  assert.match(stemAppSrc, /function endJob\([^)]*\) \{\s*if \(!state\.job\) return;/, 'endJob guards null state.job');
   assert.match(stemAppSrc, /function cancel\(\) \{\s*if \(!state\.job\) return;/, 'cancel guards null state.job');
   assert.match(stemAppSrc, /showMemoryWarning\(state\.song\?\.buffer\?\.duration \|\| state\.stems\?\.\[0\]\?\.duration \|\| 0\);/, 'openSong catch falls back to stems duration');
   assert.match(stemAppSrc, /function copyChannelSlice\(buffer, c, i0, i1\)/, 'copyChannelSlice avoids detached getChannelData views');

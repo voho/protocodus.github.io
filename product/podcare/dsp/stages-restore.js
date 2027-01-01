@@ -1823,7 +1823,7 @@ function initNoisePsd(re, im, nBins, nFrames, sr = 48000, zeroFrame = null) {
   return psd;
 }
 
-function denoiseChunk(chunk, sr, minGain, ctx = {}) {
+function denoiseChunk(chunk, sr, minGain, ctx = {}, carry = null) {
   if (chunk.length < DN_NFFT || maxAbs(chunk) <= DN_SILENCE_PEAK) {
     return chunk;
   }
@@ -1848,8 +1848,19 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
       for (let j = lo; j <= hi; j++) zeroFrame[j] = 1;
     }
   }
-  const noisePsd = initNoisePsd(re, im, nBins, nFrames, sr, anyZero ? zeroFrame : null);
-  const pSmooth = new Float64Array(nBins);
+  const hasCarry = Boolean(
+    carry
+    && carry.noisePsd instanceof Float64Array
+    && carry.noisePsd.length === nBins
+    && carry.smooth instanceof Float64Array
+    && carry.smooth.length === nBins
+    && carry.pSmooth instanceof Float64Array
+    && carry.pSmooth.length === nBins,
+  );
+  const noisePsd = hasCarry
+    ? carry.noisePsd.slice()
+    : initNoisePsd(re, im, nBins, nFrames, sr, anyZero ? zeroFrame : null);
+  const pSmooth = hasCarry ? carry.pSmooth.slice() : new Float64Array(nBins);
   const prevGain = new Float64Array(nBins);
   const prevPost = new Float64Array(nBins);
   const y2Buf = new Float64Array(nBins);
@@ -1859,10 +1870,11 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
     prevPost[k] = 1.0;
   }
 
-  const smooth = new Float64Array(nBins);
+  const smooth = hasCarry ? carry.smooth.slice() : new Float64Array(nBins);
   const minNow = new Float64Array(nBins).fill(Infinity);
   const minPast = new Float64Array(nBins).fill(Infinity);
   const minRing = new Float64Array(DN_MIN_WINDOWS * nBins).fill(Infinity);
+  const saveAt = carry ? Math.max(0, Math.min(nFrames - 1, Math.round((DN_CHUNK_S * sr) / DN_HOP))) : -1;
 
   const xiFactor = DN_XI_H1 / (1.0 + DN_XI_H1);
   const xiPlus1 = 1.0 + DN_XI_H1;
@@ -1937,7 +1949,7 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
         y2Buf[k] = y2;
 
         if (!freezeNoise) {
-          const sm = t === 0 ? y2 : DN_MIN_SMOOTH * smooth[k] + oneMinusMinSmooth * y2;
+          const sm = (t === 0 && !hasCarry) ? y2 : DN_MIN_SMOOTH * smooth[k] + oneMinusMinSmooth * y2;
           smooth[k] = sm;
           if (sm < minNow[k]) minNow[k] = sm;
         }
@@ -2028,6 +2040,11 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
       re[base + k] *= gSafe;
       im[base + k] *= gSafe;
     }
+    if (t === saveAt && carry) {
+      carry.noisePsd = noisePsd.slice();
+      carry.smooth = smooth.slice();
+      carry.pSmooth = pSmooth.slice();
+    }
   }
 
   return istft(re, im, nBins, nFrames, { nfft: DN_NFFT, hop: DN_HOP, length: chunk.length });
@@ -2045,10 +2062,11 @@ export function denoiseTrack(track, cfg, ctx = {}) {
     };
   }
   const minGain = dbToLin(-atten);
+  const carry = { noisePsd: null, smooth: null, pSmooth: null };
   const audio = processChunked(
     track.audio,
     c.sr,
-    (chunk) => denoiseChunk(chunk, c.sr, minGain, ctx),
+    (chunk) => denoiseChunk(chunk, c.sr, minGain, ctx, carry),
     {
       chunkS: DN_CHUNK_S,
       overlapS: 1.0,

@@ -2876,7 +2876,7 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.match(appSrc13, /const isExportCrash = \(stage\) => stage === 'export' \|\| \(typeof stage === 'string' && stage\.startsWith\('export:'\)\);/, 'recognizes legacy export and export:<ext> crash stages');
   assert.match(appSrc13, /if \(!exportCrash\)\s*\{\s*state\.light = true;\s*keepLight\(\);/, 'export crash does not lock device into light mode');
   assert.match(appSrc13, /track\('samplay_export_error', \{ file_extension: ext \}\)/, 'export crash emits schema-valid samplay_export_error');
-  assert.match(appSrc13, /const gateUnknownMobile = isMobileTouch && !navigator\.connection;/, 'mobile auto-download gate only blocks touch devices without navigator.connection');
+  assert.match(appSrc13, /const gateUnknownMobile = \(isMobileTouch \|\| IOS\) && !navigator\.connection;/, 'mobile auto-download gate blocks touch/iOS devices without navigator.connection');
   assert.match(appSrc13, /focus\(\{ preventScroll: true \}\)/, 'restoreGenFocus uses preventScroll: true');
   assert.match(appSrc13, /if \(hadJob\) restoreGenFocus\(\);/, 'error path calls restoreGenFocus() after updateActions()');
   assert.match(appSrc13, /const insideWork = Boolean\(active && \$\('work'\)\.contains\(active\)\);/, 'cancel treats focus inside #work as lost');

@@ -9,7 +9,7 @@ import { DOWNLOAD } from './engine/files.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
 import { BATCH_DOWNLOAD_DELAY_MS, SAMPLE_FORMATS, audioSize, createZipBlob, downloadGroup, sanitizeFilename, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
-import { BROWSER, IN_APP, crashWatch } from '/assets/js/crash.js';
+import { BROWSER, IN_APP, IOS, crashWatch } from '/assets/js/crash.js';
 import {
   addIcon,
   bindShortcutsDialog,
@@ -49,6 +49,7 @@ const mb = (bytes) => Math.round(bytes / 1e6);
 const HISTORY_LIMIT = maxHistoryLimit({
   deviceMemory: navigator.deviceMemory,
   userAgent: navigator.userAgent,
+  platform: navigator.platform,
   maxTouchPoints: navigator.maxTouchPoints,
 });
 
@@ -399,17 +400,26 @@ function syncStereoBuffers({ activeOnly = false } = {}) {
       && (!player.loop || player.loopBuffers[i])) {
       return;
     }
+    if (player.loop) {
+      const loop = getRenderedBuffer(sample, { forLoop: true });
+      sample.widthShotDirty = state.width !== 100;
+      sample.appliedStereoKey = appliedKey;
+      player.buffers[i] = getActiveBuffer(sample);
+      player.loopBuffers[i] = loop;
+      if (player.activeIndex === i && player.playing) {
+        player.play(i, player.timeOf(i));
+      }
+      return;
+    }
     const shot = getRenderedBuffer(sample);
-    const loop = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
     sample.widthShotDirty = false;
     sample.appliedStereoKey = appliedKey;
     player.buffers[i] = shot;
-    player.loopBuffers[i] = loop;
+    player.loopBuffers[i] = null;
     if (player.activeIndex === i && player.playing) {
       const at = player.timeOf(i);
-      const target = player.loop && loop ? loop : shot;
-      if (!player.loop && at >= Math.max(0, target.duration - 0.03)) {
-        player.position = Math.min(target.duration, at);
+      if (at >= Math.max(0, shot.duration - 0.03)) {
+        player.position = Math.min(shot.duration, at);
         player.pause();
       } else {
         player.play(i, at);
@@ -421,14 +431,16 @@ function syncStereoBuffers({ activeOnly = false } = {}) {
 function prepareSampleBuffer(index) {
   const sample = state.samples[index];
   if (!sample || sample.buffer.numberOfChannels !== 2) return;
-  if (player.loop && player.buffers[index]) {
+  if (player.loop) {
+    sample.widthShotDirty = state.width !== 100;
+    player.buffers[index] = getActiveBuffer(sample);
     player.loopBuffers[index] = getRenderedBuffer(sample, { forLoop: true });
     return;
   }
   sample.widthShotDirty = false;
   sample.appliedStereoKey = '';
   player.buffers[index] = getRenderedBuffer(sample);
-  player.loopBuffers[index] = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
+  player.loopBuffers[index] = null;
 }
 
 function cancelWidthRaf() {
@@ -1516,7 +1528,7 @@ if (IN_APP && !crashed) {
 // Loading by itself would repeat a crash forever, because iOS reloads the page after one.
 // Also gate mobile touch browsers lacking navigator.connection (Safari) so cellular visitors tap to download.
 const isMobileTouch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (hover: none)').matches;
-const gateUnknownMobile = isMobileTouch && !navigator.connection;
+const gateUnknownMobile = (isMobileTouch || IOS) && !navigator.connection;
 if (state.light || IN_APP) setModel('waiting', 'The model is not loaded', `${mb(DOWNLOAD)} MB · Saved for next time`);
 else if (!gateUnknownMobile && shouldAutoLoadModel(navigator.connection)) loadModel({ keepError: Boolean(crashed) });
 else setModel('waiting', 'Model ready to download', `${gateUnknownMobile ? 'Tap to download' : 'Data Saver is on'} · ${mb(DOWNLOAD)} MB, saved for next time`, 0);

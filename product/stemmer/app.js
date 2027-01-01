@@ -364,6 +364,7 @@ function split() {
     return;
   }
   track('stemmer_split_start');
+  splitRestoreFocus = document.activeElement?.isConnected ? document.activeElement : null;
   working('split');
   state.job = {
     id: ++jobs, startedAt: performance.now(), done: 0, count: 0,
@@ -433,7 +434,7 @@ function addChunk({ done, count, from, stems }) {
   const seconds = Math.round(since(job.startedAt));
   track('stemmer_split', { result: 'complete', duration_seconds: seconds });
   job.buffers = null;
-  endJob();
+  endJob({ completed: true });
   state.stems = rows.map((row) => row.buffer);
   // Pre-cache 3 short excerpts per stem before playback so mix FLAC estimates never re-read full AudioBuffers (Firefox detach).
   for (const row of rows) {
@@ -450,14 +451,27 @@ function addChunk({ done, count, from, stems }) {
   mixerChanged();
 }
 
-function endJob() {
+let splitRestoreFocus = null;
+
+function endJob({ completed = false } = {}) {
   if (!state.job) return;
+  const restore = splitRestoreFocus;
+  splitRestoreFocus = null;
+  const active = document.activeElement;
+  const lostFocus = !active || active === document.body || $('work').contains(active);
   clearInterval(state.job.timer);
   working(null);
   state.job = null;
   $('work').hidden = true;
   $('work-live').textContent = '';
   $('mixer').classList.remove('is-working');
+  if (lostFocus) {
+    if (completed && rows[0]?.play?.isConnected && !rows[0].play.disabled) {
+      rows[0].play.focus({ preventScroll: true });
+    } else if (restore?.isConnected && !restore.disabled) {
+      restore.focus({ preventScroll: true });
+    }
+  }
 }
 
 function showSong() {
@@ -609,7 +623,7 @@ function showRows(list) {
       row.level.addEventListener('dblclick', resetLevel);
       bindTouchDoubleTap(row.level, resetLevel);
       row.level.addEventListener('keydown', (event) => {
-        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (isComposingKey(event) || hasShortcutModifier(event)) return;
         if (event.key === '0' || event.key === 'Delete' || event.key === 'Backspace') {
           event.preventDefault();
           resetLevel();
@@ -632,7 +646,7 @@ function showRows(list) {
       row.pan.addEventListener('dblclick', centerPan);
       bindTouchDoubleTap(row.pan, centerPan);
       row.pan.addEventListener('keydown', (event) => {
-        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (isComposingKey(event) || hasShortcutModifier(event)) return;
         if (event.key === '0' || event.key === 'c' || event.key === 'C' || event.key === 'Delete' || event.key === 'Backspace') {
           event.preventDefault();
           centerPan();

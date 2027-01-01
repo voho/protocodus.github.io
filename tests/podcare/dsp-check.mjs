@@ -5428,7 +5428,7 @@ await checkAsync('bh-r4c: IME isComposing/keyCode 229 and modifier/contenteditab
 
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /\$\('preset-dialog'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(isComposingKey\(e\)\) return;/);
-  assert.match(appSrc, /document\.querySelector\('\.mode-switch'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey\) return;/);
+  assert.match(appSrc, /document\.querySelector\('\.mode-switch'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(isComposingKey\(e\) \|\| hasShortcutModifier\(e\)\) return;/);
   assert.match(appSrc, /document\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.defaultPrevented \|\| isComposingKey\(e\) \|\| hasShortcutModifier\(e\) \|\| !player\.active\) return;/);
   assert.match(appSrc, /isEditableTarget\(e\.target, \{ includeInteractive: true \}\)/);
 });
@@ -5718,7 +5718,7 @@ await checkAsync('wave3c: Podcare app.js/strips.js lifecycle guards, LAME CRC Xi
   // 6. Strips.relabel() preserves in-flight loading state and skips redundant refresh via _preservePrint
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /function canOpen\(step\) \{\s*if \(state\.reading\) return step === state\.step;/, 'canOpen locks to active step during reading');
-  assert.match(appSrc, /function clearEpisode\(\) \{\s*transcript\.drop\(\);[\s\S]{0,160}state\.encodeWaiting\.clear\(\);/, 'clearEpisode cancels pending encodes without terminating the offline-capable worker');
+  assert.match(appSrc, /function clearEpisode\(\) \{\s*transcript\.drop\(\);[\s\S]{0,280}cancelEncode[\s\S]{0,120}state\.encodeWaiting\.clear\(\);/, 'clearEpisode cancels pending encodes without terminating the offline-capable worker');
   assert.match(appSrc, /if \(!state\.tracks\.length\) \{\s*strips\.unmount\('live-before'\);\s*strips\.unmount\('live-after'\);/, 'resetLive unmounts orphaned live strips');
   assert.match(appSrc, /if \(live\.jobId\) \{\s*live\.settings = null;\s*state\.worker\?\.postMessage\(\{ type: 'stopLive' \}\);/, 'stopLive notifies worker');
   assert.match(appSrc, /if \(!own\.length\) \{\s*renderPresets\(\);\s*return;/, 'preset export skips empty export');
@@ -5844,6 +5844,56 @@ await checkAsync('wave4b: Podcare player closed/awaitingResume, delivery decoder
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /if \(!\$\('preset-dialog'\)\.hidden\) return;/);
   assert.match(appSrc, /\$\('transcript-edit'\),\s*\$\('transcript-copy'\),/);
+});
+
+await checkAsync('wave5a: denoiseTrack 60s carryState continuous-tone seam stability, cancelEncode, Samplay width loop & IOS gate, Stemmer focus/IME', async () => {
+  const { readFileSync } = await import('node:fs');
+
+  // 1. Continuous tone spanning 59.0s..62.2s across the 60s chunk boundary with NO silence in 60s..62s
+  // (shorter than Martin's 3.2s minimum-statistics window before 60s, so only carryState prevents absorbing it)
+  const durS = 66;
+  const n = SR * durS;
+  const rng = makeRng(5101);
+  const sig = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    const tone = ((t >= 59.0 && t < 62.2) || (t < 58.0 && (t % 2) < 1))
+      ? 0.16 * Math.sin(2 * Math.PI * 240 * t) + 0.08 * Math.sin(2 * Math.PI * 480 * t)
+      : 0;
+    sig[i] = tone + 0.012 * gauss(rng);
+  }
+  const dn = restore.denoiseTrack({ name: 'carry', audio: sig }, core.normalizeConfig({ sr: SR, s: 0.9, denoiseEngine: 'spectral' }));
+  assert.equal(dn.audio.length, n);
+  assert.ok(dn.audio.every(Number.isFinite));
+  const rmsDb = (fromS, toS) => {
+    const a = Math.round(fromS * SR);
+    const b = Math.round(toS * SR);
+    let s = 0;
+    for (let i = a; i < b; i++) s += dn.audio[i] * dn.audio[i];
+    return 10 * Math.log10(s / (b - a) + 1e-20);
+  };
+  const beforeDb = rmsDb(59.1, 59.9);
+  const seamDb = rmsDb(60.0, 61.5);
+  const afterDb = rmsDb(61.5, 62.1);
+  assert.ok(Math.abs(seamDb - beforeDb) < 2.5, `60s continuous-tone seam dip: ${beforeDb.toFixed(2)} -> ${seamDb.toFixed(2)} dB`);
+  assert.ok(Math.abs(afterDb - beforeDb) < 2.5, `61.5s continuous-tone post-seam dip: ${beforeDb.toFixed(2)} -> ${afterDb.toFixed(2)} dB`);
+
+  // 2. Podcare cooperative cancelEncode contract (never terminates offline worker)
+  const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
+  assert.match(workerSrc, /if \(type === 'cancelEncode'\)/);
+  assert.match(workerSrc, /if \(cancelledEncodes\.delete\(jobId\)\) return;/);
+
+  // 3. Samplay loop-only width update & IOS gating contract
+  const samplaySrc = readFileSync(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(samplaySrc, /import \{ BROWSER, IN_APP, IOS, crashWatch \} from '\/assets\/js\/crash\.js';/);
+  assert.match(samplaySrc, /platform: navigator\.platform,/);
+  assert.match(samplaySrc, /const gateUnknownMobile = \(isMobileTouch \|\| IOS\) && !navigator\.connection;/);
+  assert.match(samplaySrc, /if \(player\.loop\) \{\s*const loop = getRenderedBuffer\(sample, \{ forLoop: true \}\);/);
+
+  // 4. Stemmer split focus restoration & IME/modifier guards on level/pan faders
+  const stemmerSrc = readFileSync(new URL('../../product/stemmer/app.js', import.meta.url), 'utf8');
+  assert.match(stemmerSrc, /splitRestoreFocus = document\.activeElement\?\.isConnected \? document\.activeElement : null;/);
+  assert.match(stemmerSrc, /if \(isComposingKey\(event\) \|\| hasShortcutModifier\(event\)\) return;/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

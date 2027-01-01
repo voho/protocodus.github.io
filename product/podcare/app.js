@@ -1181,7 +1181,10 @@ function finishJob(result) {
 
 function clearEpisode() {
   transcript.drop();
-  for (const { reject } of state.encodeWaiting.values()) reject(new Error(t('Cancelled')));
+  for (const [jobId, { reject }] of state.encodeWaiting.entries()) {
+    try { state.worker?.postMessage({ type: 'cancelEncode', jobId }); } catch { /* ignore */ }
+    reject(new Error(t('Cancelled')));
+  }
   state.encodeWaiting.clear();
   for (const key of [...strips.strips.keys()]) if (/^(original|final|stage:)/.test(key)) strips.unmount(key);
   player.remove((key) => /^(original|final|stage:|removed:)/.test(key));
@@ -1841,7 +1844,7 @@ for (const mode of ['simple', 'advanced']) {
   });
 }
 document.querySelector('.mode-switch').addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (isComposingKey(e) || hasShortcutModifier(e)) return;
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   const other = $(state.mode === 'simple' ? 'mode-advanced' : 'mode-simple');
   other.click();
