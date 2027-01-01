@@ -2145,6 +2145,12 @@ export const SCORE = {
   /* Outrunning an avalanche: the flat sum, and what letting it get within a
      few metres adds to that. */
   rival: 1500,           // for beating one to the arch
+  letter: 150,           // for each letter of the word picked up
+  word: 2500,            // and for all five of one word
+  flowLetter: 0.04,
+  flowWord: 0.3,
+  snowman: 120,          // for riding through one, times how many in a row
+  snowmanRowMax: 5,
   groomer: 1200,         // for clearing the piste groomer's cab in the air
   avalanche: 1400,
   avalancheNerve: 1000,

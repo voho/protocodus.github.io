@@ -89,6 +89,12 @@ kbd {
 .personal-best { margin-top: 8px; color: var(--muted); font-size: var(--ui-label); letter-spacing: 0.045em; }
 .personal-best[data-passed='true'] { color: var(--accent); }
 .gate-run { margin-top: 7px; color: var(--ice); font-size: var(--ui-label); letter-spacing: 0.05em; }
+.ride-letters { margin-top: 9px; }
+.letters-word { display: flex; gap: 0.5em; font-size: calc(var(--ui-label) * 1.5); font-weight: 800; line-height: 1; }
+.letters-word span { color: rgba(255, 255, 255, 0.34); }
+.letters-word [data-state='got'] { color: var(--accent); }
+.letters-word [data-state='missed'] { color: rgba(255, 255, 255, 0.14); }
+.letters-cue { display: block; margin-top: 5px; color: var(--ice); font-size: var(--ui-label); letter-spacing: 0.045em; }
 .ride-speed { position: absolute; top: var(--top); right: var(--right); text-align: right; }
 .speed-line { display: flex; align-items: baseline; justify-content: flex-end; gap: 7px; }
 .speed-line strong { font-size: calc(var(--ui-label) * 3.25); font-weight: 500; line-height: 1; letter-spacing: -0.045em; }

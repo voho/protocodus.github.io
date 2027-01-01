@@ -46,6 +46,8 @@ import { createFireworks } from './fireworks.js';
 import { createBigAir } from './bigair.js';
 import { clockText, createRace, dayName, gapText, raceDay, today } from './race.js';
 import { createRivals } from './rivals.js';
+import { createLetters, letterCue, LETTERS } from './letters.js';
+import { createSnowmen } from './snowmen.js';
 import { createPhotoMode } from './photo.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
@@ -630,6 +632,57 @@ if (rivals) {
   ridersReady.then((figure) => figure && rivals.adopt(figure));
 }
 
+// Freeride only, like the rivals: a race is the clock and nothing else
+const letters = race ? null : createLetters(THREE, shading, (x, z, r) => world.blocked(x, z, r), {
+  letter(letter, run, y) {
+    const count = LETTERS.word.length;
+    let got = 0;
+    for (let i = 0; i < count; i++) if (run.got & (1 << i)) got++;
+    award(SCORE.letter * game.combo, letter.ch, 'near', { kicker: `Letter ${got} of ${count}`, hold: 1.2 });
+    feedFlow(game, SCORE.flowLetter, false);
+    syncCombo();
+    audio.chime(got + 2);
+    input.rumble(0.25, 0.1, 120);
+    letterBurst.set(letter.x, y, letter.z);
+    spray.sparks(letterBurst, rider.vel.x * 0.1, rider.vel.z * 0.1, 26);
+    goal('letter');
+  },
+  word() {
+    award(SCORE.word * game.combo, LETTERS.word.split('').join(' '), 'near', { kicker: 'Whole word', hold: 3 });
+    feedFlow(game, SCORE.flowWord);
+    syncCombo();
+    audio.cheer(1);
+    input.rumble(0.6, 0.35, 320);
+    for (let i = 0; i < 3; i++) fireworks.launch(rider.pos);
+    goal('word');
+  },
+});
+const letterBurst = new THREE.Vector3();
+if (letters) scene.add(letters.group);
+
+// The word in the corner, and where its next letter is once that is near
+function showLetters(playing) {
+  const { run } = letters;
+  const z = rider.pos.z;
+  const next = run.letters.find((l) => !((run.got | run.missed) & (1 << l.i)));
+  const near = next && z > next.z && z - next.z < LETTERS.cueWithin;
+  hud.showLetters(run, playing && z - run.letters[0].z < LETTERS.ahead, near ? letterCue(next, z) : '');
+}
+
+const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) => {
+  const row = Math.min(inRow, SCORE.snowmanRowMax);
+  award(SCORE.snowman * row * game.combo, 'SNOWMAN', 'near', {
+    kicker: inRow > 1 ? `${inRow} in a row` : 'Ridden through', hold: 1.2,
+  });
+  feedFlow(game, SCORE.flowGate * 2, false);
+  syncCombo();
+  audio.thud();
+  audio.chime(row);
+  input.rumble(0.45, 0.2, 140);
+  goal('snowman');
+});
+if (snowmen) scene.add(snowmen.mesh);
+
 function showRival() {
   const racing = rivals.run.phase === 'racing';
   raceClock.hidden = !racing;
@@ -959,6 +1012,8 @@ function restart(fullReset = false) {
   groomer.reset();
   race?.reset();
   rivals?.reset(rider.pos.z);
+  letters?.reset(rider.pos.z);
+  snowmen?.reset(rider.pos.z);
   mountainLife.reset(rider.pos.z);
   model.reset();
   shading.reset();
@@ -2399,6 +2454,9 @@ function frame(now) {
       const playing = game.mode === 'playing';
       rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
       showRival();
+      letters.update(dt, rider, camera, w, playing);
+      snowmen.update(rider, playing);
+      showLetters(playing);
       yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals.run.phase !== 'racing',
         camera.aspect);
     }
@@ -2794,6 +2852,7 @@ window.__alpen = {
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
   wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, groomer, mountainLife, fireworks, rivals, model,
+  letters, snowmen,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture
