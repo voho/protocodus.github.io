@@ -1,20 +1,12 @@
 // Plays one of the four generated samples at a time, with optional seamless looping and seek.
+import { bindAudioRecovery, createAudioContext, disposeAudioNode, resumeAudioContext, unlockAudioContext } from '../../assets/js/audio-tools.js';
+
 const FADE_S = 0.008;
 
 /** Converts audition semitones (-12..+12) to WebAudio playbackRate. */
 export function semitonesToRate(semitones) {
   const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, semitones)) : 0;
   return 2 ** (st / 12);
-}
-
-function setPlaybackAudioSession(nav) {
-  try {
-    if (nav?.audioSession && nav.audioSession.type !== 'playback') {
-      nav.audioSession.type = 'playback';
-    }
-  } catch {
-    // Read-only or unsupported audioSession must never block playback.
-  }
 }
 
 export class SamplePlayer {
@@ -36,6 +28,7 @@ export class SamplePlayer {
     this._disposed = false;
     this._pendingTimers = new Set();
     this._pendingNodes = new Set();
+    this._unbindRecovery = null;
     this._onVisibility = () => this._handleVisibility();
     this._onStateChange = () => this._handleStateChange();
     const doc = this.env.document ?? globalThis.document;
@@ -44,28 +37,23 @@ export class SamplePlayer {
 
   get context() {
     if (!this.ctx) {
-      const factory = this.env.createContext || (() => {
-        const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
-        return new Ctx();
-      });
+      const factory = this.env.createContext || (() => createAudioContext());
       this.ctx = factory();
-      this.ctx.addEventListener?.('statechange', this._onStateChange);
+      if (this.ctx) {
+        this._unbindRecovery = bindAudioRecovery(this.ctx, {
+          onStateChange: this._onStateChange,
+          shouldResume: (state) => state === 'interrupted' || (state === 'suspended' && (this.playing || this._interrupted)),
+        });
+      }
     }
     return this.ctx;
   }
 
   _resumeSafe() {
     if (!this.ctx) return Promise.resolve();
-    try {
-      const state = this.ctx.state;
-      if (state === 'suspended' || state === 'interrupted') {
-        const result = this.ctx.resume?.();
-        return result?.then ? result.catch(() => {}) : Promise.resolve();
-      }
-    } catch {
-      // Ignore blocked resume errors; UI state sync handles recovery below.
-    }
-    return Promise.resolve();
+    const state = this.ctx.state;
+    if (state !== 'suspended' && state !== 'interrupted') return Promise.resolve();
+    return resumeAudioContext(this.ctx).then(() => {});
   }
 
   _elapsedPosition(index) {
@@ -225,9 +213,18 @@ export class SamplePlayer {
     this.env.prepareBuffer?.(index);
     const buffer = this._bufferFor(index);
     if (!buffer || !(buffer.duration > 0)) return;
-    setPlaybackAudioSession(this.env.navigator ?? globalThis.navigator);
+    if (this.env.navigator) {
+      try {
+        if (this.env.navigator.audioSession && this.env.navigator.audioSession.type !== 'playback') {
+          this.env.navigator.audioSession.type = 'playback';
+        }
+      } catch {
+        // Read-only or unsupported audioSession must never block playback.
+      }
+    }
     const { context } = this;
-    this._resumeSafe();
+    if (context.state !== 'running') unlockAudioContext(context);
+    else this._resumeSafe();
     this._stopNode();
     this._interrupted = false;
     this.activeIndex = index;
@@ -321,14 +318,8 @@ export class SamplePlayer {
   }
 
   _disconnectNode({ source, fade }) {
-    if (source) {
-      source.onended = null;
-      try { source.disconnect(); } catch {}
-      try { source.buffer = null; } catch {}
-    }
-    if (fade) {
-      try { fade.disconnect(); } catch {}
-    }
+    disposeAudioNode(source);
+    disposeAudioNode(fade);
   }
 
   _stopNode(immediate = false) {
@@ -378,17 +369,18 @@ export class SamplePlayer {
     this._pendingTimers.clear();
     for (const node of this._pendingNodes) {
       node.timer = null;
-      try { node.source.stop(0); } catch {}
-      this._disconnectNode(node);
+      disposeAudioNode(node.source, { stop: true });
+      disposeAudioNode(node.fade);
     }
     this._pendingNodes.clear();
     this.buffers = [];
     this.loopBuffers = [];
     const doc = this.env.document ?? globalThis.document;
     doc?.removeEventListener?.('visibilitychange', this._onVisibility);
+    this._unbindRecovery?.();
+    this._unbindRecovery = null;
     const ctx = this.ctx;
     this.ctx = null;
-    ctx?.removeEventListener?.('statechange', this._onStateChange);
     try {
       const closed = ctx?.close?.();
       if (closed && typeof closed.catch === 'function') closed.catch(() => {});

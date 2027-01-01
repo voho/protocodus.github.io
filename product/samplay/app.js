@@ -10,7 +10,7 @@ import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
 import { BATCH_DOWNLOAD_DELAY_MS, SAMPLE_FORMATS, createZipBlob, downloadGroup, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
 import { BROWSER, IN_APP, crashWatch } from '/assets/js/crash.js';
-import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
+import { addIcon, bindShortcutsDialog, countToolControls, durationScale, formatClock, showModel, track } from '/assets/js/audio-tools.js';
 
 const SAMPLE_COUNT = 4;
 const showDuration = durationScale(MAX_SECONDS, 's');
@@ -30,12 +30,7 @@ const el = (tag, props = {}, ...children) => {
   node.append(...children);
   return node;
 };
-const clock = (seconds) => {
-  const s = Math.max(0, seconds);
-  const mins = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${mins}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`;
-};
+const clock = (seconds) => formatClock(seconds, { decimals: 1 });
 const { isLight, keepLight, lastCrash, working } = crashWatch('samplay');
 const mb = (bytes) => Math.round(bytes / 1e6);
 
@@ -64,6 +59,7 @@ const state = {
 
 let worker;
 let exporter;
+let shortcuts = null;
 let exportIdleTimer = null;
 let exportSeq = 0;
 const EXPORT_IDLE_MS = 60_000;
@@ -168,42 +164,17 @@ function initControls() {
   });
   $('width-reset').addEventListener('click', () => setWidth(100, { commit: true }));
 
-  $('shortcuts-btn').addEventListener('click', () => openShortcutsDialog($('shortcuts-btn')));
-  $('shortcuts-close').addEventListener('click', () => closeShortcutsDialog());
-  $('shortcuts-dialog').addEventListener('click', (event) => {
-    if (event.target === $('shortcuts-dialog')) closeShortcutsDialog();
+  $('error-dismiss').addEventListener('click', () => showError(''));
+  shortcuts = bindShortcutsDialog($('shortcuts-dialog'), {
+    trigger: $('shortcuts-btn'),
+    closeButton: $('shortcuts-close'),
   });
-  let shortcutsReturnFocus = null;
-  function restoreShortcutsFocus() {
-    const target = shortcutsReturnFocus;
-    shortcutsReturnFocus = null;
-    if (target && target.isConnected && typeof target.focus === 'function') {
-      target.focus();
-    }
-  }
-  function closeShortcutsDialog() {
-    const dialog = $('shortcuts-dialog');
-    if (typeof dialog.close === 'function') {
-      if (dialog.open) dialog.close();
-    } else if (dialog.hasAttribute('open')) {
-      dialog.removeAttribute('open');
-      restoreShortcutsFocus();
-    }
-  }
-  function openShortcutsDialog(trigger) {
-    const dialog = $('shortcuts-dialog');
-    if (dialog.open || dialog.hasAttribute('open')) { closeShortcutsDialog(); return; }
-    shortcutsReturnFocus = trigger?.isConnected ? trigger : document.activeElement;
-    if (typeof dialog.showModal === 'function') dialog.showModal();
-    else dialog.setAttribute('open', '');
-  }
-  $('shortcuts-dialog').addEventListener('close', restoreShortcutsFocus);
 
   document.addEventListener('keydown', (event) => {
-    if ($('shortcuts-dialog').open || $('shortcuts-dialog').hasAttribute('open')) {
+    if (shortcuts.isOpen()) {
       if (event.key === '?' || event.key === 'Escape') {
         event.preventDefault();
-        closeShortcutsDialog();
+        shortcuts.close();
       }
       return;
     }
@@ -218,7 +189,7 @@ function initControls() {
     if (action.type === 'toggle') player.toggle(action.index);
     else if (action.type === 'pause') player.pause();
     else if (action.type === 'loop') setLoopMode(!player.loop);
-    else if (action.type === 'help') openShortcutsDialog(document.activeElement);
+    else if (action.type === 'help') shortcuts.open(document.activeElement);
   });
 
   $('pitch').setAttribute('aria-valuetext', formatPitchText(0));
@@ -603,7 +574,7 @@ function explainCrash(stage) {
 }
 
 function showError(text) {
-  $('error').textContent = text;
+  $('error-text').textContent = text;
   $('error').hidden = !text;
 }
 
@@ -1371,6 +1342,7 @@ window.addEventListener('pagehide', (event) => {
     worker?.terminate();
     worker = null;
     failExporter('page closed');
+    shortcuts?.dispose();
     rows.forEach((row) => row.wave.remove());
     player.dispose();
   }

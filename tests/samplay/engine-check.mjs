@@ -2379,4 +2379,62 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(seenAttempts, 2);
 }
 
+// 31. Wave 4 consistency: shared audio-tools integration (bindAudioRecovery/unlockAudioContext/disposeAudioNode),
+// #error-dismiss markup, and deduplicated style.css.
+{
+  const stateListeners = new Set();
+  let unlockSrcCreated = 0;
+  let unlockSrcDisconnected = 0;
+  const rCtx = {
+    state: 'suspended',
+    currentTime: 0,
+    destination: {},
+    addEventListener(type, fn) { if (type === 'statechange') stateListeners.add(fn); },
+    removeEventListener(type, fn) { if (type === 'statechange') stateListeners.delete(fn); },
+    async resume() { rCtx.state = 'running'; },
+    close() {},
+    createBuffer(ch, len, sr) { return { ch, len, sr }; },
+    createGain() {
+      return {
+        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+        connect() {},
+        disconnect() {},
+      };
+    },
+    createBufferSource() {
+      const idx = unlockSrcCreated++;
+      return {
+        buffer: null,
+        loop: false,
+        loopEnd: 0,
+        playbackRate: { value: 1 },
+        connect() {},
+        start() {},
+        stop() {},
+        disconnect() { if (idx === 0) unlockSrcDisconnected += 1; },
+        onended: null,
+      };
+    },
+  };
+  const rp = new SamplePlayer(() => {}, {
+    createContext: () => rCtx,
+    document: { addEventListener() {}, removeEventListener() {} },
+  });
+  rp.setBuffer(0, { duration: 2.0 });
+  rp.play(0, 0);
+  assert.equal(stateListeners.size, 1, 'bindAudioRecovery attaches single statechange listener');
+  assert.ok(unlockSrcCreated >= 2, 'play unlocks suspended AudioContext before main buffer source');
+  rp.dispose();
+  assert.equal(stateListeners.size, 0, 'dispose removes bindAudioRecovery statechange listener');
+  assert.equal(unlockSrcDisconnected, 0, 'unlock source awaits onended disconnect cleanly');
+
+  const html = await readFile(new URL('../../product/samplay/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="error-text"/, 'index.html exposes #error-text');
+  assert.match(html, /id="error-dismiss"/, 'index.html exposes #error-dismiss');
+  const css = await readFile(new URL('../../product/samplay/style.css', import.meta.url), 'utf8');
+  for (const dup of ['.shortcuts-dialog', '.shortcuts-head', '.shortcuts-list', '.save-zip', 'button.shortcuts-btn']) {
+    assert.ok(!css.includes(dup), `style.css must not duplicate shared rule ${dup}`);
+  }
+}
+
 console.log('Samplay engine checks passed.');

@@ -63,6 +63,7 @@
 .seg button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .seg button:is(:hover, :focus-visible) { z-index: 1; }
 #control-error { font-weight: 600; color: var(--red); }
+#error { align-items: center; }
 #prompt-note { font-size: 0.875rem; color: #8a5200; }
 #gen-note:not(:empty) { margin-top: 0.2rem; }
 .tool-studio .results-bar { gap: 0.6rem 0.65rem; }
@@ -70,10 +71,6 @@
 .pitch-control { display: flex; align-items: center; gap: 0.35rem; flex-wrap: nowrap; }
 .pitch-control input[type="range"] { width: clamp(5.5rem, 9vw, 6.5rem); min-width: 5.5rem; min-height: 2.75rem; accent-color: var(--blue); cursor: pointer; touch-action: pan-y; }
 .pitch-control #pitch-reset, .pitch-control #width-reset { min-height: 2.75rem; min-width: 3.35rem; padding-inline: 0.4rem; font-size: 0.8125rem; }
-.save-zip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
-.save-zip select { min-height: 2.75rem; background-color: #fff; }
-.save-zip button { min-height: 2.75rem; padding: 0.5rem 0.9rem; background: #fff; border: 1px solid var(--rule-strong); border-radius: 8px; font-weight: 580; cursor: pointer; }
-.save-zip button:disabled { opacity: 0.45; cursor: default; }
 .sample-row { grid-template-columns: auto 8.75rem minmax(0, 1fr) 8.5rem; }
 .sample-meta { display: grid; gap: 0.2rem; justify-items: start; }
 .sample-name { font-weight: 640; color: var(--ink-row); line-height: 1.2; }
@@ -93,38 +90,6 @@
   color: #fff;
 }
 .tool-studio .sample-row.is-pinned { border-color: var(--ink-row); box-shadow: inset 3px 0 0 var(--ink-row); }
-.tool-studio button.shortcuts-btn { min-width: 2.75rem; min-height: 2.75rem; padding-inline: 0.65rem; font-weight: 700; }
-.shortcuts-dialog {
-  box-sizing: border-box;
-  width: min(28rem, calc(100vw - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
-  max-height: calc(100vh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 1.25rem 1.5rem;
-  border: 1px solid var(--rule-strong);
-  border-radius: 12px;
-  background: var(--sheet);
-  color: var(--ink);
-  box-shadow: 0 18px 48px #10182040;
-}
-.shortcuts-dialog::backdrop { background: #10182066; }
-.shortcuts-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
-.shortcuts-head h2 { font-size: 1.125rem; font-weight: 640; }
-.shortcuts-head .btn-text { min-height: 2.75rem; padding-inline: 0.65rem; }
-.shortcuts-list { display: grid; gap: 0.6rem; margin: 0; }
-.shortcuts-list > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: baseline; gap: 0.75rem; }
-.shortcuts-list dt { font-size: 0.875rem; color: var(--ink-2); }
-.shortcuts-list dd { margin: 0; font-size: 0.9375rem; color: var(--ink); }
-.shortcuts-list kbd {
-  display: inline-block;
-  padding: 0.1rem 0.4rem;
-  border: 1px solid var(--rule-strong);
-  border-radius: 5px;
-  background: #fff;
-  font: 600 0.8125rem/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--ink);
-}
 
 .sample-sub { font-size: 0.8125rem; color: var(--ink-2); line-height: 1.35; }
 .tool-studio button.sample-sub.seed-btn {
@@ -210,18 +175,16 @@
   .controls, .duration-row { column-gap: 0.5rem; }
 }
 @media print {
-  .shortcuts-btn, .shortcuts-dialog, .variations, .save-zip, .pitch-control, .sample-row .formats { display: none !important; }
+  .pitch-control, #error-dismiss { display: none !important; }
   .sample-row.is-pending .sample-paper { animation: none !important; background: none !important; border: 1px solid var(--rule-strong); }
 }
 @media (forced-colors: active) {
-  .tool-studio button.pin-btn[aria-pressed='true'],
   .seg button[aria-pressed='true'] {
     background: Highlight;
     border-color: Highlight;
     color: HighlightText;
     forced-color-adjust: none;
   }
-  .tool-studio button.pin-btn[aria-pressed='true']:focus-visible,
   .seg button[aria-pressed='true']:focus-visible {
     outline-color: CanvasText;
   }
