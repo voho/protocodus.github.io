@@ -125,7 +125,7 @@
   font: 600 0.8125rem/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--ink);
 }
-@media print { .shortcuts-btn, .shortcuts-dialog { display: none !important; } }
+
 .sample-sub { font-size: 0.8125rem; color: var(--ink-2); line-height: 1.35; }
 .tool-studio button.sample-sub.seed-btn {
   padding: 0;
@@ -208,4 +208,25 @@
   .prompt-label { font-size: 1rem; }
   .prompt-box textarea { min-height: 5.875rem; }
   .controls, .duration-row { column-gap: 0.5rem; }
+}
+@media print {
+  .shortcuts-btn, .shortcuts-dialog, .variations, .save-zip, .pitch-control, .sample-row .formats { display: none !important; }
+  .sample-row.is-pending .sample-paper { animation: none !important; background: none !important; border: 1px solid var(--rule-strong); }
+}
+@media (forced-colors: active) {
+  .tool-studio button.pin-btn[aria-pressed='true'],
+  .seg button[aria-pressed='true'] {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+  .tool-studio button.pin-btn[aria-pressed='true']:focus-visible,
+  .seg button[aria-pressed='true']:focus-visible {
+    outline-color: CanvasText;
+  }
+  .tool-studio .sample-row.is-pinned {
+    border-color: Highlight;
+    border-inline-start: 3px solid Highlight;
+  }
 }

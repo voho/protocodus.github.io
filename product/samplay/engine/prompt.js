@@ -172,18 +172,18 @@ function hasKey(raw, keyValue) {
   if (mode === 'minor') {
     const full = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*min(?:or)?(?:$|[^a-zA-Z])`, 'i');
     if (full.test(norm)) return true;
-    // Match compact minor notation with case-sensitive lowercase 'm' so uppercase major/tech tokens
-    // ("GM", "CM7", "DM7", "FM") and prose/units ("I am", "5 cm", "in fm synthesis") never suppress minor keys.
-    const rCase = `[${root[0].toUpperCase()}${root[0].toLowerCase()}]${root.slice(1).replace('#', '\\#')}`;
+    // Match compact minor notation cleanly:
+    // - Sharp roots (e.g. "f#m", "c#m") never collide with prose/units/genres (unlike "ebm"), so keep case-insensitive.
+    // - Other roots require uppercase root + lowercase 'm' (or explicit "in <root>m"), and
+    //   "in fm" only matches at end-of-phrase / before punctuation so "in fm pads/synthesizer" never drops F minor.
+    const rLower = root.toLowerCase().replace('#', '\\#');
     let compact;
-    if (root === 'A') {
-      compact = /(?:(?:^|[^a-zA-Z#])Am|(?:\bin\s+)am)(?:$|[^a-zA-Z])/;
-    } else if (root === 'C') {
-      compact = /(?:(?:^|[^a-zA-Z#])Cm|(?:\bin\s+)cm)(?:$|[^a-zA-Z])/;
+    if (root.includes('#')) {
+      compact = new RegExp(`(?:^|[^a-zA-Z#])${r}m(?:$|[^a-zA-Z])`, 'i');
     } else if (root === 'F') {
-      compact = /(?:(?:^|[^a-zA-Z#])Fm|(?:\bin\s+)fm(?!\s+(?:synth(?:esis)?|radio|bell|bass|lead|pad|mod(?:ulation)?|osc(?:illator)?)\b))(?:$|[^a-zA-Z])/;
+      compact = /(?:(?:^|[^a-zA-Z#])Fm(?:$|[^a-zA-Z])|(?:\bin\s+)fm(?=$|[,.;:!?]))/;
     } else {
-      compact = new RegExp(`(?:^|[^a-zA-Z#])${rCase}m(?:$|[^a-zA-Z])`);
+      compact = new RegExp(`(?:(?:^|[^a-zA-Z#])${r}m|(?:\\bin\\s+)${rLower}m)(?:$|[^a-zA-Z])`);
     }
     return compact.test(norm);
   }
