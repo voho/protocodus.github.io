@@ -853,14 +853,22 @@ export function createAudio() {
 
     // Two rough voices a fifth apart, sliding down, and the breath behind them
     yetiRoar(level, pan = 0) {
-      for (const [f, at] of [[128, 0], [133, 0.02], [192, 0.05], [71, 0]]) {
-        tone(f * 1.25, f * 0.62, 0.55 + level * 0.65, 0.13 * level, 'sawtooth', at);
+      for (const [f, at] of [[128, 0], [133, 0.02], [192, 0.05], [71, 0], [47, 0.03]]) {
+        tone(f * 1.25, f * 0.55, 0.7 + level * 0.9, 0.14 * level, 'sawtooth', at);
       }
       burst(0.5 + level * 0.7, 900, 0.34 * level, 'bandpass', 320, 0, null, pan, 0.07);
       burst(0.4 + level * 0.6, 240, 0.30 * level, 'lowpass', 90, 0.04, null, pan, 0.05);
     },
 
+    // Heard before it is seen: one long voice falling away, far off
+    yetiHowl(pan = 0) {
+      tone(210, 88, 2.4, 0.09, 'sawtooth');
+      tone(105, 52, 2.8, 0.12, 'sine', 0.15);
+      burst(2.6, 420, 0.16, 'bandpass', 180, 0.1, null, pan, 0.6);
+    },
+
     yetiStep(pan = 0) {
+      tone(58, 30, 0.22, 0.22, 'sine');
       burst(0.13, 260, 0.20, 'lowpass', 70, 0, null, pan, 0, false);
       burst(0.10, 1500, 0.07, 'bandpass', 700, 0.02, whiteBuf, pan, 0, false);
     },

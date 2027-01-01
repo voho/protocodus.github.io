@@ -1,5 +1,7 @@
-/* The yeti: something large stands beside the piste, lets the rider come
-   level, and goes after them.
+/* The yeti: after dark, and rarely, something large stands beside the piste,
+   lets the rider come level, and goes after them. It is there to frighten:
+   it howls before it can be seen, its eyes are the first of it to show, and
+   the ground shakes under it. Getting away is the easy part.
 
    The lens looks down the hill, so a hunter who chased from behind would
    never be seen. This one runs out in front and to one side, where both of
@@ -20,9 +22,11 @@ import { corridorHalfAt, guideAt, heightAt } from './terrain.js';
 
 export const YETI = {
   seed: 9127,
-  first: 2300,          // metres down the hill before there can be one
-  every: 2800,
-  jitter: 1200,
+  first: 3000,          // metres down the hill before there can be one
+  every: 6500,
+  jitter: 2500,
+  night: 0.6,           // how far into the night it has to be, of 1
+  howl: 170,            // metres above it the rider first hears it
   room: 430,            // metres of hill a hunt may take
   beside: 5,            // metres off the groomed edge it stands
   sees: 60,             // metres before the rider is level with it
@@ -30,13 +34,13 @@ export const YETI = {
   ahead: 8.5,           // and in front of them
   closer: 0.8,          // that much of `aside` is left when it leaps
   stalk: [1.5, 2.6],    // seconds of running before it winds up
-  windup: 0.62,         // seconds of warning
+  windup: 0.95,         // seconds of warning
   leap: 0.74,           // seconds in the air
   leapHigh: 2.1,
-  reach: 1.75,          // metres from where it lands that it can grab
+  reach: 1.35,          // metres from where it lands that it can grab
   over: 1.4,            // a rider this high over the snow goes past its hands
   sprawl: 0.85,         // seconds face down after a miss
-  leaps: 3,
+  leaps: 2,
 };
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -223,12 +227,13 @@ export function createHunt(on = {}) {
    What it looks like
    ========================================================================== */
 
-/* Greyer than snow, because it has to be seen against it. */
-const FUR = ['#8494a9', '#9dabbd', '#b9c5d3', '#6f8096', '#d6dee7'];
-const UNDER = '#54657c';      // what shows between the locks
-const SIZE = 1.3;
-const SKIN = '#6d7f98';
-const SKIN_DARK = '#36455b';
+/* Dark, because it is only met at night: a shape blacker than the moonlit
+   snow behind it, and nearly twice a rider's height. */
+const FUR = ['#3d4653', '#4a5563', '#5b6675', '#2f3742', '#6c7786'];
+const UNDER = '#232a33';      // what shows between the locks
+const SIZE = 1.85;
+const SKIN = '#3a4454';
+const SKIN_DARK = '#1b212b';
 const HORN = '#c9b891';
 
 /* Built in joints rather than as one skin: eleven pieces, each one draw call,
@@ -311,7 +316,7 @@ function buildYeti(THREE, material, glow) {
   }
   const jaw = piece(jawParts, head, 0, -0.12, -0.24);
   const eyes = new THREE.Mesh(compose(THREE, [-1, 1].map((side) => (
-    { geo: ball, color: '#ffffff', pos: [side * 0.105, 0.205, -0.385], scale: [0.042, 0.034, 0.03] }))), glow);
+    { geo: ball, color: '#ffffff', pos: [side * 0.105, 0.205, -0.385], scale: [0.062, 0.046, 0.04] }))), glow);
   head.add(eyes);
 
   const arms = [];
@@ -348,7 +353,7 @@ export function createYeti(THREE, shading, spray, on) {
   const hunt = createHunt(on);
   const s = hunt.state;
   const fur = shading.apply(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { sheen: 0.12 });
-  const glow = shading.apply(new THREE.MeshLambertMaterial({ color: '#ffd68a', emissive: '#ffb340', emissiveIntensity: 0.7 }));
+  const glow = shading.apply(new THREE.MeshLambertMaterial({ color: '#ff5a3c', emissive: '#ff2408', emissiveIntensity: 3 }));
   const rig = buildYeti(THREE, fur, glow);
   const { root, body, head, jaw, arms, legs } = rig;
   root.visible = false;
@@ -369,10 +374,19 @@ export function createYeti(THREE, shading, spray, on) {
   let time = 0;
   let step = 0;
   let turn = 0;
+  let howled = null;    // the slot whose howl has been heard
 
   function update(dt, rider, night, ready, aspect) {
-    hunt.update(dt, rider, ready, Math.max(0.5, Math.min(1, aspect / 1.3)));
-    const near = s.phase !== 'idle' && Math.abs(s.z - rider.pos.z) < 320;
+    // By day nobody is standing there, and the rider goes by an empty verge
+    const dark = night > YETI.night;
+    const hunting = s.phase !== 'idle' && s.phase !== 'waiting';
+    hunt.update(dt, rider, ready && (dark || hunting), Math.max(0.5, Math.min(1, aspect / 1.3)));
+    const near = s.phase !== 'idle' && Math.abs(s.z - rider.pos.z) < 320 && (dark || hunting);
+    const above = rider.pos.z - s.z;
+    if (near && ready && s.phase === 'waiting' && howled !== s.slot && above > 0 && above < YETI.howl) {
+      howled = s.slot;
+      on.howl?.(s);
+    }
     root.visible = near;
     if (!near) return s;
     time += dt;
@@ -421,7 +435,8 @@ export function createYeti(THREE, shading, spray, on) {
       knee.rotation.x = -(0.15 + Math.max(0, -Math.cos(stride + (side > 0 ? 0 : Math.PI))) * 1.2 * pose.run
         + squat * 2.3);
     }
-    glow.emissiveIntensity = 0.5 + 1.6 * night;
+    // The eyes flare as it winds up
+    glow.emissiveIntensity = 3 + 5 * pose.raise;
 
     // Snow off its feet, and a great deal of it when it lands on its face
     const foot = Math.floor(stride / Math.PI);
@@ -438,6 +453,7 @@ export function createYeti(THREE, shading, spray, on) {
 
   function reset(z) {
     hunt.reset(z);
+    howled = null;
     root.visible = false;
     for (const key in pose) pose[key] = WANT.waiting[key];
   }
