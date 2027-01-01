@@ -27,7 +27,7 @@ export const GOALS = [
   { id: 'flip', text: 'Land a flip', on: 'flip', need: 1, once: true },
   { id: 'escape', text: 'Outrun an avalanche', on: 'escape', need: 1, once: true },
   { id: 'flown-50', text: 'Fly 50 m off a kicker', on: 'flown', need: 50, unit: 'm' },
-  { id: 'word', text: 'Collect A, L, P, E and N of one word', on: 'word', need: 1, once: true },
+  { id: 'word', text: 'Collect all five letters of one word', on: 'word', need: 1, once: true },
   { id: 'km-5', text: 'Ride 5 km', on: 'metres', need: 5000, sum: true, unit: 'km' },
   { id: 'rival', text: 'Beat a rival to the arch', on: 'rival', need: 1, once: true },
   { id: 'race', text: 'Finish a daily race', on: 'race', need: 1, once: true },

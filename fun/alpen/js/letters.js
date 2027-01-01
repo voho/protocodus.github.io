@@ -19,6 +19,8 @@ import { hash2 } from './noise.js';
 
 export const LETTERS = {
   word: 'ALPEN',
+  // One after another down the hill and round again, all as long as the first
+  words: ['ALPEN', 'PISTE', 'CARVE', 'FROST', 'RIDGE', 'SLOPE', 'GLIDE'],
   first: 420,            // metres down the hill to the first word's first letter
   every: 1500,           // from one word's first letter to the next word's
   gap: 190,              // between the letters of a word
@@ -58,6 +60,7 @@ function clearOfBuilt(z) {
    snow at (x, z). */
 export function wordAt(k) {
   const swap = hash2(k, HASH, 2) < 0.5;
+  const text = LETTERS.words[k % LETTERS.words.length];
   const word = [];
   let z = firstZ(k);
   for (let i = 0; i < LETTERS.word.length; i++) {
@@ -93,7 +96,7 @@ export function wordAt(k) {
         x = guideAt(z);
       }
     }
-    word.push({ k, i, ch: LETTERS.word[i], kind, x, z, up: kind === 'hop' ? LETTERS.hopUp : LETTERS.up });
+    word.push({ k, i, ch: text[i], kind, x, z, up: kind === 'hop' ? LETTERS.hopUp : LETTERS.up });
   }
   return word;
 }
@@ -134,7 +137,7 @@ export function createLetterRun() {
 
   /* One step of riding from (x0, z0) to (x1, z1), with the rider's middle
      `h0` and then `h1` over the snow under it. Returns what happened, in order: { letter, got } for each letter taken or
-     lost, then { word: true } when the fifth of five is taken. The next word
+     lost, then { word: 'ALPEN' } when the fifth of five is taken. The next word
      opens once the last letter of this one is behind. */
   function update(x0, h0, z0, x1, h1, z1, collecting = true) {
     let events = null;
@@ -147,7 +150,7 @@ export function createLetterRun() {
         if (run.got === all) {
           run.words++;
           run.row++;
-          events.push({ word: true });
+          events.push({ word: run.letters.map((l) => l.ch).join('') });
         }
       } else if (z1 < letter.z - LETTERS.gone) {
         run.missed |= bit;
@@ -188,12 +191,18 @@ const BEAM = { width: 2.4, height: 30 };
 const POP = 0.32;          // seconds a taken letter takes to burst
 const MIDDLE = 0.9;        // of a standing rider, over the board
 
+// Every letter any of the words needs, each once: a tile's place on the sheet
+const GLYPHS = [...new Set(LETTERS.words.join(''))];
+
 function tileTexture(THREE) {
-  const n = LETTERS.word.length;
+  const n = GLYPHS.length;
+  // Fifteen tiles in a row, drawn at three quarters so that the sheet stays
+  // inside the 4096 a phone is sure to take
   const canvas = document.createElement('canvas');
-  canvas.width = 256 * n;
-  canvas.height = 256;
+  canvas.width = 192 * n;
+  canvas.height = 192;
   const c = canvas.getContext('2d');
+  c.scale(0.75, 0.75);
   for (let i = 0; i < n; i++) {
     const x = i * 256;
     c.fillStyle = '#fff3e2';
@@ -208,7 +217,7 @@ function tileTexture(THREE) {
     c.font = '800 168px "Avenir Next", "Segoe UI", system-ui, sans-serif';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText(LETTERS.word[i], x + 128, 138);
+    c.fillText(GLYPHS[i], x + 128, 138);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -231,10 +240,7 @@ export function createLetters(THREE, shading, blocked, on) {
     alphaTest: 0.5, side: THREE.DoubleSide,
   }));
   const tiles = Array.from({ length: n }, (_, i) => {
-    const g = new THREE.PlaneGeometry(TILE, TILE);
-    const uv = g.attributes.uv;
-    for (let v = 0; v < uv.count; v++) uv.setX(v, (i + uv.getX(v)) / n);
-    const mesh = new THREE.Mesh(g, tileMat);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(TILE, TILE), tileMat);
     mesh.visible = false;
     group.add(mesh);
     return mesh;
@@ -266,6 +272,14 @@ export function createLetters(THREE, shading, blocked, on) {
   group.add(beams);
 
   const slots = Array.from({ length: n }, () => ({ letter: null, y: 0, pop: 0, settled: false }));
+
+  // A plane's corners run left, right, left, right: the tile's part of the sheet
+  function print(tile, ch) {
+    const uv = tile.geometry.attributes.uv;
+    const cell = GLYPHS.indexOf(ch);
+    for (let v = 0; v < uv.count; v++) uv.setX(v, (cell + v % 2) / GLYPHS.length);
+    uv.needsUpdate = true;
+  }
   const m = new THREE.Matrix4();
   const at = new THREE.Vector3();
   const q = new THREE.Quaternion();
@@ -311,7 +325,7 @@ export function createLetters(THREE, shading, blocked, on) {
     pz = z;
     if (events) {
       for (const e of events) {
-        if (e.word) on.word(run);
+        if (e.word) on.word(run, e.word);
         else if (e.got) {
           slots[e.letter.i].pop = POP;
           on.letter(e.letter, run, slots[e.letter.i].y);
@@ -327,6 +341,7 @@ export function createLetters(THREE, shading, blocked, on) {
       // A letter still bursting is the last word's; it finishes where it was
       if (slot.pop <= 0 && slot.letter !== run.letters[i]) {
         slot.letter = run.letters[i];
+        print(tile, slot.letter.ch);
         slot.settled = false;
         slot.y = heightAt(slot.letter.x, slot.letter.z) + slot.letter.up;
       }

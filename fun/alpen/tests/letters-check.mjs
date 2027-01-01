@@ -17,6 +17,8 @@ const ALL = (1 << N) - 1;
 
 // Where they hang: a pure function of the seed, in order down the hill, each
 // where its kind says, and nowhere a halfpipe, a kicker's flight or a hut is.
+assert.equal(LETTERS.words[0], LETTERS.word, 'the first word is the game\'s name');
+assert.ok(LETTERS.words.every((w) => w.length === N && /^[A-Z]+$/.test(w)), 'every word is as long as the first');
 const kinds = {};
 for (const seed of SEEDS) {
   setWorldSeed(seed);
@@ -24,7 +26,7 @@ for (const seed of SEEDS) {
   for (let k = 0; k < 40; k++) {
     const word = wordAt(k);
     assert.deepEqual(word, wordAt(k), 'the same seed hangs the same word');
-    assert.equal(word.map((l) => l.ch).join(''), LETTERS.word);
+    assert.equal(word.map((l) => l.ch).join(''), LETTERS.words[k % LETTERS.words.length]);
     assert.equal(word[0].kind, 'line', 'the first letter is on the racing line');
     for (const l of word) {
       kinds[l.kind] = (kinds[l.kind] || 0) + 1;

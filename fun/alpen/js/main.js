@@ -666,9 +666,9 @@ const letters = race ? null : createLetters(THREE, shading, (x, z, r) => world.b
     spray.sparks(letterBurst, rider.vel.x * 0.1, rider.vel.z * 0.1, 26);
     goal('letter');
   },
-  word(run) {
+  word(run, text) {
     const row = 1 + SCORE.wordRowStep * (Math.min(run.row, SCORE.wordRowMax) - 1);
-    award(SCORE.word * row * game.combo, LETTERS.word.split('').join(' '), 'near', {
+    award(SCORE.word * row * game.combo, text.split('').join(' '), 'near', {
       kicker: `${run.row > 1 ? `${run.row} words in a row` : 'Whole word'} · double points for ${SCORE.wordDouble} s`, hold: 3,
     });
     // After its own bonus, which it does not double
