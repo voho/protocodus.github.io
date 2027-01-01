@@ -23,8 +23,8 @@ export function uvFor(zone, u, t) {
 }
 // The pillar behind the front door and the rear edge of every door, as
 // fractions of the side glass from the windscreen to the rear window.
-export const pillar = (car) => (car.id === 'lancia' ? 0.497 : car.id === 'audi' ? 0.643 : 0.664);
-export const doorEnds = (car) => (car.id === 'lancia' ? [0.5, 0.911] : [pillar(car) + 0.003]);
+export const pillar = (car) => ({ lancia: 0.497, mitsubishi: 0.5, audi: 0.643 }[car.id] ?? 0.664);
+export const doorEnds = (car) => ({ lancia: [0.5, 0.911], mitsubishi: [0.503, 0.9] }[car.id] ?? [pillar(car) + 0.003]);
 function polygon(ctx, color, points) {
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -195,7 +195,7 @@ function drawFlank(ctx, car, mirrored) {
   label(ctx, car.number, px, 175, 127, '#182028', 900, 'center', true);
 
   // Where the stripes and the rear wheel arch leave room.
-  const [back, by, size] = { subaru: [1174, 170, 34], lancia: [1285, 208, 44], audi: [1166, 148, 34], peugeot: [1172, 182, 30] }[car.id],
+  const [back, by, size] = { subaru: [1174, 170, 34], lancia: [1285, 208, 44], audi: [1166, 148, 34], peugeot: [1172, 182, 30], mitsubishi: [1174, 170, 28] }[car.id],
     bx = mirrored ? 2048 - back : back;
   label(ctx, car.make.toUpperCase(), bx, by, size, ink, 900, 'center', true);
   label(ctx, 'MOTORSPORT', bx, by + size * 0.5, size * 0.42, ink, 800, 'center');
@@ -303,7 +303,7 @@ export function* makeLiverySteps(car) {
     label(ctx, car.number, w * 0.5, h * 0.9, 178, '#22282f', 900, 'center', true);
   });
   region('flag', (w, h) => {
-    if (car.id === 'subaru') {
+    if (car.country === 'J') {
       ctx.fillStyle = '#f4f1ea';
       ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = '#b51d38';
@@ -358,7 +358,7 @@ export function* makeLiverySteps(car) {
     ctx.fillRect(w * 0.86, h * 0.13, w * 0.012, h * 0.75);
   });
   region('wing', (w, h) => {
-    const title = { lancia: 'LANCIA  CORSE', audi: 'quattro', peugeot: 'PEUGEOT  SPORT' }[car.id] ?? 'SUBARU';
+    const title = { lancia: 'LANCIA  CORSE', audi: 'quattro', peugeot: 'PEUGEOT  SPORT', mitsubishi: 'MITSUBISHI' }[car.id] ?? 'SUBARU';
     label(
       ctx,
       title,
@@ -381,7 +381,7 @@ export function* makeLiverySteps(car) {
     // Between the edge of the lid and the well of the number plate.
     if (car.id !== 'lancia') {
       const y = h * (car.id === 'audi' ? 0.145 : 0.2);
-      label(ctx, { audi: 'Audi', peugeot: 'PEUGEOT' }[car.id] ?? 'S U B A R U', w * 0.03, y, 32, '#dde6e8', 700);
+      label(ctx, { audi: 'Audi', peugeot: 'PEUGEOT', mitsubishi: 'MITSUBISHI' }[car.id] ?? 'S U B A R U', w * 0.03, y, 32, '#dde6e8', 700);
       label(ctx, car.rearLabel, w * 0.97, y, 25, '#d9dcda', 760, 'right', true);
     }
     if (car.id === 'lancia') {

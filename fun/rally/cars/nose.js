@@ -112,13 +112,13 @@ export function frontDetails(car, b, s) {
       ring.translate(p.x, p.y, p.z);
       b.put(ring, 'metal', '#e2e1d3');
     }
-  } else if (car.id === 'peugeot') {
-    // A chrome shield for the lion.
+  } else if (car.id === 'peugeot' || car.id === 'mitsubishi') {
+    // A chrome shield for the lion, a red badge for the diamonds.
     bar('paint', car.color, -gx1 + 0.008, gx1 - 0.008, middle - 0.011, middle + 0.011, 0.001, 0.02);
     const p = flush(0, middle, 0.006), badge = new THREE.SphereGeometry(1, 20, 10);
     badge.scale(0.024, 0.03, 0.006);
     badge.translate(p.x, p.y, p.z);
-    b.put(badge, 'metal', '#dcdcd0');
+    b.put(badge, ...(car.id === 'peugeot' ? ['metal', '#dcdcd0'] : ['lens', '#b3201d']));
   } else {
     bar('paint', car.color, -gx1 + 0.008, gx1 - 0.008, middle - 0.011, middle + 0.011, 0.001, 0.02);
     const p = flush(0, middle, 0.006), badge = new THREE.SphereGeometry(1, 24, 12);

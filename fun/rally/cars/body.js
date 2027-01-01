@@ -101,7 +101,7 @@ function* cabin(car, batch, house, s, driver) {
   for (const sign of [-1, 1]) {
     const out = v(sign, 0, 0), frame = house.wall(sign), long = house.length;
     const divider = pillar(car), post = 0.024;
-    const quarterEnd = car.id === 'lancia' ? 0.795 : car.id === 'subaru' ? 0.862 : 0.815;
+    const quarterEnd = { lancia: 0.795, mitsubishi: 0.8, subaru: 0.862 }[car.id] ?? 0.815;
     const size = [long, high];
     opening(batch, car, frame, out, size, [0, 0, divider, 1],
       [[0.024, 0.135], [divider - post, 0.135], [divider - post, 0.885], [0.038, 0.885]], [0.03, 0.028, 0.034, 0.05], '#5b6e75');

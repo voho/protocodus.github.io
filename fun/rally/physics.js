@@ -48,6 +48,12 @@ const SETUPS = {
     turboLag: 1.85, antiLag: 0.52, trailRotate: 0.26, heaveFreq: 1.64, arbFront: 0.58, arbRear: 0.48,
     lsdLock: 0.54, antiDive: 0.26, antiSquat: 0.20, cdA: 0.78, clAFront: 0.20, clARear: 0.32, engineBrake: 0.76,
   },
+  mitsubishi: {
+    wheelbase: 2.51, frontWeight: 0.60, frontDrive: 0.45, cg: 0.50, inertia: 1.30,
+    gears: [2.785, 1.95, 1.444, 1.096, 0.825], final: 4.529, redline: 7000, peak: 6500,
+    turboLag: 2.9, antiLag: 0.40, trailRotate: 0.25, heaveFreq: 1.55, arbFront: 0.57, arbRear: 0.45,
+    lsdLock: 0.52, antiDive: 0.23, antiSquat: 0.17, cdA: 0.74, clAFront: 0.19, clARear: 0.30, engineBrake: 0.72,
+  },
   // The engine sits behind the seats: light on the nose, quick to turn.
   peugeot: {
     wheelbase: 2.54, frontWeight: 0.47, frontDrive: 0.36, cg: 0.47, inertia: 1.14,

@@ -18,7 +18,7 @@ export const CREWS = [
   { name: 'O. Pryce', country: 'GBR', car: 'subaru', skill: 0.72, wet: 0.08, dark: 0, fog: 0.02, ice: -0.02 },
   { name: 'I. Brandt', country: 'GER', car: 'audi', skill: 0.69, wet: 0, dark: 0.04, fog: -0.02, ice: 0.01 },
   { name: 'L. Dubois', country: 'FRA', car: 'peugeot', skill: 0.65, wet: -0.03, dark: 0.02, fog: 0, ice: 0 },
-  { name: 'K. Morita', country: 'JPN', car: 'subaru', skill: 0.6, wet: 0.03, dark: -0.02, fog: 0, ice: 0.02 },
+  { name: 'K. Morita', country: 'JPN', car: 'mitsubishi', skill: 0.6, wet: 0.03, dark: -0.02, fog: 0, ice: 0.02 },
 ];
 
 export const LEVELS = [

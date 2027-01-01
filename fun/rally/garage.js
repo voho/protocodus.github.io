@@ -109,6 +109,33 @@ const SPECIFICATIONS = [
     frontZ: -1.2,
     track: 1.44,
   },
+  {
+    id: 'mitsubishi',
+    make: 'Mitsubishi',
+    name: 'Mitsubishi Lancer Evolution VI',
+    year: 1999,
+    mass: 1360,
+    powerKW: 206,
+    drive: 'AWD',
+    length: 4.35,
+    width: 1.77,
+    height: 1.415,
+    wheelbase: 2.51,
+    liveries: [
+      { id: 'works', name: 'Passion red', color: '#b01c1f', stripes: ['#f1efe6', '#c4c8c4', '#1d2023'], ink: '#f6f3ea', sunstrip: '#640e10', points: 0 },
+      { id: 'scotia', name: 'Scotia white', color: '#e8e7de', stripes: ['#b01c1f', '#1d2023', '#d8b21f'], ink: '#1d2833', sunstrip: '#b01c1f', points: 4 },
+      { id: 'icecelle', name: 'Icecelle blue', color: '#1f4fa0', stripes: ['#f1efe6', '#c4c8c4', '#d23a34'], ink: '#f6f7f3', sunstrip: '#12306a', points: 10 },
+      { id: 'satellite', name: 'Satellite silver', color: '#9aa0a3', stripes: ['#b01c1f', '#1d2023', '#f1efe6'], ink: '#1d2023', sunstrip: '#1d2023', points: 20 },
+    ],
+    number: '01',
+    country: 'J',
+    plate: '66 E  199',
+    rearLabel: 'EVOLUTION VI',
+    engine: '2.0 L turbo inline-four',
+    wheelRadius: 0.317,
+    frontZ: -1.245,
+    track: 1.5,
+  },
 ];
 
 // A car as it is painted: the livery's colours laid over the specification.

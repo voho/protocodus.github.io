@@ -39,6 +39,13 @@ const ENGINES = {
     plenum: 131, block: [860, 1350, 2150, 3400], teeth: [12, 17, 20, 25, 29], afterburn: 1.8,
     drive: 6.5, growl: 700, edge: 2500, scream: 1.4,
   },
+  // A long iron four with a big single pipe: lower and gruffer than the Delta.
+  mitsubishi: {
+    fire: [0, 0.25, 0.5, 0.75], header: [0.36, 0.3, 0.4, 0.33], charge: [1, 0.94, 1.03, 0.96],
+    turbine: 0.6, churn: 1.1, downpipe: 2.1, box: 0.45, wool: 0.85, tail: 0.34, jet: 2.8, volume: 0.85,
+    plenum: 128, block: [840, 1320, 2100, 3350], teeth: [12, 17, 21, 24, 28], afterburn: 1.4,
+    drive: 5.6, growl: 520, edge: 1800, scream: 0.8,
+  },
   // A short pipe from an engine right behind the seats: a hard, busy four.
   peugeot: {
     fire: [0, 0.25, 0.5, 0.75], header: [0.34, 0.29, 0.38, 0.31], charge: [1, 0.95, 1.03, 0.94],

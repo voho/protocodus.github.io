@@ -17,6 +17,7 @@ const plateWell = {
   lancia: [0.671, 0.318, 0.094],
   audi: [0.654, 0.301, 0.094],
   peugeot: [0.655, 0.312, 0.094],
+  mitsubishi: [0.62, 0.301, 0.094],
 };
 // Where a grid over the tail needs its lines to follow the edges of the well.
 export function tailGrid(car) {
@@ -212,7 +213,8 @@ const roofWings = { lancia: [1.145, 1.331, 1.406, 0.195, 0.161, 1.257], peugeot:
 export function aerofoil(car, b, s) {
   const roof = roofWings[car.id], delta = Boolean(roof),
     audi = car.id === 'audi';
-  const [root, height, span, chord, rise] = roof ?? (audi ? [1.816, 1.006, 1.55, 0.245, 0.044] : [1.797, 1.101, 1.6, 0.244, 0.054]),
+  // The Lancer carries its wing higher over the boot than the Impreza.
+  const [root, height, span, chord, rise] = roof ?? { audi: [1.816, 1.006, 1.55, 0.245, 0.044], mitsubishi: [1.84, 1.17, 1.58, 0.25, 0.06] }[car.id] ?? [1.797, 1.101, 1.6, 0.244, 0.054],
     pigment = audi ? '#34393b' : car.color;
   const point = (u, t, under = 0) => {
     const across = Math.abs(2 * u - 1),

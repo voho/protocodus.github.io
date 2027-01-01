@@ -129,7 +129,7 @@ async function checkHub(page) {
   await page.locator('.tabs [data-panel="records"]').click();
   assert.deepEqual(await page.locator('#records time').allTextContents(), Array(12).fill('—'));
   await page.locator('.tabs [data-panel="garage"]').click();
-  assert.equal(await page.locator('.garage-card').count(), 4);
+  assert.equal(await page.locator('.garage-card').count(), 5);
   await page.locator('.showroom.live canvas').waitFor({ timeout: 30000 });
   assert.equal(await page.locator('[data-livery]:disabled').count(), 3, 'medals unlock the other liveries');
   await page.locator('[data-car="subaru"]').click();

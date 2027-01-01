@@ -210,7 +210,7 @@ export function makeDriversView(car, materials) {
     b.rod('suede', lining, post(roofF, s), post(roofR, s), 0.026, 14);
     b.rod('suede', lining, post(roofR, s), post(baseR, s), 0.03, 14);
     b.rod('flock', dark, post(baseF, s), post(baseR, s), 0.024, 12);
-    const middle = car.id === 'lancia' ? 0.497 : 0.65;
+    const middle = car.id === 'lancia' || car.id === 'mitsubishi' ? 0.5 : 0.65;
     b.rod('suede', lining, post(baseF, s).lerp(post(baseR, s), middle), post(roofF, s).lerp(post(roofR, s), middle), 0.026, 14);
     // Ties hold the padding on the pillar.
     for (const t of [0.24, 0.5, 0.76]) {
