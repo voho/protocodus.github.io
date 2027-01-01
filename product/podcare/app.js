@@ -1531,15 +1531,13 @@ async function downloadResult(button) {
     }
   } finally {
     setWork('export', null);
-    if (result === state.result) {
-      for (const each of buttons) {
-        if (state.reading) each.dataset.reading = '';
-        else each.disabled = false;
-      }
-      button.classList.remove('is-busy');
-      if (restoreFocus?.isConnected && !restoreFocus.disabled && !restoreFocus.hidden && !restoreFocus.closest?.('[hidden]') && document.activeElement === document.body) {
-        restoreFocus.focus({ preventScroll: true });
-      }
+    button.classList.remove('is-busy');
+    for (const each of buttons) {
+      if (state.reading) each.dataset.reading = '';
+      else each.disabled = false;
+    }
+    if (result === state.result && restoreFocus?.isConnected && !restoreFocus.disabled && !restoreFocus.hidden && !restoreFocus.closest?.('[hidden]') && document.activeElement === document.body) {
+      restoreFocus.focus({ preventScroll: true });
     }
   }
 }

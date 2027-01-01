@@ -5510,7 +5510,7 @@ await checkAsync('bh-r5a: button-focused KeyB, download restoreFocus, strength a
   assert.match(appSrc, /if \(isEditableTarget\(e\.target, \{ includeInteractive: true \}\)\) return;/);
   assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*if \(targetEl\?\.closest\('button'\)\) return;\s*e\.preventDefault\(\);/);
   assert.match(appSrc, /const restoreFocus = document\.activeElement;/);
-  assert.match(appSrc, /if \(restoreFocus\?\.isConnected && !restoreFocus\.disabled && !restoreFocus\.hidden && !restoreFocus\.closest\?\.\('\[hidden\]'\) && document\.activeElement === document\.body\)/);
+  assert.match(appSrc, /if \(result === state\.result && restoreFocus\?\.isConnected && !restoreFocus\.disabled && !restoreFocus\.hidden && !restoreFocus\.closest\?\.\('\[hidden\]'\) && document\.activeElement === document\.body\)/);
 
   // 3. #strength range disables Firefox reload/bfcache form-state restore
   const html = readFileSync(new URL('../../product/podcare/index.html', import.meta.url), 'utf8');
@@ -5837,9 +5837,9 @@ await checkAsync('wave4b: Podcare player closed/awaitingResume, delivery decoder
   const delivSrc = readFileSync(new URL('../../product/podcare/dsp/delivery.js', import.meta.url), 'utf8');
   assert.match(delivSrc, /try \{ decoder\?\.free\?\.\(\); \} catch \{\}/);
   const polishSrc = readFileSync(new URL('../../product/podcare/dsp/stages-polish.js', import.meta.url), 'utf8');
-  assert.match(polishSrc, /const c = clamp\(Math\.floor\(tS \/ blockS\), 0, n - 1\);/);
+  assert.match(polishSrc, /const c = clamp\(Math\.floor\(tS \/ blockS \+ 1e-6\), 0, n - 1\);/);
   const trSrc = readFileSync(new URL('../../product/podcare/transcript.js', import.meta.url), 'utf8');
-  assert.match(trSrc, /const locked = busy \|\| !this\.canWrite\(\);/);
+  assert.match(trSrc, /const locked = busy \|\| !canRead;/);
   assert.match(trSrc, /\$\('note'\)\.textContent = this\.editing && this\.words\.length \? t\('Select a word to edit it\.'\)/);
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /if \(!\$\('preset-dialog'\)\.hidden\) return;/);

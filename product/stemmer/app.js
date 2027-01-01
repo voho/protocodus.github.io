@@ -1532,6 +1532,13 @@ window.addEventListener('pagehide', (event) => {
     clearExportCaches();
   }
 });
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  if (state.job && !state.job.timer) {
+    state.job.timer = setInterval(showWork, 500);
+    showWork();
+  }
+});
 
 $('song-note').textContent = `WAV, MP3, FLAC, M4A, OGG, MP4 or WebM · Up to ${MAX_MINUTES} minutes`;
 const crashed = await lastCrash();

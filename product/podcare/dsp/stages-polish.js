@@ -2131,7 +2131,7 @@ function quietestEdge(rms, blockS, nominalS, loS, hiS) {
   const n = rms.length;
   const win = 3; // 30 ms energy probe
   const energyAt = (tS) => {
-    const c = clamp(Math.floor(tS / blockS), 0, n - 1);
+    const c = clamp(Math.floor(tS / blockS + 1e-6), 0, n - 1);
     const a = Math.max(0, c - 1);
     const b = Math.min(n - 1, c + 1);
     let s = 0.0;

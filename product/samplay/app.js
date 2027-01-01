@@ -1486,6 +1486,13 @@ window.addEventListener('pagehide', (event) => {
     player.dispose();
   }
 });
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  if (state.job && !state.job.timer) {
+    state.job.timer = setInterval(showWork, 400);
+    showWork();
+  }
+});
 const crashed = await lastCrash();
 if (crashed) {
   const exportCrash = isExportCrash(crashed);

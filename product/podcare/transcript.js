@@ -567,17 +567,23 @@ export class Transcript {
       : label && detected.size === 1
       ? 'Select a word to listen. If the text looks wrong, choose the spoken language above.'
       : NOTE_DONE;
-    const locked = busy || !this.canWrite();
+    const canRead = this.canWrite();
+    const locked = busy || !canRead;
     this.section.classList.toggle('is-busy', busy);
     this.section.classList.toggle('is-editing', this.editing && !busy && this.words.length > 0);
     /** @type {HTMLSelectElement} */ ($('language')).disabled = locked;
     $('write').hidden = busy || current;
-    /** @type {HTMLButtonElement} */ ($('write')).disabled = !this.canWrite();
+    /** @type {HTMLButtonElement} */ ($('write')).disabled = !canRead;
     $('write').textContent = t(this.completed ? 'Rewrite transcript' : 'Write the transcript');
     /** @type {HTMLButtonElement} */ ($('edit')).disabled = locked || !this.words.length;
     $('edit').setAttribute('aria-pressed', String(this.editing));
     $('edit').textContent = t('Edit text');
     if ($('copy')) /** @type {HTMLButtonElement} */ ($('copy')).disabled = locked || !this.words.length;
+    for (const ctrl of [$('language'), $('write'), $('edit'), $('copy')]) {
+      if (!ctrl) continue;
+      if (!canRead) ctrl.dataset.reading = '';
+      else delete ctrl.dataset.reading;
+    }
     $('exports').hidden = phase !== 'done' || !this.words.length;
     if (!$('exports').hidden) {
       if (this.exportSizesDirty) this._renderExportSizes();
