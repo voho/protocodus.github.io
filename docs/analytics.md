@@ -81,7 +81,7 @@ in the property. Account settings are separate from this repository.
 | `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions. On Podcare, every button, player position, transcript word and changed setting. On Stemmer and Samplay, buttons, waveform clicks and changes to dropdowns and numeric controls, using fixed control IDs |
 | `video_*`, `audio_*` | Native video/audio and YouTube start, pause, progress, completion, seek and errors |
 | `game_start`, `game_end` | Attempts and outcomes for all eight game pages, including each of the four Puzzle Box games |
-| `instrument_play` | First note sent to a running Keyra, Oregana or YouKnow instrument per page load. Only page context and product ID are sent |
+| `instrument_play` | First note sent to a running Keyra, Oregana, YouKnow or Streng instrument per page load. Only page context and product ID are sent |
 | `podcare_demo` | First play of each demo per page, with `method` set to `before` or `after` |
 | `podcare_start`, `podcare_import_error` | First successful import per episode, or one error per batch containing an unreadable file. `error_code` is `crash` when the browser ended the page while it opened a recording |
 | `podcare_cleanup_start`, `podcare_cleanup` | An attempt and its outcome. `method` is `quick` or `guided`. The outcome includes `result` and whole seconds spent processing in `duration_seconds`. A cleanup or transcript during which the browser ended the page is sent by the next visit as `error` with `error_code` `crash`, without a duration |

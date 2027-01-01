@@ -318,7 +318,7 @@ const savedPuzzle = browser('https://protocodus.cz/fun/puzzles/?game=private-inp
 });
 assert.equal(savedPuzzle.gaEvents('page_view')[0][2].game_name, 'slider');
 assert.doesNotMatch(JSON.stringify(savedPuzzle.window.dataLayer), /private-input|private-board/);
-for (const id of ['keyra', 'oregana', 'youknow']) {
+for (const id of ['keyra', 'oregana', 'youknow', 'streng']) {
   const site = browser('https://protocodus.cz/fun/' + id + '/');
   site.window.protocodusAnalytics.track('instrument_play', { score: 60, method: 'private-midi' });
   assert.deepEqual({ ...site.customEvents('instrument_play')[0].analytics },

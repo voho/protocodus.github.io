@@ -24,7 +24,7 @@
 
 ## Acoustic & Modelled Instruments (Newest First)
 
-- [Streng — Modelled Bowed Strings](https://protocodus.cz/product/streng/): Physically modelled bowed-string Rack Extension (in development; source `0.54.1d1`, 2027-01-01, latest build `0.46.0d1`, 2026-12-27) with 1 to 16 players, a continuous range from cello through viola to violin, Auto Bow or Manual Bow, seven articulations with keyswitches, a Player page for string, bow tilt and vibrato, Dry, Room, Chapel and Church spaces, Note and Gate CV, six performance CV inputs with trims, and eight patches on a 7U panel.
+- [Streng Bowed String Engine](https://protocodus.cz/product/streng/) models cello, viola and violin for one to sixteen players. The Reason Rack Extension is in development at 0.56.0d1, 2027-01-01. It has seven articulations, automatic and manual bowing, four stereo microphone pairs and eight factory sounds.
 - [Perec — Modelled Percussion & Drum Machine](https://protocodus.cz/product/perec/): Physically modelled percussion Rack Extension (in development, source only so far, latest version `0.7.8d1`, 2026-12-31) with sixteen pads, 33 models (drum kit, hand drums, metals, woods, shaker and nine analog drum machine voices), velocity and mod wheel amounts on every knob, Clear, Move and Copy, a Gate input, stereo output and four CV inputs per pad, and thirteen kits on an 8U panel.
 - [Basstra — Electric Bass](https://protocodus.cz/product/basstra/): Physically modelled four-string electric bass Rack Extension (in development, latest build `3.14.4f1`, 2026-12-31) with P-style split-coil and J-style pickups, roundwound or flatwound strings, built-in bass amp (Tube Studio, Rock Stack, Solid Punch) with Clean, Overdrive and Distortion channels, three cabinets (1x15, 8x10, 4x10), six curated studio microphones with room ambience, slap and pop with fret bounce, 17 keyswitches and string solo keys, 1x/2x/4x oversampling, an FX Send and Return loop, Note and Gate CV, and 18 patches on an 11U panel.
 - [Oregana — Modelled Church Organ](https://protocodus.cz/product/oregana/): Physically modelled 51-stop church organ Rack Extension across three manuals and pedal (Shop release `0.14.0`, device `0.14.0f1`, first released 2026-11-24; latest build `1.0.1f2`, 2026-12-27) with wind from each division’s reservoir, six couplers, Condition, five temperaments, four dry division outputs, a resizable church, 77 patches, and a [playable browser edition](https://protocodus.cz/fun/oregana/). [Reason Shop](https://www.reasonstudios.com/shop/rack-extension/oregana-church-organ/)
@@ -107,9 +107,10 @@
 
 ## Browser Games and Musical Instruments
 
-- [Protocodus Fun](https://protocodus.cz/fun/): Play the Oregana church organ, Keyra piano and nine browser games without installation or an account.
+- [Protocodus Fun](https://protocodus.cz/fun/): Play Streng, Oregana, Keyra and YouKnow, or try a browser game. No installation or account needed.
 - [Play Keyra](https://protocodus.cz/fun/keyra/): Play five modelled acoustic pianos with mouse, touch, computer keyboard or MIDI.
 - [Play Oregana](https://protocodus.cz/fun/oregana/): A modelled 51-stop church organ for mouse, computer keyboard or MIDI keyboard.
+- [Play Streng](https://protocodus.cz/fun/streng/) with a computer keyboard, mouse, touch or MIDI controller. Compare the live model with recordings and download the performance files.
 - [Play YouKnow](https://protocodus.cz/fun/youknow/): The circuit-modelled 1984 polysynth with its whole front panel, BBD chorus and 144 tones, for mouse, touch, computer keyboard or MIDI.
 - [Tyran](https://protocodus.cz/fun/tyran/): Arcade vertical space shooter across ten sectors with squadron formations, boss guardians, wing drones, and ship upgrades.
 - [Ashline](https://protocodus.cz/fun/ashline/): Sci-fi real-time strategy game with a ten-operation campaign and skirmish modes featuring Organics and AI Unity factions, base building, power logistics, and unit promotions.

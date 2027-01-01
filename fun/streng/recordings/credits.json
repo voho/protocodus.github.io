@@ -1,0 +1,609 @@
+{
+  "alternating": {
+    "sha256": "92ee583c1260ed69f46057a6d70e54ad6cc6c3b5af917b1edd53f2e69c7f8028",
+    "frames": 109906,
+    "credit": "Huang et al., MOSA. Violinist yv10, trial 1, mo4, 104.219–106.509 s. The bow motion is estimated from markers. Pressure was unmeasured. The excerpt uses one microphone in both channels.",
+    "links": [
+      [
+        "MOSA",
+        "https://doi.org/10.1109/TASLP.2024.3407529"
+      ],
+      [
+        "Recordings",
+        "https://github.com/yufenhuang/MOSA-Music-mOtion-and-Semantic-Annotation-dataset/tree/5f086045ad9976d2afb1a780fcb2810abf74d535/sample_data/yv"
+      ],
+      [
+        "CC BY 4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ],
+      [
+        "Dataset",
+        "https://zenodo.org/records/11393449"
+      ]
+    ]
+  },
+  "triplets": {
+    "sha256": "e5c116745a71101d93895ff43c04abad6c000b050e5da11d9f4574d1d7210af5",
+    "frames": 176235,
+    "credit": "Huang et al., MOSA. Violinist yv10, trial 1, me4, 101.998–105.670 s. The bow motion is estimated from markers. Pressure was unmeasured. The excerpt uses one microphone in both channels.",
+    "links": [
+      [
+        "MOSA",
+        "https://doi.org/10.1109/TASLP.2024.3407529"
+      ],
+      [
+        "Recordings",
+        "https://github.com/yufenhuang/MOSA-Music-mOtion-and-Semantic-Annotation-dataset/tree/5f086045ad9976d2afb1a780fcb2810abf74d535/sample_data/yv"
+      ],
+      [
+        "CC BY 4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ],
+      [
+        "Dataset",
+        "https://zenodo.org/records/11393449"
+      ]
+    ]
+  },
+  "fingers": {
+    "sha256": "af98202b9308d475526c1a7ba55c58a0c072b87005d1e69d210720380d0c1f3c",
+    "frames": 202512,
+    "credit": "Huang et al., MOSA. Violinist yv10, trial 1, ba1, 39.444–43.663 s. The bow motion is estimated from markers. Pressure was unmeasured. The excerpt uses one microphone in both channels.",
+    "links": [
+      [
+        "MOSA",
+        "https://doi.org/10.1109/TASLP.2024.3407529"
+      ],
+      [
+        "Recordings",
+        "https://github.com/yufenhuang/MOSA-Music-mOtion-and-Semantic-Annotation-dataset/tree/5f086045ad9976d2afb1a780fcb2810abf74d535/sample_data/yv"
+      ],
+      [
+        "CC BY 4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ],
+      [
+        "Dataset",
+        "https://zenodo.org/records/11393449"
+      ]
+    ]
+  },
+  "opend": {
+    "sha256": "ccd1bd44858473bf2e5ed03ca682a723ad5f85bb05ad1b74ef5f19c093588870",
+    "frames": 201600,
+    "credit": "Versilian Studios Chamber Orchestra 2 Community Edition, quieter layer of susvib_D2_v1_1.wav, 0.046–4.246 s.",
+    "links": [
+      [
+        "Versilian Studios",
+        "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2"
+      ],
+      [
+        "CC0",
+        "https://creativecommons.org/publicdomain/zero/1.0/"
+      ]
+    ]
+  },
+  "forty": {
+    "sha256": "1b3aaba0e7273e1e8ee48f91ff0d995eed49d83d53af124965c818ca4e70e387",
+    "frames": 920160,
+    "credit": "Colibrì Ensemble, SPHERES, García-Martínez et al. Main left and right microphones for violins I and II, 0–19.17 s. The edited mix is available under CC BY-SA 4.0.",
+    "links": [
+      [
+        "SPHERES",
+        "https://zenodo.org/records/17347681"
+      ],
+      [
+        "CC BY-SA 4.0",
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+      ]
+    ]
+  },
+  "manual": {
+    "sha256": "ced294e2f533fa6c2a633a1e2b1b3d1b933668d4114fe896d8115127621d0f19",
+    "frames": 212640,
+    "credit": "Huang et al., MOSA. Violinist yv10, trial 1, me4, 101.240–105.670 s. The bow motion is estimated from markers. Pressure was unmeasured. The excerpt uses one microphone in both channels.",
+    "links": [
+      [
+        "MOSA",
+        "https://doi.org/10.1109/TASLP.2024.3407529"
+      ],
+      [
+        "Recordings",
+        "https://github.com/yufenhuang/MOSA-Music-mOtion-and-Semantic-Annotation-dataset/tree/5f086045ad9976d2afb1a780fcb2810abf74d535/sample_data/yv"
+      ],
+      [
+        "CC BY 4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ],
+      [
+        "Dataset",
+        "https://zenodo.org/records/11393449"
+      ]
+    ]
+  },
+  "spring": {
+    "sha256": "c21c53d7fffa7182b56928bbe670d64cabf3a1a7824853162c71225ace448496",
+    "frames": 352800,
+    "credit": "Pàmies-Vilà, Mayer, Matusiak and Chatziioannou, mdw Vienna. Vivaldi, human cello take, 15.92–23.27 s. Bow position comes from 240 Hz motion markers. Pressure was unmeasured.",
+    "links": [
+      [
+        "Vienna recording",
+        "https://doi.org/10.5281/zenodo.10696680"
+      ],
+      [
+        "CC BY 4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ]
+    ]
+  },
+  "wheel": {
+    "sha256": "75c7f7ffb009a3db519d231dae7b92e08fea8303fc86360a22cb7361709c20c9",
+    "frames": 328272,
+    "credit": "Huang et al., MOSA. Violinist yv10, trial 1, ba1, about 108.05–114.94 s. The bow motion is estimated from markers. Pressure was unmeasured. The excerpt uses one microphone in both channels.",
+    "links": [
+      [
+        "MOSA",
+        "https://doi.org/10.1109/TASLP.2024.3407529"
+      ],
+      [
+        "Recordings",
+        "https://github.com/yufenhuang/MOSA-Music-mOtion-and-Semantic-Annotation-dataset/tree/5f086045ad9976d2afb1a780fcb2810abf74d535/sample_data/yv"
+      ],
+      [
+        "CC BY 4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ],
+      [
+        "Dataset",
+        "https://zenodo.org/records/11393449"
+      ]
+    ]
+  },
+  "pair-0-6": {
+    "sha256": "28b7d02ea0549323f9f7bfadeb6df892a7b7d00525255a8e5b7e8e4e08cabd31",
+    "frames": 153600,
+    "credit": "Versilian Studios Chamber Orchestra 2, Community Edition. CC0. Resampled to 48 kHz, placed 780 ms apart and faded at the ends. One gain for all four notes.",
+    "links": [
+      [
+        "VSCO 2 CE",
+        "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2"
+      ],
+      [
+        "CC0",
+        "https://creativecommons.org/publicdomain/zero/1.0/"
+      ]
+    ]
+  },
+  "pair-1-6": {
+    "sha256": "449a7b09e573f58683d46e382853360d9801aeb45d92318aa02b383c82e1068c",
+    "frames": 153600,
+    "credit": "Versilian Studios Chamber Orchestra 2, Community Edition. CC0. Resampled to 48 kHz, placed 780 ms apart and faded at the ends. One gain for all four notes.",
+    "links": [
+      [
+        "VSCO 2 CE",
+        "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2"
+      ],
+      [
+        "CC0",
+        "https://creativecommons.org/publicdomain/zero/1.0/"
+      ]
+    ]
+  },
+  "pair-2-6": {
+    "sha256": "f59a3d37aa56db94c7823a7dbfcb756c2154f6b08a1859f66c60a7e72f175f95",
+    "frames": 153600,
+    "credit": "Versilian Studios Chamber Orchestra 2, Community Edition. CC0. Resampled to 48 kHz, placed 780 ms apart and faded at the ends. One gain for all four notes.",
+    "links": [
+      [
+        "VSCO 2 CE",
+        "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2"
+      ],
+      [
+        "CC0",
+        "https://creativecommons.org/publicdomain/zero/1.0/"
+      ]
+    ]
+  },
+  "pair-3-6": {
+    "sha256": "e3c8dd4e57004b6eaae0de7b4559d549114288c04085a20b3e9f45f30074efce",
+    "frames": 153600,
+    "credit": "Versilian Studios Chamber Orchestra 2, Community Edition. CC0. Resampled to 48 kHz, placed 780 ms apart and faded at the ends. One gain for all four notes.",
+    "links": [
+      [
+        "VSCO 2 CE",
+        "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2"
+      ],
+      [
+        "CC0",
+        "https://creativecommons.org/publicdomain/zero/1.0/"
+      ]
+    ]
+  },
+  "pair-0-5": {
+    "sha256": "c9409389d7bb056d52cc826ff3b09899f8931cde8d7197b8a6420339d42a3eba",
+    "frames": 153600,
+    "credit": "Versilian Studios Chamber Orchestra 2, Community Edition. CC0. Resampled to 48 kHz, placed 780 ms apart and faded at the ends. One gain for all four notes.",
+    "links": [
+      [
+        "VSCO 2 CE",
+        "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2"
+      ],
+      [
+        "CC0",
+        "https://creativecommons.org/publicdomain/zero/1.0/"
+      ]
+    ]
+  },
+  "pair-1-5": {
+    "sha256": "2587afc588a720c42023514dbca59b1742414809eca7a406f43ffcc1fc558f39",
+    "frames": 153600,
+    "credit": "Versilian Studios Chamber Orchestra 2, Community Edition. CC0. Resampled to 48 kHz, placed 780 ms apart and faded at the ends. One gain for all four notes.",
+    "links": [
+      [
+        "VSCO 2 CE",
+        "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2"
+      ],
+      [
+        "CC0",
+        "https://creativecommons.org/publicdomain/zero/1.0/"
+      ]
+    ]
+  },
+  "pair-2-5": {
+    "sha256": "105b48ec00d54a0f9f1f49a90847d0d719059d426356503cf3904da947fad2e0",
+    "frames": 153600,
+    "credit": "Versilian Studios Chamber Orchestra 2, Community Edition. CC0. Resampled to 48 kHz, placed 780 ms apart and faded at the ends. One gain for all four notes.",
+    "links": [
+      [
+        "VSCO 2 CE",
+        "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2"
+      ],
+      [
+        "CC0",
+        "https://creativecommons.org/publicdomain/zero/1.0/"
+      ]
+    ]
+  },
+  "pair-3-5": {
+    "sha256": "c8e390b0802c2e57cb093ef5feb855705706ba919252e77cf4e5b335f522e352",
+    "frames": 153600,
+    "credit": "Versilian Studios Chamber Orchestra 2, Community Edition. CC0. Resampled to 48 kHz, placed 780 ms apart and faded at the ends. One gain for all four notes.",
+    "links": [
+      [
+        "VSCO 2 CE",
+        "https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2"
+      ],
+      [
+        "CC0",
+        "https://creativecommons.org/publicdomain/zero/1.0/"
+      ]
+    ]
+  },
+  "try-stringRA": {
+    "sha256": "3f375d6897915626ce186aa7cb01f7884559df68030252742e6f9f897608376a",
+    "frames": 103200,
+    "credit": "Leonid Iogansen, University of Iowa Musical Instrument Samples, Violin (2012). Nicolai Tambovsky violin, anechoic chamber, stereo microphones five feet away. The pitch, string and dynamic marking come from the files. Velocity, bowing and finger position are estimates. These excerpts use the first 2.15 seconds of each matched A4. Model vibrato is at 4% for the straight tones.",
+    "links": [
+      [
+        "Violin recordings",
+        "https://theremin.music.uiowa.edu/MISviolin2012.html"
+      ],
+      [
+        "Iowa recording terms",
+        "https://theremin.music.uiowa.edu/MIS.html"
+      ]
+    ],
+    "source_sha256": "17f87757e9d7352021460abd1eb075d5ee44d3322067df14ccbd06a988783dfe"
+  },
+  "try-stringRB": {
+    "sha256": "71c6f782cd56a79773aca439aaff73164cfca34c960f1e09b8dbff8e73030566",
+    "frames": 103200,
+    "credit": "Leonid Iogansen, University of Iowa Musical Instrument Samples, Violin (2012). Nicolai Tambovsky violin, anechoic chamber, stereo microphones five feet away. The pitch, string and dynamic marking come from the files. Velocity, bowing and finger position are estimates. These excerpts use the first 2.15 seconds of each matched A4. Model vibrato is at 4% for the straight tones.",
+    "links": [
+      [
+        "Violin recordings",
+        "https://theremin.music.uiowa.edu/MISviolin2012.html"
+      ],
+      [
+        "Iowa recording terms",
+        "https://theremin.music.uiowa.edu/MIS.html"
+      ]
+    ],
+    "source_sha256": "1a61c802744f3985a46745732ddebd446aeee4fe7fb2b101f2274ec7abb7dbd5"
+  },
+  "try-stringRC": {
+    "sha256": "29b857ce57a1da77671fd3830da6c8f7430c4f9d9f7780d4771aa9e9de62f34f",
+    "frames": 103200,
+    "credit": "Leonid Iogansen, University of Iowa Musical Instrument Samples, Violin (2012). Nicolai Tambovsky violin, anechoic chamber, stereo microphones five feet away. The pitch, string and dynamic marking come from the files. Velocity, bowing and finger position are estimates. These excerpts use the first 2.15 seconds of each matched A4. Model vibrato is at 4% for the straight tones.",
+    "links": [
+      [
+        "Violin recordings",
+        "https://theremin.music.uiowa.edu/MISviolin2012.html"
+      ],
+      [
+        "Iowa recording terms",
+        "https://theremin.music.uiowa.edu/MIS.html"
+      ]
+    ],
+    "source_sha256": "d73749277855077a741f7f0e0a49e225e56823a76f5353fdae5ca1896296595b"
+  },
+  "try-fourRA": {
+    "sha256": "6650cd6df110c647b3136644649dde950168455138845c761ef8d417650c16d1",
+    "frames": 103200,
+    "credit": "Leonid Iogansen, University of Iowa Musical Instrument Samples, Violin (2012). Nicolai Tambovsky violin, anechoic chamber, stereo microphones five feet away. The pitch, string and dynamic marking come from the files. Velocity, bowing and finger position are estimates. These excerpts use the first 2.15 seconds of each matched E5. Model vibrato is at 4% for the straight tones.",
+    "links": [
+      [
+        "Violin recordings",
+        "https://theremin.music.uiowa.edu/MISviolin2012.html"
+      ],
+      [
+        "Iowa recording terms",
+        "https://theremin.music.uiowa.edu/MIS.html"
+      ]
+    ],
+    "source_sha256": "6b6cc107e971cc903fe947b29e45f8526501b3e3ff1a1a63e41b1d62a198d629"
+  },
+  "try-fourRB": {
+    "sha256": "7895fe530f62849e41d5af1758dd8212281460fb03db8b9c797b47e6fa08ea82",
+    "frames": 103200,
+    "credit": "Leonid Iogansen, University of Iowa Musical Instrument Samples, Violin (2012). Nicolai Tambovsky violin, anechoic chamber, stereo microphones five feet away. The pitch, string and dynamic marking come from the files. Velocity, bowing and finger position are estimates. These excerpts use the first 2.15 seconds of each matched E5. Model vibrato is at 4% for the straight tones.",
+    "links": [
+      [
+        "Violin recordings",
+        "https://theremin.music.uiowa.edu/MISviolin2012.html"
+      ],
+      [
+        "Iowa recording terms",
+        "https://theremin.music.uiowa.edu/MIS.html"
+      ]
+    ],
+    "source_sha256": "d11888f193af9ed7c582e992732bba762869b797b3c631ad031bed0815555f74"
+  },
+  "try-fourRC": {
+    "sha256": "079148beac0ad0f49bc413a5f92535ddbb6c7437b02f679c7b84e1a66558fa91",
+    "frames": 103200,
+    "credit": "Leonid Iogansen, University of Iowa Musical Instrument Samples, Violin (2012). Nicolai Tambovsky violin, anechoic chamber, stereo microphones five feet away. The pitch, string and dynamic marking come from the files. Velocity, bowing and finger position are estimates. These excerpts use the first 2.15 seconds of each matched E5. Model vibrato is at 4% for the straight tones.",
+    "links": [
+      [
+        "Violin recordings",
+        "https://theremin.music.uiowa.edu/MISviolin2012.html"
+      ],
+      [
+        "Iowa recording terms",
+        "https://theremin.music.uiowa.edu/MIS.html"
+      ]
+    ],
+    "source_sha256": "55fe34ca3fc8b2906c36ebebed3e7b7bff210a882d8e00d4fb304664ddc499ee"
+  },
+  "try-fourRD": {
+    "sha256": "b711ad2010eba9a07e4fcc433f7818ce40024ca1fd0fba20a2df508979a057c2",
+    "frames": 103200,
+    "credit": "Leonid Iogansen, University of Iowa Musical Instrument Samples, Violin (2012). Nicolai Tambovsky violin, anechoic chamber, stereo microphones five feet away. The pitch, string and dynamic marking come from the files. Velocity, bowing and finger position are estimates. These excerpts use the first 2.15 seconds of each matched E5. Model vibrato is at 4% for the straight tones.",
+    "links": [
+      [
+        "Violin recordings",
+        "https://theremin.music.uiowa.edu/MISviolin2012.html"
+      ],
+      [
+        "Iowa recording terms",
+        "https://theremin.music.uiowa.edu/MIS.html"
+      ]
+    ],
+    "source_sha256": "9bd1f1288cd12e3d2b7c1a5d5100ebc16ac0de66f3a219bf05f239f764cadbc0"
+  },
+  "try-rateR": {
+    "sha256": "e51188549899022ccd9b4233a5653f092957cb7166b8fdb73e384496b68633d9",
+    "frames": 98000,
+    "credit": "Huang et al., MOSA. Violinist yv10, trial 1. One channel repeated to stereo. The bow lane follows the 120 Hz stick markers. The key onsets, dynamics, string and grip are estimates. Pressure was unmeasured. Debussy, Arabesque No. 1, de1 at 27.075–29.117 s.",
+    "links": [
+      [
+        "MOSA",
+        "https://doi.org/10.1109/TASLP.2024.3407529"
+      ],
+      [
+        "Recordings",
+        "https://github.com/yufenhuang/MOSA-Music-mOtion-and-Semantic-Annotation-dataset/tree/5f086045ad9976d2afb1a780fcb2810abf74d535/sample_data/yv"
+      ],
+      [
+        "CC BY 4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ],
+      [
+        "Dataset",
+        "https://zenodo.org/records/11393449"
+      ]
+    ],
+    "source_sha256": "7a699018108f7e208c72a895ff2c250e688b61ee5f419850e0b9a445f96bc60f"
+  },
+  "try-onsetR": {
+    "sha256": "713e611fb8a8cabd47a9dd7ed1296d97d7ca89d241928038d18bfe4ac4d5eacf",
+    "frames": 61200,
+    "credit": "Huang et al., MOSA. Violinist yv10, trial 1. One channel repeated to stereo. The bow lane follows the 120 Hz stick markers. The key onsets, dynamics, string and grip are estimates. Pressure was unmeasured. Debussy, Arabesque No. 1, de1 at 16.642–17.917 s.",
+    "links": [
+      [
+        "MOSA",
+        "https://doi.org/10.1109/TASLP.2024.3407529"
+      ],
+      [
+        "Recordings",
+        "https://github.com/yufenhuang/MOSA-Music-mOtion-and-Semantic-Annotation-dataset/tree/5f086045ad9976d2afb1a780fcb2810abf74d535/sample_data/yv"
+      ],
+      [
+        "CC BY 4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ],
+      [
+        "Dataset",
+        "https://zenodo.org/records/11393449"
+      ]
+    ],
+    "source_sha256": "3c934e27d0d9505ab49bbde432cf7ff05d1013a8fb65794b73995c6c6f4abb61"
+  },
+  "try-tiltR": {
+    "sha256": "71c6f782cd56a79773aca439aaff73164cfca34c960f1e09b8dbff8e73030566",
+    "frames": 103200,
+    "credit": "Leonid Iogansen, University of Iowa Musical Instrument Samples, Violin (2012). Nicolai Tambovsky violin, anechoic chamber, stereo microphones five feet away. The pitch, string and dynamic marking come from the files. Velocity, bowing and finger position are estimates. This is the same stopped A4 on the D string as in String. The original bow angle is unknown.",
+    "links": [
+      [
+        "Violin recordings",
+        "https://theremin.music.uiowa.edu/MISviolin2012.html"
+      ],
+      [
+        "Iowa recording terms",
+        "https://theremin.music.uiowa.edu/MIS.html"
+      ]
+    ],
+    "source_sha256": "1a61c802744f3985a46745732ddebd446aeee4fe7fb2b101f2274ec7abb7dbd5"
+  },
+  "try-liftR": {
+    "sha256": "2b7f5fe355f261a088d990b6437c59fdd3c64e933be11e363a08684e2f9a39b1",
+    "frames": 149800,
+    "credit": "Pàmies-Vilà, Mayer, Matusiak and Chatziioannou. Human performance of Spring on open strings at mdw Vienna. 47.192–50.313 s. Mono microphone at 45 cm, repeated to stereo. The bow lane follows the player’s 240 Hz stick markers. The lift and landing are inferred from the movement and sound. No force sensor was used.",
+    "links": [
+      [
+        "Vienna recording",
+        "https://doi.org/10.5281/zenodo.10696680"
+      ],
+      [
+        "CC BY 4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ]
+    ],
+    "source_sha256": "1220b231d49a6c0f39a33569cb7222fa95bd896af0c55b0caa41d92a7fc881e6"
+  },
+  "mic-cellos-close": {
+    "sha256": "1e5fa1c4d69d615ee4932e8a8422b53791693fc0721a89c01b1181a1d568071a",
+    "frames": 297744,
+    "credit": "Colibrì Ensemble, The Spheres Dataset, García-Martínez et al. Scales, Cello, CloseSpot (mono spot in both channels), 113.183–119.386 s. Excerpt, fades and gain under CC BY-SA 4.0. The model uses 6 players, velocity 88 and a 400 ms gate. The microphone positions are estimates.",
+    "links": [
+      [
+        "The Spheres Dataset",
+        "https://zenodo.org/records/17347681"
+      ],
+      [
+        "CC BY-SA 4.0",
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+      ]
+    ]
+  },
+  "mic-cellos-live": {
+    "sha256": "534904de9e9f02ce10f1a8b953d0d8b8b11ad7851f85c1ba50fee83b71ca432a",
+    "frames": 297744,
+    "credit": "Colibrì Ensemble, The Spheres Dataset, García-Martínez et al. Scales, Cello, Main (stereo main pair), 113.183–119.386 s. Excerpt, fades and gain under CC BY-SA 4.0. The model uses 6 players, velocity 88 and a 400 ms gate. The microphone positions are estimates.",
+    "links": [
+      [
+        "The Spheres Dataset",
+        "https://zenodo.org/records/17347681"
+      ],
+      [
+        "CC BY-SA 4.0",
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+      ]
+    ]
+  },
+  "mic-cellos-distant": {
+    "sha256": "50d6dfd6d66755c79658a75ccdcf5be698b05134048bcbdb9507143ee0cc7238",
+    "frames": 297744,
+    "credit": "Colibrì Ensemble, The Spheres Dataset, García-Martínez et al. Scales, Cello, Amb (stereo ambient pair), 113.183–119.386 s. Excerpt, fades and gain under CC BY-SA 4.0. The model uses 6 players, velocity 88 and a 400 ms gate. The microphone positions are estimates.",
+    "links": [
+      [
+        "The Spheres Dataset",
+        "https://zenodo.org/records/17347681"
+      ],
+      [
+        "CC BY-SA 4.0",
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+      ]
+    ]
+  },
+  "mic-violas-close": {
+    "sha256": "dee8c41d1d85154ecfc4da70ede2e64bc7795eaad6f526c92374dfb58659e32a",
+    "frames": 311616,
+    "credit": "Colibrì Ensemble, The Spheres Dataset, García-Martínez et al. Scales, Viola, CloseSpot (mono spot in both channels), 128.054–134.546 s. Excerpt, fades and gain under CC BY-SA 4.0. The model uses 6 players, velocity 88 and a 400 ms gate. The microphone positions are estimates.",
+    "links": [
+      [
+        "The Spheres Dataset",
+        "https://zenodo.org/records/17347681"
+      ],
+      [
+        "CC BY-SA 4.0",
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+      ]
+    ]
+  },
+  "mic-violas-live": {
+    "sha256": "fe64d875f059404d5dcf8d1adaf6b5159bce256b41f8df7b7a248cffc59fe9a8",
+    "frames": 311616,
+    "credit": "Colibrì Ensemble, The Spheres Dataset, García-Martínez et al. Scales, Viola, Main (stereo main pair), 128.054–134.546 s. Excerpt, fades and gain under CC BY-SA 4.0. The model uses 6 players, velocity 88 and a 400 ms gate. The microphone positions are estimates.",
+    "links": [
+      [
+        "The Spheres Dataset",
+        "https://zenodo.org/records/17347681"
+      ],
+      [
+        "CC BY-SA 4.0",
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+      ]
+    ]
+  },
+  "mic-violas-distant": {
+    "sha256": "7497a99a3d8d5efef70720cf37cc0182e3525e4da6f4f2dd7e27d4f86fa12a86",
+    "frames": 311616,
+    "credit": "Colibrì Ensemble, The Spheres Dataset, García-Martínez et al. Scales, Viola, Amb (stereo ambient pair), 128.054–134.546 s. Excerpt, fades and gain under CC BY-SA 4.0. The model uses 6 players, velocity 88 and a 400 ms gate. The microphone positions are estimates.",
+    "links": [
+      [
+        "The Spheres Dataset",
+        "https://zenodo.org/records/17347681"
+      ],
+      [
+        "CC BY-SA 4.0",
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+      ]
+    ]
+  },
+  "mic-violins-close": {
+    "sha256": "207bcfaa138bc653a147ffd9cf22c919a9e013a3d0caa3c3474bb437f06900c0",
+    "frames": 300000,
+    "credit": "Colibrì Ensemble, The Spheres Dataset, García-Martínez et al. Scales, Violin_1, CloseSpot (mono spot in both channels), 113.392–119.642 s. Excerpt, fades and gain under CC BY-SA 4.0. The model uses 8 players, velocity 88 and a 400 ms gate. The microphone positions are estimates.",
+    "links": [
+      [
+        "The Spheres Dataset",
+        "https://zenodo.org/records/17347681"
+      ],
+      [
+        "CC BY-SA 4.0",
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+      ]
+    ]
+  },
+  "mic-violins-live": {
+    "sha256": "85fef83ff887b4ef3bd76b46320e05e14f7e045683b59240bdb23060e1ddc738",
+    "frames": 300000,
+    "credit": "Colibrì Ensemble, The Spheres Dataset, García-Martínez et al. Scales, Violin_1, Main (stereo main pair), 113.392–119.642 s. Excerpt, fades and gain under CC BY-SA 4.0. The model uses 8 players, velocity 88 and a 400 ms gate. The microphone positions are estimates.",
+    "links": [
+      [
+        "The Spheres Dataset",
+        "https://zenodo.org/records/17347681"
+      ],
+      [
+        "CC BY-SA 4.0",
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+      ]
+    ]
+  },
+  "mic-violins-distant": {
+    "sha256": "5dbe4aa38011e73f7cc13675f0d7aa6e50a37dda12b75cdfed84db5da4f5e86c",
+    "frames": 300000,
+    "credit": "Colibrì Ensemble, The Spheres Dataset, García-Martínez et al. Scales, Violin_1, Amb (stereo ambient pair), 113.392–119.642 s. Excerpt, fades and gain under CC BY-SA 4.0. The model uses 8 players, velocity 88 and a 400 ms gate. The microphone positions are estimates.",
+    "links": [
+      [
+        "The Spheres Dataset",
+        "https://zenodo.org/records/17347681"
+      ],
+      [
+        "CC BY-SA 4.0",
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+      ]
+    ]
+  }
+}

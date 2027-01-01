@@ -33,6 +33,8 @@ docs/**
 news/**/*.md
 scripts/keyra/**
 scripts/oregana/**
+scripts/youknow/**
+scripts/streng/**
 product/SCREENSHOTS.md
 wrangler.jsonc
 worker/**

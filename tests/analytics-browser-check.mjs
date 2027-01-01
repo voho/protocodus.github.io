@@ -31,7 +31,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 let browser;
 try {
   browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), headless: true });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
+  const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
   await context.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true }; });
   const requests = [];
   await context.route('**/*', async route => {
@@ -107,22 +107,70 @@ try {
   assert.deepEqual(chapters.map(row => row.analytics.chapter_seconds), [0, 24, 48, 72, 24]);
   assert.ok(chapters.every(row => row.analytics.product_id === 'lamer' && row.analytics.cta_location === 'demo'));
 
-  const instruments = ['keyra', 'oregana', 'youknow'];
+  const instruments = ['keyra', 'oregana', 'youknow', 'streng'];
+  // Measure the route to a player separately from actually playing its first note.
+  for (const from of ['/', '/fun/', ...instruments.map(id => '/product/' + id + '/')]) {
+    await page.goto(origin + from);
+    await page.waitForFunction(() => window.protocodusAnalytics?.isEnabled());
+    await page.evaluate(() => document.addEventListener('click', event => {
+      if (event.target.closest('a')) event.preventDefault();
+    }));
+    for (const id of instruments) {
+      if (from.startsWith('/product/') && !from.endsWith('/' + id + '/')) continue;
+      const placements = from === '/' ? ['product_' + id + '_play']
+        : from === '/fun/' ? ['instrument_' + id] : ['hero_play', 'availability_play'];
+      for (const cta of placements) {
+        const link = page.locator('a[href="/fun/' + id + '/"][data-analytics-cta="' + cta + '"]');
+        await link.click();
+        const entry = (await events()).filter(row => row.analytics.action === 'play_instrument'
+          && row.analytics.product_id === id && row.analytics.cta_id === cta);
+        assert.equal(entry.length, 1, from + ' opens ' + id + ' via ' + cta);
+        assert.equal(entry[0].event, 'protocodus.navigation_click');
+      }
+    }
+    assert.ok(!(await events()).some(row => row.event === 'protocodus.instrument_play'));
+  }
   for (const id of instruments) {
     await page.goto(origin + '/fun/' + id + '/');
-    await page.waitForSelector('#keyboard [data-note]');
+    await page.waitForSelector(id === 'streng' ? '#piano [data-note]' : '#keyboard [data-note]');
     if (id === 'oregana') {
       await page.click('#audio-start');
       await page.waitForSelector('#audio-start[aria-pressed="true"]');
     }
     assert.ok(!(await events()).some(row => row.event === 'protocodus.instrument_play'), 'powering up is not playing');
-    await page.keyboard.press('KeyZ');
+    await page.keyboard.press(id === 'streng' ? 'KeyA' : 'KeyZ');
     await page.waitForFunction(() => window.protocodusAnalytics.status().events.instrument_play);
-    await page.keyboard.press('KeyX');
+    await page.keyboard.press(id === 'streng' ? 'KeyS' : 'KeyX');
     const plays = (await events()).filter(row => row.event === 'protocodus.instrument_play');
     assert.deepEqual(plays.map(row => row.analytics), [{ page_type: 'instrument', page_path: '/fun/' + id + '/', product_id: id }]);
     assert.equal(await page.evaluate(() => window.dataLayer.filter(row => row[0] === 'event' && row[1] === 'instrument_play').length), 1);
   }
+
+  // Hearing the recording by itself must not count as playing the synthesizer.
+  await page.goto(origin + '/fun/streng/#mic-cellos-live');
+  // A fragment change alone preserves the previous performance and its data layer.
+  await page.reload();
+  await page.waitForSelector('#rack[data-ready="true"]');
+  await page.click('#real');
+  await page.click('#play');
+  await page.waitForFunction(() => parseFloat(document.querySelector('#time').innerText) >= 0.4);
+  assert.ok(!(await events()).some(row => row.event === 'protocodus.instrument_play'));
+  await page.click('#model');
+  await page.waitForFunction(() => window.protocodusAnalytics.status().events.instrument_play);
+  await page.click('#play');
+  await page.evaluate(() => document.addEventListener('click', event => {
+    if (event.target.closest('a[download]')) event.preventDefault();
+  }));
+  await page.locator('#downloads summary').click();
+  for (const id of ['instrument_take', 'instrument_performances']) {
+    await page.locator('[data-analytics-cta="' + id + '"]').click();
+    const downloads = (await events()).filter(row => row.analytics.cta_id === id);
+    assert.equal(downloads.length, 1, id);
+    assert.equal(downloads[0].event, 'protocodus.file_download');
+    assert.equal(downloads[0].analytics.product_id, 'streng');
+    assert.equal(downloads[0].analytics.file_extension, 'zip');
+  }
+  assert.equal((await events()).filter(row => row.event === 'protocodus.instrument_play').length, 1);
 
   await page.goto(origin + '/fun/puzzles/?game=zipper#medium-analytics-private-seed');
   await page.waitForFunction(() => window.protocodusAnalytics?.isEnabled());

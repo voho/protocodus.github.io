@@ -24,7 +24,7 @@
   const products = new Set(['youknow', 'maremba', 'acustra', 'ceres', 'press78', 'aculele', 'respira', 'aculyre', 'lamer', 'acukoto', 'binaurel', 'remix', 'keyra', 'retra', 'electry', 'basstra', 'oregana', 'remit', 'fluxor', 'unrest', 'reboot', 'churech', 'trancera', 'reform', 'recut', 'reelism', 'reika', 'samplibro', 'podcare', 'stemmer', 'samplay', 'bloomer', 'streng', 'perec', 'furry']);
   const games = new Set(['tyran', 'ashline', 'alpen', 'meteora', 'puzzles', 'bridger', 'fortress', 'rally']);
   const puzzles = new Set(['zipper', 'patcher', 'nester', 'slider']);
-  const instruments = new Set(['keyra', 'oregana', 'youknow']);
+  const instruments = new Set(['keyra', 'oregana', 'youknow', 'streng']);
   // Match Puzzle Box's initial board selection. Never send a seed, board or arbitrary query value.
   function puzzleName(url, opening = false) {
     const requested = url.searchParams.get('game');

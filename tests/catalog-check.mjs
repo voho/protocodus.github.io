@@ -26,14 +26,14 @@ for (const path of pages.filter(path => path.startsWith('product/'))) {
   }
 }
 // A development build can appear in the catalog before there is a Shop SKU.
-{
-  const path = 'product/fluxor/';
+for (const name of ['fluxor', 'streng']) {
+  const path = `product/${name}/`;
   const html = read(path + 'index.html');
   const source = JSON.parse(read(path + 'ASSET_PROVENANCE.json'));
   const panels = source.development_panels;
-  const card = home.match(/<article class="product-card p-fluxor">[\s\S]*?<\/article>/)?.[0];
-  assert.ok(card?.includes('href="/product/fluxor/"') && card.includes('wip-badge'));
-  assert.equal(cards.filter(name => name === 'fluxor').length, 1);
+  const card = home.match(new RegExp(`<article class="product-card p-${name}">[\\s\\S]*?</article>`))?.[0];
+  assert.ok(card?.includes(`href="/${path}"`) && card.includes('wip-badge'));
+  assert.equal(cards.filter(id => id === name).length, 1);
   assert.equal(source.availability, 'in_development');
   assert.doesNotMatch(html + card, /data-shop-version=|data-analytics-action="open_shop"|schema\.org\/InStock/);
   const schema = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
