@@ -24,6 +24,7 @@ import {
   bindAudioRecovery,
   bindShortcutsDialog,
   countToolControls,
+  disposeAudioNode,
   durationScale,
   formatClock,
   resumeAudioContext,
@@ -313,6 +314,36 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   assert.throws(() => createZipBlob([{ name: '', data: new Uint8Array(0) }]), TypeError);
   assert.throws(() => createZipBlob([{ name: 'bad\0name.wav', data: new Uint8Array(0) }]), TypeError);
   assert.throws(() => createZipBlob([{ name: 'x.wav', data: 'bad' }]), TypeError);
+  // Detached ArrayBuffer must fail cleanly with TypeError instead of bogus CRC / silent 0-byte entry.
+  if (typeof ArrayBuffer.prototype.transfer === 'function') {
+    const ab = new ArrayBuffer(16);
+    const detachedView = new Uint8Array(ab);
+    ab.transfer();
+    assert.throws(() => crc32(detachedView), /detached/i);
+    assert.throws(() => createZipBlob([{ name: 'd.wav', data: detachedView }]), /detached/i);
+  }
+  // Negative/NaN/uneven audio metadata must never throw or cache poisoned sizes.
+  assert.deepEqual(audioSize('wav_16', { length: -10, numberOfChannels: 2, sampleRate: 44100 }), { bytes: 0 });
+  assert.deepEqual(audioSize('wav_16', { length: 100, numberOfChannels: -2, sampleRate: 44100 }), { bytes: 44 + 100 * 2 });
+  const unevenEst = audioSize('flac_16', {
+    length: 20000,
+    numberOfChannels: 2,
+    sampleRate: 44100,
+    getChannelData: (c) => new Float32Array(c === 0 ? 20000 : 100), // short second channel padded safely
+  });
+  assert.ok(unevenEst.estimated && unevenEst.bytes > 42, 'uneven short channel returns safe estimate without throwing');
+  let throwOnce = true;
+  const throwingBuf = {
+    length: 20000,
+    numberOfChannels: 1,
+    sampleRate: 44100,
+    getChannelData: () => {
+      if (throwOnce) { throwOnce = false; throw new RangeError('boom'); }
+      return new Float32Array(20000);
+    },
+  };
+  assert.deepEqual(audioSize('flac_16', throwingBuf), { bytes: 0, estimated: true }, 'encoder/channel throw returns 0 estimate');
+  assert.ok(audioSize('flac_16', throwingBuf).bytes > 42, 'failed estimate does not poison WeakMap cache');
 }
 
 // 3. audioSize validation, FLAC sample-rate cache keying, and SSR-safe fileButton/updateDownloads.
@@ -534,8 +565,22 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     const doc = makeFakeDocument(ids);
     globalThis.document = doc;
 
-    // durationScale guards Infinity / 0 / NaN (hiding the scale) and is idempotent.
-    for (const badMax of [Infinity, 0, -2, NaN]) {
+    // Missing document root in triggerDownload fails before allocating a Blob URL.
+    const savedDoc2 = globalThis.document;
+    const savedCreate2 = URL.createObjectURL;
+    let createdCount = 0;
+    try {
+      globalThis.document = null;
+      URL.createObjectURL = () => { createdCount++; return 'blob:never'; };
+      assert.throws(() => triggerDownload(new Uint8Array([1]), 'x.wav', 'audio/wav'), /document root/i);
+      assert.equal(createdCount, 0, 'no Blob URL allocated without document root');
+    } finally {
+      globalThis.document = savedDoc2;
+      URL.createObjectURL = savedCreate2;
+    }
+
+    // durationScale guards Infinity / 0 / NaN / excessive max (hiding the scale) and is idempotent.
+    for (const badMax of [Infinity, 0, -2, NaN, 1e6]) {
       scale.hidden = false;
       durationScale(badMax, 's')(5);
       assert.equal(scale.hidden, true, `durationScale(${badMax}) hides scale`);
@@ -674,6 +719,15 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     assert.equal(closeBtn.listenerCount('click'), 0);
     assert.equal(dlg.listenerCount('click'), 0);
     assert.equal(dlg.listenerCount('close'), 0);
+    shortcuts.open(trig);
+    assert.equal(shortcuts.isOpen(), false, 'open after dispose is a no-op');
+    // Throwing showModal clears returnFocus cleanly without leaking or crashing.
+    const throwDlg = makeFakeElement('dialog');
+    throwDlg.showModal = () => { throw new Error('InvalidStateError'); };
+    const throwShortcuts = bindShortcutsDialog(throwDlg, { trigger: trig });
+    assert.doesNotThrow(() => throwShortcuts.open(trig));
+    assert.equal(throwShortcuts.isOpen(), false);
+    throwShortcuts.dispose();
 
     // bindAudioRecovery handles statechange, visibilitychange, and pageshow (bfcache).
     let recovered = 0;
@@ -701,6 +755,40 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     assert.equal(recCtx.listeners.get('statechange').length, 0);
     assert.equal(doc.listenerCount('visibilitychange'), 0);
     assert.equal((winListeners.get('pageshow') || []).length, 0);
+
+    // Already-closed context attaches zero listeners; closing later auto-disposes.
+    const closedCtx = { state: 'closed', addEventListener() { throw new Error('must not attach'); } };
+    assert.doesNotThrow(() => bindAudioRecovery(closedCtx)());
+    const autoCtx = {
+      state: 'running',
+      listeners: new Map(),
+      addEventListener: ctx.addEventListener,
+      removeEventListener: ctx.removeEventListener,
+      dispatch: ctx.dispatch,
+      resume: () => Promise.resolve(),
+    };
+    bindAudioRecovery(autoCtx);
+    assert.equal(doc.listenerCount('visibilitychange'), 1);
+    autoCtx.state = 'closed';
+    autoCtx.dispatch('statechange');
+    assert.equal(doc.listenerCount('visibilitychange'), 0, 'closed state auto-disposes listeners');
+    assert.equal((winListeners.get('pageshow') || []).length, 0, 'closed state removes pageshow listener');
+
+    // disposeAudioNode safely stops, clears handlers/buffer, and disconnects without throwing.
+    let nodeStopped = 0;
+    let nodeDisconnected = 0;
+    const fakeNode = {
+      onended: () => {},
+      buffer: { dummy: true },
+      stop() { nodeStopped++; throw new Error('already stopped'); },
+      disconnect() { nodeDisconnected++; },
+    };
+    assert.doesNotThrow(() => disposeAudioNode(fakeNode, { stop: true }));
+    assert.equal(nodeStopped, 1);
+    assert.equal(nodeDisconnected, 1);
+    assert.equal(fakeNode.onended, null);
+    assert.equal(fakeNode.buffer, null);
+    assert.doesNotThrow(() => disposeAudioNode(null, { stop: true }));
 
     // countToolControls ignores aria-disabled and non-Element targets, and disposes cleanly.
     const events = [];
@@ -835,6 +923,18 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     resolveQuery({ held: [] });
     assert.equal(await pendingCrash, null, 'disposed watch returns null from pending lastCrash');
     assert.equal(storage.get('testtool-working'), 'split', 'disposed watch leaves crash mark intact');
+
+    // Synchronous throws from locks.query() / locks.request() must never reject lastCrash().
+    globalThis.navigator.locks.query = () => { throw new Error('SecurityError'); };
+    globalThis.navigator.locks.request = () => { throw new Error('SecurityError'); };
+    const tabE = crashWatch('testtool');
+    assert.equal(await tabE.lastCrash(), 'split');
+    tabE.dispose();
+    // Double-dispose is safe and leaves zero listeners.
+    tabE.dispose();
+    assert.equal(doc.listenerCount('visibilitychange'), 0);
+    assert.equal((winListeners.get('pagehide') || []).length, 0);
+    assert.equal((winListeners.get('pageshow') || []).length, 0);
   } finally {
     globalThis.document = savedDoc;
     globalThis.localStorage = savedLS;

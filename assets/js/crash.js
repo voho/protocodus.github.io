@@ -38,9 +38,9 @@ export function crashWatch(tool) {
   // Leaving the page or having it dropped in the background is not a crash.
   // Only touch the shared mark when this tab actually owns an active stage so
   // an idle background tab cannot clear another tab's crash mark.
-  const onVisibility = () => { if (stage) store(KEY, doc?.hidden ? null : stage); };
-  const onPageHide = () => { if (stage) store(KEY, null); };
-  const onPageShow = () => { if (stage && !doc?.hidden) store(KEY, stage); };
+  const onVisibility = () => { if (!disposed && stage) store(KEY, doc?.hidden ? null : stage); };
+  const onPageHide = () => { if (!disposed && stage) store(KEY, null); };
+  const onPageShow = () => { if (!disposed && stage && !doc?.hidden) store(KEY, stage); };
   doc?.addEventListener?.('visibilitychange', onVisibility);
   globalThis.addEventListener?.('pagehide', onPageHide);
   globalThis.addEventListener?.('pageshow', onPageShow);
@@ -57,13 +57,22 @@ export function crashWatch(tool) {
       const crashed = read(KEY);
       // The mark is shared by all tabs, and the same tool in another tab may be the one working.
       const locks = globalThis.navigator?.locks;
-      const snapshot = await locks?.query?.().catch(() => null);
+      let snapshot = null;
+      if (typeof locks?.query === 'function') {
+        try {
+          snapshot = await Promise.resolve(locks.query());
+        } catch {
+          snapshot = null;
+        }
+      }
       const others = Boolean(snapshot?.held?.some(({ name }) => name === KEY));
-      if (!lockRequested && !disposed && locks?.request) {
+      if (!lockRequested && !disposed && typeof locks?.request === 'function') {
         lockRequested = true;
-        locks.request(KEY, { mode: 'shared' }, () => (
-          disposed ? Promise.resolve() : new Promise(resolve => { releaseLock = resolve; })
-        )).catch(() => {});
+        try {
+          Promise.resolve(locks.request(KEY, { mode: 'shared' }, () => (
+            disposed ? Promise.resolve() : new Promise(resolve => { releaseLock = resolve; })
+          ))).catch(() => {});
+        } catch { /* Restricted WebView or sandboxed iframe without Web Locks. */ }
       }
       if (disposed || !crashed || others) return null;
       store(KEY, null);

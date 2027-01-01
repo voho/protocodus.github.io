@@ -12,24 +12,32 @@ function flacSize(audio, rate) {
     estimates.set(audio, byRate);
   }
   if (!byRate.has(rate)) {
-    const chCount = audio.numberOfChannels || 1;
-    const sampleLen = audio.length;
-    if (sampleLen <= FLAC_BLOCK * 3) {
-      const channels = Array.from({ length: chCount }, (_, index) =>
-        audio.getChannelData ? audio.getChannelData(index) : audio);
-      byRate.set(rate, { bytes: encodeFlac16(channels, rate).byteLength });
-    } else {
-      const channels = Array.from({ length: chCount }, (_, index) => {
-        const data = audio.getChannelData ? audio.getChannelData(index) : audio;
-        const excerpt = new Float32Array(FLAC_BLOCK * 3);
-        for (let i = 0; i < 3; i++) {
-          const start = Math.floor((data.length - FLAC_BLOCK) * (i + 0.5) / 3);
-          excerpt.set(data.subarray(start, start + FLAC_BLOCK), i * FLAC_BLOCK);
-        }
-        return excerpt;
-      });
-      const bytes = encodeFlac16(channels, rate).byteLength;
-      byRate.set(rate, { bytes: Math.max(42, Math.round(42 + (bytes - 42) * sampleLen / (FLAC_BLOCK * 3))), estimated: true });
+    const chCount = Number.isInteger(audio.numberOfChannels) && audio.numberOfChannels > 0
+      ? audio.numberOfChannels
+      : 1;
+    const sampleLen = Number.isFinite(audio.length) && audio.length > 0 ? Math.floor(audio.length) : 0;
+    if (!sampleLen) return { bytes: 0, estimated: true };
+    try {
+      if (sampleLen <= FLAC_BLOCK * 3) {
+        const channels = Array.from({ length: chCount }, (_, index) =>
+          audio.getChannelData ? audio.getChannelData(index) : audio);
+        byRate.set(rate, { bytes: encodeFlac16(channels, rate).byteLength });
+      } else {
+        const channels = Array.from({ length: chCount }, (_, index) => {
+          const data = audio.getChannelData ? audio.getChannelData(index) : audio;
+          if (!data?.length || data.length < FLAC_BLOCK) return new Float32Array(FLAC_BLOCK * 3);
+          const excerpt = new Float32Array(FLAC_BLOCK * 3);
+          for (let i = 0; i < 3; i++) {
+            const start = Math.floor((data.length - FLAC_BLOCK) * (i + 0.5) / 3);
+            excerpt.set(data.subarray(start, start + FLAC_BLOCK), i * FLAC_BLOCK);
+          }
+          return excerpt;
+        });
+        const bytes = encodeFlac16(channels, rate).byteLength;
+        byRate.set(rate, { bytes: Math.max(42, Math.round(42 + (bytes - 42) * sampleLen / (FLAC_BLOCK * 3))), estimated: true });
+      }
+    } catch {
+      return { bytes: 0, estimated: true };
     }
   }
   return byRate.get(rate);
@@ -46,12 +54,16 @@ function isValidFormatDepth(type, bits) {
 }
 
 function toUint8Array(data, label) {
-  if (data instanceof Uint8Array) return data;
-  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  if (data instanceof ArrayBuffer || Object.prototype.toString.call(data) === '[object ArrayBuffer]') {
-    return new Uint8Array(data);
+  let bytes;
+  if (data instanceof Uint8Array) bytes = data;
+  else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  else if (data instanceof ArrayBuffer || Object.prototype.toString.call(data) === '[object ArrayBuffer]') {
+    bytes = new Uint8Array(data);
+  } else {
+    throw new TypeError(`${label} must be an ArrayBuffer or ArrayBufferView`);
   }
-  throw new TypeError(`${label} must be an ArrayBuffer or ArrayBufferView`);
+  if (bytes.buffer?.detached) throw new TypeError(`${label} uses a detached ArrayBuffer`);
+  return bytes;
 }
 
 export function audioSize(format, audio, rate = audio?.sampleRate) {
@@ -61,16 +73,18 @@ export function audioSize(format, audio, rate = audio?.sampleRate) {
   const bits = Number(depth);
   if (!isValidFormatDepth(type, bits)) return { bytes: 0, estimated: true };
   const validRate = Number.isFinite(rate) && rate > 0 ? Math.round(rate) : 0;
-  if (!audio?.length) {
+  const sampleLen = Number.isFinite(audio?.length) && audio.length > 0 ? audio.length : 0;
+  if (!sampleLen) {
     return type === 'wav' ? { bytes: 0 } : { bytes: 0, estimated: true };
   }
   if (type === 'flac') {
     return validRate ? { ...flacSize(audio, validRate) } : { bytes: 0, estimated: true };
   }
   if (type === 'mp3') {
-    return { bytes: validRate ? Math.round(audio.length / validRate * bits * 1000 / 8) : 0, estimated: true };
+    return { bytes: validRate ? Math.round(sampleLen / validRate * bits * 1000 / 8) : 0, estimated: true };
   }
-  return { bytes: 44 + audio.length * (audio.numberOfChannels || 1) * bits / 8 };
+  const chCount = Number.isInteger(audio?.numberOfChannels) && audio.numberOfChannels > 0 ? audio.numberOfChannels : 1;
+  return { bytes: 44 + sampleLen * chCount * bits / 8 };
 }
 
 function totalSize(sizes) {
@@ -154,9 +168,12 @@ export function sanitizeFilename(filename, fallback = 'download') {
 }
 
 export function triggerDownload(data, filename, type = 'application/octet-stream') {
+  const doc = globalThis.document;
+  const host = doc?.body || doc?.documentElement;
+  if (!host) throw new Error('No document root available for download');
   const blob = data instanceof Blob ? data : new Blob([data], { type });
   const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
+  const link = doc.createElement('a');
   link.href = url;
   link.download = sanitizeFilename(filename);
   link.rel = 'noopener';
@@ -165,7 +182,6 @@ export function triggerDownload(data, filename, type = 'application/octet-stream
   link.setAttribute('aria-hidden', 'true');
   // Keep private download names out of document-level analytics click handlers.
   link.setAttribute('data-analytics-ignore', '');
-  const host = document.body || document.documentElement;
   let clicked = false;
   try {
     host.appendChild(link);
@@ -184,7 +200,7 @@ export function triggerDownload(data, filename, type = 'application/octet-stream
 }
 
 // Pure-JS STORE (uncompressed) ZIP32 builder with UTF-8 filenames.
-// Uses slice-by-16 CRC-32 (slice-by-8 for 16–31 B) and fused local-header+name slabs
+// Uses slice-by-16 CRC-32 (byte-at-a-time for < 32 B) and fused local-header+name slabs
 // to cut CPU time, Blob parts (-33%), and GC/RAM churn on mobile.
 const ZIP_LIMIT = 0xffffffff;
 const ZIP_MAX_ENTRIES = 0xffff;

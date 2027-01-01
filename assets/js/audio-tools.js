@@ -7,7 +7,7 @@ export function addIcon(button, name) {
 export function durationScale(max, unit) {
   const scale = document.getElementById('duration-scale');
   if (!scale) return () => {};
-  if (!Number.isFinite(max) || max <= 0) {
+  if (!Number.isFinite(max) || max <= 0 || max > 1000) {
     scale.hidden = true;
     return () => {};
   }
@@ -134,16 +134,36 @@ export function unlockAudioContext(ctx, options) {
   return resumeAudioContext(ctx, options);
 }
 
+export function disposeAudioNode(node, { stop = false } = {}) {
+  if (!node) return;
+  try { if ('onended' in node) node.onended = null; } catch { /* ignore */ }
+  if (stop && typeof node.stop === 'function') {
+    try { node.stop(0); } catch { /* already stopped or unstarted */ }
+  }
+  try { node.disconnect?.(); } catch { /* already disconnected */ }
+  try { if ('buffer' in node) node.buffer = null; } catch { /* ignore immutable buffer */ }
+}
+
 export function bindAudioRecovery(ctx, { onStateChange, onInterrupted, shouldResume } = {}) {
-  if (!ctx) return () => {};
+  if (!ctx || ctx.state === 'closed') return () => {};
+  let disposed = false;
   const canResume = shouldResume || (() => ctx.state === 'interrupted');
   const tryResume = () => {
-    if (ctx.state !== 'closed' && canResume(ctx.state)) resumeAudioContext(ctx);
+    if (!disposed && ctx.state !== 'closed' && canResume(ctx.state)) resumeAudioContext(ctx);
+  };
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    ctx.removeEventListener?.('statechange', handleState);
+    globalThis.document?.removeEventListener?.('visibilitychange', handleVisible);
+    globalThis.removeEventListener?.('pageshow', handlePageShow);
   };
   const handleState = () => {
+    if (disposed) return;
     const { state } = ctx;
     onStateChange?.(state);
     if (state === 'interrupted') onInterrupted?.(state);
+    else if (state === 'closed') dispose();
   };
   const handleVisible = () => {
     if (globalThis.document?.visibilityState === 'visible') tryResume();
@@ -154,11 +174,7 @@ export function bindAudioRecovery(ctx, { onStateChange, onInterrupted, shouldRes
   ctx.addEventListener?.('statechange', handleState);
   globalThis.document?.addEventListener?.('visibilitychange', handleVisible);
   globalThis.addEventListener?.('pageshow', handlePageShow);
-  return () => {
-    ctx.removeEventListener?.('statechange', handleState);
-    globalThis.document?.removeEventListener?.('visibilitychange', handleVisible);
-    globalThis.removeEventListener?.('pageshow', handlePageShow);
-  };
+  return dispose;
 }
 
 export function track(event, params) {
@@ -217,8 +233,9 @@ export function bindShortcutsDialog(dialog, { trigger = null, closeButton = null
   if (!dialog) {
     return { open() {}, close() {}, isOpen: () => false, dispose() {} };
   }
+  let disposed = false;
   let returnFocus = null;
-  const isOpen = () => Boolean(dialog.open || dialog.hasAttribute?.('open'));
+  const isOpen = () => !disposed && Boolean(dialog.open || dialog.hasAttribute?.('open'));
   const restoreFocus = () => {
     const target = returnFocus;
     returnFocus = null;
@@ -227,6 +244,7 @@ export function bindShortcutsDialog(dialog, { trigger = null, closeButton = null
     }
   };
   const close = () => {
+    if (disposed) return;
     if (typeof dialog.close === 'function') {
       if (dialog.open) dialog.close();
     } else if (dialog.hasAttribute?.('open')) {
@@ -235,21 +253,26 @@ export function bindShortcutsDialog(dialog, { trigger = null, closeButton = null
     }
   };
   const open = (opener = trigger) => {
+    if (disposed) return;
     if (isOpen()) {
       close();
       return;
     }
     const active = globalThis.document?.activeElement;
     returnFocus = opener?.isConnected ? opener : (active?.isConnected ? active : null);
-    if (typeof dialog.showModal === 'function') dialog.showModal();
-    else dialog.setAttribute?.('open', '');
+    try {
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute?.('open', '');
+    } catch {
+      returnFocus = null;
+    }
   };
   const onTrigger = () => open(trigger);
   const onCloseBtn = () => close();
   const onBackdrop = (event) => {
-    if (event.target === dialog) close();
+    if (!disposed && event.target === dialog) close();
   };
-  const onClose = () => restoreFocus();
+  const onClose = () => { if (!disposed) restoreFocus(); };
   trigger?.addEventListener?.('click', onTrigger);
   closeButton?.addEventListener?.('click', onCloseBtn);
   dialog.addEventListener?.('click', onBackdrop);
@@ -259,6 +282,8 @@ export function bindShortcutsDialog(dialog, { trigger = null, closeButton = null
     close,
     isOpen,
     dispose() {
+      if (disposed) return;
+      disposed = true;
       trigger?.removeEventListener?.('click', onTrigger);
       closeButton?.removeEventListener?.('click', onCloseBtn);
       dialog.removeEventListener?.('click', onBackdrop);
