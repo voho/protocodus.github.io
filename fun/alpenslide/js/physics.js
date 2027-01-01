@@ -66,6 +66,7 @@ export function createSled(track) {
     off: false,                 // over the lip and out of the run
     tumble: 0,                  // radians a thrown slider has turned over
     rest: false,                // has stopped out there, or been followed for long enough
+    plough: 0,                  // m/s through the snow out there; 0 in the air and on the ice
     crashed: false,             // the same as off; what the pilot and the checks ask
     lossless: false,
     pos: [0, 0, 0], dir: [0, 0, 1], up: [0, 1, 0],
@@ -157,7 +158,7 @@ export function createSled(track) {
     vel[1] -= G * dt;
     for (let i = 0; i < 3; i++) at[i] += vel[i] * dt;
     sled.air += dt;
-    sled.slam = 0;
+    sled.slam = sled.plough = 0;
     sled.speed = speed;
     locate();
     if (!sled.off && where.d <= 0) {
@@ -188,6 +189,7 @@ export function createSled(track) {
       if (level > 0) { vel[0] -= vel[0] / level * lose; vel[2] -= vel[2] / level * lose; }
       spin *= Math.exp(-2.5 * dt);
       if (level < 1) sled.rest = true;
+      sled.plough = level;
       sled.lift = where.d + (floor + BODY - at[1]);
     }
     if (sled.air > OUT_FOR) sled.rest = true;
@@ -296,7 +298,7 @@ export function createSled(track) {
   function place(s, q = 0, speed = 0) {
     Object.assign(sled, {
       s, q, ds: speed, dq: 0, yaw: 0, yawRate: 0, speed, load: 1, side: 0, rub: 0, slam: 0,
-      air: 0, lift: 0, off: false, tumble: 0, rest: false, crashed: false,
+      air: 0, lift: 0, off: false, tumble: 0, rest: false, plough: 0, crashed: false,
     });
     hurt = 0; board = 0;
     pose();

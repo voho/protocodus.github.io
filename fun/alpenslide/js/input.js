@@ -55,12 +55,20 @@ export function createInput(act) {
     if (padless) return [];
     try { return [...(navigator.getGamepads?.() || [])]; } catch { padless = true; return []; }
   };
+  const standard = () => gamepads().find((g) => g?.connected && g.mapping === 'standard');
 
   const was = {};
   const press = (pad, i, name) => {
     const down = !!pad.buttons[i]?.pressed;
     if (down && !was[i]) { use('gamepad'); act(name); }
     was[i] = down;
+  };
+  /* The gamepad's buttons, asked on every screen: they start a run, pause it and resume it as well. */
+  input.poll = () => {
+    const pad = standard();
+    if (!pad) return;
+    press(pad, 0, 'go'); press(pad, 9, 'pause'); press(pad, 3, 'camera'); press(pad, 8, 'restart');
+    press(pad, 14, 'left'); press(pad, 15, 'right'); press(pad, 4, 'left'); press(pad, 5, 'right');
   };
 
   input.read = (dt) => {
@@ -70,7 +78,7 @@ export function createInput(act) {
     let toes = held('toes') ? 1 : 0;
     // A thumb or a finger is on or off; a shoulder is not.
     let rate = steer ? 7.5 : 11;
-    const pad = gamepads().find((g) => g?.connected && g.mapping === 'standard');
+    const pad = standard();
     if (pad) {
       const x = Math.abs(pad.axes[0]) > 0.12 ? pad.axes[0] : 0;
       if (x || pad.buttons[14]?.pressed || pad.buttons[15]?.pressed) {
@@ -79,8 +87,6 @@ export function createInput(act) {
         rate = 20;
       }
       toes = Math.max(toes, pad.buttons[6]?.value || 0);
-      press(pad, 0, 'go'); press(pad, 9, 'pause'); press(pad, 3, 'camera'); press(pad, 8, 'restart');
-      press(pad, 14, 'left'); press(pad, 15, 'right'); press(pad, 4, 'left'); press(pad, 5, 'right');
     }
     input.steer += Math.max(-rate * dt, Math.min(rate * dt, steer - input.steer));
     input.toes += (toes - input.toes) * Math.min(1, dt * 12);

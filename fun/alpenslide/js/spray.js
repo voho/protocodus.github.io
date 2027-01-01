@@ -1,6 +1,7 @@
-/* Ice dust off the runners and the walls, and the frost that hangs in the air. */
+/* Ice dust off the runners and the walls, the powder a fall throws up, and the frost that hangs in the air. */
 import * as THREE from 'three';
-import { sun } from './light.js';
+import { createPowder } from '../../alpen/js/powder.js';
+import { sun, SUN_COLOR } from './light.js';
 
 const COUNT = 900, FROST = 500;
 
@@ -35,8 +36,21 @@ export function createSpray() {
   let next = 0, owed = 0;
   const rnd = (k) => (Math.random() - 0.5) * 2 * k;
 
+  // Alpen's powder: what still hangs in the air when the grains have dropped.
+  const sunSeen = new THREE.Vector3();
+  const powder = createPowder(THREE, { uSunView: { value: sunSeen }, uSunTint: { value: SUN_COLOR }, uSunLevel: { value: 1.5 } });
+  Object.assign(powder.mesh.material.uniforms, { uFog: { value: new THREE.Color(0.78, 0.9, 1.08) }, uNear: { value: 400 }, uFar: { value: 3000 } });
+  powder.mesh.renderOrder = 6;
+
   return {
-    points, material,
+    points, material, powder: powder.mesh,
+    /* Puffs of powder from a spot: n of them a second, each `big` metres across to begin with. */
+    puff(n, dt, at, way, spread, big, lasts, cover) {
+      for (let k = Math.floor(n * dt + Math.random()); k > 0; k--) {
+        powder.throwPuff(at[0] + rnd(big), at[1] + rnd(big * 0.5), at[2] + rnd(big), way[0] + rnd(spread), way[1] + Math.random() * spread, way[2] + rnd(spread),
+          lasts * (0.6 + Math.random() * 0.8), big * (0.35 + Math.random() * 0.3), 1.8 + Math.random() * 1.8, cover * (0.6 + Math.random() * 0.4));
+      }
+    },
     /* Throw n grains a second from a spot, along a speed. */
     throw(n, dt, at, way, spread, big = 0.03, lasts = 0.5) {
       owed += n * dt;
@@ -51,7 +65,10 @@ export function createSpray() {
         size[i] = big * (0.5 + Math.random());
       }
     },
-    update(dt, eye, time) {
+    update(dt, camera, time) {
+      const eye = camera.position;
+      sunSeen.copy(sun.value).transformDirection(camera.matrixWorldInverse);
+      powder.update(dt, 0, 0);
       for (let i = 0; i < COUNT; i++) {
         if (life[i] <= 0) { look[i * 2 + 1] = 0; continue; }
         life[i] -= dt;

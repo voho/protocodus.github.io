@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { dress } from './light.js';
 
 export const SNOW_GLSL = /* glsl */`
-uniform sampler2D uNoise, uSnow;
+uniform sampler2D uNoise, uPackLit, uPackStand, uPackWide;
 uniform vec3 uSun;
 varying vec3 vWorld;
 
@@ -17,9 +17,27 @@ vec2 snowSlope(vec2 p, float far) {
   s += RISE(p * 0.016, 0.85) * (0.35 + 0.65 * a);
   s += RISE(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.073, 0.5) * b;
   s += RISE(mat2(0.28, 0.96, -0.96, 0.28) * p * 0.31, 0.30) * c;
-  // close to: clods, sun cups and grain, from a tile of grown relief
-  s += (texture2D(uSnow, p * 0.83).rg - 0.5) * 1.1 * exp(-far / 11.0) + (texture2D(uSnow, mat2(0.8, 0.6, -0.6, 0.8) * p * 0.21).rg - 0.5) * 0.8 * exp(-far / 45.0);
   return s;
+}
+
+/* Close to, the relief is Alpen's snowpack (fun/alpen/js/snowpack.js): powder a metre and a half
+   across and drifts twenty metres across, already lit for this sun with the light that goes through
+   snow. x is what the sun gives a point against flat snow, y what the sky does. */
+vec2 snowLit(vec2 p) {
+  // A pixel that lies long on the ground reads a tile as stripes of its rows, so each tile has gone by then.
+  vec2 dx = dFdx(p), dy = dFdy(p);
+  float reach = sqrt(max(dot(dx, dx), dot(dy, dy)));
+  // The drifts are the open mountain's, ribbed by its wind: in this sheltered valley there is only a little of them.
+  float near = 0.85 * smoothstep(0.3, 0.08, reach), mid = 0.55 * smoothstep(1.0, 0.3, reach), wide = 0.3 * smoothstep(4.0, 1.2, reach);
+  // The same snow over three times the size as well: lumps are made of lumps, and it hides where the small tile begins again.
+  float fine = texture2D(uPackLit, p / 1.5).r * 2.5, lumps = texture2D(uPackLit, p / 5.0).r * 2.5;
+  float stand = texture2D(uPackStand, p / 1.5).r;
+  // Two readings of the drifts lie side by side in patches, or twenty metres repeated is a pattern.
+  float other = smoothstep(0.44, 0.56, texture2D(uNoise, p * 0.017).r);
+  vec2 drift = mix(texture2D(uPackWide, p / 20.0).rb, texture2D(uPackWide, p / 20.0 + vec2(0.37, 0.61)).rb, other);
+  float sunlit = mix(1.0, fine, near) * mix(1.0, lumps, mid) * mix(1.0, drift.x * 2.5, wide);
+  float open = 1.0 + (stand - 0.5) * 0.26 * near + (drift.y - 0.5) * 0.45 * wide;
+  return vec2(sunlit, open);
 }
 
 // Single crystals that happen to face the sun and the eye.
@@ -53,12 +71,15 @@ export function snowMaterial(extra = {}) {
         float far = length(vWorld - cameraPosition);
         float lumps = texture2D(uNoise, vWorld.xz * 0.045).r;
         diffuseColor.rgb = mix(vec3(0.80, 0.845, 0.90), vec3(0.90, 0.915, 0.935), lumps);
-        diffuseColor.rgb *= 1.0 + (texture2D(uSnow, vWorld.xz * 0.83).b - 0.45) * 0.22 * exp(-far / 14.0);
         float snowy = 1.0;
         ${extra.colour || ''}`)
       .replace('#include <normal_fragment_maps>', `
         vec2 slope = snowSlope(vWorld.xz, far) * snowy;
         normal = normalize(normal + (viewMatrix * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        vec2 pack = mix(vec2(1.0), snowLit(vWorld.xz), snowy);
+        reflectedLight.directDiffuse *= pack.x;
+        reflectedLight.indirectDiffuse *= pack.y;`)
       .replace('#include <opaque_fragment>', `
         vec3 toEye = normalize(cameraPosition - vWorld);
         vec3 worldNormal = normalize((vec4(normal, 0.0) * viewMatrix).xyz);

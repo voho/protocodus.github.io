@@ -1,13 +1,15 @@
 /* One January morning: the sky, the air, the sun and how things shade. */
 import * as THREE from 'three';
 import { createClouds } from '../../alpen/js/clouds.js';
+import { createSnowpack } from '../../alpen/js/snowpack.js';
 
 export const SUN_COLOR = new THREE.Color(1.0, 0.905, 0.77);
 const SUN_POWER = 5.2;
 
 export const sun = { value: new THREE.Vector3(0, 1, 0) };
 export const noiseMap = { value: null };
-export const snowMap = { value: null };       // data/snow.webp: the close-up relief of lying snow
+// Alpen's snow, lit as a whole for the sun of the moment: the close-up relief of lying snow (see ground.js).
+export const snowpack = createSnowpack(THREE);
 export const clock = { value: 0 };
 
 /* Tiling noise, four kinds to a texel: broad lumps, fine lumps, ridges, grain. */
@@ -105,7 +107,7 @@ export function dress(material, edit, key = '') {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSun = sun;
     shader.uniforms.uNoise = noiseMap;
-    shader.uniforms.uSnow = snowMap;
+    Object.assign(shader.uniforms, snowpack.uniforms);
     shader.uniforms.uClock = clock;
     edit?.(shader);
   };
