@@ -1720,6 +1720,7 @@ $('preset-save').addEventListener('click', (e) => openPresetDialog('save', '', e
 $('preset-rename').addEventListener('click', (e) => openPresetDialog('rename', activePreset().name, e.currentTarget, state.presetId));
 $('preset-dialog-cancel').addEventListener('click', () => closePresetDialog());
 $('preset-dialog').addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key !== 'Escape') return;
   e.preventDefault();
   closePresetDialog();
@@ -1775,6 +1776,7 @@ for (const mode of ['simple', 'advanced']) {
   });
 }
 document.querySelector('.mode-switch').addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   const other = $(state.mode === 'simple' ? 'mode-advanced' : 'mode-simple');
   other.click();
@@ -1896,8 +1898,8 @@ const AB_PAIRS = {
 
 $('transcript-play').addEventListener('click', () => player.toggle('final'));
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || !player.active || e.repeat) return;
-  if (e.target.closest('input, textarea, select, button, a, summary')) return;
+  if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || !player.active || e.repeat) return;
+  if (e.target.closest('input, textarea, select, button, a, summary, [contenteditable]')) return;
   if (e.code === 'Space') {
     e.preventDefault();
     player.toggle();

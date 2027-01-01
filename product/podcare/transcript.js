@@ -241,6 +241,7 @@ export class Transcript {
       this._showMatch();
     });
     $('query').addEventListener('keydown', (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key !== 'Enter' || !event.shiftKey) return;
       event.preventDefault();
       this._step(-1);
@@ -653,6 +654,7 @@ export class Transcript {
     };
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Enter') {
         event.preventDefault();
         finish(true, true);
@@ -704,7 +706,7 @@ export class Transcript {
   _key(event) {
     const { words } = this;
     const from = Number(event.target.dataset.word);
-    if (Number.isNaN(from) || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (Number.isNaN(from) || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Enter') {
       if (this.editing) this._editWord(from);
       else this._play(from);

@@ -214,6 +214,7 @@ export class Strips {
       );
     strip.cancelScrub = cancelScrub;
     paper.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const delta = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[event.key];
       if (!delta && event.key !== 'Home' && event.key !== 'End') return;
       event.preventDefault();

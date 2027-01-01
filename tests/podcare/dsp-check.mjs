@@ -5415,6 +5415,23 @@ await checkAsync('bh-r4-s2: i18n File.name interpolation, runLive leadS trim, pr
   assert.match(appSrc, /if \(!\$\('preset-dialog'\)\.hidden\) closePresetDialog\(\);/);
 });
 
+await checkAsync('bh-r4c: IME isComposing/keyCode 229 and modifier/contenteditable keyboard guards', async () => {
+  const { readFileSync } = await import('node:fs');
+  const transcriptSrc = readFileSync(new URL('../../product/podcare/transcript.js', import.meta.url), 'utf8');
+  assert.match(transcriptSrc, /\$\('query'\)\.addEventListener\('keydown', \(event\) => \{\s*if \(event\.isComposing \|\| event\.keyCode === 229\) return;/);
+  assert.match(transcriptSrc, /input\.addEventListener\('keydown', \(event\) => \{\s*event\.stopPropagation\(\);\s*if \(event\.isComposing \|\| event\.keyCode === 229\) return;/);
+  assert.match(transcriptSrc, /_key\(event\) \{[\s\S]*?event\.isComposing \|\| event\.keyCode === 229 \|\| event\.ctrlKey \|\| event\.metaKey \|\| event\.altKey/);
+
+  const stripsSrc = readFileSync(new URL('../../product/podcare/strips.js', import.meta.url), 'utf8');
+  assert.match(stripsSrc, /paper\.addEventListener\('keydown', \(event\) => \{\s*if \(event\.ctrlKey \|\| event\.metaKey \|\| event\.altKey\) return;/);
+
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /\$\('preset-dialog'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.isComposing \|\| e\.keyCode === 229\) return;/);
+  assert.match(appSrc, /document\.querySelector\('\.mode-switch'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey\) return;/);
+  assert.match(appSrc, /document\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.isComposing \|\| e\.keyCode === 229 \|\| e\.metaKey \|\| e\.ctrlKey \|\| e\.altKey \|\| !player\.active \|\| e\.repeat\) return;/);
+  assert.match(appSrc, /summary, \[contenteditable\]/);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);
