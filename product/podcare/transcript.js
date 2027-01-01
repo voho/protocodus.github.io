@@ -140,15 +140,19 @@ function formatStamp(ms, sep) {
   return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}${sep}${String(millis).padStart(3, '0')}`;
 }
 
+function sanitizeCueLines(text) {
+  return String(text ?? '').replace(/\r\n?/g, '\n').replace(/\n{2,}/g, '\n');
+}
+
 function formatSrt(cues) {
   if (!cues.length) return '';
   return cues.map((cue, idx) =>
-    `${idx + 1}\n${formatStamp(cue.startMs, ',')} --> ${formatStamp(cue.endMs, ',')}\n${cue.text}`).join('\n\n') + '\n';
+    `${idx + 1}\n${formatStamp(cue.startMs, ',')} --> ${formatStamp(cue.endMs, ',')}\n${sanitizeCueLines(cue.text).replace(/-->/g, '→')}`).join('\n\n') + '\n';
 }
 
 function formatVtt(cues) {
   if (!cues.length) return 'WEBVTT\n';
-  const escapeVtt = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const escapeVtt = (text) => sanitizeCueLines(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return 'WEBVTT\n\n' + cues.map((cue) =>
     `${formatStamp(cue.startMs, '.')} --> ${formatStamp(cue.endMs, '.')}\n${escapeVtt(cue.text)}`).join('\n\n') + '\n';
 }
@@ -169,6 +173,7 @@ const PLAIN = { ł: 'l', đ: 'd', ß: 'ss', ø: 'o', æ: 'ae', œ: 'oe' };
 
 /** The letters and digits of a text, so that case, accents and punctuation do not matter. */
 export function searchable(text) {
+  if (typeof text !== 'string') return '';
   return text.toLowerCase()
     .replace(/[。，、！？；：「」『』]/gu, '')
     .replace(/([\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}ー])[,!?;:.]+/gu, '$1')

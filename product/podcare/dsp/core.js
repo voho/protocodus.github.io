@@ -1980,7 +1980,8 @@ function wavHeader(view, fileSize) {
     } else if (id === 'data') {
       dataOffset = payload;
       const rawSize = size === 0xffffffff && Number.isFinite(size64) && size64 > 0 ? size64 : size;
-      dataSize = Math.max(0, Math.min(rawSize, fileSize - payload));
+      const maxFileSize = Number.isFinite(fileSize) ? fileSize : view.byteLength;
+      dataSize = Math.max(0, Math.min(rawSize, Math.max(0, maxFileSize - payload)));
       if (audioFormat) break;
     }
     off = payload + size + (size & 1);

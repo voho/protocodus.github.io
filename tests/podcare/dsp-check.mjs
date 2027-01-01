@@ -4863,6 +4863,167 @@ await checkAsync('wave6: player _start/_silence throw safety, dpdfnet spec clean
   assert.match(cssSrc, /@media print\s*\{[\s\S]*#error-dismiss/);
 });
 
+await checkAsync('wave7: seeded mutation fuzzer for WAV/MP3/FLAC containers, metadata writers, recording, presets, and timed-text', async () => {
+  const { timedWords } = await import('../../product/podcare/dsp/timed-text.js');
+  const { estimateT60, estimateSubbandT60, rumbleEnvelope, inspectRecording } = await import('../../product/podcare/dsp/recording.js');
+  const presets = await import('../../product/podcare/presets.js');
+  const { searchable, subtitles, webvtt } = await import('../../product/podcare/transcript.js');
+
+  const rng = makeRng(0x5eed2027);
+  const rint = (n) => Math.floor(rng() * n);
+  const mutate = (base) => {
+    const b = new Uint8Array(base);
+    if (!b.length) return b;
+    const ops = 1 + rint(5);
+    for (let i = 0; i < ops; i++) {
+      const k = rint(4);
+      if (k === 0) b[rint(b.length)] ^= 1 << rint(8);
+      else if (k === 1) b[rint(b.length)] = rint(256);
+      else if (k === 2) b[rint(b.length)] = [0, 0x7f, 0x80, 0xff][rint(4)];
+      else if (k === 3 && b.length >= 4) {
+        new DataView(b.buffer).setUint32(rint(b.length - 3), [0, 1, 0x7fffffff, 0xffffffff, 0x80000000][rint(5)], rng() < 0.5);
+      }
+    }
+    return b;
+  };
+  const withOffset = (bytes) => {
+    const pad = 1 + rint(7);
+    const backing = new Uint8Array(bytes.length + pad + rint(5));
+    backing.set(bytes, pad);
+    return backing.subarray(pad, pad + bytes.length);
+  };
+
+  // 1. WAV parser mutation fuzz (200 cases: bit-flips, truncations, misaligned byteOffset, giant sizes)
+  const wavSeeds = [
+    masterCodec.encodeWav(new Float32Array(128).fill(0.25), 48000, 16),
+    masterCodec.encodeWav(new Float32Array(128).fill(-0.25), 44100, 24),
+    masterCodec.encodeWav(new Float32Array(128).fill(0.1), 16000, 32),
+  ];
+  for (let i = 0; i < 200; i++) {
+    const base = wavSeeds[i % wavSeeds.length];
+    let buf = i < 40 ? base.subarray(0, i % (base.length + 1)) : mutate(base);
+    if (i % 3 === 0) buf = withOffset(buf);
+    try {
+      const res = core.decodeWavFallback(buf);
+      assert.ok(res.sampleRate >= 8000 && res.sampleRate <= 192000);
+      assert.ok(res.samples.length <= buf.byteLength);
+      assert.ok(res.samples.every(Number.isFinite));
+    } catch (e) {
+      assert.ok(!(e instanceof TypeError), `unexpected WAV TypeError: ${e.message}`);
+      assert.ok(!/array length|allocation|memory/i.test(e.message), `unexpected WAV OOM: ${e.message}`);
+    }
+  }
+  // 65535-channel and blockAlign=0 headers reject cleanly
+  for (const [ch, align] of [[65535, 65534], [1, 0]]) {
+    const b = new Uint8Array(64);
+    const dv = new DataView(b.buffer);
+    b.set([82, 73, 70, 70, 56, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32], 0);
+    dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true);
+    dv.setUint16(22, ch, true);
+    dv.setUint32(24, 48000, true);
+    dv.setUint16(32, align, true);
+    dv.setUint16(34, 16, true);
+    b.set([100, 97, 116, 97], 36);
+    dv.setUint32(40, 20, true);
+    assert.throws(() => core.decodeWavFallback(b));
+  }
+
+  // 2. mp3Info mutation fuzz (200 cases: ID3v2 + 5 MPEG1 L3 frames + APEv2 + ID3v1)
+  const frame = new Uint8Array(417);
+  frame.set([0xff, 0xfb, 0x90, 0x00], 0);
+  const mp3Seed = new Uint8Array(10 + 417 * 5 + 32 + 128);
+  mp3Seed.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0], 0);
+  for (let f = 0; f < 5; f++) mp3Seed.set(frame, 10 + f * 417);
+  mp3Seed.set(new TextEncoder().encode('APETAGEX'), 10 + 417 * 5);
+  new DataView(mp3Seed.buffer).setUint32(10 + 417 * 5 + 8, 2000, true);
+  new DataView(mp3Seed.buffer).setUint32(10 + 417 * 5 + 12, 32, true);
+  mp3Seed.set([84, 65, 71], mp3Seed.length - 128);
+  for (let i = 0; i < 200; i++) {
+    let buf = i < 40 ? mp3Seed.subarray(0, rint(mp3Seed.length)) : mutate(mp3Seed);
+    if (i % 3 === 0) buf = withOffset(buf);
+    const info = mp3Info(buf);
+    if (info) {
+      assert.ok(info.sr > 0 && info.kbps > 0 && info.capacity > 0 && info.bytes.length > 0);
+    }
+  }
+
+  // 3. Metadata writer fuzz on misaligned & mutated containers
+  const flacSeed = masterCodec.encodeFlac16(new Float32Array(128).fill(0.1), 48000);
+  const weirdInfos = [
+    null, undefined, 0, 'x', {},
+    { title: '\ud800\udc00\ud800lone\udfff', software: '\x00\x01\x7f\n' },
+    { title: 'a'.repeat(40000), software: '🎙️'.repeat(800) },
+  ];
+  for (let i = 0; i < 60; i++) {
+    const info = weirdInfos[i % weirdInfos.length];
+    const w = withOffset(mutate(wavSeeds[0]));
+    const f = withOffset(mutate(flacSeed));
+    const m = withOffset(mutate(frame));
+    const ow = appendWavInfo(w, info);
+    if (ow !== w) assert.equal(ow.byteLength % 2, 0, 'appended RIFF must stay even-aligned');
+    const of = insertFlacVorbisComment(f, info);
+    if (of !== f) assert.ok(of.byteLength >= 42);
+    prependId3v2(m, info);
+  }
+
+  // 4. recording.js extreme sample rates (including sub-120 Hz where bandpass/lowpass cutoffs exceed Nyquist)
+  const messy = Float32Array.from({ length: 256 }, (_, i) => (i % 5 === 0 ? NaN : i % 7 === 0 ? 1e6 : 0.2 * Math.sin(i)));
+  for (const sr of [-1, 0, NaN, Infinity, 1, 50, 100, 1000, 8000, 192000, 1e8]) {
+    assert.ok(Number.isFinite(estimateT60(messy, sr)));
+    const sb = estimateSubbandT60(messy, sr);
+    assert.ok(sb === null || sb.t60s.every(Number.isFinite));
+    assert.ok(rumbleEnvelope(messy, sr).mask.every(Number.isFinite));
+    const insp = inspectRecording(messy, sr);
+    assert.equal(typeof insp.clear, 'boolean');
+    assert.equal(typeof insp.rumble, 'boolean');
+  }
+
+  // 5. presets.js adversarial JSON + prototype pollution + throwing localStorage
+  const origLS = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  try {
+    const store = new Map();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k) => store.get(k) ?? null,
+        setItem: (k, v) => { store.set(k, String(v)); },
+        removeItem: (k) => { store.delete(k); },
+      },
+    });
+    for (const bad of [
+      '', 'null', '123', '{}', '{"presets":null}',
+      '{"presets":[null,42,{"id":"__proto__","name":"x","config":{"__proto__":{"w7Polluted":true}}}]}',
+      '{"version":1,"presets":[{"id":"a","name":"\\u0000\\ud800","config":{"s":999,"lufs":"bad","stageOrder":[null,"master"]}}]}',
+      '{not json',
+    ]) {
+      store.set(presets.USER_PRESETS_KEY, bad);
+      store.set(presets.STUDIO_STATE_KEY, bad);
+      assert.ok(Array.isArray(presets.loadUserPresets()));
+      presets.loadStudioState();
+      try { presets.importPresetsJson(bad); } catch (e) { assert.ok(!(e instanceof TypeError)); }
+      assert.equal(({}).w7Polluted, undefined);
+    }
+  } finally {
+    if (origLS) Object.defineProperty(globalThis, 'localStorage', origLS);
+    else delete globalThis.localStorage;
+  }
+
+  // 6. timedWords invalid BCP-47 fallback & transcript SRT/VTT cue injection hardening
+  const cjk = timedWords([{ text: '世界！', start: 0, end: 0.5 }, { text: '\ud800', start: 0.5, end: 1 }], 'invalid-lang-tag');
+  assert.ok(cjk.length >= 1);
+  assert.equal(searchable(null), '');
+  assert.equal(searchable(undefined), '');
+  const nastyWords = [{ text: 'hello\r\n\r\n-->\r\nworld', start: NaN, end: Infinity }];
+  const srtOut = subtitles(nastyWords);
+  assert.ok(!srtOut.includes('NaN') && !srtOut.includes('Infinity'));
+  assert.equal((srtOut.match(/-->/g) || []).length, 1, 'SRT payload must not inject extra --> arrow');
+  assert.ok(!srtOut.trimEnd().split('\n\n')[1], 'SRT cue must not split on blank lines');
+  const vttOut = webvtt(nastyWords);
+  assert.ok(!vttOut.includes('NaN') && !vttOut.includes('Infinity'));
+  assert.equal((vttOut.match(/-->/g) || []).length, 1, 'VTT payload must escape --> arrow');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

@@ -94,6 +94,7 @@ export function estimateSubbandT60(audio, sr, broadbandT60 = null) {
 export function rumbleEnvelope(audio, sr) {
   if (!audio?.length || !(sr > 0)) return { mask: new Float32Array(0), hop: 1 };
   const hop = Math.max(1, Math.round(sr / 50));
+  if (sr * 0.45 <= 42) return { mask: new Float32Array(Math.ceil(audio.length / hop)), hop };
   const energy = filteredEnergy(butterworthSos(8, 42, 'lowpass', sr), audio, hop, true);
   const rawRef = percentile(blockRms(audio, hop, true), 95);
   const reference = Number.isFinite(rawRef) ? Math.max(1e-8, rawRef) : 1e-8;
@@ -125,7 +126,9 @@ export function inspectRecording(audio, sr) {
   const reference = percentile(active, 95);
   // Steep separation from low adult fundamentals around 65–85 Hz.
   // A broad 58 Hz detector still trips on the voice in that range.
-  const bass = filteredEnergy(butterworthSos(6, [19, 50], 'bandpass', sr), audio, hop, true);
+  const bass = sr * 0.45 > 50
+    ? filteredEnergy(butterworthSos(6, [19, 50], 'bandpass', sr), audio, hop, true)
+    : new Float64Array(levels.length);
   let low = 0, burst = 0, mean = 0;
   for (const value of bass) {
     low += value;

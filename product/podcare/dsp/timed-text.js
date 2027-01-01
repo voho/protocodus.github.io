@@ -14,7 +14,11 @@ export function timedWords(pieces, language) {
   const spans = [];
   let segments;
   if (UNSEGMENTED.test(text) && Intl.Segmenter) {
-    segments = new Intl.Segmenter(language, { granularity: 'word' }).segment(text);
+    try {
+      segments = new Intl.Segmenter(language, { granularity: 'word' }).segment(text);
+    } catch {
+      segments = text.matchAll(/\P{M}\p{M}*/gu);
+    }
   } else if (UNSEGMENTED.test(text)) {
     // Older engines without a word segmenter must still be able to
     // wrap long captions and seek through a paragraph without spaces.
