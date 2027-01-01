@@ -746,9 +746,56 @@ try {
     if (pauseAgain) await f.park();
     assert.equal(timers.size, 0); assert.equal(f.ctx.sources.length, 10);
   }
+  // One-shot burst() and tone() must disconnect their filter and panner nodes on end and on stop() throw.
+  {
+    const f = lifecycle();
+    f.events.AudioContext = class extends f.events.AudioContext { resumeMode = 'resolve'; };
+    f.audio.start(); await flushAudioPromises();
+    f.ctx.state = 'running';
+    const sourcesBefore = f.ctx.sources.length;
+    const filtersBefore = f.ctx.filters.length;
+    const pannersBefore = f.ctx.panners.length;
+    const oscsBefore = f.ctx.oscillators.length;
+    // Trigger a panned burst (yetiStep) and verify filter + panner disconnect when finished.
+    f.audio.yetiStep(0.5);
+    assert(f.ctx.sources.length > sourcesBefore, 'yetiStep schedules burst source');
+    assert(f.ctx.filters.length > filtersBefore, 'yetiStep creates burst filter');
+    assert(f.ctx.panners.length > pannersBefore, 'panned yetiStep creates stereo panner');
+    const burstSource = f.ctx.sources.at(-1);
+    const burstFilter = f.ctx.filters.at(-1);
+    const burstPanner = f.ctx.panners.at(-1);
+    burstSource.finish();
+    assert.equal(burstFilter.connections.length, 0, 'burst filter disconnected on end');
+    assert.equal(burstPanner.connections.length, 0, 'burst panner disconnected on end');
+
+    // Trigger a panned tone (owl) and verify its panner disconnects when finished.
+    const tonePannersBefore = f.ctx.panners.length;
+    f.audio.owl(0.4);
+    assert(f.ctx.oscillators.length > oscsBefore, 'owl schedules tone oscillator');
+    const toneOsc = f.ctx.oscillators.at(-1);
+    const tonePanner = f.ctx.panners.slice(tonePannersBefore).at(-1);
+    assert.ok(tonePanner, 'panned owl creates stereo panner');
+    toneOsc.finish();
+    assert.equal(tonePanner.connections.length, 0, 'tone panner disconnected on end');
+
+    // Throwing stop() during retireShots() (triggered by quiet()) must still disconnect filter/panner/gain/source.
+    const h = lifecycle();
+    h.events.AudioContext = class extends h.events.AudioContext { resumeMode = 'resolve'; };
+    h.audio.start(); await flushAudioPromises();
+    h.ctx.state = 'running';
+    h.audio.yetiStep(-0.5);
+    const throwSource = h.ctx.sources.at(-1);
+    const throwFilter = h.ctx.filters.at(-1);
+    const throwPanner = h.ctx.panners.at(-1);
+    throwSource.stop = () => { throw new Error('InvalidStateError'); };
+    h.audio.quiet();
+    assert.equal(throwSource.connections.length, 0, 'throwing stop disconnects source');
+    assert.equal(throwFilter.connections.length, 0, 'throwing stop disconnects filter');
+    assert.equal(throwPanner.connections.length, 0, 'throwing stop disconnects panner');
+  }
 } finally {
   globalThis.window = oldWindow; globalThis.requestAnimationFrame = oldRAF;
   timers.clear();
 }
 
-console.log('Audio checks passed: riding mix, body contact, six-voice budget, bounded storm cues, one-shot retirement and gesture/parking promise races.');
+console.log('Audio checks passed: riding mix, body contact, six-voice budget, bounded storm cues, one-shot retirement, node cleanup and gesture/parking promise races.');
