@@ -58,6 +58,7 @@ export const CONDITIONS = [
   },
   {
     id: 'mist',
+    mist: true,
     name: 'Morning mist',
     autumn: .85,
     note: 'Fog sits in the valleys and the road is damp. Trust the pace notes.',
@@ -112,6 +113,7 @@ export const CONDITIONS = [
   },
   {
     id: 'night',
+    night: true,
     name: 'Night stage',
     note: 'Moonlight, your lamp pod and the co-driver. Do not outdrive the beam.',
     wet: 0,
@@ -166,3 +168,59 @@ export const CONDITIONS = [
 ];
 
 export const conditionById = (id) => CONDITIONS.find((c) => c.id === id) ?? CONDITIONS[0];
+
+// The four choices a driver can mix, first value is the default.
+export const MIX = [
+  { key: 'time', name: 'Time', values: [['dusk', 'Golden hour'], ['day', 'Day'], ['night', 'Night']] },
+  { key: 'fall', name: 'Sky', values: [['dry', 'Dry'], ['rain', 'Rain'], ['snow', 'Snow']] },
+  { key: 'mist', name: 'Mist', values: [['clear', 'Clear'], ['mist', 'Mist']] },
+  { key: 'road', name: 'Road', values: [['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']] },
+];
+// The six weathers above as a mix. Rival times, medals, autopilot and records exist for these.
+const PRESETS = {
+  dusk: { time: 'dusk', fall: 'dry', mist: 'clear', road: 'dry' },
+  day: { time: 'day', fall: 'dry', mist: 'clear', road: 'dry' },
+  mist: { time: 'day', fall: 'dry', mist: 'mist', road: 'damp' },
+  rain: { time: 'day', fall: 'rain', mist: 'clear', road: 'wet' },
+  night: { time: 'night', fall: 'dry', mist: 'clear', road: 'dry' },
+  snow: { time: 'day', fall: 'snow', mist: 'clear', road: 'dry' },
+};
+export const mixOf = (id) => ({ ...(PRESETS[id] ?? PRESETS.dusk) });
+const WATER = { dry: 0, damp: 0.3, wet: 0.85 };
+const scaled = (hex, k) => [16, 8, 0].reduce((out, shift) => out | (Math.min(255, Math.round(((hex >> shift) & 255) * k)) << shift), 0);
+const blend = (a, b, t) => [16, 8, 0].reduce((out, shift) => out | (Math.round(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t) << shift), 0);
+
+// A weather from the four choices. One of the six above comes back as itself.
+// Any other mix takes the `id` of the closest of the six that is no harder to
+// drive, so its times are fair against that weather's rivals and records, and
+// `look` names the baked sky that its light starts from.
+export function mixWeather(mix) {
+  const { time, fall, mist, road } = { ...PRESETS.dusk, ...mix };
+  for (const [id, preset] of Object.entries(PRESETS))
+    if (MIX.every(({ key }) => preset[key] === { time, fall, mist, road }[key])) return conditionById(id);
+  const by = Object.fromEntries(CONDITIONS.map((c) => [c.id, c]));
+  const night = time === 'night', misty = mist === 'mist', wet = WATER[road];
+  const scored = fall === 'snow' ? 'snow' : road === 'wet' ? 'rain' : misty && road === 'damp' ? 'mist' : night ? 'night' : time;
+  // The sun or moon must stay where the baked sky has it.
+  const base = night ? by.night : fall === 'rain' ? by.rain : fall === 'snow' && time === 'day' ? by.snow : misty && time === 'day' ? by.mist : by[time];
+  const c = { ...base, id: scored, look: base.id, night, mist: misty, wet, grip: by[scored].grip, rain: fall === 'rain' ? 1 : 0, snow: fall === 'snow' ? 1 : 0 };
+  if (fall === 'rain' && base !== by.rain)
+    // Cloud hides the moon and spreads what is left of its light.
+    Object.assign(c, { sunPower: c.sunPower * 0.35, hemisphere: [c.hemisphere[0], c.hemisphere[1], c.hemisphere[2] * 1.25], sky: c.sky * 0.6, shadow: 0.5, glare: 0, clouds: undefined, autumn: 1,
+      haze: [c.haze[0] * 1.8, c.haze[1] * 1.6, 0.97], air: c.air.map((v) => v * 0.75) });
+  if (fall === 'rain' && time === 'dusk')
+    Object.assign(c, { exposure: c.exposure * 0.8, sunPower: c.sunPower * 0.6, hemisphere: [c.hemisphere[0], c.hemisphere[1], c.hemisphere[2] * 0.7],
+      hazeColors: c.hazeColors.map((hex) => scaled(hex, 0.72)), windows: 2.5 });
+  if (fall === 'snow' && base !== by.snow)
+    // White ground throws the sky's light back up.
+    Object.assign(c, { hemisphere: [c.hemisphere[0], blend(c.hemisphere[1], night ? 0x5a6a90 : 0xd8d0c8, 0.7), c.hemisphere[2] * (night ? 1.5 : 1)],
+      haze: [Math.max(c.haze[0], night ? 0.002 : 0.0027), Math.max(c.haze[1], 0.006), 0.955], glare: c.glare * 0.5, windows: Math.max(c.windows, 0.8) });
+  if (misty && base !== by.mist)
+    Object.assign(c, { haze: [Math.max(c.haze[0], 0.0078), Math.max(c.haze[1], 0.02), 0.985], shafts: 0.0008, beam: Math.max(c.beam, night ? 1.2 : 2),
+      sunPower: c.sunPower * 0.6, glare: c.glare * 0.75, windows: Math.max(c.windows, 0.5),
+      hazeColors: night ? c.hazeColors.map((hex) => scaled(hex, 1.6)) : c.hazeColors.map((hex, i) => blend(hex, by.mist.hazeColors[i], 0.55)) });
+  const words = [MIX[0].values.find(([v]) => v === time)[1], fall !== 'dry' && fall, misty && 'mist', road !== 'dry' && fall !== 'rain' && road + ' road', fall === 'rain' && road !== 'wet' && road + ' road'].filter(Boolean);
+  c.name = words.join(', ');
+  c.note = `Timed against ${by[scored].name.toLowerCase()}: its rivals, medals and records.`;
+  return c;
+}

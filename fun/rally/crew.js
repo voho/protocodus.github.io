@@ -97,7 +97,7 @@ export function paceFor(skill, condition, car, stage) {
   // Loose stone drains well, so rain takes less away than on tarmac.
   const gravel = stage.surface === 'Gravel';
   const grip = condition.grip * (1 - (gravel ? 0.18 : 0.27) * condition.wet) * (condition.snow ? 0.6 : gravel ? 0.75 : 1);
-  const sight = condition.id === 'night' ? 0.96 : condition.id === 'mist' ? 0.97 : 1;
+  const sight = (condition.night ? 0.96 : 1) * (condition.mist ? 0.97 : 1);
   return { corner: 10.1 * grip * skill * sight, brake: 8.6 * grip * skill * sight, top: 60 * sight };
 }
 

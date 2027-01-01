@@ -229,7 +229,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     await world.setCondition(next, signal, (texture) => uploadStageTexture(renderer, texture, signal));
     condition = next;
     fitShadows();
-    if (condition.id === 'night') birds?.hide();
+    if (condition.night) birds?.hide();
     // The shadow of the car takes its strength when the level is applied.
     renderedLevel = -1;
     snapped = true;
@@ -629,7 +629,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     spray.update(s, dt, sceneHeight, camera.fov, openSky);
     effects?.update(s, dt, camera, sceneHeight, camera.fov, activeDetail, route.character(s.distance), seated, shot?.still, openSky);
     marks.update(s, route);
-    if (condition.id !== 'night') birds?.update(s, dt, along, onward);
+    if (!condition.night) birds?.update(s, dt, along, onward);
     const mirrors = Boolean(post && activeDetail === 0 && world.sky && (condition.wet > 0.2 || (condition.snow && nearWater(camera.position))));
     world.mirror.value = mirrors ? 1 : 0;
     if (post) {
@@ -859,13 +859,13 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         // The blades turn fastest halfway across the glass.
         const wiper = inside && (condition.rain || condition.snow)
           ? Math.abs(Math.sin((2 * Math.PI * sceneTime) / model.screen.period)) : 0;
-        return { crowd, crowdSide, rain: condition.rain, night: condition.id === 'night', inside, wiper };
+        return { crowd, crowdSide, rain: condition.rain, night: condition.night, inside, wiper };
       }
       const x = s.x - camera.position.x, z = s.z - camera.position.z, far = Math.hypot(x, z);
       const vx = Math.sin(s.heading) * s.speed, vz = -Math.cos(s.heading) * s.speed;
       // A camera that travels with the car hears no change of pitch.
       const closing = !shot.still ? 0 : -(vx * x + vz * z) / far;
-      return { crowd, crowdSide, rain: condition.rain, night: condition.id === 'night', far: Math.max(0, far - 6), closing };
+      return { crowd, crowdSide, rain: condition.rain, night: condition.night, far: Math.max(0, far - 6), closing };
     },
     // Film from a fixed place: `eye` and `target` vectors, a field of view and
     // the `blur` of what is out of focus, as a fraction of the picture height.

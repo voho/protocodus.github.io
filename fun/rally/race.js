@@ -302,7 +302,7 @@ export async function startRace({
     wanted = next;
     weatherLoad?.abort();
     const { signal } = (weatherLoad = new AbortController());
-    sound.changeWeather({ rain: next.rain, night: next.id === 'night' });
+    sound.changeWeather({ rain: next.rain, night: next.night });
     weatherChange = view.setCondition(next, signal).then(() => {
       onScreen = next;
       return !signal.aborted;

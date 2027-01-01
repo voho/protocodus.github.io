@@ -87,7 +87,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
   // Also called on a finished stage, which keeps its scenery between runs, and
   // during a drive. `upload` hands a new sky to the graphics card before it shows.
   async function applyCondition(next, signal, upload) {
-    if (skyName !== next.id) {
+    if (skyName !== (next.look ?? next.id)) {
       const loaded = await loadSky(next, signal);
       try {
         for (const texture of upload ? [loaded.radiance, loaded.reflections] : []) await upload(texture);
@@ -104,7 +104,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       reflections = scene.environment = weather.reflections.value = loaded.reflections;
       textures.set('sky-radiance', sky);
       textures.set('sky-reflections', reflections);
-      skyName = next.id;
+      skyName = next.look ?? next.id;
     }
     setDaylight(next, route.land);
     dome.material.uniforms.uLight.value = next.sky;
@@ -122,7 +122,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
   applyCondition(condition, skyLoading.signal).then(
     () => manager.itemEnd(skyItem),
     () => {
-      if (!disposed) manager.itemError(condition.id + '-radiance.webp');
+      if (!disposed) manager.itemError((condition.look ?? condition.id) + '-radiance.webp');
       manager.itemEnd(skyItem);
     },
   );

@@ -32,6 +32,18 @@ export async function loadVisibility(url, cells, signal) {
   // The chase camera trails the car and swings wide in a slide, so each
   // stretch of road also shows what the stretches before and after it see.
   for (let i = 0; i < baked.length; i++) bits[i] |= baked[i - width] | baked[i + width];
+  // From some viewpoints a far house or tree covers less than a pixel of the
+  // bake and drops out, then returns a little further on. On the road that
+  // is a hillside that blinks, so keep whatever is seen again within 300 m.
+  const gap = Math.round(300 / step);
+  for (let i = 0; i < cells.length; i++) {
+    const byte = i >> 3, bit = 1 << (i & 7);
+    for (let row = 0, last = -1; row < rows; row++) {
+      if (!(bits[row * width + byte] & bit)) continue;
+      if (last >= 0 && row - last - 1 <= gap) for (let r = last + 1; r < row; r++) bits[r * width + byte] |= bit;
+      last = row;
+    }
+  }
   return { step, reach, width, rows, bits };
 }
 

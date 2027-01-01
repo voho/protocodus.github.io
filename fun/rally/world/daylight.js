@@ -57,7 +57,7 @@ export function setDaylight(condition, { clarity, mistTop, mistLayer, leafFall =
   weather.rain.value = condition.rain;
   weather.snow.value = condition.snow;
   weather.lamps.value.fromArray(condition.lamps);
-  weather.haze.value.set(...condition.haze, condition.id === 'mist' ? mistTop : 1e5);
+  weather.haze.value.set(...condition.haze, condition.mist ? mistTop : 1e5);
   weather.mistLayer.value.fromArray(mistLayer);
   weather.haze.value.x *= clarity;
   weather.haze.value.y *= clarity;
@@ -157,10 +157,10 @@ async function loadSkyTexture(name, peak, environment, signal) {
   return texture;
 }
 
-export async function loadSky({ id, skyPeak }, signal) {
+export async function loadSky({ id, look = id, skyPeak }, signal) {
   const [radiance, reflections] = await Promise.all([
-    loadSkyTexture(id + '-radiance', skyPeak, false, signal),
-    loadSkyTexture(id + '-reflections', skyPeak, true, signal),
+    loadSkyTexture(look + '-radiance', skyPeak, false, signal),
+    loadSkyTexture(look + '-reflections', skyPeak, true, signal),
   ]);
   return { radiance, reflections };
 }
@@ -396,7 +396,9 @@ function sunShadowLighting() {
       float shine = dot(leaf, vec3(.3, .6, .1));
       float turned = .7 * smoothstep(1.04, 1.35, leaf.g / max(leaf.r, .001)) * smoothstep(.03, .09, shine);
       #ifdef STAGE_PEOPLE
+        // People and animals move and are warm: no snow settles on them.
         turned = 0.;
+        lying = 0.;
       #endif
       #ifdef STAGE_CROWN
         // Blossom has withered.
