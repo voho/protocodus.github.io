@@ -72,6 +72,17 @@
     "product/podcare/dsp/stages-restore.js",
     "product/podcare/dsp/stages-polish.js",
     "product/podcare/dsp/master-codec.js",
-    "product/podcare/dsp/worker.js"
+    "product/podcare/dsp/worker.js",
+    "product/samplay/engine/files.js",
+    "product/podcare/lang/cs.js",
+    "product/podcare/lang/sk.js",
+    "assets/js/analytics-performance.js",
+    "product/podcare/dsp/model-assets.js",
+    "assets/js/samplibro.js",
+    "assets/js/analytics-media.js",
+    "assets/js/analytics.js",
+    "product/stemmer/app.js",
+    "product/samplay/app.js",
+    "product/podcare/app.js"
   ]
 }

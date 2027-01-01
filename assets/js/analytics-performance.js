@@ -1,10 +1,11 @@
+// @ts-check
 /* Core Web Vitals through the official local web-vitals module. */
 (() => {
   'use strict';
   try {
     const analytics = window.protocodusAnalytics;
     if (!analytics) return;
-    const scriptUrl = document.currentScript?.src;
+    const scriptUrl = /** @type {HTMLScriptElement | null} */ (document.currentScript)?.src;
     if (!scriptUrl) return;
     const moduleUrl = new URL('../vendor/web-vitals/web-vitals.js', scriptUrl);
     let loading = false, registered = false;

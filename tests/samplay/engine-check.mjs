@@ -3219,7 +3219,7 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.match(appSrcS2, /bpm: bpmEl\.validity\?\.badInput \? NaN : bpmEl\.value\.trim\(\)/, 'badInput BPM surfaces validation error instead of defaulting to Auto');
   assert.match(htmlSrcS2, /<input id="pitch"[^>]*autocomplete="off"/, '#pitch disables Firefox bfcache/reload restore');
   assert.match(htmlSrcS2, /<input id="width"[^>]*autocomplete="off"/, '#width disables Firefox bfcache/reload restore');
-  const restoreMatches = appSrcS2.match(/const restoreFocus = document\.activeElement;/g) || [];
+  const restoreMatches = appSrcS2.match(/const restoreFocus = (?:\/\*\* @type \{any\} \*\/ \()?document\.activeElement\)?;/g) || [];
   assert.equal(restoreMatches.length, 2, 'saveZip and saveSamples capture restoreFocus before disabling download button');
   assert.match(appSrcS2, /if \(!event\.repeat\) shortcuts\.close\(\);/, 'shortcuts dialog close ignores held key repeat');
   assert.match(appSrcS2, /event\.preventDefault\(\);\s*if \(event\.repeat\) return;\s*if \(action\.type === 'toggle'\)/, 'global shortcuts preventDefault and ignore key repeat');

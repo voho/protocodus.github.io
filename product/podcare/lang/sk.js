@@ -1,3 +1,4 @@
+// @ts-check
 // Slovak texts by their English ones. i18n.js explains `#` and `{name}`.
 export default {
   'Podcare: free podcast cleanup in your browser | Protocodus': 'Podcare: vyčistenie podcastu zadarmo v prehliadači | Protocodus',

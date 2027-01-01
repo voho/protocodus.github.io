@@ -1,3 +1,4 @@
+// @ts-check
 /* Playback analytics for page demos. Game-generated audio is deliberately outside this module. */
 (() => {
   'use strict';
@@ -115,7 +116,7 @@
     sessions.forEach((watched) => watched.suspend());
   });
 
-  document.querySelectorAll('video, audio').forEach((media, index) => {
+  /** @type {NodeListOf<HTMLMediaElement>} */ (document.querySelectorAll('video, audio')).forEach((media, index) => {
     const kind = media.tagName.toLowerCase() === 'video' ? 'video' : 'audio';
     // IDs are authored in source, never track titles, full media URLs or metadata.
     const id = mediaId(media, `${product}-${kind}-${index + 1}`);
@@ -166,7 +167,7 @@
           bindYouTube();
         };
       }
-      const existing = [...document.querySelectorAll('script[src]')].some(script => script.src === 'https://www.youtube.com/iframe_api');
+      const existing = [...document.querySelectorAll('script[src]')].some(script => /** @type {HTMLScriptElement} */ (script).src === 'https://www.youtube.com/iframe_api');
       if (!existing) {
         const script = document.createElement('script');
         script.src = 'https://www.youtube.com/iframe_api';

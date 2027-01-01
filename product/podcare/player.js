@@ -57,6 +57,8 @@ export class StudioPlayer {
    * audio: Float32Array or Int16Array. matchTo: with "same volume" on, the key of the sound this
    * one should be as loud as. levelOf: whose gain to borrow, for the sounds of a difference.
    * loops: starts over at the end.
+   * @param {string} key
+   * @param {{ audio: any, sr: number, group?: any, timeline?: string, matchTo?: any, levelOf?: any, loops?: boolean, meter?: any, scale?: any }} opts
    */
   add(key, { audio, sr, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false, meter, scale }) {
     const wasActive = this.active === key;

@@ -12,7 +12,19 @@ interface AudioSessionLike {
 
 interface Window {
   protocodusAnalytics?: ProtocodusAnalytics;
+  protocodusAnalyticsConfig?: Record<string, unknown>;
+  protocodusAnalyticsEnabled?: boolean;
+  __protocodusMediaAnalytics?: boolean;
+  dataLayer?: unknown[];
+  gtag?: (...args: unknown[]) => void;
+  YT?: { Player?: new (el: Element, opts: Record<string, unknown>) => unknown };
+  onYouTubeIframeAPIReady?: (...args: unknown[]) => void;
   webkitAudioContext?: typeof AudioContext;
+  webkitOfflineAudioContext?: typeof OfflineAudioContext;
+}
+
+declare module 'node:fs/promises' {
+  export function readFile(path: string | URL, options?: { signal?: AbortSignal }): Promise<Uint8Array>;
 }
 
 interface Navigator {

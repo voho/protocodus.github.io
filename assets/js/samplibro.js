@@ -1,10 +1,11 @@
+// @ts-check
 (() => {
   const rows = [...document.querySelectorAll('.launch-prices li')];
-  const buy = document.querySelector('[data-analytics-cta="editions_buy"]');
+  const buy = /** @type {HTMLAnchorElement | null} */ (document.querySelector('[data-analytics-cta="editions_buy"]'));
   const status = document.querySelector('#sale-status');
-  const downloadGrid = document.querySelector('.samplibro-download-grid');
-  const osDownload = document.querySelector('[data-os-download]');
-  const freeReleases = document.querySelector('[data-analytics-cta="free_releases"]');
+  const downloadGrid = /** @type {HTMLElement | null} */ (document.querySelector('.samplibro-download-grid'));
+  const osDownload = /** @type {HTMLElement | null} */ (document.querySelector('[data-os-download]'));
+  const freeReleases = /** @type {HTMLElement | null} */ (document.querySelector('[data-analytics-cta="free_releases"]'));
   if (!buy) return;
   const store = buy.href;
   let inFlight = false;

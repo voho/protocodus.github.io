@@ -1,3 +1,4 @@
+// @ts-check
 /* Shared GA4 delivery and a namespaced Google Tag Manager data layer.
    Keep one delivery owner: direct GA4 by default, or GTM after configuring tags. */
 (() => {
@@ -6,7 +7,7 @@
 
   // Pages need only this stable script URL; sibling versions are managed here.
   const version = '20270102.1';
-  const scriptUrl = document.currentScript?.src || new URL('/assets/js/analytics.js', location.href).href;
+  const scriptUrl = /** @type {HTMLScriptElement | null} */ (document.currentScript)?.src || new URL('/assets/js/analytics.js', location.href).href;
   const scriptStates = {};
   const eventCounts = {};
   const config = Object.assign({
@@ -301,6 +302,7 @@
     let url;
     try { url = new URL(href, location.href); } catch { return; }
     if (!/^https?:$/.test(url.protocol)) return;
+    /** @type {Record<string, any>} */
     const params = { ...base, link_url: url.href, link_domain: url.hostname };
     const item = productOf(link, url);
     if (products.has(item)) params.product_id = item;
@@ -337,6 +339,7 @@
     // actions are observed here; lifecycle outcomes come from the game itself.
     const action = button.dataset.analyticsAction || button.dataset.action || (button.classList.contains('menu-toggle') ? 'menu_toggle' : '');
     if (button.hasAttribute('data-analytics-cta') || ['theme', 'sound', 'help', 'daily', 'share', 'reset', 'new', 'hint', 'undo', 'menu_toggle'].includes(action)) {
+      /** @type {Record<string, any>} */
       const params = { action: action || 'button_click', section_id: sectionOf(button), ...ctaContext(button) };
       const item = productOf(button);
       if (products.has(item)) params.product_id = item;
@@ -354,6 +357,7 @@
     const action = control.dataset.analyticsAction || (control.getAttribute('name') === 'difficulty' ? 'select_difficulty' : '');
     if (control.hasAttribute('data-analytics-cta') || action) {
       const value = control.getAttribute('type') === 'checkbox' ? (control.checked ? 'on' : 'off') : (control.value ?? control.getAttribute('value') ?? '');
+      /** @type {Record<string, any>} */
       const params = { action: action || 'change_setting', section_id: sectionOf(control), ...ctaContext(control) };
       const item = productOf(control);
       if (products.has(item)) params.product_id = item;
@@ -377,6 +381,13 @@
     const observer = new IntersectionObserver(entries => {
       entries.forEach(entry => {
         if (!entry.isIntersecting || seen.has(entry.target) || !isEnabled()) return;
+        const viewHeight = window.innerHeight || 0;
+        const ratio = entry.intersectionRatio;
+        const rectH = entry.boundingClientRect?.height || 0;
+        const hitH = entry.intersectionRect?.height || 0;
+        const viewed = !Number.isFinite(ratio) || ratio >= 0.25
+          || (viewHeight > 0 && rectH > viewHeight * 3 && hitH >= viewHeight * 0.25);
+        if (!viewed) return;
         seen.add(entry.target);
         pending--;
         const element = entry.target;
@@ -384,7 +395,7 @@
         else {
           const link = element.matches('a') ? element : element.querySelector('a[href]');
           let url;
-          try { url = new URL(link?.href || location.href, location.href); } catch { url = null; }
+          try { url = new URL(/** @type {HTMLAnchorElement | null} */ (link)?.href || location.href, location.href); } catch { url = null; }
           if (url) {
             const item = productOf(element, url);
             if (products.has(item)) track('view_item_list', { product_id: item, item_list_id: 'products', items: [{ item_id: item }] });
@@ -398,7 +409,7 @@
         observer.unobserve(element);
         if (pending <= 0) observer.disconnect();
       });
-    }, { threshold: 0 });
+    }, { threshold: [0.02, 0.05, 0.1, 0.15, 0.25] });
     document.querySelectorAll('section[id], footer[id], .product-card, a.game, a.fun-link').forEach(element => {
       pending++;
       observer.observe(element);
@@ -468,7 +479,7 @@
   let errorCount = 0;
   window.addEventListener('error', event => {
     if (errorCount >= 5 || !isEnabled()) return;
-    const source = safeUrl(event.filename || event.target?.src || '');
+    const source = safeUrl(event.filename || /** @type {any} */ (event.target)?.src || '');
     if (!source || new URL(source).origin !== location.origin || /analytics(?:-[\w]+)?\.js/.test(source)) return;
     errorCount++;
     const errName = event.error?.name;

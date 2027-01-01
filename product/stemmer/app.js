@@ -1,3 +1,4 @@
+// @ts-check
 // Stemmer's page. The networks load while a song is being chosen; Split waits for both.
 import { DOWNLOAD } from './engine/files.js';
 import { buildYtDlpCommand } from './engine/youtube.js';
@@ -43,6 +44,7 @@ const SAMPLES = {
   pop: { path: './sample/pop.mp3', label: 'Pop song', filename: 'Pop sample.mp3' },
 };
 
+/** @type {(id: string) => any} */
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -79,6 +81,7 @@ function setModel(name, title, note = '', percent = state.percent) {
   showSplit();
 }
 
+/** @type {Array<[string, RegExp | null, string]>} */
 const FAILURES = [
   ['no_webgpu', /no-gpu/, 'Stemmer needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer. An iPhone needs iOS 26 or later.'],
   ['graphics', /memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics card ran out of memory or stopped. Close other tabs and apps, then try again.'],
@@ -163,7 +166,7 @@ const receive = {
   chunk(data) {
     if (data.id === state.job?.id) addChunk(data);
   },
-  error({ message, id, loading }) {
+  error({ message, id = undefined, loading = false }) {
     if (!loading && id !== undefined && id !== state.job?.id) return;
     if (message !== 'no-gpu') console.error(message);
     const { job } = state;
@@ -209,7 +212,7 @@ function probeMediaDuration(file, isVideo) {
     const media = document.createElement(isVideo ? 'video' : 'audio');
     media.preload = 'metadata';
     media.muted = true;
-    if (isVideo) media.playsInline = true;
+    if (isVideo) /** @type {HTMLVideoElement} */ (media).playsInline = true;
     const finish = (duration) => {
       if (settled) return;
       settled = true;
@@ -227,7 +230,7 @@ function probeMediaDuration(file, isVideo) {
       resolve(Number.isFinite(duration) && duration > 0 ? duration : null);
     };
     const timer = setTimeout(() => finish(null), 3000);
-    timer?.unref?.();
+    /** @type {any} */ (timer)?.unref?.();
     media.onloadedmetadata = () => finish(media.duration);
     media.onerror = () => finish(null);
     try {
@@ -521,7 +524,8 @@ function showRows(list) {
     disposeScrub?.();
     wave.remove();
   }
-  showTime.lastRows = null;
+  const showTimeFn = /** @type {any} */ (showTime);
+  showTimeFn.lastRows = null;
   $('mixer').hidden = false;
   $('mixer-note').textContent = '';
   rows = list.map(({ name, color, index, buffer, whole }, at) => {
@@ -757,25 +761,26 @@ function mixerChanged() {
 }
 
 function showTime() {
+  const self = /** @type {any} */ (showTime);
   const time = mixer.time();
   const { duration } = mixer;
   const text = state.job ? 'Ready to play when the split is done' : `${clock(time)} / ${clock(duration)}`;
-  if (showTime.lastText !== text) {
-    showTime.lastText = text;
+  if (self.lastText !== text) {
+    self.lastText = text;
     $('time').textContent = text;
   }
   const pct = duration ? `${(100 * time) / duration}%` : '0%';
   const rounded = Math.round(time);
   const valueText = clock(time);
-  const rowsChanged = showTime.lastRows !== rows;
-  const updateLeft = rowsChanged || showTime.lastPct !== pct;
-  const updateAria = rowsChanged || showTime.lastSec !== rounded || showTime.lastValueText !== valueText;
-  if (updateLeft) showTime.lastPct = pct;
+  const rowsChanged = self.lastRows !== rows;
+  const updateLeft = rowsChanged || self.lastPct !== pct;
+  const updateAria = rowsChanged || self.lastSec !== rounded || self.lastValueText !== valueText;
+  if (updateLeft) self.lastPct = pct;
   if (updateAria) {
-    showTime.lastSec = rounded;
-    showTime.lastValueText = valueText;
+    self.lastSec = rounded;
+    self.lastValueText = valueText;
   }
-  if (rowsChanged) showTime.lastRows = rows;
+  if (rowsChanged) self.lastRows = rows;
   if (updateLeft || updateAria) {
     for (const { head, paper } of rows) {
       if (updateLeft) head.style.left = pct;
@@ -785,8 +790,8 @@ function showTime() {
       }
     }
   }
-  cancelAnimationFrame(showTime.frame);
-  if (mixer.playing) showTime.frame = requestAnimationFrame(showTime);
+  cancelAnimationFrame(self.frame);
+  if (mixer.playing) self.frame = requestAnimationFrame(showTime);
 }
 
 // ---------------------------------------------------------------------------
@@ -1138,7 +1143,9 @@ function renderMixDownloads() {
   const { summary } = mixInfo(list);
   const abRange = exportAbRange();
   const abKey = abKeyFor(abRange);
-  const refTarget = abRange ? abSizeTarget(rows[0].buffer, abRange) : rows[0].buffer;
+  const refLen = abRange
+    ? Math.max(0, Math.min(rows[0].buffer.length, Math.ceil(abRange.end * SR)) - Math.max(0, Math.min(rows[0].buffer.length, Math.floor(abRange.start * SR))))
+    : rows[0].buffer.length;
   const key = `${list.map(({ row, track }) => `${row.name}:${track.level ?? 1}:${track.pan ?? 0}`).join('|')}|${abKey}`;
   if (mixTrackMeta.source !== rows[0].buffer || key !== lastMixKey) {
     lastMixKey = key;
@@ -1147,7 +1154,7 @@ function renderMixDownloads() {
     const flacEst = estimateMixFlacSize(list, abRange);
     if (flacEst) mixTrackMeta.sizes.flac_16 = flacEst;
   }
-  mixTrackMeta.buffer = { length: refTarget.length, numberOfChannels: 2, sampleRate: SR };
+  mixTrackMeta.buffer = { length: refLen, numberOfChannels: 2, sampleRate: SR };
   const plainNames = list.map(({ row }) => row.name);
   const activePreset = plainNames.length === rows.length ? 'full'
     : plainNames.length === 3 && !plainNames.includes('Vocals') ? 'instrumental'
@@ -1161,7 +1168,7 @@ function renderMixDownloads() {
   $('mix-summary').textContent = abRange ? `${summary} · A–B ${clock(abRange.start)}–${clock(abRange.end)}` : summary;
   updateDownloads(mixDownloads, [mixTrackMeta], state.saving || list.length === 0);
   if (state.reading && !state.saving) {
-    for (const button of mixDownloads.children) button.disabled = true;
+    for (const button of mixDownloads.children) /** @type {HTMLButtonElement} */ (button).disabled = true;
   }
 }
 
@@ -1509,8 +1516,8 @@ document.addEventListener('keydown', (event) => {
     shortcuts.open(document.activeElement?.isConnected ? document.activeElement : $('shortcuts-btn'));
     return;
   }
-  const onButton = Boolean(event.target?.closest?.('button, a, summary'));
-  const onSlider = Boolean(event.target?.closest?.('[role="slider"]'));
+  const onButton = Boolean(/** @type {any} */ (event.target)?.closest?.('button, a, summary'));
+  const onSlider = Boolean(/** @type {any} */ (event.target)?.closest?.('[role="slider"]'));
   if (event.key === ' ') {
     if (onButton || onSlider) return;
     event.preventDefault();
@@ -1567,7 +1574,7 @@ window.addEventListener('beforeunload', (event) => {
   }
 });
 window.addEventListener('pagehide', (event) => {
-  cancelAnimationFrame(showTime.frame);
+  cancelAnimationFrame(/** @type {any} */ (showTime).frame);
   clearDropHighlight();
   youtubeCopySeq++;
   resetYoutubeStatus();

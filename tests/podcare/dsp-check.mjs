@@ -5428,7 +5428,7 @@ await checkAsync('bh-r4c: IME isComposing/keyCode 229 and modifier/contenteditab
 
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /\$\('preset-dialog'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(isComposingKey\(e\)\) return;/);
-  assert.match(appSrc, /document\.querySelector\('\.mode-switch'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(isComposingKey\(e\) \|\| hasShortcutModifier\(e\)\) return;/);
+  assert.match(appSrc, /document\.querySelector\('\.mode-switch'\)\.addEventListener\('keydown', \(ev\) => \{\s*const e = \/\*\* @type \{KeyboardEvent\} \*\/ \(ev\);\s*if \(isComposingKey\(e\) \|\| hasShortcutModifier\(e\)\) return;/);
   assert.match(appSrc, /document\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.defaultPrevented \|\| isComposingKey\(e\) \|\| hasShortcutModifier\(e\) \|\| !player\.active\) return;/);
   assert.match(appSrc, /isEditableTarget\(e\.target, \{ includeInteractive: true \}\)/);
 });
@@ -5509,7 +5509,7 @@ await checkAsync('bh-r5a: button-focused KeyB, download restoreFocus, strength a
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /if \(isEditableTarget\(e\.target, \{ includeInteractive: true \}\)\) return;/);
   assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*if \(targetEl\?\.closest\('button'\)\) return;\s*e\.preventDefault\(\);/);
-  assert.match(appSrc, /const restoreFocus = document\.activeElement;/);
+  assert.match(appSrc, /const restoreFocus = (?:\/\*\* @type \{any\} \*\/ \()?document\.activeElement\)?;/);
   assert.match(appSrc, /if \(result === state\.result && restoreFocus\?\.isConnected && !restoreFocus\.disabled && !restoreFocus\.hidden && !restoreFocus\.closest\?\.\('\[hidden\]'\) && document\.activeElement === document\.body\)/);
 
   // 3. #strength range disables Firefox reload/bfcache form-state restore
@@ -5975,7 +5975,7 @@ await checkAsync('wave5b: 8kHz declick residual, dehum mix=0, modelAsset file:+s
   const sbSrc = readFileSync(new URL('../../assets/js/samplibro.js', import.meta.url), 'utf8');
   assert.match(sbSrc, /try \{ url = new URL\(store\); \} catch \{ return; \}/);
   const anSrc = readFileSync(new URL('../../assets/js/analytics.js', import.meta.url), 'utf8');
-  assert.match(anSrc, /\}, \{ threshold: 0 \}\);/);
+  assert.match(anSrc, /\}, \{ threshold: \[0\.02, 0\.05, 0\.1, 0\.15, 0\.25\] \}\);/);
   const ttSrc = readFileSync(new URL('../../product/podcare/dsp/timed-text.js', import.meta.url), 'utf8');
   assert.match(ttSrc, /typeof Intl !== 'undefined' && Intl\.Segmenter/);
   const stemSrc = readFileSync(new URL('../../product/stemmer/app.js', import.meta.url), 'utf8');

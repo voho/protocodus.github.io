@@ -464,7 +464,13 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
   }
 
   if (type === 'cancelEncode') {
-    if (jobId) cancelledEncodes.add(jobId);
+    if (jobId) {
+      cancelledEncodes.add(jobId);
+      if (cancelledEncodes.size > 64) {
+        const oldest = cancelledEncodes.values().next().value;
+        cancelledEncodes.delete(oldest);
+      }
+    }
     return;
   }
 

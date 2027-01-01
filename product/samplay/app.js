@@ -1,3 +1,4 @@
+// @ts-check
 // Samplay page. Loads Stable Audio Open Small while the visitor writes a prompt, then generates
 // four playable, downloadable 44.1 kHz WAV / FLAC variations locally in the browser.
 import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey, swapTake } from './engine/history.js';
@@ -36,6 +37,7 @@ const VARIATIONS = [
 ];
 const ACCENTS = ['#1c3eb2', '#17694a', '#8a5200', '#ba1252'];
 
+/** @type {(id: string) => any} */
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -629,6 +631,7 @@ function setModel(name, title, note = '', percent = state.percent) {
   updateForm();
 }
 
+/** @type {Array<[RegExp, string]>} */
 const FAILURES = [
   [/no-gpu/, 'Samplay needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer. An iPhone needs iOS 26 or later.'],
   [/memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics processor ran out of memory or stopped. Samplay will now use a lighter, slower mode. Close other tabs and apps, then try again.'],
@@ -798,7 +801,7 @@ const receive = {
     updateActions();
     restoreGenFocus({ toResults: true });
   },
-  error({ loading, id, message }) {
+  error({ loading, id = undefined, message }) {
     if (isStaleJobError({ loading, id }, state.job?.id ?? 0)) return;
     if (message !== 'no-gpu') console.error(message);
     const code = errorCode(message);
@@ -1241,8 +1244,8 @@ function updatePlayheads() {
       row.paper.setAttribute('aria-valuetext', valueText);
     }
   });
-  cancelAnimationFrame(updatePlayheads.frame);
-  if (player.playing) updatePlayheads.frame = requestAnimationFrame(updatePlayheads);
+  cancelAnimationFrame(/** @type {any} */ (updatePlayheads).frame);
+  if (player.playing) /** @type {any} */ (updatePlayheads).frame = requestAnimationFrame(updatePlayheads);
 }
 
 const allDownloads = downloadGroup(SAMPLE_FORMATS, 'all samples', 'download_all', format => saveSamples(format));
@@ -1396,7 +1399,7 @@ async function saveZip(format) {
   }
   const ext = format.split('_')[0];
   const method = ready[0].sample.channelsMode;
-  const restoreFocus = document.activeElement;
+  const restoreFocus = /** @type {any} */ (document.activeElement);
   state.saving = true;
   savingExt = 'zip';
   syncWorkingStage();
@@ -1443,7 +1446,7 @@ async function saveSamples(format, onlyIndex) {
     ? allDownloads.querySelector(`[data-format="${format}"] .format-size`)
     : null;
   const origSizeText = batchSize ? batchSize.textContent : '';
-  const restoreFocus = document.activeElement;
+  const restoreFocus = /** @type {any} */ (document.activeElement);
   state.saving = true;
   savingExt = ext;
   syncWorkingStage();
@@ -1482,7 +1485,7 @@ window.addEventListener('beforeunload', (event) => {
   }
 });
 window.addEventListener('pagehide', (event) => {
-  cancelAnimationFrame(updatePlayheads.frame);
+  cancelAnimationFrame(/** @type {any} */ (updatePlayheads).frame);
   cancelWidthRaf();
   rows.forEach((row) => row.abortScrub?.());
   if (player.playing) player.pause();

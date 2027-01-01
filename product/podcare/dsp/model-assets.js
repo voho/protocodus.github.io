@@ -1,3 +1,4 @@
+// @ts-check
 // Only static files are cached. Recordings, transcripts and results stay in memory.
 function abortError(signal) {
   if (signal?.reason !== undefined) return signal.reason;
@@ -6,6 +7,7 @@ function abortError(signal) {
   return err;
 }
 
+/** @param {URL} url @param {((bytes: number) => void) | null | undefined} onBytes @param {number | undefined} expectedSize @param {{ signal?: AbortSignal }} [opts] */
 export async function modelAsset(url, onBytes, expectedSize, { signal } = {}) {
   const checkAbort = () => { if (signal?.aborted) throw abortError(signal); };
   checkAbort();

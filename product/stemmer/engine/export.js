@@ -306,7 +306,11 @@ export function stemsTruePeakGain(stemChannelsList, format = 'wav_24') {
 
 /** Yielding, abortable 4x polyphase true-peak scan (bit-exact with stemsTruePeakGain).
  * Reads AudioBuffer slices via copyFromChannel() into one reusable scratch buffer so Firefox
- * detaching getChannelData() views during playback/seek can never interrupt or corrupt the scan. */
+ * detaching getChannelData() views during playback/seek can never interrupt or corrupt the scan.
+ * @param {any[]} sources
+ * @param {string} [format]
+ * @param {{ isAborted?: () => boolean, sliceSamples?: number, yieldFn?: () => Promise<unknown>, range?: any }} [opts]
+ */
 export async function stemsTruePeakGainAsync(sources, format = 'wav_24', {
   isAborted = () => false,
   sliceSamples = 44100 * 4,

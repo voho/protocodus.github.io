@@ -1,3 +1,4 @@
+// @ts-check
 // Podcare: free podcast cleanup in the browser. This file is the interface; the audio work is
 // in dsp/, run by a web worker.
 import {
@@ -84,6 +85,7 @@ const STAGES = new Map(STAGE_CATALOG.map((stage) => [stage.id, stage]));
 
 const DIFF = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-diff" d="M8 1.5v8M4 5.5h8M4 13.5h8"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
 
+/** @type {(id: string) => any} */
 const $ = (id) => document.getElementById(id);
 
 function el(tag, props = {}, ...children) {
@@ -712,7 +714,7 @@ function moveStage(zone, id, toIndex, focus) {
   renderRack(focus);
 }
 
-function renderRack(focused = document.activeElement?.dataset?.focus) {
+function renderRack(focused = /** @type {HTMLElement | null} */ (document.activeElement)?.dataset?.focus) {
   const { pre, post } = splitOrder();
   let number = 0;
   const rows = (ids, zone) => ids.map((id, i) => renderStage(id, zone, i, ids.length, ++number));
@@ -1020,6 +1022,7 @@ function showLiveUpdating(on) {
 
 function liveRequest() {
   // The pauses stay, so that both sounds share one clock.
+  /** @type {any} */
   const config = { ...clonePlainConfig(state.config), tighten: false };
   const passage = `${state.tracksVersion}:${state.live.start}`;
   return { config, passage, settings: `${passage}:${settingsKey(config)}` };
@@ -1320,7 +1323,7 @@ function renderLedger(job) {
       'span', { className: 'strip-name' }, i && id !== 'master' ? el('span', { className: 'num strip-num' }, String(i)) : null, ` ${t(rowName(id))}`,
     )),
   )));
-  $('ledger-list').style.setProperty('--rows', Math.ceil((job.stages.length - 1) / 2));
+  $('ledger-list').style.setProperty('--rows', String(Math.ceil((job.stages.length - 1) / 2)));
 }
 
 function renderLedgerNote({ long }) {
@@ -1513,7 +1516,7 @@ async function downloadResult(button) {
   const { result } = state;
   if (!result || button.disabled || state.reading) return;
   const format = FORMATS.find((f) => f.value === button.dataset.format);
-  const restoreFocus = document.activeElement;
+  const restoreFocus = /** @type {any} */ (document.activeElement);
   const buttons = [...$('downloads').querySelectorAll('.format')];
   for (const each of buttons) each.disabled = true;
   button.classList.add('is-busy');
@@ -1577,12 +1580,12 @@ function loudnessMatch() {
 
 function renderPlayback() {
   const { active, playing } = player;
-  for (const input of document.querySelectorAll('.loudness-match input')) input.checked = player.matchLoudness;
+  for (const input of /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.loudness-match input'))) input.checked = player.matchLoudness;
   if (playing && active?.startsWith('demo-') && !heardDemo.has(active)) {
     heardDemo.add(active);
     count('podcare_demo', { action: 'sample', method: active.slice(5) });
   }
-  for (const node of document.querySelectorAll('[data-plays]')) {
+  for (const node of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-plays]'))) {
     const on = playing && node.dataset.plays === active;
     node.classList.toggle('is-on', on);
     node.setAttribute('aria-pressed', String(on));
@@ -1850,7 +1853,8 @@ for (const mode of ['simple', 'advanced']) {
     renderSettings();
   });
 }
-document.querySelector('.mode-switch').addEventListener('keydown', (e) => {
+document.querySelector('.mode-switch').addEventListener('keydown', (ev) => {
+  const e = /** @type {KeyboardEvent} */ (ev);
   if (isComposingKey(e) || hasShortcutModifier(e)) return;
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   const other = $(state.mode === 'simple' ? 'mode-advanced' : 'mode-simple');
@@ -1910,11 +1914,13 @@ function countControl(control, action) {
 }
 // Capture runs before the control's own handler, which can open another step or remove the control.
 document.addEventListener('click', (event) => {
-  const control = event.target.closest('button, [role="slider"], [data-word]');
+  const control = /** @type {Element | null} */ (event.target)?.closest?.('button, [role="slider"], [data-word]');
   if (control) countControl(control, 'click');
 }, true);
 document.addEventListener('change', ({ target }) => {
-  countControl(target, target.type === 'checkbox' ? (target.checked ? 'on' : 'off') : 'change');
+  const input = /** @type {HTMLInputElement | null} */ (target);
+  if (!input) return;
+  countControl(input, input.type === 'checkbox' ? (input.checked ? 'on' : 'off') : 'change');
 }, true);
 $('download-qc').addEventListener('click', downloadReport);
 // Both open at the end of the page.
@@ -1978,7 +1984,8 @@ document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented || isComposingKey(e) || hasShortcutModifier(e) || !player.active) return;
   if (!$('preset-dialog').hidden) return;
   if (isEditableTarget(e.target, { includeInteractive: true })) return;
-  const targetEl = e.target?.closest ? e.target : e.target?.parentElement;
+  const tNode = /** @type {any} */ (e.target);
+  const targetEl = tNode?.closest ? tNode : tNode?.parentElement;
   if (e.code === 'Space') {
     if (targetEl?.closest('button')) return;
     e.preventDefault();
@@ -2148,7 +2155,7 @@ function renderLanguage() {
   renderWizard();
   renderPlayback();
 }
-for (const choice of document.querySelectorAll('.languages button')) choice.addEventListener('click', () => {
+for (const choice of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.languages button'))) choice.addEventListener('click', () => {
   setLanguage(choice.lang);
   // Whoever reads the page in a language most likely speaks it in the recording too.
   transcript.prefer(choice.lang);

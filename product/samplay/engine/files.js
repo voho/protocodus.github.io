@@ -1,3 +1,4 @@
+// @ts-check
 // Written by scripts/samplay-model.mjs.
 export const PART = 20971520;
 export const FILES = {
