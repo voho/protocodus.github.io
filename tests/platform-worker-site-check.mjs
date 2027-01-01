@@ -231,7 +231,7 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
     hidden: false,
     documentElement: { classList: { add() {} }, style: {} },
     body: { classList: { contains: () => false }, style: {} },
-    getElementById: () => null,
+    getElementById: (id) => (id === 'top' ? section : null),
     querySelector: (s) => (s === '#top' ? section : null),
     querySelectorAll: (s) => (s.includes('.nav-link') ? [link] : []),
   });

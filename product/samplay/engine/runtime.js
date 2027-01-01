@@ -277,8 +277,8 @@ export async function createDitSession(ort, { wide, initialGraph = null, loadGra
         !attempt.wide && (
           error?.name === 'AbortError'
           || isDeviceLostError(error)
-          || isOomError(error)
-          || /\b(?:HTTP\s*\d+|fetch|network)\b/i.test(error?.message || '')
+          || /out of memory|\boom\b|allocat/i.test(error?.message || '')
+          || /\b(?:HTTP\s*\d+|fetch|network|load failed)\b/i.test(error?.message || '')
         )
       ) {
         break;

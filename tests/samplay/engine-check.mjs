@@ -3416,6 +3416,42 @@ fuzzParser(
     },
   ), /device lost/i);
   assert.equal(wideLoads, 0, 'createDitSession must not download FP32 ditWide after device loss');
+  // Safari "Load failed" skips FP32 retry; shader "storage buffer" error still falls back to FP32.
+  let loadFailedWide = 0;
+  await assert.rejects(() => createDitSession(
+    { InferenceSession: { async create() { throw new TypeError('Load failed'); } } },
+    {
+      wide: false,
+      initialGraph: new Uint8Array([1]),
+      loadGraph: async () => { loadFailedWide++; return new Uint8Array([2]); },
+      ditData: new Uint8Array([3]),
+      webgpuEp: ['webgpu'],
+      files: { dit: { path: 'dit.onnx' }, ditWide: { path: 'dit.fp32.onnx' } },
+    },
+  ), /Load failed/i);
+  assert.equal(loadFailedWide, 0, 'createDitSession skips FP32 fallback on Safari Load failed');
+  let shaderWide = 0;
+  const shaderRes = await createDitSession(
+    {
+      InferenceSession: {
+        calls: 0,
+        async create() {
+          if (++this.calls === 1) throw new Error('storage buffer shader compile error');
+          return { ok: true };
+        },
+      },
+    },
+    {
+      wide: false,
+      initialGraph: new Uint8Array([1]),
+      loadGraph: async () => { shaderWide++; return new Uint8Array([2]); },
+      ditData: new Uint8Array([3]),
+      webgpuEp: ['webgpu'],
+      files: { dit: { path: 'dit.onnx' }, ditWide: { path: 'dit.fp32.onnx' } },
+    },
+  );
+  assert.equal(shaderWide, 1, 'createDitSession still falls back to FP32 on shader storage buffer error');
+  assert.equal(shaderRes.wide, true);
 
   const samAppSrc = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
   assert.match(samAppSrc, /if \(data\.stage === 'diffuse' && prevSample === 0 && data\.sample > 0\)/, 'progress resets steadyAt on batched->sequential fallback');
