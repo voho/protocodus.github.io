@@ -904,32 +904,32 @@
     ]
   },
   "furry": {
-    "engine": "0.2.2",
-    "intro": "One drum break dry, expanded and compressed, matched for loudness: listen to the snare tail and the quiet hits before it. The last four clips play a phrase dry, then through Furry.",
+    "engine": "1.0.0",
+    "intro": "Hear one drum break dry, expanded and compressed at matched loudness. Listen to the snare tail and the quiet hits before it. The next four clips play a phrase dry, then through Furry.",
     "tracks": [
       {
         "title": "Original break",
         "note": "Dry",
         "file": "furry-dry.mp3",
-        "sha256": "bcb7337437c364e37365b87c603b83edf10abfdd046f441b5afc9e157a8b0ffd",
+        "sha256": "4e8cfb2fadca7677dff14c3e2f3e766848daf86f03937b4e7ea06bc49d771728",
         "seconds": 5.6,
-        "peaks": "qha64a7zna7543222bqmg9yja95474rha6597yka754nd95brmg9vmc86494rhb6497wlb7542221brng8wnb7nfc7sha6498zja8nga542arng9woa86474"
+        "peaks": "qha64a7zna7643222brmg9yka95474rha6597yka753nd95brmg9umc86494rha6497wlb7543221brng9wna7nfc7sha6498zia8mga542armg9woa86474"
       },
       {
         "title": "Expansion",
         "note": "Tension −70, Color 20",
         "file": "furry-expand.mp3",
-        "sha256": "f91aff8681bf63495851fcecf583ac6b52756351c591f03a12a99351726876ed",
+        "sha256": "f1c0cb35b84aa1208a1e388cfd4a9640e64b0e6fc9cd8dd681b27de855ecd1f8",
         "seconds": 5.6,
-        "peaks": "nb42232zk633210104pka3yi643221ob43333zh6321h7425oj93vj833231ob42232wi632110104qj93vl64ib52pb42233zh63ka41205oj93xm633221"
+        "peaks": "nb42232yk633210104pja3yi633221ob43333zh6321h7425oj93vk733231ob42232wi632110104qj93wl63ib52pb42233zg63ja41205oj93xk633221"
       },
       {
         "title": "Compression",
         "note": "Tension +70, Color 20",
         "file": "furry-compress.mp3",
-        "sha256": "bb5cb806b641e834f662b66c8fa2e9e1721b8532ba5f168979782cf2e23f2b19",
+        "sha256": "649b10d5d874ebf874268f434d4cfb11f941c1de5739406a0c8674daa5833ece",
         "seconds": 5.6,
-        "peaks": "vupmbomytljha9877qvvsnypkmhalewtpmbnjtqljhcwtojpwurnxsljkandxtqlbnlzqmkfa9876tvusnxsjjtqpkwtplbmmxqkktspld9nvusnxvjkibie"
+        "peaks": "wvqmcpmyumjia9877qvvsozploh9lewuqmbnjtrmjidvtojpvurnxsmkk9ndxurlbnlzrmkga9875uuusnxskjurqlwuqlbmmxqllutpldaovvtoywlkibie"
       },
       {
         "title": "Breakbeat, crushed in parallel",
@@ -947,10 +947,10 @@
         ],
         "file": "03-breakbeat-crushed-in-parallel.mp3",
         "seconds": 9.5,
-        "peaks": "zrgdcfexsiyefi9zukfb98ebbzvhgazj998zygm7zzgbabcbzjzsab9zysnggfhgriqteihetmhfeeegeftlhhdtedddtoljcssgeeffsrjskeedts000000",
-        "gain_db": 0.3,
-        "source_sha256": "45823cc2a3cc79dc54ba361ceb3c6f141c4c1a88b6eb572a435567e30d930324",
-        "sha256": "f7e66f27e7605d0913a1ce76742b4bf897ac4c0410a0bf5a721defec881b574d"
+        "peaks": "yrgdceewshydfi9ytjeb98dbbyuggazj998yxgl7yygb9bbbyizs9b8yyzskigihuksvfjhdwojgeeegefvniiewedddwqmkcwvhfeffwukwlefdwv000000",
+        "gain_db": -0.4,
+        "source_sha256": "3c7643736b07da3f28bd6524ceb2be1cce08469b22bdb33135f2722a40fc115b",
+        "sha256": "93edb3f766a9f7885717a5ef2816ae22d2e14498a5778d6736bca1da41c2f160"
       },
       {
         "title": "Voice brought forward",
@@ -968,10 +968,10 @@
         ],
         "file": "04-voice-brought-forward.mp3",
         "seconds": 9.5,
-        "peaks": "6fpyzuztyroqmknkhikhihghgihjhijkgjfffffdjbfehmjjjlnnmijiicimrspsornkmkkljihjhihiiiijiiiijiihhggghifggikjjjllljjiii000000",
+        "peaks": "6fpyzuztyroqmknkhikhihghgihjhijkgjfffffdjbfehmjjjlnnmijii7dlsurvqupmpmmmkjikiiiihiiiiiiiiihgffffghefehjhhhkkkihhhg000000",
         "gain_db": -3.1,
-        "source_sha256": "dfa49742fbca441fd2bfed5c135eedb5db5b5715447fa2bef4c8f298619e5971",
-        "sha256": "db681df9a2ca5538809aa3ebca9795fa34ce5e0c1c21756493aabe617f4d0e50"
+        "source_sha256": "5799d42270176ee12b48cf5a71283a81191ff2ca81051fe481920963b9f20156",
+        "sha256": "70110de2311f7a837e1b8589d4ce7131440464872dfb42f22eae4e7f53f4ef0f"
       },
       {
         "title": "Bass evened out",
@@ -989,10 +989,10 @@
         ],
         "file": "05-bass-evened-out.mp3",
         "seconds": 9.5,
-        "peaks": "xjhg210gdcam51wddc410debb2000zjhh310gdcbo51xefe5100gcc60mmhgc421fddgf83nedd410edcc1000ohgf421fddch73oeee621dedd600000000",
+        "peaks": "xjhg210gdcam51wddc410debb2000zjhh310gdcbo51xefe5100gcc60qrkhc522gdchf83oddd510dcbb1000pigf522fdcbi73qeee721decc600000000",
         "gain_db": 0,
-        "source_sha256": "8483a433695b68f616c1c1953bbfd14c49abfbd699e0d796945529a5c5060f8e",
-        "sha256": "f7e37cba242bbe3e003f4a0ee3d8da088df91b6626fbdc3756d0bb48dac42a06"
+        "source_sha256": "08e0e06d5b3062afdefb96e22c12e3e94c30a853d663f031105abc3cfb7a183e",
+        "sha256": "e8ff32baecdc246311b843794e6db38976e1d6ee29e0c7219577e47c9a40644b"
       },
       {
         "title": "Guitar into hot diodes",
@@ -1010,10 +1010,10 @@
         ],
         "file": "06-guitar-into-hot-diodes.mp3",
         "seconds": 9.5,
-        "peaks": "zuqnolkihffgfccccbbaa9887776cfca8gdeeiedacbbafda9omjhkifixupollkihffgfccccbbaa9897776gcc9gfedeiedacbbafda9omjgkidc000000",
+        "peaks": "zuqnolkihffgfccccbbaa9887776cfca8gdeeiedacbbafda9omjhkifhtronlkjihffgfccccbbaa9897777fcc9gfedeiedacbbafda9nligkidc000000",
         "gain_db": -1.1,
-        "source_sha256": "324d222dbaa6321b26df806c583b8c57c33326380a1403db58706321296c4f38",
-        "sha256": "caf11b9187cd4850d52a9e1be86153cf88dce0615c65a81c8020ca6c7083c8d7"
+        "source_sha256": "8d0c2d74d99c3f5471ab702df4d432912c9541a0be1a72f4a7f93922a4f61f04",
+        "sha256": "4ee5a7ee7c55a59c5d62ba203f889114ea8aea8311883510163dd64b24676f52"
       }
     ]
   },

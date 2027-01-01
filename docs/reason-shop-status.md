@@ -17,7 +17,7 @@ All 31 device pages now follow [docs/product-pages.md](product-pages.md) (owner,
 
 Furry, Streng and Perec have pages (owner, 2027-01-01), so every device on Rack main (`16c0f912`) now has one. None is in the Shop, so none has a Buy or Try button.
 
-- Furry 0.2.2d9 is a verified local development build. Its panels and cover come from Rack `133080486` in `dist/`. The page includes matched dry, expansion and compression examples and documents Color CV and the removal of factory presets.
+- Furry 1.0.0f1 is a locally verified release candidate. Its panels and cover come from Rack `35cb827df` in `dist/`. The page includes matched dry, expansion and compression examples and explains automatic level matching and Color CV.
 - Streng's page shows 0.54.1d1, which is source only. Its latest build, 0.46.0d1, predates the panel, and the page says so. When a newer build lands, update the note, the history and the captions.
 - Perec 0.7.8d1 is source only; there is no build yet.
 - Streng's and Perec's covers are composed for the site from their front panels, because `dist/` has none. Replace them when it does.
