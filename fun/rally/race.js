@@ -108,7 +108,7 @@ export async function startRace({
     previousGap = 0,
     mode,
     previousMode;
-  let bestSplits, ghost, trace, record, replay, photo, frozen;
+  let bestSplits, ghost, trace, record, replay, photo, frozen, lastRank = 0;
   let pace = 1;
   const fingers = new Map();
   let restoring = Promise.resolve();
@@ -183,6 +183,8 @@ export async function startRace({
     facts = { top: 0, jump: 0, sideways: 0, off: 0 };
     view.chase(null);
     $('hud-gap').hidden = $('hud-place').hidden = true;
+    lastRank = 0;
+    delete $('hud-place').dataset.trend;
     splits.length = 0;
     splitDisplayUntil = 0;
     settle();
@@ -602,9 +604,17 @@ export async function startRace({
     }
     // The crews are taken to share out their time along the stage as the ghost does.
     const place = placeAt && !practice && mode === 'running' && state.distance > 25
-      ? placeAt(ghost ? ghost.timeAt(state.distance) / ghost.time : state.distance / route.length, elapsed) : '';
+      ? placeAt(ghost ? ghost.timeAt(state.distance) / ghost.time : state.distance / route.length, elapsed) : null;
     $('hud-place').hidden = !place;
-    if (place && $('hud-place').textContent !== place) $('hud-place').textContent = place;
+    if (place && $('hud-place').textContent !== place.text) {
+      $('hud-place').textContent = place.text;
+      // A place won or lost flashes once.
+      if (lastRank) $('hud-place').dataset.trend = place.rank < lastRank ? 'gained' : place.rank > lastRank ? 'lost' : '';
+      $('hud-place').style.animation = 'none';
+      void $('hud-place').offsetWidth;
+      $('hud-place').style.animation = '';
+      lastRank = place.rank;
+    }
     map(reverse, state, ghost && mode === 'running' ? ghost.at(elapsed + ghostLag()) : null);
     if (perfReadout) {
       const { fps, detail, scale, drawn, reach, gpu, calls, triangles, sight } = view.getStats();

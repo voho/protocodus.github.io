@@ -2697,6 +2697,24 @@ kbd {
   font-variant-numeric: tabular-nums;
   color: #f3d27a;
 }
+#hud-place[data-trend="gained"] {
+  animation: place-gained 1.6s ease-out;
+}
+#hud-place[data-trend="lost"] {
+  animation: place-lost 1.6s ease-out;
+}
+@keyframes place-gained {
+  from {
+    color: #8be6a8;
+    text-shadow: 0 0 12px #8be6a8;
+  }
+}
+@keyframes place-lost {
+  from {
+    color: #ff9a76;
+    text-shadow: 0 0 12px #ff9a76;
+  }
+}
 #hud-gap[data-delta="ahead"] {
   color: #8be6a8;
 }

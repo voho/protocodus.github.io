@@ -364,10 +364,16 @@ function racingDuel() {
   return Boolean(duel) && mode === 'trial' && stage.id === duel.stage && reverse === duel.reverse && condition.id === duel.condition;
 }
 document.addEventListener('click', async ({ target }) => {
-  if (!target.closest('[data-challenge]')) return;
-  const url = `${location.origin}${location.pathname}#duel=${await writeDuel(lastRun)}`;
-  const day = mode === 'daily' ? `Stage of the day, ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ${ordinal(dayRows().find((row) => row.you).place)} of ${CREWS.length + 1}: ` : '';
-  const text = `${day}${stageTime(lastRun.time)} on ${stage.name} (${condition.name.toLowerCase()}) in the ${car.name}. Can you beat my ghost?`;
+  if (!target.closest('[data-challenge], [data-share-rally]')) return;
+  let text, url = location.origin + location.pathname;
+  if (target.closest('[data-share-rally]')) {
+    const mine = standings(event).find((row) => row.you);
+    text = `${ordinal(mine.place)} of ${CREWS.length + 1} in the ${rally.name} of Rally Atlas (${level.name}), ${stageTime(mine.total)} over ${legs().length} stages in the ${car.name}. Can you do better?`;
+  } else {
+    url += `#duel=${await writeDuel(lastRun)}`;
+    const day = mode === 'daily' ? `Stage of the day, ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ${ordinal(dayRows().find((row) => row.you).place)} of ${CREWS.length + 1}: ` : '';
+    text = `${day}${stageTime(lastRun.time)} on ${stage.name} (${condition.name.toLowerCase()}) in the ${car.name}. Can you beat my ghost?`;
+  }
   try {
     if (matchMedia('(pointer: coarse)').matches && navigator.share) await navigator.share({ title: 'Rally Atlas', text, url });
     else {
@@ -730,7 +736,8 @@ function finish(time, splits, trace, damage, { autopiloted, reweathered, top, ju
           table[0].final ? (overall === 1 ? `You are the ${level.name} champion.` : `You finish the championship in ${ordinal(overall)} place.`)
             : `${ordinal(overall)} in the championship after ${table[0].driven} of ${RALLIES.length} rallies.`}`}</span></p>`;
     }
-    summary.report = result + (wear ? `<p class="car-report"><span>${wear.note}</span>${wear.cost ? `<button class="secondary" data-repair>Repair at the roadside (+${wear.cost} s)</button>` : ''}</p>` : '') + standingsTable(rows);
+    summary.report = result + (wear ? `<p class="car-report"><span>${wear.note}</span>${wear.cost ? `<button class="secondary" data-repair>Repair at the roadside (+${wear.cost} s)</button>` : ''}</p>` : '') + standingsTable(rows)
+      + (rallyDone() ? '<button class="secondary" data-share-rally>Share the result</button>' : '');
     summary.next = rallyDone() ? (rally.weekly ? 'Final classification' : 'Championship standings') : `Start leg ${leg + 2}`;
   } else {
     const list = targets(), won = medalFor(time, list), next = list.filter((t) => t.time < time).at(-1);
@@ -917,7 +924,8 @@ function start(practice = null) {
         getGhost: () => ghost,
         placeAt: field && ((share, elapsed) => {
           const places = placesIn(field, share, elapsed);
-          return mode === 'rally' && session.leg ? `Leg P${places.leg} · Rally P${places.rally}` : `P${places.leg} of ${CREWS.length + 1}`;
+          return mode === 'rally' && session.leg ? { text: `Leg P${places.leg} · Rally P${places.rally}`, rank: places.rally }
+            : { text: `P${places.leg} of ${CREWS.length + 1}`, rank: places.leg };
         }),
         view: retainedView,
         sound,
