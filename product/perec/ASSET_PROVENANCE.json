@@ -1,0 +1,152 @@
+{
+ "product": "Perec",
+ "availability": "in_development",
+ "development_panels": {
+  "reviewed": "2027-01-01",
+  "build_version": null,
+  "source_version": "0.7.8d1",
+  "version_on_panel": "0.7.8d1",
+  "source_repository": "protocodus/reason-rack-extensions",
+  "source_branch": "main",
+  "source_commit": "16c0f91296faea6082819a21623a62999c797fb2",
+  "note": "The panel previews in Examples/Perec/Design/previews/ on Rack origin/main (16c0f9129), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "assets": [
+   {
+    "file": "perec-rack-front.webp",
+    "sha256": "d6d99b92f41e3b320622985403d9e07f0c9ff3798cf5bd6045dbf964087d27e4",
+    "source": "Examples/Perec/Design/previews/front_2x.png",
+    "source_sha256": "7c80fe2cd6257c655517c3029eb504bfd0f983ebba05149854286861a69d0ea4",
+    "pixels": [
+     1508,
+     1104
+    ]
+   },
+   {
+    "file": "perec-rack-rear.webp",
+    "sha256": "b73e4d64b6821ed3c6bc846567132a617aff96ee591235022dfc7481df5e175a",
+    "source": "Examples/Perec/Design/previews/back_2x.png",
+    "source_sha256": "d3006a7c4c86b218325a804a799c2a5d06e3d0b2079738b70f0ad2cabf68f218",
+    "pixels": [
+     1508,
+     1104
+    ]
+   }
+  ]
+ },
+ "cover": {
+  "file": "Perec_Thumbnail_800.png",
+  "sha256": "13035ba33ea25cfe2d32e5b2df25922c8b27b19869f673250dfb4bfb3e5f8c55",
+  "source": "Examples/Perec/Design/previews/front_2x.png",
+  "source_sha256": "7c80fe2cd6257c655517c3029eb504bfd0f983ebba05149854286861a69d0ea4",
+  "note": "Composed for the website from the front panel preview, the Protocodus logo and a Space Grotesk wordmark, because the Rack repository has no cover yet. Replace it when dist/ has one.",
+  "source_commit": "16c0f91296faea6082819a21623a62999c797fb2",
+  "pixels": [
+   800,
+   800
+  ],
+  "reviewed": "2027-01-01"
+ },
+ "feature_sources": [
+  "Examples/Perec/README.md",
+  "Examples/Perec/CHANGELOG.md"
+ ],
+ "preset_demos": {
+  "added_on": "2027-01-01",
+  "engine_version": "0.7.0",
+  "source_repository": "protocodus/dsp-product-lib",
+  "source_commit": "5fdc24fcb79949181eb6aec6c81fd23ba16a6ec4",
+  "note": "The README demos the product library commits (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
+  "assets": [
+   {
+    "number": 1,
+    "preset": "Latin",
+    "file": "product/perec/audio/02-latin.mp3",
+    "length_s": 11.6,
+    "sha256": "3c5a5206e8a531b2f5b5091e44a493ba7254c920675ac1e4a0adfb7aa4652dc3",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Perec/Docs/audio/02-latin.wav",
+    "source_sha256": "34777d471c767622dafc87f2025ef1bb58f09486efabb6a9e07783ac0de869b5"
+   },
+   {
+    "number": 2,
+    "preset": "Middle East",
+    "file": "product/perec/audio/03-middle-east.mp3",
+    "length_s": 10.9,
+    "sha256": "143a2fe8252ab7ea098b0eec0a43b67eb3dec617d988c503b21f67b96e8eebbd",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Perec/Docs/audio/03-middle-east.wav",
+    "source_sha256": "7bb16f1bd69aa9f27eac57e3f8114a8071f3b414e5a92457631a74b9d8b72971"
+   },
+   {
+    "number": 3,
+    "preset": "India",
+    "file": "product/perec/audio/04-india.mp3",
+    "length_s": 10.5,
+    "sha256": "8aac0e88a38935018048168590270c3eb963ae89dddd2a2551a5afe6b2affb2e",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Perec/Docs/audio/04-india.wav",
+    "source_sha256": "d39be46b846f300c04e8d3bc5253452bf366e37bae20187cbe0a4dfdd3bdae6d"
+   },
+   {
+    "number": 4,
+    "preset": "Asia",
+    "file": "product/perec/audio/05-asia.mp3",
+    "length_s": 11.3,
+    "sha256": "94b44bff19ed964afdf53bea236b359dd50406a152a9381bc7dc4e2ec4d7d0ea",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Perec/Docs/audio/05-asia.wav",
+    "source_sha256": "c9eb5789bf550f740a22e9a12178f835aa2adc5fa42d62d3e0e4581d826ba3f6"
+   },
+   {
+    "number": 5,
+    "preset": "Africa and the Americas",
+    "file": "product/perec/audio/06-africa-and-the-americas.mp3",
+    "length_s": 10.2,
+    "sha256": "93f8465bc74bf2a9185fa2c8c5d2e3ebd962ea007e44ccbe62d719bf48eb120c",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Perec/Docs/audio/06-africa-and-the-americas.wav",
+    "source_sha256": "17309e2fd16d58d0d7d2149bc595789645f1dd6f47699047ecd81d649bff0b14"
+   },
+   {
+    "number": 6,
+    "preset": "Pop Kit",
+    "file": "product/perec/audio/09-pop-kit.mp3",
+    "length_s": 11.2,
+    "sha256": "10869911bc0fd6e87d00053240e6e0ae2c21d25532c8a0764b6219f7aeb0e954",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Perec/Docs/audio/09-pop-kit.wav",
+    "source_sha256": "f3e71ee4529b513445f76409ed6745eaecf175ee7a12f7f336aa76ab949b28b7"
+   },
+   {
+    "number": 7,
+    "preset": "Rock Kit",
+    "file": "product/perec/audio/10-rock-kit.mp3",
+    "length_s": 10.2,
+    "sha256": "64e1f147fae5040d6896e19a19104b99d14523a39839bf8eaf225f7afe380bea",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Perec/Docs/audio/10-rock-kit.wav",
+    "source_sha256": "f9b0ad200ddc86f710a056a0e6548615fd9fdba6b2541397ec1a4e9dfa37d4c4"
+   },
+   {
+    "number": 8,
+    "preset": "Jazz Kit",
+    "file": "product/perec/audio/11-jazz-kit.mp3",
+    "length_s": 10.5,
+    "sha256": "e52744e65afea5abcb7863a3dd0be976ce28a8b9de128729a00d28975dee19c5",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Perec/Docs/audio/11-jazz-kit.wav",
+    "source_sha256": "bab36c22d052c01714a03795ed0c4e6abc702123ee2b73a68dbed334f24d4806"
+   },
+   {
+    "number": 9,
+    "preset": "Synth Kit 08",
+    "file": "product/perec/audio/more-01-synth-kit-08.mp3",
+    "length_s": 11.5,
+    "sha256": "c6078458d2924cf9f0f2f062ced5f67b1d4645612ebf6418536317fcaf263c18",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Perec/Docs/audio/more/01-synth-kit-08.wav",
+    "source_sha256": "87f8ab75e7b36246ea0e54504ce27d450ca828eeb96e971ccc5918006562dac1"
+   },
+   {
+    "number": 10,
+    "preset": "Synth Kit 09",
+    "file": "product/perec/audio/more-02-synth-kit-09.mp3",
+    "length_s": 10.2,
+    "sha256": "ea6fe2102d931d9bc516f1ecc8a5596c729450f6c046157d66c3ff325afd9ba6",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Perec/Docs/audio/more/02-synth-kit-09.wav",
+    "source_sha256": "31a0a00b508141cbb67672c064ebf5da194a823bafeeb429efb5bf4051c04906"
+   }
+  ]
+ }
+}
