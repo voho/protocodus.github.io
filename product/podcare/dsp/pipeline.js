@@ -133,10 +133,12 @@ async function removeNoise(track, cfg, ctx = {}) {
     ctx.onProgress?.(1);
     return result;
   }
+  const usedEngine = result.metrics?.engine || cfg.denoiseEngine;
+  const usedCeiling = denoiseCeilingDb(usedEngine);
   const { audio, ...metrics } = restoreDetail(track.audio, result.audio, {
     sr: cfg.sr,
     edge,
-    strength: Math.min(stageStrength(cfg, 'denoise'), atten / denoiseCeilingDb(cfg.denoiseEngine)),
+    strength: Math.min(stageStrength(cfg, 'denoise'), Math.min(atten, usedCeiling) / usedCeiling),
     echo,
     checkAbort: ctx.checkAbort,
     onProgress: p => ctx.onProgress?.(0.88 + 0.12 * p),
@@ -1204,6 +1206,16 @@ export async function runPipeline({
     }
   }
 
+  const rawCheckAbort = checkAbort;
+  checkAbort = rawCheckAbort
+    ? () => {
+        try { rawCheckAbort(); }
+        catch (err) {
+          try { if (err && typeof err === 'object') err.__podcareAbort = true; } catch {}
+          throw err;
+        }
+      }
+    : undefined;
   checkAbort?.();
 
   // Resample tracks and bookends to internal working rate (cfg.sr, default 48 kHz)

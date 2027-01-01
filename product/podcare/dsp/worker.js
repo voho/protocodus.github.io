@@ -229,7 +229,7 @@ const helpers = createHelperPool({
 
 /** With one microphone, a long recording, little memory, live preview or no helpers, runPipeline runs the stages itself. */
 async function pickRunner(tracks, opts) {
-  return self.name !== 'light' && shouldUseHelpers(tracks, opts) && await helpers.hire(tracks.length) ? helpers.run : undefined;
+  return self.name !== 'light' && shouldUseHelpers(tracks, opts) && (await helpers.hire(tracks.length)) >= 2 ? helpers.run : undefined;
 }
 
 async function helpWith({ stageId, track, cfg }) {
@@ -269,12 +269,14 @@ async function runLive({ jobId, passage, tracks, config }) {
       ? { ...t, profile: live.profiles.get(t.id) }
       : t
   ));
-  const superseded = new Error('superseded');
+  const superseded = Object.assign(new Error('superseded'), { __podcareAbort: true });
+  const checkLiveAbort = () => { if (live.jobId !== jobId) throw superseded; };
   try {
     const { outputAudio, outputSr, timeline, inputDurationS } = await runPipeline({
       tracks: preparedTracks,
       config,
       cache: live.cache,
+      checkAbort: checkLiveAbort,
       // Live previews are short 5 s snippets: run in-worker to avoid spawning nested WASM heaps.
       onPreview: ({ stageId, audio, sr }) => {
         if (stageId === 'original') self.postMessage({ type: 'liveOriginal', jobId, audio, sr }, [audio.buffer]);
@@ -282,9 +284,10 @@ async function runLive({ jobId, passage, tracks, config }) {
       // Lets a newer message in, so that a setting that changed again does not wait for this run.
       beforeStage: async () => {
         await new Promise((resolve) => { setTimeout(resolve); });
-        if (live.jobId !== jobId) throw superseded;
+        checkLiveAbort();
       },
     });
+    if (live.jobId !== jobId) return;
     const lead = Math.round((timeline?.leadS || 0) * outputSr);
     const targetLen = Math.round(inputDurationS * outputSr);
     const liveAudio = (lead > 0 || outputAudio.length > targetLen) && targetLen > 0
@@ -361,7 +364,6 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
       // Do not carry live preview profiles (measured at source rate) into full cleanup,
       // which measures each track after resampling to 48 kHz.
       live.profiles.clear();
-      live.skipProfile = false;
       const result = await runPipeline({
         tracks,
         releaseTracks: true,

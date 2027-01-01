@@ -5749,6 +5749,33 @@ await checkAsync('wave3e: tinyasr OOM/ellipsis guards, quietCut NaN remaining, t
   assert.match(maSrc, /if \(!response\.ok\) \{\s*await response\.body\?\.cancel\?\.\(\)\.catch\(\(\) => \{\}\);/);
 });
 
+await checkAsync('wave3f: __podcareAbort tagging, runLive mid-stage abort & stale-post guard, pickRunner >= 2, restoreDetail usedEngine, mixEstimates fused energies', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sentinel = new Error('user-aborted');
+  await assert.rejects(
+    () => pipeline.runPipeline({
+      tracks: [{ name: 'a', audio: new Float32Array(4800), sr: 48000 }],
+      config: { strength: 0.5 },
+      checkAbort: () => { throw sentinel; },
+    }),
+    (err) => err === sentinel && err.__podcareAbort === true,
+    'runPipeline must tag thrown abort error with __podcareAbort = true',
+  );
+
+  const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
+  assert.match(workerSrc, /\(await helpers\.hire\(tracks\.length\)\) >= 2 \? helpers\.run : undefined;/);
+  assert.match(workerSrc, /const superseded = Object\.assign\(new Error\('superseded'\), \{ __podcareAbort: true \}\);/);
+  assert.match(workerSrc, /checkAbort: checkLiveAbort,/);
+  assert.match(workerSrc, /if \(live\.jobId !== jobId\) return;\s*const lead = Math\.round/);
+  assert.doesNotMatch(workerSrc, /live\.profiles\.clear\(\);\s*live\.skipProfile = false;/);
+
+  const pipelineSrc = readFileSync(new URL('../../product/podcare/dsp/pipeline.js', import.meta.url), 'utf8');
+  assert.match(pipelineSrc, /const usedEngine = result\.metrics\?\.engine \|\| cfg\.denoiseEngine;/);
+
+  const mixSrc = readFileSync(new URL('../../product/podcare/dsp/denoise-mix.js', import.meta.url), 'utf8');
+  assert.match(mixSrc, /if \(report\.secondPass\) \(\{ primary, delta \} = energies\(dry, wet\)\);/);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

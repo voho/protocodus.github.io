@@ -268,7 +268,7 @@ async function studioMix(dry, wet, gain, { primary, blocks }, ctx) {
 
 export async function mixEstimates(dry, wet, gain, atten, studio, ctx) {
   const stats = energies(dry, wet);
-  const { input, primary, delta, blocks } = stats;
+  let { input, primary, delta, blocks } = stats;
   const report = { engine: studio ? 'studio' : 'neural', studioWeight: 0 };
   if (!blocks) {
     ctx.onProgress?.(1);
@@ -290,6 +290,7 @@ export async function mixEstimates(dry, wet, gain, atten, studio, ctx) {
     }
   }
 
+  if (report.secondPass) ({ primary, delta } = energies(dry, wet));
   // Agreement with the original fades to dry on clean recordings. Where
   // little remains, keep some room sound rather than gating between words.
   const scratch = new Float32Array(240);
