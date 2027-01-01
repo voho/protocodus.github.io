@@ -1,34 +1,62 @@
 // Run with: node fun/alpenslide/tests/physics-check.mjs
+// Whole runs, from the block to a standstill, through the same code the game steps: a pilot who
+// knows the line, a slider who never steers, and one who rides a wall until it throws him off.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createTrack } from '../js/track.js';
-import { createSled, STEP } from '../js/physics.js';
+import { createRun, SPLITS, MEDALS } from '../js/run.js';
 import { createPilot } from '../js/pilot.js';
+import { STEP } from '../js/physics.js';
 
-const track = createTrack(JSON.parse(await readFile(new URL('../data/track.json', import.meta.url), 'utf8')));
-const idle = { steer: 0, toes: 0 };
+const read = async (name) => JSON.parse(await readFile(new URL(`../data/${name}`, import.meta.url), 'utf8'));
+const track = createTrack(await read('track.json')), line = await read('line.json');
 
-export function run({ drive = () => idle, from = 45, speed = 10.5, until = track.finish, log } = {}) {
-  const sled = createSled(track);
-  sled.place(from, 0, speed);
-  let time = 0, top = 0, peak = 0, slams = 0, rub = 0;
-  while (sled.s < until && !sled.crashed && time < 200) {
-    sled.step(drive(sled, STEP), STEP);
+/* One run: feet alternate `rate` times a second until the slider is on the sled, then `drive` steers. */
+function slide(drive, rate = 7) {
+  const run = createRun(track, line), events = [];
+  let side = -1, next = 0, time = 0;
+  while (run.phase !== 'stopped' && time < 240) {
+    if (time >= next && (run.phase === 'block' || run.phase === 'push')) { run.foot(side = -side); next += 1 / rate; }
+    const control = drive(run.sled, STEP);
+    // Past the finish the game brakes for the slider.
+    for (const [what] of run.advance(STEP, run.phase === 'done' ? { steer: control.steer, toes: 1 } : control)) events.push(what);
     time += STEP;
-    top = Math.max(top, sled.speed); peak = Math.max(peak, sled.load);
-    if (sled.slam) slams++;
-    rub += sled.rub * STEP;
-    log?.(sled, time);
   }
-  return { sled, time, top: top * 3.6, peak, slams, rub, crashed: sled.crashed };
+  return { run, events, took: time };
 }
+const told = process.argv.includes('--log');
+const report = (name, { run, events }) => {
+  if (told) console.log(name.padEnd(10), run.phase, run.time.toFixed(2), 's, top', (run.top * 3.6).toFixed(0), 'km/h,', run.peak.toFixed(1), 'g,', run.slams, 'hits,', run.crashes, 'crashes, splits', run.splits.map((t) => t.toFixed(1)).join(' '), events.filter((e) => e === 'crash' || e === 'back').join(' '));
+};
 
-if (process.argv.includes('--log')) {
-  let next = 0;
-  for (const [name, drive] of [['pilot', createPilot(track)], ['hands off', undefined]]) {
-    next = 0;
-    const r = run({ drive, log: (k, t) => { if (k.s >= next) { next += 40; console.log(k.s.toFixed(0).padStart(5), t.toFixed(1).padStart(5), (k.speed * 3.6).toFixed(0).padStart(4), 'q', k.q.toFixed(2).padStart(6), 'load', k.load.toFixed(1), 'yaw', (k.yaw * 57).toFixed(1)); } } });
-    console.log(name, { ...r, sled: r.sled.s });
-  }
-  process.exit();
-}
+// The pilot: a clean run in a time a person can chase.
+const clean = slide(createPilot(track), 8);
+report('pilot', clean);
+assert.equal(clean.run.phase, 'stopped', 'the pilot reaches the finish and stops');
+assert.equal(clean.run.crashes, 0, 'the pilot stays on the ice');
+assert.equal(clean.run.splits.length, SPLITS.length, 'every split is taken');
+assert.ok(clean.run.splits.every((t, i, all) => !i || t > all[i - 1]), 'splits come in order');
+assert.ok(clean.run.time > 58 && clean.run.time < MEDALS[0][1], `the pilot's time beats gold and is not absurd: ${clean.run.time.toFixed(2)} s`);
+assert.ok(clean.run.top * 3.6 > 125 && clean.run.top * 3.6 < 160, `top speed is a skeleton's: ${(clean.run.top * 3.6).toFixed(0)} km/h`);
+assert.ok(clean.run.peak > 3 && clean.run.peak < 8, `the hardest bend presses like a real one: ${clean.run.peak.toFixed(1)} g`);
+assert.ok(clean.run.start * 3.6 > 30 && clean.run.start * 3.6 < 50, `the push is a sprinter's: ${(clean.run.start * 3.6).toFixed(0)} km/h`);
+
+// Nobody steering: slower, and rougher, but the run still ends.
+const idle = { steer: 0, toes: 0 };
+const loose = slide(() => idle, 6);
+report('hands off', loose);
+assert.equal(loose.run.phase, 'stopped', 'a run nobody steers still ends');
+assert.equal(loose.run.splits.length, SPLITS.length, 'and crosses the finish');
+assert.ok(loose.run.time > clean.run.time, 'steering is worth something');
+
+// Held hard to one side through the upper bends, then left alone: the walls throw the slider off,
+// he is put back each time, and no place keeps him for ever.
+const wild = slide((sled) => ({ steer: sled.s > 250 && sled.s < 700 ? 1 : 0, toes: 0 }), 8);
+report('wall rider', wild);
+assert.ok(wild.run.crashes >= 1, 'riding up a wall ends off the run');
+assert.ok(wild.events.indexOf('crash') >= 0 && wild.events.indexOf('back') > wild.events.indexOf('crash'), 'a crash is followed by a return to the ice');
+assert.equal(wild.run.phase, 'stopped', 'and the run still ends, however often he is thrown');
+assert.equal(wild.run.splits.length, SPLITS.length, 'at the finish');
+assert.ok(wild.run.time > clean.run.time, 'a crash costs time');
+
+console.log('Alpenslide physics checks passed.');

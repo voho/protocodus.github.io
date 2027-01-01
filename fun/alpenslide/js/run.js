@@ -71,6 +71,8 @@ export function createRun(track, line) {
     const low = (i) => Math.abs(line.q[i]) < 0.45 && Math.abs(line.q[i + 1] - line.q[i - 1]) < 0.3;
     let i = Math.floor((fell - 25) / line.step);
     while (i > 12 && !low(i)) i--;
+    // The third time one place throws the slider off they go back on below it, or a run could last for ever.
+    if (again >= 2) { i = Math.ceil((fell + 25) / line.step); while (i < line.q.length - 2 && !low(i)) i++; }
     const s = Math.max(45, i * line.step);
     const pace = trail[Math.floor(s / 5)] || 12;
     sled.place(s, line.q[Math.round(s / line.step)], Math.max(9, pace * 0.8 ** (again + 1)));
