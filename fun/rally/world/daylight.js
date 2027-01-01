@@ -396,7 +396,9 @@ function sunShadowLighting() {
       float shine = dot(leaf, vec3(.3, .6, .1));
       float turned = .7 * smoothstep(1.04, 1.35, leaf.g / max(leaf.r, .001)) * smoothstep(.03, .09, shine);
       #ifdef STAGE_PEOPLE
+        // People and animals move and are warm: no snow settles on them.
         turned = 0.;
+        lying = 0.;
       #endif
       #ifdef STAGE_CROWN
         // Blossom has withered.
