@@ -24,6 +24,7 @@ node tests/race-check.mjs
 node tests/rivals-check.mjs
 node tests/letters-check.mjs
 node tests/snowmen-check.mjs
+node tests/session-check.mjs
 node tests/music-check.mjs
 node tests/terrain-shadow-check.mjs
 node tests/terrain-worker-check.mjs
@@ -55,6 +56,8 @@ the letters on it and never a whole word, and a rider who goes for each one
 and jumps for the high ones takes most of them and whole words. The snowmen
 check does the same for the snowmen: beside the corduroy, clear of huts and
 built features, and knocked down once by a rider who rides through one.
+The session check runs the trick session's clock: two minutes counted down,
+the score at the end as the result, its medal, and a best kept for the day.
 The music check plays the band against a counting clock: more notes with more
 flow, none while muted or parked, and never one in the past.
 The pause-charge check runs the production pause and graphics-context recovery

@@ -48,6 +48,7 @@ import { clockText, createRace, dayName, gapText, raceDay, today } from './race.
 import { createRivals } from './rivals.js';
 import { createLetters, letterCue, LETTERS } from './letters.js';
 import { createSnowmen } from './snowmen.js';
+import { countdownText, createSession, SESSION } from './session.js';
 import { createPhotoMode } from './photo.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
@@ -125,7 +126,9 @@ boot.step('engine');
 const seedParams = new URLSearchParams(window.location.search);
 // A race is its date: the same mountain for everyone who opens it.
 const racing = raceDay(seedParams.get('race'));
-const suppliedSeed = racing ? `race-${racing}` : seedParams.get('seed');
+// A trick session is the same day's mountain with a different question
+const sessionDay = racing ? null : raceDay(seedParams.get('session'));
+const suppliedSeed = racing || sessionDay ? `race-${racing || sessionDay}` : seedParams.get('seed');
 const runSeed = setWorldSeed(suppliedSeed || randomWorldSeed());
 const runCode = worldSeedCode(runSeed);
 
@@ -607,8 +610,10 @@ function showRace() {
   behind.classList.toggle('ahead', gap < 0);
 }
 
-// Not in the daily race, which is against the clock
-const rivals = race ? null : createRivals(THREE, shading, world, spray, {
+const session = sessionDay ? createSession(goalStore, sessionDay) : null;
+
+// Not in the daily race, which is against the clock, nor in a session
+const rivals = race || session ? null : createRivals(THREE, shading, world, spray, {
   start({ slot, togo }) {
     hud.banner(`Race ${slot.who.name}`, 0, 'near', { kicker: `First to the arch · ${Math.round(togo / 10) * 10} m`, hold: 2.4 });
     audio.chime(4);
@@ -695,6 +700,30 @@ const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) 
 });
 if (snowmen) scene.add(snowmen.mesh);
 
+// Two minutes, counted down where the race's clock runs up
+function showSession() {
+  const [clock, behind] = raceClock.children;
+  raceClock.hidden = false;
+  const left = countdownText(session.left);
+  if (clock.textContent !== left) clock.textContent = left;
+  const best = session.best ? `Best ${scoreText.format(session.best)}` : '';
+  if (behind.textContent !== best) behind.textContent = best;
+}
+const scoreText = new Intl.NumberFormat('en-US');
+
+function onSession(result) {
+  hud.banner(`${scoreText.format(result.score)} points`, 0, 'near',
+    { kicker: result.medal ? `Time · ${result.medal}` : 'Time', hold: 4 });
+  audio.cheer(1);
+  goal('session');
+  if (result.medal) goal('sessionMedal');
+  window.protocodusAnalytics?.track('game_end', {
+    game_name: 'alpen', game_mode: 'freeride', result: result.medal ? 'win' : 'complete',
+    duration_seconds: SESSION.seconds,
+  });
+  pause();
+}
+
 function showRival() {
   const racing = rivals.run.phase === 'racing';
   raceClock.hidden = !racing;
@@ -720,6 +749,29 @@ if (race) {
   raceLink.nextElementSibling.remove();
   hudRoot.querySelector('.ride-eyebrow span').textContent = '/ Race';
 }
+const sessionLink = curtain.querySelector('[data-session]');
+function showSessionMenu() {
+  for (const line of raceTagline) line.textContent = `Trick session of ${dayName(session.day)}. ${session.status()}`;
+  // Over, there is nothing to go back to: the button starts the next attempt
+  curtain.querySelector('.drop-in .pause-only').textContent = session.over ? 'Ride again' : 'Keep riding';
+  const title = curtain.querySelector('.wordmark .pause-only');
+  if (!pauseTitle) pauseTitle = title.innerHTML;
+  if (session.over) title.textContent = 'Time.';
+  else title.innerHTML = pauseTitle;
+}
+let pauseTitle = '';
+if (session) {
+  showSessionMenu();
+  curtain.querySelector('.restart-run').textContent = 'Restart the session';
+  sessionLink.textContent = 'Leave the session and ride freely';
+  sessionLink.nextElementSibling.remove();
+  raceLink.parentElement.hidden = true;
+  hudRoot.querySelector('.ride-eyebrow span').textContent = '/ Session';
+}
+if (race) sessionLink.parentElement.hidden = true;
+sessionLink.href = session ? './' : `./?session=${today()}`;
+sessionLink.addEventListener('click', (e) => e.stopPropagation());
+sessionLink.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
 raceLink.href = race ? './' : `./?race=${today()}`;
 raceLink.addEventListener('click', (e) => e.stopPropagation());
 raceLink.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
@@ -908,6 +960,11 @@ function trackRunStart(action) {
 
 function begin() {
   if (game.mode === 'playing') return;
+  // A finished session has nothing to resume
+  if (session?.over && bootReady && !contextLost) {
+    restartRun();
+    return;
+  }
   audio.start();
   showMuted(audio.muted);
   if (!bootReady || contextLost) return;
@@ -956,6 +1013,7 @@ function pause() {
   goals.save();
   goalsPanel.refresh();
   if (race) showRaceMenu();
+  if (session) showSessionMenu();
 }
 
 let lastPassedGate = null;
@@ -1023,6 +1081,7 @@ function restart(fullReset = false) {
   yeti.reset(rider.pos.z);
   groomer.reset();
   race?.reset();
+  session?.reset();
   rivals?.reset(rider.pos.z);
   letters?.reset(rider.pos.z);
   snowmen?.reset(rider.pos.z);
@@ -1130,7 +1189,7 @@ function restartRun() {
   music.quiet();
   audio.start();
   showMuted(audio.muted);
-  restart(!!race);   // the clock starts at the top or not at all
+  restart(!!race || !!session);   // the clock starts at the top or not at all
   trackRunStart('restart');
   game.mode = 'playing';
   pausedRendered = false;
@@ -2317,7 +2376,8 @@ function frame(now) {
        envelope beside `triggerStorm`, which also ignores calls while a front
        is still on the mountain, so this line can stay a plain rate. */
     if (game.mode === 'playing') {
-      if (!race && Math.random() < dt / 180) { // on average one call every 3 minutes
+      // Neither clock is run against the luck of the weather
+      if (!race && !session && Math.random() < dt / 180) { // on average one call every 3 minutes
         weather.triggerStorm();
       }
     }
@@ -2464,12 +2524,18 @@ function frame(now) {
       } else race.place(rider, w.night);
     } else {
       const playing = game.mode === 'playing';
-      rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
-      showRival();
+      if (session) {
+        const result = playing ? session.update(dt, game.score) : null;
+        showSession();
+        if (result) onSession(result);
+      } else {
+        rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
+        showRival();
+      }
       letters.update(dt, rider, camera, w, playing);
       snowmen.update(rider, playing);
       showLetters(playing);
-      yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals.run.phase !== 'racing',
+      yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals?.run.phase !== 'racing',
         camera.aspect);
     }
 
@@ -2864,7 +2930,7 @@ window.__alpen = {
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
   wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, groomer, mountainLife, fireworks, rivals, model,
-  letters, snowmen,
+  letters, snowmen, session,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture
