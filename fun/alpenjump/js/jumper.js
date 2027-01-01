@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { dress } from './light.js';
 
-// The same joints, in the same order, as JOINTS in tools/rider.py.
+/* The jumper: Alpenslide's athlete and helmet (fun/alpenslide/data/rider.glb,
+   built by fun/alpenslide/tools/models/slider.py), posed here for the bar, the
+   inrun, the air and the landing, with a pair of jumping skis on the feet. */
+
+// The bones the game moves and what each hangs from, in the order the body is
+// weighed by. Where the joints are comes with the body.
 const BONES = [
-  ['pelvis', null, 0, 0.95, 0], ['chest', 'pelvis', 0, 1.12, -0.01], ['head', 'chest', 0, 1.50, 0],
-  ['armL', 'chest', 0.185, 1.415, -0.02], ['foreL', 'armL', 0.335, 1.165, -0.02],
-  ['armR', 'chest', -0.185, 1.415, -0.02], ['foreR', 'armR', -0.335, 1.165, -0.02],
-  ['thighL', 'pelvis', 0.095, 0.91, 0], ['shinL', 'thighL', 0.11, 0.50, 0.012], ['footL', 'shinL', 0.115, 0.09, -0.02],
-  ['thighR', 'pelvis', -0.095, 0.91, 0], ['shinR', 'thighR', -0.11, 0.50, 0.012], ['footR', 'shinR', -0.115, 0.09, -0.02],
+  ['pelvis', null], ['chest', 'pelvis'], ['head', 'chest'], ['armL', 'chest'], ['foreL', 'armL'], ['armR', 'chest'], ['foreR', 'armR'],
+  ['thighL', 'pelvis'], ['shinL', 'thighL'], ['footL', 'shinL'], ['thighR', 'pelvis'], ['shinR', 'thighR'], ['footR', 'shinR'],
 ];
 
 const MARK = ['#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.0;'];  // see post.js
@@ -15,34 +17,43 @@ const MARK = ['#include <dithering_fragment>', '#include <dithering_fragment>\ng
 function material(options, key, colour) {
   return dress(new THREE.MeshStandardMaterial(options), (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying vec3 vRestN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 aWorn; varying vec3 vRest, vRestN, vWorn;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal; vWorn = aWorn;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying vec3 vRestN; uniform sampler2D uNoise;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest, vRestN, vWorn; uniform sampler2D uNoise;')
       .replace('#include <map_fragment>', colour || '')
+      // vWorn.x is how open to the sky the point was when the model was built
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        reflectedLight.indirectDiffuse *= vWorn.x; reflectedLight.indirectSpecular *= vWorn.x; reflectedLight.directDiffuse *= 0.55 + 0.45 * vWorn.x;`)
       .replace(...MARK);
   }, key);
 }
 
+// vWorn: x see above, y what the point is part of (0 suit, 2 shoe, 3 sole), z metres past the wrist.
 const SUIT = `
   vec3 p = vRest; float ax = abs(p.x);
   vec3 navy = vec3(0.013, 0.028, 0.075), red = vec3(0.60, 0.016, 0.030), white = vec3(0.80, 0.82, 0.85), black = vec3(0.014);
   vec3 c = navy;
-  // a red yoke over the shoulders and down the arms, edged in white
   float w = fwidth(p.y) + fwidth(p.x);
   #define EDGE(d) smoothstep(-w, w, d)
-  float yoke = p.y - 1.335 + ax * 0.34;
-  c = mix(c, white, EDGE(yoke + 0.016)); c = mix(c, red, EDGE(yoke));
-  if (p.y < 0.90) {
-    float side = ax - 0.118 - (p.y - 0.5) * 0.072;
-    c = mix(navy, white, EDGE(side + 0.010)); c = mix(c, red, EDGE(side));
+  if (vWorn.y > 2.5) c = vec3(0.03);
+  else if (vWorn.y > 1.5) {
+    // a jumping boot: white, a red cuff, a black toe
+    c = mix(white, red, EDGE(p.y - 0.060));
+    c = mix(c, black, EDGE(p.z - 0.125));
+  } else {
+    // a red yoke over the shoulders and down the arms, edged in white
+    float yoke = p.y - 1.300 + ax * 0.34;
+    c = mix(c, white, EDGE(yoke + 0.016)); c = mix(c, red, EDGE(yoke));
+    if (p.y < 0.90) {
+      float side = ax - 0.122 - (p.y - 0.5) * 0.072;
+      c = mix(navy, white, EDGE(side + 0.010)); c = mix(c, red, EDGE(side));
+    }
+    float back = step(p.z, -0.04) * step(ax, 0.055) * step(1.10, p.y) * step(p.y, 1.27);
+    c = mix(c, white, back);
+    c = mix(c, black, smoothstep(-0.003, 0.003, vWorn.z + 0.025));          // gloves
+    if (p.y > 1.462 && ax < 0.09) c = black;
   }
-  float back = step(p.z, -0.04) * step(ax, 0.055) * step(1.12, p.y) * step(p.y, 1.30);
-  c = mix(c, white, back);
-  float wrist = dot(vec2(ax, p.y), normalize(vec2(-0.49, 0.87)));
-  if (ax > 0.42 && p.y < 0.975) c = black;
-  if (p.y < 0.135) c = p.y < 0.012 ? vec3(0.25) : mix(white, red, step(0.0, sin(p.z * 60.0 + p.y * 40.0) - 0.55));
-  if (p.y > 1.487 && ax < 0.09) c = black;
   diffuseColor.rgb = c;
   // fine knit, and the creases a tight suit pulls at the joints
   float knit = texture2D(uNoise, vRest.xy * 9.0 + vRest.z * 7.0).g;
@@ -51,12 +62,12 @@ const SUIT = `
 const SHELL = `
   vec3 p = vRest;
   vec3 c = vec3(0.60, 0.016, 0.030);
-  float band = abs(p.x) - 0.030 - p.y * 0.05;
+  float band = abs(p.x) - 0.024 - max(0.0, 0.16 - p.y) * 0.10;
   float w = fwidth(band);
   c = mix(vec3(0.82, 0.84, 0.87), c, smoothstep(-w, w, band));
-  c = mix(c, vec3(0.013, 0.028, 0.075), step(p.y, 0.052 - p.z * 0.14));
+  float low = p.y - 0.082 + p.z * 0.16;
+  c = mix(vec3(0.013, 0.028, 0.075), c, smoothstep(-w, w, low));
   diffuseColor.rgb = c;`;
-
 
 /* Joint angles in radians, bending forward positive at the hips' root and
    the knees, negative at the hips. [left, right] where the legs differ.
@@ -75,8 +86,8 @@ const POSES = {
 const flat = (p) => [p.root, p.chest, p.head, p.arm[0], p.arm[1], p.fore, p.thigh[0], p.thigh[1], p.shin[0], p.shin[1], p.vee];
 
 /* A jumping ski: long, wide, turned up at the tip. Laid out in the foot's own
-   space, where the snow is 9 cm under the ankle. */
-function skiGeometry() {
+   space, with the snow `ankle` metres under the joint. */
+function skiGeometry(ankle) {
   const g = new THREE.BoxGeometry(0.112, 0.014, 2.52, 1, 1, 28), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const z = p.getZ(i), lift = Math.max(0, z - 0.93);
@@ -84,7 +95,12 @@ function skiGeometry() {
     p.setX(i, p.getX(i) * (1 - Math.max(0, z - 1.12) * 2.2));
   }
   g.computeVertexNormals();
-  return g.translate(0.008, -0.083, 0.31);
+  g.translate(0.008, 0.007 - ankle, 0.31);
+  // aWorn for the shared material: open to the sky, no part, no cuff
+  const worn = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) worn.set([1, 0, -1], i * 3);
+  g.setAttribute('aWorn', new THREE.BufferAttribute(worn, 3));
+  return g;
 }
 
 export function createJumper(nodes) {
@@ -93,6 +109,9 @@ export function createJumper(nodes) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(a.POSITION, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(a.NORMAL, 3));
+    const n = a.POSITION.length / 3, worn = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) worn.set([a._AO ? a._AO[i] : 1, a._PART ? a._PART[i] : 0, a._CUFF ? a._CUFF[i] : -1], i * 3);
+    g.setAttribute('aWorn', new THREE.BufferAttribute(worn, 3));
     g.setIndex(new THREE.BufferAttribute(index, 1));
     return g;
   };
@@ -103,18 +122,17 @@ export function createJumper(nodes) {
   };
   const group = new THREE.Group();
   const bones = {}, rest = {};
-  for (const [name, parent, x, y, z] of BONES) {
+  const { joints } = nodes.body.extras, ankle = joints.footL[1];
+  for (const [name, parent] of BONES) {
     const bone = bones[name] = new THREE.Bone();
-    rest[name] = new THREE.Vector3(x, y, z);
+    rest[name] = new THREE.Vector3(...joints[name]);
     bone.position.copy(rest[name]);
     if (parent) { bone.position.sub(rest[parent]); bones[parent].add(bone); }
   }
   const body = geometry('body');
   const { _BONE: b, _WEIGHT: w } = nodes.body.prims[0].attributes;
-  const n = w.length / 2, index = new Uint16Array(n * 4), weight = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) for (let k = 0; k < 2; k++) { index[i * 4 + k] = b[i * 2 + k]; weight[i * 4 + k] = w[i * 2 + k]; }
-  body.setAttribute('skinIndex', new THREE.BufferAttribute(index, 4));
-  body.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4));
+  body.setAttribute('skinIndex', new THREE.BufferAttribute(b, 4));
+  body.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
   const suit = new THREE.SkinnedMesh(body, material({ roughness: 0.46 }, 'suit', SUIT));
   suit.add(bones.pelvis);
   suit.updateMatrixWorld(true);
@@ -125,9 +143,8 @@ export function createJumper(nodes) {
   helmet.add(
     solid('helmet', material({ roughness: 0.16 }, 'shell', SHELL)),
     solid('visor', material({ color: 0xff9a3c, roughness: 0.05, metalness: 1 }, 'visor')),
-    solid('chin', material({ color: 0x101114, roughness: 0.5 }, 'rubber')),
+    solid('trim', material({ color: 0x101114, roughness: 0.5 }, 'rubber')),
   );
-  helmet.position.set(0, 0.015, 0);
   bones.head.add(helmet);
   const skiStuff = material({ roughness: 0.3 }, 'ski', `
     float top = step(0.5, normalize(vRestN).y), ax = abs(vRest.x - 0.008), z = vRest.z;
@@ -138,7 +155,7 @@ export function createJumper(nodes) {
     c = mix(c, vec3(0.05, 0.055, 0.06), step(-0.06, z) * step(z, 0.30) * step(ax, 0.045));
     diffuseColor.rgb = mix(vec3(0.02), c, top);`);
   const skis = ['footL', 'footR'].map((name) => {
-    const ski = new THREE.Mesh(skiGeometry(), skiStuff);
+    const ski = new THREE.Mesh(skiGeometry(ankle), skiStuff);
     ski.castShadow = true;
     ski.frustumCulled = false;
     bones[name].add(ski);
@@ -205,12 +222,12 @@ export function createJumper(nodes) {
       reach += ((within ? (jump.phase === 'flight' ? 0.7 : 0.55) : 0) - reach) * (first ? 1 : Math.min(1, dt * 6));
       for (const ski of skis) ski.position.z = reach;
       // Stand the lower foot on the snow.
-      bones.pelvis.position.set(0, 0.95, 0);
+      bones.pelvis.position.copy(rest.pelvis);
       group.updateMatrixWorld(true);
       inverse.copy(group.matrixWorld).invert();
       let low = Infinity, back = 0;
       for (const side of ['L', 'R']) { at.setFromMatrixPosition(bones['foot' + side].matrixWorld).applyMatrix4(inverse); if (at.y < low) low = at.y; back += at.z / 2; }
-      bones.pelvis.position.y += 0.09 - low;
+      bones.pelvis.position.y += ankle - low;
       bones.pelvis.position.z -= planted ? back : back + 0.1;
       group.updateMatrixWorld(true);
     },

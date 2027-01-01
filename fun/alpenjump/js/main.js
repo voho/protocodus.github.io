@@ -279,6 +279,7 @@ async function boot() {
     spray.update(dt, camera.position, time);
     sky.follow(shown.pos[0], shown.pos[1], shown.pos[2]);
     world.forest.update(camera.position);
+    world.hill.look(camera.position);
 
     // The heart: faster the longer the bar is held, fastest in the air.
     const live = screen === 'run' && !filmed;

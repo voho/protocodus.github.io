@@ -23,7 +23,8 @@ export async function loadWorld(renderer, scene, progress) {
   const textures = new THREE.TextureLoader();
   const jobs = [
     get('../../alpen/assets/models/nature/alpine-trees.glb', 'arrayBuffer'),
-    get('../data/rider.glb', 'arrayBuffer'), get('../data/crowd.glb', 'arrayBuffer'),
+    // The people are Alpenslide's: one athlete, twelve spectators.
+    get('../../alpenslide/data/rider.glb', 'arrayBuffer'), get('../../alpenslide/data/crowd.glb', 'arrayBuffer'),
     ...['../../alpen/assets/textures/tree/alpine-sprigs.webp', '../../alpen/assets/textures/tree/alpine-impostors.webp']
       .map((path) => textures.loadAsync(here(path))),
   ];

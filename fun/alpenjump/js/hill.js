@@ -173,46 +173,88 @@ function atlas(lines, { width = 1024, row = 128, paper, ink = '#fff', font = '70
   return map;
 }
 
-/* People: the near ones whole, the thousands in the stands as two boxes each. */
+/* People: the near ones are Alpenslide's twelve spectators (see buildCrowd in
+   fun/alpenslide/js/village.js, which this follows), drawn whole close to the
+   camera and lighter beyond; the thousands in the stands are two boxes each. */
+const CROWD_BAY = 40, CROWD_NEAR = 45;
 function people(models, whole, boxes) {
   const group = new THREE.Group();
   const coats = ['#b3152b', '#1d3f73', '#e0a021', '#2c6e5a', '#22262b', '#c9542c', '#7c8fa6', '#5a2a5c', '#ece7dd', '#3f86b5'];
-  const poses = ['stand', 'stand', 'cheer', 'film'];
+  const poses = Object.keys(models).filter((name) => !name.endsWith('-far'));
   const cloth = dress(new THREE.MeshStandardMaterial({ roughness: 0.85 }), (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aPart; attribute vec4 aWho; varying vec3 vCloth; uniform float uClock;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 aPart; attribute vec4 aWho; varying vec3 vCloth; varying vec3 vWorn; uniform float uClock;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        // 0 jacket, 1 trousers, 2 boots, 3 face, 4 hat, 5 gloves
-        vec3 hat = mix(vec3(0.03), fract(aWho.zxy * 2.7 + aWho.w * 0.137) * 0.45, step(0.4, fract(aWho.w * 0.53)));
-        vec3 legs = vec3(0.022, 0.026, 0.036) + 0.05 * fract(aWho.w * 0.37) * vec3(1.0, 0.9, 0.8);
-        vCloth = aPart < 0.5 ? aWho.rgb : aPart < 1.5 ? legs : aPart < 2.5 ? vec3(0.05, 0.035, 0.025) : aPart < 3.5 ? mix(vec3(0.60, 0.36, 0.26), vec3(0.24, 0.12, 0.075), step(0.8, fract(aWho.w * 0.29))) : aPart < 4.5 ? hat : vec3(0.02);
-        float beat = uClock * (4.5 + fract(aWho.w * 0.71) * 3.0) + aWho.w, high = smoothstep(1.0, 1.9, position.y);
-        transformed.y += max(0.0, sin(beat)) * 0.05 * step(0.6, fract(aWho.w * 0.618));
-        transformed.x += sin(uClock * 1.3 + aWho.w) * 0.02 * position.y + sin(beat * 1.3) * 0.07 * high * high;`);
+        // aPart.x: 0 jacket, 1 trousers, 2 boots, 3 skin, 4 hat, 5 gloves, 6 scarf, 7 hair, 8 sunglasses, 9 bobble, 10 brass, 11 black, 12 white
+        float part = aPart.x, id = aWho.w;
+        vec4 dice = fract(id * vec4(0.137, 0.53, 0.29, 0.71));
+        vec3 hat = mix(vec3(0.03), fract(aWho.zxy * 2.7 + dice.x) * 0.45, step(0.4, dice.y));
+        vec3 legs = dice.z > 0.72 ? vec3(0.045, 0.085, 0.16) : vec3(0.022, 0.026, 0.036) + 0.05 * fract(id * 0.37) * vec3(1.0, 0.9, 0.8);
+        vec3 face = mix(vec3(0.60, 0.36, 0.26), vec3(0.24, 0.12, 0.075), step(0.8, dice.z));
+        vec3 hair = dice.x < 0.35 ? vec3(0.50, 0.33, 0.13) : dice.x < 0.8 ? vec3(0.10, 0.05, 0.025) : vec3(0.015);
+        vec3 scarf = 0.06 + 0.5 * fract(aWho.yzx * 3.1 + dice.w);
+        vCloth = part < 0.5 ? aWho.rgb : part < 1.5 ? legs : part < 2.5 ? vec3(0.05, 0.035, 0.025) : part < 3.5 ? face : part < 4.5 ? hat
+          : part < 5.5 ? vec3(0.02) : part < 6.5 ? scarf : part < 7.5 ? hair : part < 8.5 ? vec3(0.008) : part < 9.5 ? mix(hat, vec3(0.8), step(0.5, dice.x))
+          : part < 10.5 ? vec3(0.55, 0.38, 0.12) : part < 11.5 ? vec3(0.012) : vec3(0.8);
+        // x: open to the sky; y: a quilted jacket's seams, for some
+        vWorn = vec3(aPart.y, part < 0.5 && dice.w > 0.45 ? 1.0 : 0.0, position.y);
+        // not everyone has a scarf, sunglasses or a bobble: theirs shrink to nothing
+        if ((abs(part - 6.0) < 0.5 && dice.y < 0.45) || (abs(part - 8.0) < 0.5 && dice.z < 0.55) || (abs(part - 9.0) < 0.5 && dice.w < 0.6)) transformed = vec3(0.0, 1.3, 0.0);
+        float beat = uClock * (4.5 + dice.w * 3.0) + id, high = smoothstep(1.0, 1.9, position.y);
+        transformed.y += max(0.0, sin(beat)) * 0.05 * step(0.6, fract(id * 0.618));
+        transformed.x += sin(uClock * 1.3 + id) * 0.02 * position.y + sin(beat * 1.3) * 0.07 * high * high;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCloth;')
-      .replace('#include <map_fragment>', 'diffuseColor.rgb = vCloth;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCloth; varying vec3 vWorn;')
+      .replace('#include <map_fragment>', 'diffuseColor.rgb = vCloth * (1.0 - 0.3 * vWorn.y * smoothstep(0.80, 0.98, abs(sin(vWorn.z * 36.0))));')
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        reflectedLight.indirectDiffuse *= vWorn.x; reflectedLight.indirectSpecular *= vWorn.x; reflectedLight.directDiffuse *= 0.55 + 0.45 * vWorn.x;`);
   }, 'people');
   const tint = new THREE.Color(), m = new THREE.Matrix4(), turn = new THREE.Quaternion(), at = new THREE.Vector3(), size = new THREE.Vector3();
-  for (const pose of new Set(poses)) {
-    const here = whole.filter((spot, i) => poses[(i * 11 + (i >> 2)) % poses.length] === pose);
-    const { attributes: from, index } = models[pose].prims[0], g = new THREE.BufferGeometry();
+  const shapes = {};
+  for (const pose of Object.keys(models)) {
+    const { attributes: from, index } = models[pose].prims[0], g = shapes[pose] = new THREE.BufferGeometry();
+    const part = new Float32Array(from._PART.length * 2);
+    for (let i = 0; i < from._PART.length; i++) part.set([from._PART[i], from._AO[i]], i * 2);
     g.setAttribute('position', new THREE.BufferAttribute(from.POSITION, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(from.NORMAL, 3));
-    g.setAttribute('aPart', new THREE.BufferAttribute(from._PART, 1));
+    g.setAttribute('aPart', new THREE.BufferAttribute(part, 2));
     g.setIndex(new THREE.BufferAttribute(index, 1));
-    const mesh = new THREE.InstancedMesh(g, cloth, here.length), who = new Float32Array(here.length * 4);
-    here.forEach(([x, y, z, facing], n) => {
-      const i = n * 7 + pose.length;
-      turn.setFromAxisAngle(UP, facing + (((i * 17) % 9) - 4) * 0.09);
-      mesh.setMatrixAt(n, m.compose(at.set(x, y, z), turn, size.setScalar(0.90 + ((i * 29) % 10) * 0.016)));
-      tint.set(coats[(i * 7 + (i >> 3)) % coats.length]).toArray(who, n * 4);
-      who[n * 4 + 3] = i;
-    });
-    g.setAttribute('aWho', new THREE.InstancedBufferAttribute(who, 4));
-    mesh.frustumCulled = false;
-    group.add(mesh);
   }
+  // Who stands where: by stretch of hill and side of it, then by pose.
+  const bays = new Map();
+  whole.forEach((spot, i) => {
+    const key = `${Math.floor(spot[0] / CROWD_BAY)} ${Math.sign(spot[2])} ${poses[(i * 7 + (i >> 2)) % poses.length]}`;
+    if (!bays.has(key)) bays.set(key, []);
+    bays.get(key).push([...spot, i]);
+  });
+  const lods = [];
+  for (const [key, here] of bays) {
+    const pose = key.split(' ')[2];
+    const who = new THREE.InstancedBufferAttribute(new Float32Array(here.length * 4), 4);
+    const [near, far] = [pose, `${pose}-far`].map((shape) => {
+      const g = new THREE.BufferGeometry();          // the same buffers for every bay; only who stands there differs
+      for (const name of ['position', 'normal', 'aPart']) g.setAttribute(name, shapes[shape].getAttribute(name));
+      g.setIndex(shapes[shape].getIndex());
+      g.setAttribute('aWho', who);
+      const mesh = new THREE.InstancedMesh(g, cloth, here.length);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      return mesh;
+    });
+    here.forEach(([x, y, z, facing, i], n) => {
+      turn.setFromAxisAngle(UP, facing + (((i * 17) % 9) - 4) * 0.09);
+      m.compose(at.set(x, y, z), turn, size.setScalar(0.95 + ((i * 29) % 10) * 0.011));
+      near.setMatrixAt(n, m); far.setMatrixAt(n, m);
+      tint.set(coats[(i * 7 + (i >> 3)) % coats.length]).toArray(who.array, n * 4);
+      who.array[n * 4 + 3] = i;
+    });
+    near.computeBoundingSphere(); far.computeBoundingSphere();
+    near.visible = false;
+    lods.push({ near, far, mid: near.boundingSphere.center });
+  }
+  const look = (eye) => {
+    for (const { near, far, mid } of lods) far.visible = !(near.visible = mid.distanceToSquared(eye) < CROWD_NEAR * CROWD_NEAR);
+  };
   // A body and a head; they bob out of step so the stand is never still.
   const body = new THREE.BoxGeometry(0.46, 1.25, 0.3).translate(0, 0.78, 0), head = new THREE.BoxGeometry(0.22, 0.26, 0.23).translate(0, 1.6, 0);
   const sway = (material, key) => dress(material, (shader) => {
@@ -230,7 +272,7 @@ function people(models, whole, boxes) {
   });
   bodies.frustumCulled = heads.frustumCulled = false;
   group.add(bodies, heads);
-  return group;
+  return { group, look };
 }
 
 function flags(spots, wood) {
@@ -273,7 +315,7 @@ export function buildHill(models) {
 
   // Boards along both edges of the hill, and the metre signs above them.
   const S = HILL.scale;
-  const names = ['PROTOCODUS', 'NORDWIND', 'ALPENHOF', 'ALPENJUMP', 'GIPFELBAHN', 'EISKANAL'];
+  const names = ['PROTOCODUS', 'NORDWIND', 'ALPENHOF', 'ALPENJUMP', 'GIPFELBAHN', 'ALPENSLIDE'];
   const boards = builder(), signs = builder();
   for (let x = 24 * S; x < HILL.end; x += 6) for (const k of [-1, 1]) {
     const half = (at) => k * (hillHalf(at) + 1.4), y0 = hillY(x) - 0.2, y1 = hillY(x + 6) - 0.2;
@@ -348,7 +390,8 @@ export function buildHill(models) {
     (((x * 10) | 0) % 4 === 0 ? whole : boxes).push([x, natural(x, z), z, k > 0 ? Math.PI : 0]);
   }
   for (let i = 0; i < 9; i++) whole.push([20 * S - 3.6 + i * 0.9, natural(20 * S, hillHalf(20 * S) + 6) + 2.72, hillHalf(20 * S) + 5.6, Math.PI]);
-  group.add(people(models, whole, boxes));
+  const crowd = people(models, whole, boxes);
+  group.add(crowd.group);
 
   // The big screen over the end stand.
   const screen = document.createElement('canvas');
@@ -388,5 +431,5 @@ export function buildHill(models) {
   group.add(flag.mesh);
 
   group.add(steel.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.55 }))), concrete.mesh(plain()), wood.mesh(plain()));
-  return { group, paint, wind: flag.wind };
+  return { group, paint, wind: flag.wind, look: crowd.look };
 }
