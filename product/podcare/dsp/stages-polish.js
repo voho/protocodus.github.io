@@ -735,6 +735,19 @@ export function deessTrack(track, cfg, ctx = {}) {
       metrics: { sibilantBlocks: 0, sibilanceS: 0, subbands: 0 },
     };
   }
+  let isSilent = true;
+  for (let i = 0; i < audio.length; i++) {
+    const v = audio[i];
+    if (v > 1e-6 || v < -1e-6) { isSilent = false; break; }
+  }
+  if (isSilent) {
+    ctx.onProgress?.(1);
+    return {
+      audio,
+      log: `deess: ${track.name} — silent, leaving as-is`,
+      metrics: { sibilantBlocks: 0, sibilanceS: 0, subbands: 0 },
+    };
+  }
 
   const hi = Math.min(c.deessHiHz, sr * 0.5 * 0.98);
   const lo = c.deessLoHz;

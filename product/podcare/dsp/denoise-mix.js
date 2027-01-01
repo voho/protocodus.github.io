@@ -31,8 +31,9 @@ export function adaptiveLevelEnvelope(audio, sr) {
       let sq = 0.0;
       for (let i = s; i < sEnd; i++) {
         const v = audio[i];
+        if (!Number.isFinite(v)) continue;
         sq += v * v;
-        const a = Math.abs(v);
+        const a = v < 0 ? -v : v;
         if (a > pk) pk = a;
       }
       const r = Math.sqrt(sq / Math.max(1, sEnd - s));
@@ -118,7 +119,7 @@ export function applyLevelEnvelope(audio, env, inverse = false) {
     const pos = Math.max(0.0, Math.min(nBlocks - 1, (i + 0.5) * invBlock - 0.5));
     const k = Math.min(nBlocks - 2, Math.floor(pos));
     const g = gains[k] + (gains[k + 1] - gains[k]) * (pos - k);
-    out[i] = inverse ? audio[i] / g : audio[i] * g;
+    out[i] = inverse ? (g > 1e-12 ? audio[i] / g : audio[i]) : audio[i] * g;
   }
   return out;
 }

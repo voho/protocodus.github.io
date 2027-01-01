@@ -1754,9 +1754,12 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
       // Until the ring is full the lowest power may still be the voice.
       if (t >= DN_MIN_FRAMES * DN_MIN_WINDOWS) {
         minPast.fill(Infinity);
-        for (let i = 0; i < minRing.length; i++) {
-          const k = i % nBins;
-          if (minRing[i] < minPast[k]) minPast[k] = minRing[i];
+        for (let s = 0; s < DN_MIN_WINDOWS; s++) {
+          const sOff = s * nBins;
+          for (let k = 0; k < nBins; k++) {
+            const v = minRing[sOff + k];
+            if (v < minPast[k]) minPast[k] = v;
+          }
         }
       }
     }
@@ -1828,15 +1831,21 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
       }
       if (xi < DN_XI_MIN) xi = DN_XI_MIN;
 
-      const xRatio = xi / (1.0 + xi);
-      const nu = xRatio * (postSnr > 1.0 ? postSnr : 1.0);
-      let gH1 = xRatio * Math.exp(0.5 * expIntE1(nu));
-      if (!Number.isFinite(gH1) || gH1 > 1.0) gH1 = 1.0;
-      else if (gH1 < minGain) gH1 = minGain;
+      let gSafe;
+      if (pGain <= 0.0) {
+        gSafe = minGain;
+      } else {
+        const xRatio = xi / (1.0 + xi);
+        const nu = xRatio * (postSnr > 1.0 ? postSnr : 1.0);
+        // Compute log(gH1) directly to avoid exp -> log -> exp round-trip per STFT bin.
+        let logGH1 = Math.log(xRatio) + 0.5 * expIntE1(nu);
+        if (!Number.isFinite(logGH1) || logGH1 > 0.0) logGH1 = 0.0;
+        else if (logGH1 < logMinGain) logGH1 = logMinGain;
 
-      // Cohen OM-LSA geometric combination strictly bounded within [minGain, 1.0].
-      const g = Math.exp(pGain * Math.log(gH1) + (1.0 - pGain) * logMinGain);
-      const gSafe = !Number.isFinite(g) || g > 1.0 ? 1.0 : g < minGain ? minGain : g;
+        // Cohen OM-LSA geometric combination strictly bounded within [minGain, 1.0].
+        const g = Math.exp(pGain * logGH1 + (1.0 - pGain) * logMinGain);
+        gSafe = !Number.isFinite(g) || g > 1.0 ? 1.0 : g < minGain ? minGain : g;
+      }
 
       prevGain[k] = gSafe;
       prevPost[k] = postSnr;

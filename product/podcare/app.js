@@ -1553,17 +1553,26 @@ for (const kind of ['intro', 'outro']) {
 
 // Files can be dropped anywhere. Without this, a near miss makes the browser leave the page.
 const hasFiles = (e) => e.dataTransfer?.types.includes('Files');
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  dragDepth++;
+  $('dropzone').classList.toggle('is-over', state.step === 1);
+});
 window.addEventListener('dragover', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
   $('dropzone').classList.toggle('is-over', state.step === 1);
 });
 window.addEventListener('dragleave', (e) => {
-  if (!e.relatedTarget) $('dropzone').classList.remove('is-over');
+  if (!hasFiles(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) $('dropzone').classList.remove('is-over');
 });
 window.addEventListener('drop', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
+  dragDepth = 0;
   $('dropzone').classList.remove('is-over');
   if (state.job || state.reading) return;
   goToStep(1);
@@ -1802,7 +1811,10 @@ $('wizard-next').addEventListener('click', () => {
 $('wizard-start-over').addEventListener('click', startOver);
 $('process-cancel').addEventListener('click', cancelJob);
 window.addEventListener('beforeunload', (e) => {
-  if (state.job) e.preventDefault();
+  if (state.job) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
 });
 
 // ---------------------------------------------------------------------------

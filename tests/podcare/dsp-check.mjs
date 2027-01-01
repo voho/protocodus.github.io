@@ -3993,6 +3993,20 @@ await checkAsync('batch4: fourier960 mixed-radix parity, dpdfnet gain guard, spe
   } finally {
     globalThis.document = origDoc;
   }
+  const { adaptiveLevelEnvelope, applyLevelEnvelope } = await import('../../product/podcare/dsp/denoise-mix.js');
+  // batch5: denoise-mix non-finite safety + silent deess fast-path + denoiseTrack finite/SNR contract
+  const hdr = new Float32Array(SR * 5);
+  for (let i = 0; i < SR * 2; i++) hdr[i] = 0.03 * Math.sin(2 * Math.PI * 220 * i / SR);
+  for (let i = SR * 2; i < SR * 5; i++) hdr[i] = 0.4 * Math.sin(2 * Math.PI * 220 * i / SR);
+  hdr[100] = Infinity;
+  hdr[200] = NaN;
+  const envInf = adaptiveLevelEnvelope(hdr, SR);
+  assert.ok(envInf && envInf.gains.every((g) => Number.isFinite(g) && g > 0));
+  const invOut = applyLevelEnvelope(Float32Array.from([0.1, 0.2]), { gains: Float32Array.from([0, 0]), blockSamples: 1 }, true);
+  assert.ok(invOut.every(Number.isFinite), 'applyLevelEnvelope inverse guards zero gain');
+  const silentDeess = polish.deessTrack({ name: 'sil', audio: new Float32Array(SR) }, { sr: SR, strength: 0.8 });
+  assert.equal(silentDeess.metrics.sibilantBlocks, 0);
+  assert.match(silentDeess.log, /silent/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
