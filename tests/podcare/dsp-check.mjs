@@ -3610,6 +3610,170 @@ await checkAsync('player: long-scrub reuses window buffer, disconnects faded gai
   assert.equal(player._fadeTimers.size, 0);
 });
 
+await checkAsync('batch2: player disposal/tiny-clip/missing-key, strips 60fps DOM throttle, print NaN/sr, mp3Info, UTF-8 metadata, worker Inf', async () => {
+  const { Strips } = await import('../../product/podcare/strips.js');
+
+  // 1. print.analyse edge cases: sr<=0, cols=0, NaN/Inf sanitized, DC/Nyquist/bin-256 parity
+  assert.equal(analysePrint(new Float32Array(1024), 0, 32).ink.every((v) => v === 0), true);
+  assert.equal(analysePrint(new Float32Array(1024), SR, 0).ink.length, 0);
+  const badSig = new Float32Array(4096);
+  badSig[100] = NaN;
+  badSig[200] = Infinity;
+  badSig[300] = -Infinity;
+  badSig[500] = 0.25;
+  const badOut = analysePrint(badSig, SR, 32);
+  assert.equal(badOut.ink.every(Number.isFinite), true);
+  {
+    const special = new Float32Array(4096);
+    for (let i = 0; i < special.length; i++) {
+      // DC + Nyquist + bin-256 tone (exact q = HALF/2 = 256 bin in packed N/2=512 FFT)
+      special[i] = 0.2 + 0.1 * (i & 1 ? -1 : 1) + 0.3 * Math.sin((2 * Math.PI * 256 * i) / 1024);
+    }
+    const got = analysePrint(special, SR, 64);
+    const nfft = 1024, rows = 72, lowHz = 40, highHz = 12000, rangeDb = 58;
+    const win = Float64Array.from({ length: nfft }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / nfft));
+    const levels = new Float32Array(64 * rows);
+    const edges = Array.from({ length: rows + 1 }, (_, r) => (lowHz * (highHz / lowHz) ** (r / rows) * nfft) / SR);
+    const frame = new Float64Array(nfft);
+    const step = special.length / 64;
+    for (let c = 0; c < 64; c++) {
+      for (const part of [0.25, 0.75]) {
+        const start = Math.round((c + part) * step - nfft / 2);
+        for (let i = 0; i < nfft; i++) frame[i] = (special[start + i] || 0) * win[i];
+        const { re, im } = core.rfft(frame);
+        for (let r = 0; r < rows; r++) {
+          const from = Math.floor(edges[r]), to = Math.max(from + 1, Math.floor(edges[r + 1]));
+          let peak = 0;
+          for (let k = from; k < to && k < re.length; k++) peak = Math.max(peak, re[k] * re[k] + im[k] * im[k]);
+          const idx = (rows - 1 - r) * 64 + c;
+          levels[idx] = Math.max(levels[idx], peak);
+        }
+      }
+    }
+    const db = levels.map((v) => 10 * Math.log10(v + 1e-12));
+    const sorted = Float32Array.from(db).sort();
+    const loudest = Math.max(sorted[Math.floor(sorted.length * 0.995)], -30);
+    const refInk = new Uint8ClampedArray(db.length);
+    for (let i = 0; i < db.length; i++) {
+      const v = Math.max(0, Math.min(1, 1 + (db[i] - loudest) / rangeDb));
+      refInk[i] = 255 * v ** 1.5;
+    }
+    assert.deepEqual(got.ink, refInk, 'print.analyse DC/Nyquist/bin-256 must match rfft bit-for-bit');
+  }
+
+  // 2. StudioPlayer: missing keys, missing introS, tiny 30ms clip, _disposed after async resume rejection
+  let onChanges = 0;
+  const p = new StudioPlayer({ onChange() { onChanges++; }, onTime() {} });
+  p.setTimeMap({ cuts: [{ start: 1, end: 2, shift: 1 }] }); // introS omitted
+  assert.equal(p.toShared('missing', 1), 1);
+  assert.equal(p.fromShared('missing', 1), 0);
+  assert.deepEqual(p.pieces('missing'), []);
+  const tiny = new Float32Array(Math.round(0.03 * 16000));
+  p.add('tiny', { audio: tiny, sr: 16000, timeline: 'final' });
+  assert.ok(p.pieces('tiny').every((seg) => Number.isFinite(seg.to)));
+  let rejectResume;
+  p.ctx = {
+    currentTime: 0, state: 'suspended',
+    resume() { return new Promise((_, rej) => { rejectResume = rej; }); },
+    createBuffer(_c, l) { const pcm = new Float32Array(l); return { length: l, getChannelData() { return pcm; } }; },
+    createBufferSource() { return { connect() {}, disconnect() {}, stop() {}, start() {} }; },
+    createGain() { return { connect() {}, disconnect() {}, gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} } }; },
+    close() {},
+  };
+  p.play('tiny', 0.01);
+  approx(p.position, 0.01, 1e-6);
+  p.play('tiny', 0.03);
+  approx(p.position, 0, 1e-6); // finished tiny clip replays from 0
+  const changesBeforeDispose = onChanges;
+  p.dispose();
+  rejectResume(new Error('interrupted'));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(onChanges, changesBeforeDispose, 'dispose() suppresses late resume rejection callbacks');
+  p.play('tiny', 0);
+  assert.equal(p.playing, false, 'disposed player ignores play()');
+
+  // 3. Strips: null-safe methods + accurate string-cached moveHeads (1.1 -> 1.6 -> 2.1, paused seek, setNote)
+  let subWrites = 0, lastSubVal = '', lastLeftVal = '', leftWrites = 0;
+  const attrs = new Map();
+  let attrWrites = 0;
+  const fakeStrip = {
+    options: {}, key: 'ep', shared: false, lastNow: -1, lastMax: -1, lastLeft: '', lastSub: '', lastValueText: '', note: 'note',
+    head: { hidden: true, style: { set left(v) { leftWrites++; lastLeftVal = v; } } },
+    sub: { set textContent(v) { subWrites++; lastSubVal = v; } },
+    paper: { setAttribute(k, v) { attrWrites++; attrs.set(k, v); } },
+  };
+  const s = Object.create(Strips.prototype);
+  let mockT = 1.1;
+  s.player = {
+    active: 'ep',
+    sources: new Map([['ep', { loops: false, levelOf: 'ep' }]]),
+    duration: () => 10,
+    time: () => mockT,
+    timeOn: () => mockT,
+  };
+  s.strips = new Map([['ep', fakeStrip]]);
+  s.setNote('missing', 'hi');
+  s.setPrint('missing', null);
+  s.go('missing');
+  s.moveHeads();
+  assert.equal(lastSubVal, '0:01 / 0:10');
+  assert.equal(attrs.get('aria-valuenow'), '1');
+  assert.equal(attrs.get('aria-valuetext'), '0:01');
+  const writes1 = { subWrites, attrWrites, leftWrites };
+  s.moveHeads(); // identical position -> zero writes
+  assert.equal(subWrites, writes1.subWrites);
+  assert.equal(attrWrites, writes1.attrWrites);
+  assert.equal(leftWrites, writes1.leftWrites);
+  mockT = 1.6; // rounds to 2, still floors to 0:01
+  s.moveHeads();
+  assert.equal(lastSubVal, '0:01 / 0:10');
+  assert.equal(attrs.get('aria-valuenow'), '2');
+  assert.equal(attrs.get('aria-valuetext'), '0:01');
+  mockT = 2.1; // floors to 0:02 (must NOT stay stuck at 0:01!)
+  s.moveHeads();
+  assert.equal(lastSubVal, '0:02 / 0:10');
+  assert.equal(attrs.get('aria-valuetext'), '0:02');
+  approx(parseFloat(lastLeftVal), 21, 1e-9);
+  s.setNote('ep', 'custom');
+  assert.equal(lastSubVal, 'custom');
+  s.moveHeads();
+  assert.equal(lastSubVal, '0:02 / 0:10', 'active strip refreshes label after setNote()');
+
+  // 4. mp3Info: corrupt huge ID3v2 size returns null safely
+  const badId3 = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x7f, 0x7f, 0x7f, 0x7f, 0x00]);
+  assert.equal(mp3Info(badId3), null);
+
+  // 5. delivery: multi-byte emoji truncation at 255 bytes stays valid UTF-8; empty/control-only metadata is a no-op
+  const longEmoji = '🎙️'.repeat(80);
+  const wav = masterCodec.encodeWav(new Float32Array(256), 16000, 16);
+  const taggedWav = appendWavInfo(wav, { title: longEmoji, software: 'Podcare' });
+  const dv = new DataView(taggedWav.buffer, taggedWav.byteOffset, taggedWav.byteLength);
+  const inamLen = dv.getUint32(wav.byteLength + 16, true) - 1; // excluding NUL
+  assert.ok(inamLen > 0 && inamLen <= 255);
+  new TextDecoder('utf-8', { fatal: true }).decode(taggedWav.subarray(wav.byteLength + 20, wav.byteLength + 20 + inamLen));
+  const rawMp3 = new Uint8Array([0xff, 0xfb, 0x90, 0x00]);
+  const taggedMp3 = prependId3v2(rawMp3, { title: longEmoji, software: 'Podcare' });
+  assert.equal(taggedMp3[0], 0x49);
+  assert.equal(appendWavInfo(wav, { title: '\x00\x1f  \n', software: '' }).byteLength, wav.byteLength);
+  assert.equal(prependId3v2(rawMp3, { title: '\x00\x07', software: '   ' }).byteLength, rawMp3.byteLength);
+
+  // 6. worker: compactPlaybackAudio sanitizes Infinity/NaN to 0 in Int16 (halves RAM); helper pool survives sync throw
+  const withInf = new Float32Array(2048).fill(0.25);
+  withInf[500] = Infinity;
+  withInf[10] = NaN;
+  const packedInf = compactPlaybackAudio(withInf, 16, 10);
+  assert.ok(packedInf.audio instanceof Int16Array, 'non-finite input still compacts to Int16Array');
+  assert.ok(Number.isFinite(packedInf.scale) && packedInf.scale > 0);
+  assert.equal(packedInf.audio[500], 0);
+  assert.equal(packedInf.audio[10], 0);
+  assert.ok(Math.abs(packedInf.audio[100] * packedInf.scale - 0.25) < 1e-4);
+  const pool = createHelperPool({
+    concurrency: 4,
+    createWorker: () => ({ postMessage() { throw new Error('blocked'); }, terminate() {} }),
+  });
+  assert.equal(await pool.hire(2), 0, 'sync postMessage throw in hire() resolves 0 cleanly');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

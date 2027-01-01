@@ -50,6 +50,7 @@ export class StudioPlayer {
     this._fadeTimers = new Set();
     this.frame = null;
     this._onVisibility = null;
+    this._disposed = false;
   }
 
   /**
@@ -128,7 +129,7 @@ export class StudioPlayer {
     if (timeline === 'raw') return t;
     t += this.map.leadS || 0;
     if (timeline === 'aligned') return t;
-    const introS = timeline === 'final' ? this.map.introS : 0;
+    const introS = timeline === 'final' ? (this.map.introS || 0) : 0;
     let shift = 0;
     for (const cut of this.map.cuts) {
       if (t < cut.start) break;
@@ -142,7 +143,7 @@ export class StudioPlayer {
     if (timeline === 'raw') return t;
     const lead = this.map.leadS || 0;
     if (timeline === 'aligned') return t - lead;
-    let raw = Math.max(0, t - (timeline === 'final' ? this.map.introS : 0));
+    let raw = Math.max(0, t - (timeline === 'final' ? (this.map.introS || 0) : 0));
     for (const cut of this.map.cuts) {
       if (raw < cut.start) break;
       raw += cut.shift;
@@ -153,28 +154,35 @@ export class StudioPlayer {
   /** Seconds on the clock that Before and After share: the recording's, behind any intro.
    * On it a pause that was cut is still there, so the same word is at the same place in both. */
   toShared(key, t) {
-    const { group, timeline } = this.sources.get(key);
-    const { introS, leadS = 0 } = this.map;
+    const source = this.sources.get(key);
+    if (!source) return t;
+    const { group, timeline } = source;
+    const { introS = 0, leadS = 0 } = this.map;
     if (group !== 'episode' || (timeline === 'final' && t < introS)) return t;
     return this._toRaw(t, timeline) + leadS + introS;
   }
 
   fromShared(key, s) {
-    const { group, timeline, duration } = this.sources.get(key);
-    const { introS, leadS = 0 } = this.map;
+    const source = this.sources.get(key);
+    if (!source) return 0;
+    const { group, timeline, duration } = source;
+    const { introS = 0, leadS = 0 } = this.map;
     const own = group !== 'episode' || (timeline === 'final' && s < introS);
     return Math.max(0, Math.min(duration, own ? s : this._fromRaw(s - leadS - introS, timeline)));
   }
 
   /** The stretches of a sound between its cuts, and where each starts on the shared clock. */
   pieces(key) {
-    const { timeline, duration } = this.sources.get(key);
+    const source = this.sources.get(key);
+    if (!source) return [];
+    const { timeline, duration } = source;
     if (timeline !== 'final') return [{ from: 0, to: duration, at: this.toShared(key, 0) }];
+    const introS = this.map.introS || 0;
     const pieces = [];
     let from = 0;
     let shift = 0;
     for (const cut of this.map.cuts) {
-      const to = cut.start - shift + this.map.introS;
+      const to = cut.start - shift + introS;
       pieces.push({ from, to, at: from + shift });
       from = to;
       shift += cut.shift;
@@ -183,17 +191,19 @@ export class StudioPlayer {
   }
 
   toggle(key = this.active) {
-    if (!this.sources.has(key)) return;
+    if (this._disposed || !this.sources.has(key)) return;
     if (this.playing && key === this.active) this.pause();
     else this.play(key);
   }
 
   play(key, at) {
-    if (!this.sources.has(key)) return;
+    if (this._disposed || !this.sources.has(key)) return;
     const safeAt = Number.isFinite(at) ? at : undefined;
     const t = safeAt ?? (key === this.active ? this.position : this.timeOn(key) ?? 0);
     this.active = key;
-    this.position = t >= this.duration() - 0.05 ? 0 : Math.max(0, t);
+    const dur = this.duration();
+    const restartWindow = Math.min(0.05, dur * 0.1);
+    this.position = dur > 0 && t >= dur - restartWindow ? 0 : Math.max(0, Math.min(dur, t));
     this.playing = true;
     this._start();
     this._tick();
@@ -264,7 +274,7 @@ export class StudioPlayer {
   }
 
   _pauseFromInterruption() {
-    if (!this.playing) return;
+    if (this._disposed || !this.playing) return;
     this.position = this.time();
     this.playing = false;
     this._stopTick();
@@ -273,6 +283,7 @@ export class StudioPlayer {
   }
 
   _handleStateChange() {
+    if (this._disposed) return;
     const state = this.ctx?.state;
     if (this.playing && (state === 'interrupted' || state === 'suspended')) {
       this._pauseFromInterruption();
@@ -280,7 +291,7 @@ export class StudioPlayer {
   }
 
   _resumeSafely() {
-    if (!this.ctx || this.ctx.state === 'running') return;
+    if (this._disposed || !this.ctx || this.ctx.state === 'running') return;
     try {
       const result = this.ctx.resume?.();
       if (result && typeof result.catch === 'function') {
@@ -297,7 +308,7 @@ export class StudioPlayer {
     else ctx.onstatechange = onState;
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !this._onVisibility) {
       this._onVisibility = () => {
-        if (document.visibilityState === 'visible' && this.playing && this.ctx && this.ctx.state !== 'running') {
+        if (!this._disposed && document.visibilityState === 'visible' && this.playing && this.ctx && this.ctx.state !== 'running') {
           this._resumeSafely();
         }
       };
@@ -307,6 +318,7 @@ export class StudioPlayer {
 
   /** Browsers allow sound only from a click, so call this before waiting for anything. */
   unlock() {
+    if (this._disposed) return;
     this._setPlaybackSession();
     if (!this.ctx) {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -317,6 +329,7 @@ export class StudioPlayer {
   }
 
   dispose() {
+    this._disposed = true;
     this._stopTick();
     this._silence();
     this.playing = false;

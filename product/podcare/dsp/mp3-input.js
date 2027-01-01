@@ -10,9 +10,9 @@ const MPEG2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 // bytes after the four-byte header. An index can have a different rate.
 function hasIndex(bytes, start, end, mpeg1, mono) {
   const x = start + 4 + (mpeg1 ? (mono ? 17 : 32) : (mono ? 9 : 17));
-  const id = p => p + 4 <= end ? String.fromCharCode(bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3]) : '';
-  return (bytes[x] === 88 && id(x) === 'Xing') || (bytes[x] === 73 && id(x) === 'Info') ||
-    (bytes[start + 36] === 86 && id(start + 36) === 'VBRI');
+  const id = p => p >= start && p + 4 <= end ? String.fromCharCode(bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3]) : '';
+  return (x >= start && x + 4 <= end && ((bytes[x] === 88 && id(x) === 'Xing') || (bytes[x] === 73 && id(x) === 'Info'))) ||
+    (start + 40 <= end && bytes[start + 36] === 86 && id(start + 36) === 'VBRI');
 }
 
 // Return the offset where a trailing ID3v1 and/or APEv2/APEv1 tag starts, or bytes.length.
@@ -32,8 +32,9 @@ function trailingTagStart(bytes) {
       const flags = view.getUint32(f + 20, true);
       // APEv2 flag bit 31 indicates a 32-byte header precedes the tag items (excluded from size).
       const hasHeader = version >= 2000 && (flags & 0x80000000) !== 0;
-      const tagStart = end - size - (hasHeader ? 32 : 0);
-      if ((version === 1000 || version === 2000) && size >= 32 && tagStart >= 0) {
+      const headerSize = hasHeader ? 32 : 0;
+      const tagStart = end - size - headerSize;
+      if ((version === 1000 || version === 2000) && size >= 32 && size <= end - headerSize && tagStart >= 0) {
         end = tagStart;
       }
     }
@@ -51,6 +52,7 @@ export function mp3Info(buffer) {
     for (let i = 6; i < 10; i++) size = size * 128 + (bytes[p + i] & 127);
     const hasFooter = bytes[p + 3] === 4 && (bytes[p + 5] & 16);
     p += size + (hasFooter ? 20 : 10);
+    if (p > bytes.length) return null;
   }
   // Skip bounded zero padding between ID3v2 and the first MPEG sync word.
   const padLimit = Math.min(bytes.length, p + 4096);
@@ -85,7 +87,7 @@ export function mp3Info(buffer) {
   }
   // Don't silently decode just a prefix if we met an unexpected frame.
   const id3v1 = p + 128 === bytes.length && bytes[p] === 84 && bytes[p + 1] === 65 && bytes[p + 2] === 71;
-  if (frames < 3 || (p !== audioEnd && p !== bytes.length && !id3v1)) return null;
+  if (!coded || frames < 3 || (p !== audioEnd && p !== bytes.length && !id3v1)) return null;
   const capacity = frames * (version === 3 ? 1152 : 576);
   return { bytes: bytes.subarray(start, p), kbps: sum / coded, sr, channels, capacity };
 }
@@ -94,6 +96,7 @@ export function mp3Info(buffer) {
  * gapless decoder as the delivery check. With no timing tag the entire
  * stream is kept. Resampling happens once, in the processing worker. */
 export async function readMp3({ bytes, sr, channels, capacity }, onProgress) {
+  if (!bytes?.length || !(sr > 0) || !(capacity > 0)) throw new Error('Invalid MP3 stream');
   const { MPEGDecoder } = await import('../vendor/mpg123-decoder.min.mjs');
   const decoder = new MPEGDecoder({ enableGapless: true });
   await decoder.ready;
