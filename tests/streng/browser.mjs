@@ -240,7 +240,7 @@ try {
   const saved = page.waitForEvent('download');
   await page.click('#save');
   const bytes = await readFile(await (await saved).path());
-  assert.ok(bytes.toString().includes('deviceVersion="0.57.0d2"'));
+  assert.ok(bytes.toString().includes('deviceVersion="0.58.0d1"'));
   assert.equal((bytes.toString().match(/<Value property=/g) || []).length, 52);
   await page.setInputFiles('#localFile', {
     name: 'My local patch.repatch',
@@ -250,23 +250,19 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('#patch').selectedOptions[0].text.includes('My local patch')
   );
-  // The Shop fix didn't change controls, ranges or patch layout.
-  await page.setInputFiles('#localFile', {
-    name: 'First 057 patch.repatch',
-    mimeType: 'application/xml',
-    buffer: Buffer.from(bytes.toString().replace('deviceVersion="0.57.0d2"', 'deviceVersion="0.57.0d1"'))
-  });
-  await page.waitForFunction(() =>
-    document.querySelector('#patch').selectedOptions[0].text.includes('First 057 patch')
-  );
-  await page.setInputFiles('#localFile', {
-    name: 'Previous patch.repatch',
-    mimeType: 'application/xml',
-    buffer: Buffer.from(bytes.toString().replace('deviceVersion="0.57.0d2"', 'deviceVersion="0.56.0d1"'))
-  });
-  await page.waitForFunction(() =>
-    document.querySelector('#patch').selectedOptions[0].text.includes('Previous patch')
-  );
+  // Controls and ranges are unchanged across these Rack test versions.
+  for (const version of ['0.57.0d2', '0.57.0d1', '0.56.0d1']) {
+    const label = 'Patch ' + version;
+    await page.setInputFiles('#localFile', {
+      name: label + '.repatch',
+      mimeType: 'application/xml',
+      buffer: Buffer.from(bytes.toString().replace('deviceVersion="0.58.0d1"', 'deviceVersion="' + version + '"'))
+    });
+    await page.waitForFunction(
+      name => document.querySelector('#patch').selectedOptions[0].text.includes(name),
+      label
+    );
+  }
   await page.click('#attributions');
   await page.waitForSelector('#credits[open]');
   await page.keyboard.press('Escape');
