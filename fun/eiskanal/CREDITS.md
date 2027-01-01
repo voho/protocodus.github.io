@@ -1,0 +1,27 @@
+# Eiskanal: what it is made from
+
+Everything shipped here may be used commercially.
+
+| What | From | Licence | Credit |
+|---|---|---|---|
+| The run's centre line, the houses, the railway and the woods (`data/track.json`, `data/world.json`, `data/trees.bin`) | OpenStreetMap, read from Overture Maps release 2026-12-16.0 | ODbL 1.0 | © OpenStreetMap contributors, Overture Maps Foundation (shown on the title card) |
+| The ground and the mountains (`data/near.*`, `data/far.*`) | Terrain Tiles on AWS Open Data (Mapzen) | Open data, attribution asked for | Mapzen Terrain Tiles and the surveys its attribution page lists |
+| The slider's body and the spectators' bodies, skeleton and skin weights (`data/rider.glb`, `data/crowd.glb`) | MakeHuman base mesh, macro targets and game-engine rig, taken from the MPFB2 repository at commit `3527e72` (`LICENSE.ASSETS.md`) | CC0 1.0 | MakeHuman community (no credit required) |
+| Suit, helmet, sled, clothes, start house, gantry, barriers, camera, mast (`data/rider.glb`, `data/crowd.glb`, `data/venue.glb`) | Built for this game by `tools/models/*.py` with Blender's Python module | The site's own | none needed |
+| Snow relief (`data/snow.webp`) | Grown by `tools/textures.py` | The site's own | none needed |
+| Trees, dwarf pine, alder scrub, boulders | Alpen's own models (`fun/alpen/assets/models/MODELS.md`) | The site's own | none needed |
+| three.js r185 | `/assets/vendor/three` | MIT | three.js authors |
+
+## Rebuilding the models
+
+    python -m venv v && v/bin/pip install bpy numpy pillow
+    git clone --depth 1 --filter=blob:none --sparse https://github.com/makehumancommunity/mpfb2
+    git -C mpfb2 sparse-checkout set --no-cone '/LICENSE*' '/src/mpfb/data/3dobjs/' \
+        '/src/mpfb/data/targets/macrodetails/*young*' '/src/mpfb/data/targets/macrodetails/*old*' \
+        '/src/mpfb/data/rigs/standard/*game_engine.json'
+    v/bin/python -I tools/models/slider.py mpfb2 --preview /tmp/shots
+    v/bin/python -I tools/models/crowd.py mpfb2 --preview /tmp/shots
+    v/bin/python -I tools/models/venue.py --preview /tmp/shots
+    v/bin/python -I tools/textures.py
+
+`--preview DIR` renders each model with Cycles so it can be looked at before it goes into the game.

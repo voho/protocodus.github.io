@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { parseGlb } from '../../alpen/js/glb.js';
 import { createTrack, lipOf } from './track.js';
-import { prepareShaders, makeNoise, noiseMap, createSky } from './light.js';
+import { prepareShaders, makeNoise, noiseMap, snowMap, createSky } from './light.js';
+import { buildUndergrowth } from './undergrowth.js';
 import { createGround } from './ground.js';
 import { buildRun } from './ice.js';
 import { buildForest } from './forest.js';
@@ -21,15 +22,19 @@ export async function loadWorld(renderer, scene, progress) {
     get('../data/track.json', 'json'), get('../data/line.json', 'json'), get('../data/world.json', 'json'),
     get('../data/near.bin', 'arrayBuffer'), get('../data/far.bin', 'arrayBuffer'), get('../data/trees.bin', 'arrayBuffer'),
     get('../../alpen/assets/models/nature/alpine-trees.glb', 'arrayBuffer'),
-    get('../data/rider.glb', 'arrayBuffer'), get('../data/crowd.glb', 'arrayBuffer'),
-    ...['../data/near.webp', '../data/far.webp', '../../alpen/assets/textures/tree/alpine-sprigs.webp', '../../alpen/assets/textures/tree/alpine-impostors.webp']
+    get('../data/rider.glb', 'arrayBuffer'), get('../data/crowd.glb', 'arrayBuffer'), get('../data/venue.glb', 'arrayBuffer'),
+    get('../../alpen/assets/models/nature/alpine-shrubs.glb', 'arrayBuffer'), get('../../alpen/assets/models/nature/alpine-boulders.glb', 'arrayBuffer'),
+    ...['../data/near.webp', '../data/far.webp', '../../alpen/assets/textures/tree/alpine-sprigs.webp', '../../alpen/assets/textures/tree/alpine-impostors.webp', '../data/snow.webp']
       .map((path) => textures.loadAsync(here(path))),
   ];
   jobs.forEach((job) => job.then(() => progress(++done / jobs.length * 0.7), () => {}));
-  const [run, line, data, near, far, trees, treeModels, riderModel, people, nearMap, farMap, sprigs, photos] = await Promise.all(jobs);
+  const [run, line, data, near, far, trees, treeModels, riderModel, people, venue, shrubs, rocks, nearMap, farMap, sprigs, photos, snow] = await Promise.all(jobs);
 
   prepareShaders();
   noiseMap.value = makeNoise();
+  snow.wrapS = snow.wrapT = THREE.RepeatWrapping;
+  snow.anisotropy = 4;
+  snowMap.value = snow;
   const track = createTrack(run);
   const sky = createSky(renderer, scene, data.sun);
   const ground = createGround(data, new Int16Array(near), new Int16Array(far), nearMap, farMap);
@@ -54,8 +59,8 @@ export async function loadWorld(renderer, scene, progress) {
   const land = [];
   for (const part of [ground.group, channel]) part.traverse((o) => { if (o.castShadow) land.push(o); });
   await new Promise(requestAnimationFrame);
-  const village = buildVillage(data, track, ground.height, parseGlb(people));
-  scene.add(village.group);
+  const village = buildVillage(data, track, ground.height, parseGlb(people), parseGlb(venue));
+  scene.add(village.group, buildUndergrowth(track, ground.height, lipOf, parseGlb(shrubs), parseGlb(rocks), village.lines));
   progress(0.8);
   await new Promise(requestAnimationFrame);
   const forest = buildForest(new Int16Array(trees), parseGlb(treeModels), sprigs, photos);

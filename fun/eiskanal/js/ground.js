@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { dress } from './light.js';
 
 export const SNOW_GLSL = /* glsl */`
-uniform sampler2D uNoise;
+uniform sampler2D uNoise, uSnow;
 uniform vec3 uSun;
 varying vec3 vWorld;
 
@@ -17,6 +17,8 @@ vec2 snowSlope(vec2 p, float far) {
   s += RISE(p * 0.016, 0.85) * (0.35 + 0.65 * a);
   s += RISE(mat2(0.8, 0.6, -0.6, 0.8) * p * 0.073, 0.5) * b;
   s += RISE(mat2(0.28, 0.96, -0.96, 0.28) * p * 0.31, 0.30) * c;
+  // close to: clods, sun cups and grain, from a tile of grown relief
+  s += (texture2D(uSnow, p * 0.83).rg - 0.5) * 1.1 * exp(-far / 11.0) + (texture2D(uSnow, mat2(0.8, 0.6, -0.6, 0.8) * p * 0.21).rg - 0.5) * 0.8 * exp(-far / 45.0);
   return s;
 }
 
@@ -51,6 +53,7 @@ export function snowMaterial(extra = {}) {
         float far = length(vWorld - cameraPosition);
         float lumps = texture2D(uNoise, vWorld.xz * 0.045).r;
         diffuseColor.rgb = mix(vec3(0.80, 0.845, 0.90), vec3(0.90, 0.915, 0.935), lumps);
+        diffuseColor.rgb *= 1.0 + (texture2D(uSnow, vWorld.xz * 0.83).b - 0.45) * 0.22 * exp(-far / 14.0);
         float snowy = 1.0;
         ${extra.colour || ''}`)
       .replace('#include <normal_fragment_maps>', `

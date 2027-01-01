@@ -8,6 +8,7 @@ import { createRider } from './rider.js';
 import { createCameras } from './camera.js';
 import { createSpray } from './spray.js';
 import { createPost } from './post.js';
+import { createSnowfall } from './snowfall.js';
 import { createAudio } from './audio.js';
 import { createInput } from './input.js';
 import { createHud, clockText, gapText } from './hud.js';
@@ -44,9 +45,9 @@ async function boot() {
   const world = await loadWorld(renderer, scene, progress);
   const { track: ice, line, sky, ground, forest, village } = world;
   const rider = createRider(world.rider), rival = createRider(world.rider);
-  const spray = createSpray(), post = createPost(renderer), audio = createAudio();
+  const spray = createSpray(), snowfall = createSnowfall(), post = createPost(renderer), audio = createAudio();
   const cameras = createCameras(ice, camera, ground.height), hud = createHud(ice);
-  scene.add(rider.group, rival.group, spray.points);
+  scene.add(rider.group, rival.group, spray.points, snowfall.points);
 
   // The best run slides along as a figure of pale light.
   const shade = new THREE.ShaderMaterial({
@@ -174,6 +175,7 @@ async function boot() {
     const w = Math.max(2, Math.round(innerWidth * ratio)), h = Math.max(2, Math.round(innerHeight * ratio));
     renderer.setSize(w, h, false);
     post.size(w, h);
+    snowfall.size(h);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     spray.material.uniforms.uScale.value = h;
@@ -280,7 +282,7 @@ async function boot() {
     middle.copy(camera.position).lerp(rider.group.position.lengthSq() ? rider.group.position : camera.position, 0.5);
     sky.follow(middle.x + (camera.position.x - middle.x) * -0.6, middle.y, middle.z + (camera.position.z - middle.z) * -0.6);
     forest.update(camera.position);
-    village.update();
+    village.update(camera.position);
     if (!still) spray.update(dt, camera.position, time);
     const quickness = filmed ? 0 : Math.min(1, sled.speed / 42), press = filmed ? 0 : Math.max(0, Math.min(1, (sled.load - 3.2) / 3));
     post.render(scene, camera, dt, quickness, press * (state.on || 0));

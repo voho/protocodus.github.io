@@ -243,27 +243,88 @@ function sailMap() {
   return map;
 }
 
-function banner(track, s, text, group, wood, paper) {
-  const mid = track.centre(s), m = new THREE.Matrix4().makeRotationY(Math.atan2(-mid.fx, -mid.fz)).setPosition(mid.x, mid.y, mid.z);
-  for (const k of [-1, 1]) wood.box(m, k * 3.1, 2.4, 0, 0.14, 2.9, 0.14, '#5b4431');
-  wood.box(m, 0, 5.15, 0, 3.3, 0.1, 0.22, '#5b4431');
-  const board = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.9, 0.1), dress(new THREE.MeshStandardMaterial({ map: words(text, { paper }), roughness: 0.6 })));
-  board.applyMatrix4(m);
-  board.translateY(4.55);
-  board.castShadow = true;
-  group.add(board);
+/* What tools/models/venue.py builds, stood beside the run: the start house,
+   the finish gantry, crowd barriers, television cameras and loudspeakers. */
+function buildVenue(track, ground, venue, crowdLines) {
+  const group = new THREE.Group();
+  const material = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aShade; varying float vShade; varying vec3 vAt;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShade = aShade; vAt = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vShade; varying vec3 vAt; uniform sampler2D uNoise;')
+      // grey paint is bare metal; the rest is timber, with a grain
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        float spread = max(vColor.r, max(vColor.g, vColor.b)) - min(vColor.r, min(vColor.g, vColor.b));
+        float metal = (1.0 - smoothstep(0.02, 0.05, spread)) * step(0.3, vColor.g);
+        float timber = step(0.06, spread) * step(vColor.b, 0.3);
+        metalnessFactor = metal; roughnessFactor = mix(roughnessFactor, 0.38, metal);
+        float grain = texture2D(uNoise, vec2(vAt.x + vAt.z, vAt.y * 0.11) * 2.3).r * texture2D(uNoise, vec2(vAt.x - vAt.z, vAt.y * 0.07) * 7.0).g;
+        diffuseColor.rgb *= mix(1.0, 0.55 + 1.5 * grain, timber);`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        reflectedLight.indirectDiffuse *= vShade; reflectedLight.indirectSpecular *= vShade; reflectedLight.directDiffuse *= 0.5 + 0.5 * vShade;`);
+  }, 'venue');
+  const shapes = {};
+  for (const [name, node] of Object.entries(venue)) {
+    const { attributes: a, index } = node.prims[0], g = shapes[name] = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(a.POSITION, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(a.NORMAL, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(a._COLOR, 3));
+    g.setAttribute('aShade', new THREE.BufferAttribute(a._AO, 1));
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+  }
+  // where along the run, how far to its right, and turned how far from facing down it
+  const at = (s, off = 0, turn = 0, sink = 0) => {
+    const mid = track.centre(s), x = mid.x - mid.fz * off, z = mid.z + mid.fx * off;
+    return new THREE.Matrix4().makeRotationY(Math.atan2(mid.fx, mid.fz) + turn).setPosition(x, (off ? ground(x, z) : mid.y) - sink, z);
+  };
+  const stand = (name, m) => {
+    const mesh = new THREE.Mesh(shapes[name], material);
+    mesh.applyMatrix4(m);
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    return m;
+  };
+  const board = (m, x, y, z, wide, high, text, paper) => {
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(wide, high, 0.06), dress(new THREE.MeshStandardMaterial({ map: words(text, { paper }), roughness: 0.6 })));
+    sign.applyMatrix4(m);
+    sign.translateX(x).translateY(y).translateZ(z);
+    sign.castShadow = true;
+    group.add(sign);
+  };
+  board(stand('start', at(0.85)), 0, 2.58, 2.4, 6.0, 0.86, 'ST. MORITZ', '#173a63');
+  board(stand('finish', at(track.finish)), 0, 4.68, 0, 3.0, 0.72, 'FINISH · CELERINA', '#b3152b');
+
+  const outside = (s, side, out) => { const mid = track.centre(s); return side * (lipOf(side < 0 ? mid.left : mid.right) * 0.9 + out); };
+  for (const [s, side] of [[34, 1], [352, -1], [512, 1], [772, -1], [996, -1], [1200, 1], [1518, -1], [1690, 1]]) stand('camera', at(s, outside(s, side, 2.0), side * -1.9, 0.12));
+  for (const [s, side] of [[22, -1], [525, 1], [758, -1], [1508, -1], [1722, 1], [1722, -1]]) stand('speaker', at(s, outside(s, side, 2.4), 0));
+
+  // A line of barriers between each stretch of crowd and the run.
+  const m = new THREE.Matrix4();
+  for (const [from, to, side] of crowdLines) {
+    const count = Math.ceil((to - from) / 2.36), fence = new THREE.InstancedMesh(shapes.barrier, material, count);
+    for (let i = 0; i < count; i++) fence.setMatrixAt(i, m.copy(at(from + i * 2.36, outside(from + i * 2.36, side, 2.25), 0)));
+    fence.castShadow = fence.receiveShadow = true;
+    fence.computeBoundingSphere();
+    group.add(fence);
+  }
+  return group;
 }
 
-/* The spectators, in three poses from tools/rider.py. Each stretch of crowd is
-   its own mesh, so only the people in view are drawn. */
+/* The spectators: a dozen people from tools/models/crowd.py, each in a pose.
+   The crowd is drawn a few metres of it at a time, so only the people in view
+   are drawn, and those across the run in their plainer "-far" form. */
+const CROWD_BAY = 16, CROWD_NEAR = 40;
+
 function buildCrowd(track, ground, people) {
-  const poses = ['stand', 'stand', 'cheer', 'film'];
+  const poses = Object.keys(people).filter((name) => !name.endsWith('-far'));
   const coats = ['#b3152b', '#1d3f73', '#e0a021', '#2c6e5a', '#22262b', '#c9542c', '#7c8fa6', '#5a2a5c', '#ece7dd', '#3f86b5'];
-  const spots = [], places = [];
+  const spots = [], places = [], lines = [];
   const line = (from, to, side, every, rows = 1) => {
-    const place = [];
-    places.push(place);
+    let place;
+    lines.push([from, to, side]);
     for (let s = from; s < to; s += every) for (let r = 0; r < rows; r++) {
+      if (!r && Math.floor((s - from) / CROWD_BAY) !== Math.floor((s - every - from) / CROWD_BAY)) places.push(place = []);
       const at = s + ((spots.length * 37) % 10) / 10 * every * 0.8, mid = track.centre(at);
       const back = (side < 0 ? lipOf(mid.left) : lipOf(mid.right)) * 0.9 + 3.3 + r * 0.95 + ((spots.length * 13) % 7) * 0.12;
       const x = mid.x - mid.fz * side * back, z = mid.z + mid.fx * side * back;
@@ -278,41 +339,72 @@ function buildCrowd(track, ground, people) {
   line(1700, 1760, 1, 1.1, 3); line(1704, 1750, -1, 1.2, 2);
   const cloth = dress(new THREE.MeshStandardMaterial({ roughness: 0.85 }), (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aPart; attribute vec4 aWho; varying vec3 vCloth; uniform float uClock;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 aPart; attribute vec4 aWho; varying vec3 vCloth; varying vec3 vWorn; uniform float uClock;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        // 0 jacket, 1 trousers, 2 boots, 3 face, 4 hat, 5 gloves
-        vec3 hat = mix(vec3(0.03), fract(aWho.zxy * 2.7 + aWho.w * 0.137) * 0.45, step(0.4, fract(aWho.w * 0.53)));
-        vec3 legs = vec3(0.022, 0.026, 0.036) + 0.05 * fract(aWho.w * 0.37) * vec3(1.0, 0.9, 0.8);
-        vCloth = aPart < 0.5 ? aWho.rgb : aPart < 1.5 ? legs : aPart < 2.5 ? vec3(0.05, 0.035, 0.025) : aPart < 3.5 ? mix(vec3(0.60, 0.36, 0.26), vec3(0.24, 0.12, 0.075), step(0.8, fract(aWho.w * 0.29))) : aPart < 4.5 ? hat : vec3(0.02);
-        float beat = uClock * (4.5 + fract(aWho.w * 0.71) * 3.0) + aWho.w, high = smoothstep(1.0, 1.9, position.y);
-        transformed.y += max(0.0, sin(beat)) * 0.05 * step(0.6, fract(aWho.w * 0.618));
-        transformed.x += sin(uClock * 1.3 + aWho.w) * 0.02 * position.y + sin(beat * 1.3) * 0.07 * high * high;`);
+        // aPart.x: 0 jacket, 1 trousers, 2 boots, 3 skin, 4 hat, 5 gloves, 6 scarf, 7 hair, 8 sunglasses, 9 bobble, 10 brass, 11 black, 12 white
+        float part = aPart.x, id = aWho.w;
+        vec4 dice = fract(id * vec4(0.137, 0.53, 0.29, 0.71));
+        vec3 hat = mix(vec3(0.03), fract(aWho.zxy * 2.7 + dice.x) * 0.45, step(0.4, dice.y));
+        vec3 legs = dice.z > 0.72 ? vec3(0.045, 0.085, 0.16) : vec3(0.022, 0.026, 0.036) + 0.05 * fract(id * 0.37) * vec3(1.0, 0.9, 0.8);
+        vec3 face = mix(vec3(0.60, 0.36, 0.26), vec3(0.24, 0.12, 0.075), step(0.8, dice.z));
+        vec3 hair = dice.x < 0.35 ? vec3(0.50, 0.33, 0.13) : dice.x < 0.8 ? vec3(0.10, 0.05, 0.025) : vec3(0.015);
+        vec3 scarf = 0.06 + 0.5 * fract(aWho.yzx * 3.1 + dice.w);
+        vCloth = part < 0.5 ? aWho.rgb : part < 1.5 ? legs : part < 2.5 ? vec3(0.05, 0.035, 0.025) : part < 3.5 ? face : part < 4.5 ? hat
+          : part < 5.5 ? vec3(0.02) : part < 6.5 ? scarf : part < 7.5 ? hair : part < 8.5 ? vec3(0.008) : part < 9.5 ? mix(hat, vec3(0.8), step(0.5, dice.x))
+          : part < 10.5 ? vec3(0.55, 0.38, 0.12) : part < 11.5 ? vec3(0.012) : vec3(0.8);
+        // x: open to the sky; y: a quilted jacket's seams, for some
+        vWorn = vec3(aPart.y, part < 0.5 && dice.w > 0.45 ? 1.0 : 0.0, position.y);
+        // not everyone has a scarf, sunglasses or a bobble: theirs shrink to nothing
+        if ((abs(part - 6.0) < 0.5 && dice.y < 0.45) || (abs(part - 8.0) < 0.5 && dice.z < 0.55) || (abs(part - 9.0) < 0.5 && dice.w < 0.6)) transformed = vec3(0.0, 1.3, 0.0);
+        float beat = uClock * (4.5 + dice.w * 3.0) + id, high = smoothstep(1.0, 1.9, position.y);
+        transformed.y += max(0.0, sin(beat)) * 0.05 * step(0.6, fract(id * 0.618));
+        transformed.x += sin(uClock * 1.3 + id) * 0.02 * position.y + sin(beat * 1.3) * 0.07 * high * high;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCloth;')
-      .replace('#include <map_fragment>', 'diffuseColor.rgb = vCloth;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCloth; varying vec3 vWorn;')
+      .replace('#include <map_fragment>', 'diffuseColor.rgb = vCloth * (1.0 - 0.3 * vWorn.y * smoothstep(0.80, 0.98, abs(sin(vWorn.z * 36.0))));')
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        reflectedLight.indirectDiffuse *= vWorn.x; reflectedLight.indirectSpecular *= vWorn.x; reflectedLight.directDiffuse *= 0.55 + 0.45 * vWorn.x;`);
   }, 'people');
   const group = new THREE.Group(), tint = new THREE.Color(), m = new THREE.Matrix4(), turn = new THREE.Quaternion();
-  for (const place of places) for (const pose of new Set(poses)) {
-    const here = place.filter((spot) => poses[(spot[4] * 11 + (spot[4] >> 2)) % poses.length] === pose);
-    if (!here.length) continue;
-    const { attributes: from, index } = people[pose].prims[0], g = new THREE.BufferGeometry();
+  const shapes = {};
+  for (const pose of Object.keys(people)) {
+    const { attributes: from, index } = people[pose].prims[0], g = shapes[pose] = new THREE.BufferGeometry();
+    const part = new Float32Array(from._PART.length * 2);
+    for (let i = 0; i < from._PART.length; i++) part.set([from._PART[i], from._AO[i]], i * 2);
     g.setAttribute('position', new THREE.BufferAttribute(from.POSITION, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(from.NORMAL, 3));
-    g.setAttribute('aPart', new THREE.BufferAttribute(from._PART, 1));
+    g.setAttribute('aPart', new THREE.BufferAttribute(part, 2));
     g.setIndex(new THREE.BufferAttribute(index, 1));
-    const mesh = new THREE.InstancedMesh(g, cloth, here.length), who = new Float32Array(here.length * 4);
+  }
+  const bays = [];
+  for (const place of places) for (const pose of poses) {
+    const here = place.filter((spot) => poses[(spot[4] * 7 + (spot[4] >> 2)) % poses.length] === pose);
+    if (!here.length) continue;
+    const who = new THREE.InstancedBufferAttribute(new Float32Array(here.length * 4), 4);
+    const [near, far] = [pose, `${pose}-far`].map((shape) => {
+      const g = new THREE.BufferGeometry();          // the same buffers for every bay; only who stands there differs
+      for (const name of ['position', 'normal', 'aPart']) g.setAttribute(name, shapes[shape].getAttribute(name));
+      g.setIndex(shapes[shape].getIndex());
+      g.setAttribute('aWho', who);
+      const mesh = new THREE.InstancedMesh(g, cloth, here.length);
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+      return mesh;
+    });
     here.forEach(([x, y, z, facing, i], n) => {
       turn.setFromAxisAngle(UP, facing + (((i * 17) % 9) - 4) * 0.09);
-      mesh.setMatrixAt(n, m.compose(new THREE.Vector3(x, y, z), turn, new THREE.Vector3().setScalar(0.90 + ((i * 29) % 10) * 0.016)));
-      tint.set(coats[(i * 7 + (i >> 3)) % coats.length]).toArray(who, n * 4);
-      who[n * 4 + 3] = i;
+      m.compose(new THREE.Vector3(x, y, z), turn, new THREE.Vector3().setScalar(0.95 + ((i * 29) % 10) * 0.011));
+      near.setMatrixAt(n, m); far.setMatrixAt(n, m);
+      tint.set(coats[(i * 7 + (i >> 3)) % coats.length]).toArray(who.array, n * 4);
+      who.array[n * 4 + 3] = i;
     });
-    g.setAttribute('aWho', new THREE.InstancedBufferAttribute(who, 4));
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    group.add(mesh);
+    near.computeBoundingSphere(); far.computeBoundingSphere();
+    bays.push({ near, far, mid: near.boundingSphere.center });
   }
-  return { group, spots };
+  const look = (eye) => {
+    for (const { near, far, mid } of bays) far.visible = !(near.visible = mid.distanceToSquared(eye) < CROWD_NEAR * CROWD_NEAR);
+  };
+  return { group, spots, lines, look };
 }
 
 function buildFlags(track, ground) {
@@ -345,7 +437,7 @@ function buildFlags(track, ground) {
   return [mesh, wood];
 }
 
-export function buildVillage(data, track, ground, people) {
+export function buildVillage(data, track, ground, people, venue) {
   const group = new THREE.Group();
   group.add(buildHouses(data.houses, ground));
   const railway = buildRailway(data.rails, data.bridges, track);
@@ -353,8 +445,6 @@ export function buildVillage(data, track, ground, people) {
 
   const [flags, wood] = buildFlags(track, ground);
   group.add(flags);
-  banner(track, 2, 'ST. MORITZ', group, wood, '#173a63');
-  banner(track, track.finish, 'FINISH · CELERINA', group, wood, '#b3152b');
 
   // Canvas sails on poles keep the sun off the ice where it falls on a wall.
   const sails = builder();
@@ -383,6 +473,6 @@ export function buildVillage(data, track, ground, people) {
   group.add(canvas, wood.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))));
 
   const crowd = buildCrowd(track, ground, people);
-  group.add(crowd.group);
-  return { group, crowd: crowd.spots, update: () => railway.move(clock.value) };
+  group.add(crowd.group, buildVenue(track, ground, venue, crowd.lines));
+  return { group, crowd: crowd.spots, lines: crowd.lines, update: (eye) => { railway.move(clock.value); crowd.look(eye); } };
 }

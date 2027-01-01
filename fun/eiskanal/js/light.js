@@ -6,6 +6,7 @@ const SUN_POWER = 5.2;
 
 export const sun = { value: new THREE.Vector3(0, 1, 0) };
 export const noiseMap = { value: null };
+export const snowMap = { value: null };       // data/snow.webp: the close-up relief of lying snow
 export const clock = { value: 0 };
 
 /* Tiling noise, four kinds to a texel: broad lumps, fine lumps, ridges, grain. */
@@ -103,6 +104,7 @@ export function dress(material, edit, key = '') {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSun = sun;
     shader.uniforms.uNoise = noiseMap;
+    shader.uniforms.uSnow = snowMap;
     shader.uniforms.uClock = clock;
     edit?.(shader);
   };
