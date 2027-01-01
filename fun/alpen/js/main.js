@@ -39,7 +39,6 @@ import { createHuts } from './huts.js';
 import { createGoals, createGoalsPanel, BOARDS, KITS } from './goals.js';
 import { createAvalanche } from './avalanche.js';
 import { createYeti } from './yeti.js';
-import { createTorches } from './torches.js';
 import { createSnowmaking } from './snowmaking.js';
 import { bankAt, createGroomer } from './groomer.js';
 import { createFireworks } from './fireworks.js';
@@ -536,8 +535,6 @@ const groomer = createGroomer(THREE, shading, {
 scene.add(groomer.group, groomer.mound);
 cameraSolids.push(groomer.solids);
 
-const torches = createTorches(THREE, shading, mountainLife.npcs.length);
-scene.add(torches.group);
 const snowmaking = createSnowmaking(THREE, mountainLife.guns);
 scene.add(snowmaking.mesh);
 foggedPoints.push(snowmaking.mesh);
@@ -2564,7 +2561,6 @@ function frame(now) {
     fireworks.update(dt, w, rider.pos, camera);
     // The demo rider is spared a knock-down, as it is spared every solid.
     mountainLife.update(dt, rider, w, game.mode === 'attract');
-    torches.update(dt, mountainLife.npcs, w);
     snowmaking.update(dt, w, sky.sunDir, camera, mountainLife.gunNozzle, mountainLife.gunAim);
     groomer.update(dt, rider, w);
     // The terrain's horizon atlas evaluates this direction immediately; a
@@ -2664,17 +2660,17 @@ function frame(now) {
     bigAir.update(dt, rider, w.night, rider.state === 'air' && (!!rider.kicker || rider.wall));
     if (race) {
       if (game.mode === 'playing') {
-        const event = race.update(dt, rider, w.night);
+        const event = race.update(dt, rider);
         if (event) onRace(event);
         showRace();
-      } else race.place(rider, w.night);
+      } else race.place(rider);
     } else {
       const playing = game.mode === 'playing';
       if (!session) {
         rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
         showRival();
       }
-      traps.update(rider, w.night, playing);
+      traps.update(rider, playing);
       showTrapCue(playing);
       // After everything this frame paid, so the result is the score shown
       if (session) {

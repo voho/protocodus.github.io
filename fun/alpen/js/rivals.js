@@ -121,11 +121,11 @@ export function createRivals(THREE, shading, world, spray, on) {
   group.add(model.root, model.shadow, trail.mesh);
 
   const inflated = shading.apply(new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.55, emissive: '#ff7a3c', emissiveIntensity: 0,
+    vertexColors: true, roughness: 0.55,
   }));
   const map = bannerTexture(THREE, 'FIRST ONE THROUGH');
   const printed = shading.apply(new THREE.MeshLambertMaterial({
-    map, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0,
+    map, side: THREE.DoubleSide,
   }));
   const arch = new THREE.Mesh(archGeometry(THREE), inflated);
   arch.name = 'rival-arch';
@@ -134,18 +134,6 @@ export function createRivals(THREE, shading, world, spray, on) {
   banner.position.set(0, 6.3, 0.72);
   arch.add(banner);
   group.add(arch);
-
-  // Their name over their head: who that is, and which one of them it is
-  const card = document.createElement('canvas');
-  card.width = 256;
-  card.height = 64;
-  const ink = card.getContext('2d');
-  const label = new THREE.CanvasTexture(card);
-  label.colorSpace = THREE.SRGBColorSpace;
-  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: label, transparent: true, fog: false, depthWrite: false }));
-  tag.name = 'rival-name';
-  tag.renderOrder = 3;
-  group.add(tag);
 
   const input = { turn: 0, turnIntent: 0, tuck: false, tuckAmount: 0, brake: false, brakeAmount: 0,
     jump: false, trickGrab: false, trickFlip: false };
@@ -163,16 +151,6 @@ export function createRivals(THREE, shading, world, spray, on) {
     rider.vel.set(0, 0, 0);
     model.wear(who);
     model.reset();
-    ink.clearRect(0, 0, 256, 64);
-    ink.font = '700 40px "Avenir Next", "Segoe UI", system-ui, sans-serif';
-    ink.textAlign = 'center';
-    ink.textBaseline = 'middle';
-    ink.lineWidth = 7;
-    ink.strokeStyle = 'rgba(10, 20, 32, 0.75)';
-    ink.strokeText(who.name, 128, 32);
-    ink.fillStyle = '#fff3e2';
-    ink.fillText(who.name, 128, 32);
-    label.needsUpdate = true;
     const ax = guideAt(to);
     arch.position.set(ax, heightAt(ax, to), to);
   }
@@ -228,17 +206,8 @@ export function createRivals(THREE, shading, world, spray, on) {
     if (dt > 0) trail.update(rider, dt, d < 70 && rider.state === 'ride' ? spray.edgeSample : null);
     model.root.visible = model.shadow.visible = near;
     if (near) model.update(rider, dt, weather, null);
-    tag.visible = near && d > 4 && d < 240;
-    if (tag.visible) {
-      const size = 0.5 + d * 0.034;
-      tag.scale.set(size * 4, size, 1);
-      tag.position.set(rider.pos.x, rider.pos.y + 2.1 + size * 0.5, rider.pos.z);
-      tag.material.opacity = Math.min(1, (d - 4) / 6, (240 - d) / 40);
-    }
     const toArch = player.pos.z - run.slot.to;
     arch.visible = toArch < 900 && toArch > -160;
-    inflated.emissiveIntensity = 0.55 * weather.night;
-    printed.emissiveIntensity = 0.7 * weather.night;
   }
 
 
