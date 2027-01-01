@@ -5,6 +5,7 @@ import { meadowPalette } from '../../meadow.js';
 import { landmarks } from './landmarks.js';
 import { planting } from './planting.js';
 import { terraceBanks } from './banks.js';
+import { people as faces } from './faces.js';
 
 const STEP = 2.2; // metres from one terrace to the next
 
@@ -65,4 +66,5 @@ export const land = {
   leafFall: .36,
   landmarks,
   planting,
+  faces,
 };
