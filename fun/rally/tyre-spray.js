@@ -25,15 +25,16 @@ export function makeTyreSpray(scene, car) {
   const opacity = new Float32Array(count);
   const spins = new Float32Array(count);
   const geometry = new THREE.BufferGeometry();
-  for (const [name, array, size] of [
-    ['position', points, 3],
-    ['color', shades, 3],
-    ['diameter', radii, 1],
-    ['density', opacity, 1],
-    ['spin', spins, 1],
-  ]) {
-    geometry.setAttribute(name, new THREE.BufferAttribute(array, size).setUsage(THREE.DynamicDrawUsage));
-  }
+  const posAttr = new THREE.BufferAttribute(points, 3).setUsage(THREE.DynamicDrawUsage);
+  const colAttr = new THREE.BufferAttribute(shades, 3).setUsage(THREE.DynamicDrawUsage);
+  const diamAttr = new THREE.BufferAttribute(radii, 1).setUsage(THREE.DynamicDrawUsage);
+  const densAttr = new THREE.BufferAttribute(opacity, 1).setUsage(THREE.DynamicDrawUsage);
+  const spinAttr = new THREE.BufferAttribute(spins, 1).setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('position', posAttr);
+  geometry.setAttribute('color', colAttr);
+  geometry.setAttribute('diameter', diamAttr);
+  geometry.setAttribute('density', densAttr);
+  geometry.setAttribute('spin', spinAttr);
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -260,7 +261,11 @@ export function makeTyreSpray(scene, car) {
     mesh.visible = alive;
     if (alive) {
       material.uniforms.focalPixels.value = height / (2 * Math.tan(THREE.MathUtils.degToRad(fov / 2)));
-      for (const attr of Object.values(geometry.attributes)) attr.needsUpdate = true;
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+      diamAttr.needsUpdate = true;
+      densAttr.needsUpdate = true;
+      spinAttr.needsUpdate = true;
     }
   }
 

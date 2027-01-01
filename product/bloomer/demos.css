@@ -26,9 +26,13 @@
   content: "";
   position: absolute;
   bottom: -1px;
+  left: 0;
+  width: 100%;
   height: 2px;
-  width: var(--progress, 0%);
   background: var(--violet);
+  transform-origin: left center;
+  transform: scaleX(var(--progress, 0));
+  pointer-events: none;
 }
 .demo-clips button {
   display: grid;
@@ -50,7 +54,10 @@
 }
 .demo-clips button::after { content: ""; position: absolute; inset: 0; }
 .demo-clips button:focus-visible { outline: 2px solid var(--violet); outline-offset: 4px; }
-.demo-clips button:hover, .demo-clips .playing { background: var(--violet); color: var(--bg); }
+.demo-clips .playing { background: var(--violet); color: var(--bg); }
+@media (hover: hover) and (pointer: fine) {
+  .demo-clips button:hover { background: var(--violet); color: var(--bg); }
+}
 .demo-clips .playing::before { width: 13px; height: 16px; border: 0; border-inline: 4px solid; margin-left: 0; }
 @media (max-width: 560px) {
   .demo-clips li { gap: .75rem; align-items: start; }

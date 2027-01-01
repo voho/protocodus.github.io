@@ -4,7 +4,7 @@
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
 import { condCacheKey, createCondCache, createJobQueue } from './jobs.js';
-import { bindDeviceLost, createDitSession, isOomError, loadWithRetry, requestWebGpuAdapter, shouldBatchDit } from './runtime.js';
+import { bindDeviceLost, createDitSession, isOomError, loadWithRetry, prefetchConcurrency, releaseSessions, requestWebGpuAdapter, shouldBatchDit, streamOrderedParts } from './runtime.js';
 import {
   addNoise,
   DOWNSAMPLING_RATIO,
@@ -24,8 +24,9 @@ import {
 import { createTokenizer } from './tokenizer.js';
 
 const STEPS = 8;
-// The page asks for this after a crash or a graphics error: one sample at a time, decoded in smaller pieces.
+// The page asks for 'light' after a crash or graphics error, and 'ipad' for iPadOS 13+ (desktop UA, no maxTouchPoints in workers).
 const LIGHT = self.name === 'light';
+const IPAD = self.name === 'ipad';
 const LATENT_SIZE = LATENT_CHANNELS * LATENT_STEPS;
 
 async function loadOrt(useJspi) {
@@ -34,41 +35,42 @@ async function loadOrt(useJspi) {
     : '../../stemmer/vendor/ort.webgpu.bundle.min.mjs');
 }
 
-/** Wraps modelAsset with retry backoff, rolling back reported byte deltas on failed attempts. */
-function fetchAsset(url, onBytes, expectedSize) {
+/** Wraps modelAsset with retry backoff and AbortSignal, rolling back reported byte deltas on failed attempts. */
+function fetchAsset(url, onBytes, expectedSize, signal) {
   return loadWithRetry(async () => {
     let attemptBytes = 0;
     try {
       return await modelAsset(url, (n) => {
         attemptBytes += n;
         onBytes?.(n);
-      }, expectedSize);
+      }, expectedSize, signal ? { signal } : undefined);
     } catch (err) {
       if (attemptBytes > 0) onBytes?.(-attemptBytes);
       throw err;
     }
-  });
+  }, { signal });
 }
 
-async function load({ path, parts = 1, size }, onBytes) {
+async function load({ path, parts = 1, size }, onBytes, signal) {
   const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
-  if (parts === 1) return fetchAsset(url(0), onBytes, size);
+  if (parts === 1) return fetchAsset(url(0), onBytes, size, signal);
   const bytes = new Uint8Array(size);
   let next = 0;
   const fetchParts = async () => {
     while (next < parts) {
+      if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
       const part = next++;
-      bytes.set(await fetchAsset(url(part), onBytes, Math.min(PART, size - part * PART)), part * PART);
+      bytes.set(await fetchAsset(url(part), onBytes, Math.min(PART, size - part * PART), signal), part * PART);
     }
   };
   await Promise.all([fetchParts(), fetchParts(), fetchParts()]);
   return bytes;
 }
 
-/** Downloads gzipped external weights with 3-way prefetch and inflates straight into one Uint8Array. */
-async function loadWeights(meta, onBytes) {
+/** Downloads gzipped external weights without head-of-line blocking and inflates straight into one Uint8Array. */
+async function loadWeights(meta, onBytes, concurrency = 3, signal = null) {
   const { path, parts = 1, size, rawSize, encoding } = meta;
-  if (!encoding) return load(meta, onBytes);
+  if (!encoding) return load(meta, onBytes, signal);
   const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
   const out = new Uint8Array(rawSize);
   let writeAt = 0;
@@ -86,16 +88,15 @@ async function loadWeights(meta, onBytes) {
     }
   })();
 
-  const prefetch = new Array(parts);
-  const startFetch = (p) => fetchAsset(url(p), onBytes, Math.min(PART, size - p * PART));
-  for (let p = 0; p < Math.min(3, parts); p++) prefetch[p] = startFetch(p);
   try {
-    for (let p = 0; p < parts; p++) {
-      const bytes = await prefetch[p];
-      prefetch[p] = null;
-      if (p + 3 < parts) prefetch[p + 3] = startFetch(p + 3);
-      await writer.write(bytes);
-    }
+    await streamOrderedParts({
+      parts,
+      concurrency,
+      maxBuffered: concurrency,
+      signal,
+      fetchPart: (p, partSignal) => fetchAsset(url(p), onBytes, Math.min(PART, size - p * PART), partSignal),
+      writePart: (bytes) => writer.write(bytes),
+    });
     await writer.close();
     await pumpOut;
   } catch (err) {
@@ -124,10 +125,30 @@ async function start() {
     deviceMemory: navigator.deviceMemory,
     maxBufferSize: adapter.limits?.maxBufferSize,
     userAgent: navigator.userAgent,
+    maxTouchPoints: IPAD ? 5 : 0,
   });
+  const useBatched = !LIGHT && batched;
+  const concurrency = prefetchConcurrency({ batched: useBatched, light: LIGHT });
+  const suppressEarlyReject = (promise) => {
+    promise.catch(() => {});
+    return promise;
+  };
 
   let loaded = 0;
-  const onBytes = (count) => postMessage({ type: 'download', loaded: (loaded += count), total });
+  let preparingSent = false;
+  const markPreparing = () => {
+    if (!preparingSent) {
+      preparingSent = true;
+      postMessage({ type: 'preparing' });
+    }
+  };
+  const loadAbort = new AbortController();
+  const onBytes = (count) => {
+    if (loadAbort.signal.aborted) return;
+    loaded += count;
+    postMessage({ type: 'download', loaded, total });
+    if (loaded >= total) markPreparing();
+  };
 
   // Freed buffers are only reused after a submit, so submitting every 4 dispatches instead of 16 halves the peak.
   const webgpuEp = [{
@@ -138,58 +159,86 @@ async function start() {
   }];
   const extra = { ep: { webgpuexecutionprovider: { maxNumPendingDispatches: '4' } } };
 
-  // Load and initialize each network sequentially, dropping raw JS weight buffers
-  // right after InferenceSession.create() to minimize peak mobile/low-RAM memory.
-  let [ort, runtimeGz, tokenizerGz] = await Promise.all([
-    loadOrt(useJspi),
-    load(runtimeMeta, onBytes),
-    load(FILES.tokenizer, onBytes),
-  ]);
-  ort.env.wasm.numThreads = 1;
-  ort.env.wasm.wasmBinary = await unzip(runtimeGz);
-  runtimeGz = null;
-  ort.env.webgpu.powerPreference = 'high-performance';
+  const loadCondAssets = () => suppressEarlyReject(Promise.all([
+    load(FILES.cond, onBytes, loadAbort.signal),
+    loadWeights(FILES.condWeights, onBytes, concurrency, loadAbort.signal),
+  ]));
+  const loadDitAssets = () => suppressEarlyReject(Promise.all([
+    load(wide ? FILES.ditWide : FILES.dit, onBytes, loadAbort.signal),
+    loadWeights(FILES.ditWeights, onBytes, concurrency, loadAbort.signal),
+  ]));
+  const loadDecAssets = () => suppressEarlyReject(Promise.all([
+    load(FILES.decWide, onBytes, loadAbort.signal),
+    loadWeights(FILES.decWeights, onBytes, concurrency, loadAbort.signal),
+  ]));
 
-  const tokenizerJson = JSON.parse(new TextDecoder().decode(await unzip(tokenizerGz)));
-  tokenizerGz = null;
-  const tokenize = createTokenizer(tokenizerJson);
+  // Start cond alongside runtime + tokenizer so its download does not wait behind unzip().
+  let cond = null;
+  let dit = null;
+  let dec = null;
+  let tokenize;
+  let ort;
+  try {
+    const condPromise = loadCondAssets();
+    let [loadedOrt, runtimeGz, tokenizerGz] = await Promise.all([
+      loadOrt(useJspi),
+      load(runtimeMeta, onBytes, loadAbort.signal),
+      load(FILES.tokenizer, onBytes, loadAbort.signal),
+    ]);
+    ort = loadedOrt;
+    ort.env.wasm.numThreads = 1;
+    ort.env.wasm.wasmBinary = await unzip(runtimeGz);
+    runtimeGz = null;
+    ort.env.webgpu.powerPreference = 'high-performance';
 
-  // Benchmarked on WebGPU: cond runs ~25x faster than WASM (17 ms vs 420 ms) with exact 1.000 cosine.
-  // Its graph is FP16 only, so a graphics card without shader-f16 has to take the WASM one.
-  let condGraph = await load(FILES.cond, onBytes);
-  let condData = await loadWeights(FILES.condWeights, onBytes);
-  if (loaded >= total) postMessage({ type: 'preparing' });
-  const cond = await ort.InferenceSession.create(condGraph, {
-    externalData: [{ path: 'cond.data', data: condData }],
-    executionProviders: wide ? ['wasm'] : webgpuEp,
-    extra,
-  });
-  condGraph = null;
-  condData = null;
+    const tokenizerJson = JSON.parse(new TextDecoder().decode(await unzip(tokenizerGz)));
+    tokenizerGz = null;
+    tokenize = createTokenizer(tokenizerJson);
 
-  let ditData = await loadWeights(FILES.ditWeights, onBytes);
-  const { session: dit } = await createDitSession(ort, {
-    wide,
-    loadGraph: (meta) => load(meta, onBytes),
-    ditData,
-    webgpuEp,
-    extra,
-    files: FILES,
-  });
-  ditData = null;
+    // Drop raw JS weight buffers right after InferenceSession.create() to minimize peak mobile/low-RAM memory.
+    // On desktop (useBatched), overlap the next model's download with WebGPU shader compilation.
+    let [condGraph, condData] = await condPromise;
+    const ditPromise = useBatched ? loadDitAssets() : null;
+    // Benchmarked on WebGPU: cond runs ~25x faster than WASM (17 ms vs 420 ms) with exact 1.000 cosine.
+    // Its graph is FP16 only, so a graphics card without shader-f16 has to take the WASM one.
+    cond = await ort.InferenceSession.create(condGraph, {
+      externalData: [{ path: 'cond.data', data: condData }],
+      executionProviders: wide ? ['wasm'] : webgpuEp,
+      extra,
+    });
+    condGraph = null;
+    condData = null;
 
-  // Keep the Oobleck VAE decoder on FP32 compute: FP16 ConvTranspose drifts in phase across
-  // the 2048x upsampling stack on WebGPU (measured cos=0.71 vs FP32's 1.00).
-  let decGraph = await load(FILES.decWide, onBytes);
-  let decData = await loadWeights(FILES.decWeights, onBytes);
-  postMessage({ type: 'preparing' });
-  const dec = await ort.InferenceSession.create(decGraph, {
-    externalData: [{ path: 'dec.data', data: decData }],
-    executionProviders: webgpuEp,
-    extra,
-  });
-  decGraph = null;
-  decData = null;
+    let [ditGraph, ditData] = await (ditPromise || loadDitAssets());
+    const decPromise = useBatched ? loadDecAssets() : null;
+    ({ session: dit } = await createDitSession(ort, {
+      wide,
+      initialGraph: ditGraph,
+      loadGraph: (meta) => load(meta, onBytes, loadAbort.signal),
+      ditData,
+      webgpuEp,
+      extra,
+      files: FILES,
+    }));
+    ditGraph = null;
+    ditData = null;
+
+    // Keep the Oobleck VAE decoder on FP32 compute: FP16 ConvTranspose drifts in phase across
+    // the 2048x upsampling stack on WebGPU (measured cos=0.71 vs FP32's 1.00).
+    let [decGraph, decData] = await (decPromise || loadDecAssets());
+    markPreparing();
+    dec = await ort.InferenceSession.create(decGraph, {
+      externalData: [{ path: 'dec.data', data: decData }],
+      executionProviders: webgpuEp,
+      extra,
+    });
+    decGraph = null;
+    decData = null;
+  } catch (err) {
+    loadAbort.abort(err);
+    await releaseSessions(cond, dit, dec);
+    throw err;
+  }
   bindDeviceLost(ort.env?.webgpu?.device, (msg) => {
     engine = null;
     modelReady = false;
@@ -197,7 +246,7 @@ async function start() {
     postMessage({ type: 'error', loading: false, message: `WebGPU device lost: ${msg}` });
   });
 
-  return { ort, cond, dit, dec, tokenize, batched: !LIGHT && batched, piece: LIGHT ? 32 : 52 };
+  return { ort, cond, dit, dec, tokenize, batched: useBatched, piece: LIGHT ? 32 : 52 };
 }
 
 let activeJob = 0;
@@ -210,6 +259,9 @@ const loading = () => (engine ||= start().then((sessions) => {
   modelReady = true;
   postMessage({ type: 'ready' });
   return sessions;
+}, (error) => {
+  engine = null;
+  throw error;
 }));
 
 async function getConditioning({ ort, cond, tokenize }, promptText, seconds, baseText, tagsText) {

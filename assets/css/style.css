@@ -54,6 +54,7 @@ body {
   line-height: 1.65;
 }
 main[id], section[id], footer[id] { scroll-margin-top: calc(var(--header-height) + 1.5rem); }
+a, button, summary { touch-action: manipulation; }
 a { color: inherit; text-decoration: none; transition: color var(--interaction), background var(--interaction), border-color var(--interaction); }
 img, svg { max-width: 100%; display: block; }
 img { height: auto; }
@@ -123,7 +124,7 @@ p { text-wrap: pretty; }
 .hero-social { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .hero-social .btn { padding-inline: 0.875rem; }
 .social-icon { flex: none; width: 20px; height: 20px; }
-.life { position: absolute; inset: var(--header-height) 0 auto; width: 100%; height: 540px; z-index: 0; opacity: 0.85; pointer-events: none; mask-image: linear-gradient(90deg, rgba(0,0,0,0.15), rgba(0,0,0,0.55) 45%, #000 75%); }
+.life { position: absolute; inset: var(--header-height) 0 auto; width: 100%; height: 540px; z-index: 0; opacity: 0.85; pointer-events: none; contain: strict; mask-image: linear-gradient(90deg, rgba(0,0,0,0.15), rgba(0,0,0,0.55) 45%, #000 75%); }
 .band { position: relative; border-top: 1px solid var(--line); padding-block: clamp(3.5rem, 6vw, 5.5rem); }
 .band-well { background: var(--bg-well); }
 .release-table-scroll { max-width: 100%; overflow-x: auto; margin-block: 2rem; }
@@ -312,6 +313,23 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+@media (forced-colors: active) {
+  .btn, .menu-toggle, .product-card, .game, .compatibility, .availability-badge { border: 1px solid ButtonText; }
+  .btn-primary, .btn-primary:is(:hover, :active, :focus-visible) { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; box-shadow: none; }
+  .btn-primary:focus-visible { outline-color: CanvasText; }
+  .menu-toggle span { forced-color-adjust: none; background: CanvasText; }
+  .nav-link.current, .mobile-link.current { text-decoration: underline; text-underline-offset: 6px; }
+  .skip-link:focus { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
+@media print {
+  :root { --bg: #fff; --bg-well: #fff; --panel: #fff; --panel-lift: #fff; --fg: #000; --fg-muted: #333; --fg-faint: #444; --line: #ccc; --line-lift: #999; --accent: #000; }
+  html, body { background: #fff !important; color: #000 !important; color-scheme: light; }
+  .site-header, .mobile-menu, .skip-link, .life, .menu-toggle, .hero-social, .back-nav { display: none !important; }
+  .band, .footer { background: #fff !important; border-color: #ccc; }
+  .product-card, .game, .compatibility, .features li, .detail, .shot img { break-inside: avoid; page-break-inside: avoid; box-shadow: none; }
+  .product-card, .game, .compatibility { border-color: #999; }
+  .text-link, .mail { color: #000; text-decoration-color: #666; }
 }
 .version-history { max-width: 82ch; }
 .version-history article { padding-block: 1.75rem; border-top: 1px solid var(--line-lift); }

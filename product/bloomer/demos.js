@@ -15,7 +15,8 @@ for (const audio of demos) {
   const row = audio.closest('li');
   if (!row) continue;
   const button = row.querySelector('button');
-  const title = audio.getAttribute('aria-label');
+  if (!button) continue;
+  const title = audio.getAttribute('aria-label') || 'demo';
   const update = () => {
     button.classList.toggle('playing', !audio.paused);
     button.setAttribute('aria-label', (audio.paused ? 'Play ' : 'Pause ') + title);
@@ -30,6 +31,7 @@ for (const audio of demos) {
       await audio.play();
     } catch (error) {
       if (error.name === 'AbortError') return;
+      update();
       audio.hidden = false;
       button.hidden = true;
       audio.focus();
@@ -37,9 +39,15 @@ for (const audio of demos) {
   });
   audio.addEventListener('play', update);
   audio.addEventListener('pause', update);
+  audio.addEventListener('ended', () => {
+    row.style.setProperty('--progress', '0');
+    update();
+  });
   audio.addEventListener('timeupdate', () => {
-    const progress = audio.duration && !audio.ended ? audio.currentTime / audio.duration : 0;
-    row.style.setProperty('--progress', (progress * 100) + '%');
+    const progress = Number.isFinite(audio.duration) && audio.duration > 0 && !audio.ended
+      ? Math.max(0, Math.min(1, audio.currentTime / audio.duration))
+      : 0;
+    row.style.setProperty('--progress', String(progress));
   });
   audio.hidden = true;
   button.hidden = false;

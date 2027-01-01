@@ -270,7 +270,11 @@ async function boot() {
     keyAnchor = -1;
     board.preview(null);
     shell?.clearFeedback?.();
-    canvas.setPointerCapture(event.pointerId);
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+      if (event.isTrusted) { cancelSelection(); return; }
+    }
     if (tapAnchor === cell) { cancelSelection(); return; }
     const anchor = tapAnchor >= 0 ? tapAnchor : cell;
     const completingTap = tapAnchor >= 0;

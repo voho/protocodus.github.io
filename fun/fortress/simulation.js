@@ -410,15 +410,19 @@ function shieldsBlast(body, start, end) {
   return exit > 0.025 && enter < 0.95;
 }
 
-function distanceToBody(e, point) {
+function distanceToXY(e, px, py) {
   const b = e.body,
-    dx = point.x - b.position.x,
-    dy = point.y - b.position.y;
+    dx = px - b.position.x,
+    dy = py - b.position.y;
   const c = Math.cos(b.angle),
     s = Math.sin(b.angle);
   const x = Math.max(0, Math.abs(dx * c + dy * s) - e.width / 2);
   const y = Math.max(0, Math.abs(dy * c - dx * s) - e.height / 2);
   return Math.hypot(x, y);
+}
+
+function distanceToBody(e, point) {
+  return distanceToXY(e, point.x, point.y);
 }
 
 // Reactions split between the two seats bracketing a load. A pier that
@@ -1111,8 +1115,13 @@ export class FortressSimulation {
 
   heatMaterials() {
     const bodies = this.bodies;
-    const flames = this.torches.filter((e) => e.lit);
-    const embers = bodies.filter((e) => e.burning && e.burn > 0.12);
+    const flames = [];
+    for (const torch of this.torches) if (torch.lit) flames.push(torch);
+    const embers = [];
+    for (let i = 0; i < bodies.length; i++) {
+      const e = bodies[i];
+      if (e.burning && e.burn > 0.12) embers.push(e);
+    }
     let hotColumns;
     if (embers.length > 8) {
       hotColumns = new Map();
@@ -1121,15 +1130,23 @@ export class FortressSimulation {
         indexSpan(hotColumns, min.x - 2, max.x + 2, source);
       }
     }
-    for (const e of bodies) {
+    for (let i = 0; i < bodies.length; i++) {
+      const e = bodies[i];
       if (e.material !== 'wood' && e.kind !== 'barrel') continue;
       if (this.isFrozen(e)) continue;
       if (!e.burning) {
-        let heated = flames.some((flame) => {
+        let heated = false;
+        if (flames.length) {
           const reach = (e.width + e.height) / 2 + 6, p = e.body.position;
-          return Math.abs(p.x - flame.flameX) < reach && Math.abs(p.y - flame.flameY) < reach &&
-            distanceToBody(e, { x: flame.flameX, y: flame.flameY }) < 6;
-        });
+          for (let i = 0; i < flames.length; i++) {
+            const flame = flames[i];
+            if (Math.abs(p.x - flame.flameX) < reach && Math.abs(p.y - flame.flameY) < reach &&
+                distanceToXY(e, flame.flameX, flame.flameY) < 6) {
+              heated = true;
+              break;
+            }
+          }
+        }
         if (!heated && hotColumns) {
           const { min, max } = e.body.bounds;
           for (let col = Math.floor(min.x / 64); !heated && col <= Math.floor(max.x / 64); col++) {
@@ -1959,7 +1976,9 @@ export class FortressSimulation {
     if (this.orcsRemaining) return;
     this.winningCost = this.spent;
     this.wonAt = this.time;
-    this.strongboxesLeft = this.bodies.filter((e) => e.kind === 'strongbox').length;
+    let boxes = 0;
+    for (const e of this.entities.values()) if (e.kind === 'strongbox') boxes++;
+    this.strongboxesLeft = boxes;
     this.clearAt = this.time + 0.7;
   }
 
@@ -2096,10 +2115,15 @@ export class FortressSimulation {
     // Snapshot what the wave can reach. A new fragment only meets a second wave
     // if another charge goes off. Nearby cover still protects the far side while it breaks.
     // A buckled girder has torn loose and lets the wave through.
-    const targets = this.bodies.filter(({ body: { bounds } }) =>
-      bounds.max.x >= origin.x - radius && bounds.min.x <= origin.x + radius &&
-      bounds.max.y >= origin.y - radius && bounds.min.y <= origin.y + radius);
-    const walls = targets.filter((e) => e.kind === 'block' && !e.bend && (e.material === 'stone' || e.material === 'steel'));
+    const targets = [], walls = [];
+    const minX = origin.x - radius, maxX = origin.x + radius;
+    const minY = origin.y - radius, maxY = origin.y + radius;
+    for (const e of this.entities.values()) {
+      const { bounds } = e.body;
+      if (bounds.max.x < minX || bounds.min.x > maxX || bounds.max.y < minY || bounds.min.y > maxY) continue;
+      targets.push(e);
+      if (e.kind === 'block' && !e.bend && (e.material === 'stone' || e.material === 'steel')) walls.push(e);
+    }
     const waveAngle = this.blastRandom() * 2 * Math.PI;
     const ripple = this.blastRandom() * 2 * Math.PI;
     for (const e of targets) {

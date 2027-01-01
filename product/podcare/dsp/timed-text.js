@@ -48,7 +48,7 @@ export function timedWords(pieces, language) {
 export function readCharacters(scores, tokens) {
   let last = 0;
   const pieces = [];
-  for (let at = 0; at < scores.length; at += tokens.length) {
+  for (let at = 0; at + tokens.length <= scores.length; at += tokens.length) {
     let best = 0;
     for (let i = 1; i < tokens.length; i++) if (scores[at + i] > scores[at + best]) best = i;
     if (best >= 4) {

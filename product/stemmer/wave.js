@@ -6,7 +6,7 @@ const MAX_DPR = 2;
  * Returns the maximum absolute sample value seen in `channels` (for zero-extra-pass headroom). */
 export function scanPeaksInto(peaks, channels, length, from = 0) {
   const columns = peaks.length;
-  if (!length || !columns) return 0;
+  if (!(length > 0) || !columns || !Number.isFinite(from)) return 0;
   let maxLevel = 0;
   const invStep = columns / length;
   const step = length / columns;
@@ -58,7 +58,7 @@ export class Wave {
     this._height = 0;
     this._dpr = 0;
     this.resize = new ResizeObserver(() => {
-      const dpr = Math.min(MAX_DPR, globalThis.devicePixelRatio || 1);
+      const dpr = Math.min(MAX_DPR, Math.max(1, globalThis.devicePixelRatio || 1));
       const width = Math.round(canvas.clientWidth * dpr);
       const height = Math.round(canvas.clientHeight * dpr);
       if (width === this._width && height === this._height && dpr === this._dpr) return;
@@ -88,7 +88,7 @@ export class Wave {
 
   draw() {
     const { canvas, peaks } = this;
-    const dpr = Math.min(MAX_DPR, globalThis.devicePixelRatio || 1);
+    const dpr = Math.min(MAX_DPR, Math.max(1, globalThis.devicePixelRatio || 1));
     const width = Math.round(canvas.clientWidth * dpr);
     const height = Math.round(canvas.clientHeight * dpr);
     if (!width || !height) return;
@@ -96,6 +96,7 @@ export class Wave {
     this._height = height;
     this._dpr = dpr;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
@@ -106,10 +107,12 @@ export class Wave {
     const bar = 2 * dpr;
     const gap = dpr;
     const stride = bar + gap;
+    const colScale = WAVE_COLUMNS / width;
     for (let x = 0; x < width; x += stride) {
       let peak = 0;
-      const last = Math.max(1, Math.floor(((x + stride) / width) * WAVE_COLUMNS));
-      for (let i = Math.floor((x / width) * WAVE_COLUMNS); i < last && i < WAVE_COLUMNS; i++) {
+      const first = Math.floor(x * colScale);
+      const last = Math.max(first + 1, Math.floor((x + stride) * colScale));
+      for (let i = first; i < last && i < WAVE_COLUMNS; i++) {
         if (peaks[i] > peak) peak = peaks[i];
       }
       // The square root lifts quiet parts, which are what tells one stem from another.

@@ -66,11 +66,12 @@ function* pcm16Chunks(pcm) {
 }
 
 function* wavChunks(bytes, depth) {
+  const step = depth / 8;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const scratch = new Float32Array(65536);
-  for (let offset = 44; offset < bytes.length;) {
+  for (let offset = 44; offset + step <= bytes.length;) {
     let count = 0;
-    for (; count < scratch.length && offset < bytes.length; offset += depth / 8) {
+    for (; count < scratch.length && offset + step <= bytes.length; offset += step) {
       if (depth === 16) scratch[count++] = view.getInt16(offset, true) / 32768;
       if (depth === 24) scratch[count++] = ((view.getInt8(offset + 2) << 16) | view.getUint16(offset, true)) / 8388608;
       if (depth === 32) scratch[count++] = view.getFloat32(offset, true);
@@ -83,15 +84,13 @@ const utf8 = new TextEncoder();
 
 function cleanInfoText(value, maxBytes = 255) {
   const clean = String(value ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
-  if (!clean) return '';
-  // Cap by UTF-8 bytes without splitting a multi-byte code point.
-  const bytes = [];
-  for (const ch of clean) {
-    const encoded = utf8.encode(ch);
-    if (bytes.length + encoded.length > maxBytes) break;
-    bytes.push(...encoded);
-  }
-  return new Uint8Array(bytes);
+  if (!clean) return new Uint8Array(0);
+  const encoded = utf8.encode(clean);
+  if (encoded.byteLength <= maxBytes) return encoded;
+  // Walk back past UTF-8 continuation bytes so we never split a multi-byte code point.
+  let end = maxBytes;
+  while (end > 0 && (encoded[end] & 0xc0) === 0x80) end--;
+  return encoded.subarray(0, end);
 }
 
 /** Append an even-aligned RIFF LIST/INFO chunk (INAM/ISFT) after PCM data, keeping offsets 0..43 intact. */

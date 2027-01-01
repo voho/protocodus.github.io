@@ -259,14 +259,28 @@ export function projectTestBridge(view, sim) {
   return bridge;
 }
 
+const clipLines = [], clipJoints = [], clipBridge = { lines: clipLines, joints: clipJoints };
 function paintBridge(ctx, view, mission, bridge, part, hot, theme, minY = -Infinity) {
   const night = theme.night, snow = mission.hazard?.kind === 'snow' ? mission.hazard.load : 0;
   if (part === 'far') {
     drawFarSide(ctx, view, bridge, { night, snow, rails: mission.vehicle === 'train', road: theme.road });
     return;
   }
-  const lines = minY === -Infinity ? bridge.lines : bridge.lines.filter((l) => l.ay >= minY || l.by >= minY);
-  drawNearSide(ctx, view, lines === bridge.lines ? bridge : { lines, joints: bridge.joints.filter(([, y]) => y >= minY) }, { night, hot, snow });
+  let target = bridge;
+  if (minY !== -Infinity) {
+    clipLines.length = 0;
+    for (let i = 0; i < bridge.lines.length; i++) {
+      const l = bridge.lines[i];
+      if (l.ay >= minY || l.by >= minY) clipLines.push(l);
+    }
+    clipJoints.length = 0;
+    for (let i = 0; i < bridge.joints.length; i++) {
+      const j = bridge.joints[i];
+      if (j[1] >= minY) clipJoints.push(j);
+    }
+    target = clipBridge;
+  }
+  drawNearSide(ctx, view, target, { night, hot, snow });
   if (part === 'near') anchors(ctx, view, mission);
 }
 

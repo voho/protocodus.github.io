@@ -52,7 +52,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   declick: true,
   deess: true,
   deessLoHz: 4500,
-  deessHiHz: 9500,
+  deessHiHz: 11000,
   resonance: true,
   gate: true,
   breath: true,
@@ -271,27 +271,105 @@ export function correctionAmount(s) {
 }
 
 export function dehumMaxHarmonics(cfg) {
+  const s = stageStrength(cfg, 'dehum');
+  if (!s) return 0;
   const o = getOverride(cfg, 'dehum', 'maxHarmonics');
   if (o !== undefined) return Math.max(0, Math.round(o));
-  return Math.round(lerp(0.0, 12.0, stageStrength(cfg, 'dehum')));
+  return Math.max(1, Math.round(lerp(0.0, 12.0, s)));
+}
+
+export function dehumMainsHz(cfg) {
+  if (!stageStrength(cfg, 'dehum')) return 0;
+  const o = getOverride(cfg, 'dehum', 'mainsHz');
+  return o === 50 || o === 60 ? o : 0;
+}
+
+export function dethumpLowHz(cfg) {
+  if (!stageStrength(cfg, 'dethump')) return 150;
+  const o = getOverride(cfg, 'dethump', 'lowHz');
+  if (o !== undefined) return clamp(o, 80, 250);
+  return 150;
+}
+
+export function toneWarmthDb(cfg) {
+  if (!stageStrength(cfg, 'tonebalance')) return 0;
+  const o = getOverride(cfg, 'tonebalance', 'warmthDb');
+  if (o !== undefined) return clamp(o, -6, 6);
+  return 0;
+}
+
+export function tonePresenceDb(cfg) {
+  if (!stageStrength(cfg, 'tonebalance')) return 0;
+  const o = getOverride(cfg, 'tonebalance', 'presenceDb');
+  if (o !== undefined) return clamp(o, -6, 6);
+  return 0;
+}
+
+export function toneAirDb(cfg) {
+  if (!stageStrength(cfg, 'tonebalance')) return 0;
+  const o = getOverride(cfg, 'tonebalance', 'airDb');
+  if (o !== undefined) return clamp(o, -6, 6);
+  return 0;
+}
+
+export function gateHoldMs(cfg) {
+  if (!stageStrength(cfg, 'gate')) return 120;
+  const o = getOverride(cfg, 'gate', 'holdMs');
+  if (o !== undefined) return clamp(o, 0, 400);
+  return 120;
+}
+
+export function levelerWindowS(cfg) {
+  if (!stageStrength(cfg, 'leveler')) return 3.0;
+  const o = getOverride(cfg, 'leveler', 'windowS');
+  if (o !== undefined) return clamp(o, 1.0, 6.0);
+  return 3.0;
+}
+
+export function compAttackMs(cfg) {
+  if (!stageStrength(cfg, 'master')) return 9;
+  const o = getOverride(cfg, 'master', 'compAttackMs');
+  if (o !== undefined) return clamp(o, 1, 50);
+  return 9;
+}
+
+export function compReleaseMs(cfg) {
+  // 125 ms matches the auto dual-stage program-dependent release curve (60/220 ms).
+  if (!stageStrength(cfg, 'master')) return 125;
+  const o = getOverride(cfg, 'master', 'compReleaseMs');
+  if (o !== undefined) return clamp(o, 30, 600);
+  return 125;
+}
+
+export function compKneeDb(cfg) {
+  if (!stageStrength(cfg, 'master')) return 6;
+  const o = getOverride(cfg, 'master', 'compKneeDb');
+  if (o !== undefined) return clamp(o, 0, 18);
+  return 6;
 }
 
 export function dehumMarginDb(cfg) {
+  const s = stageStrength(cfg, 'dehum');
+  if (!s) return 20.0;
   const o = getOverride(cfg, 'dehum', 'marginDb');
   if (o !== undefined) return o;
-  return lerp(20.0, 6.0, stageStrength(cfg, 'dehum'));
+  return lerp(20.0, 6.0, s);
 }
 
 export function repairDeclickThreshold(cfg) {
+  const s = stageStrength(cfg, 'repair');
+  if (!s) return 12.0;
   const o = getOverride(cfg, 'repair', 'declickThreshold');
   if (o !== undefined) return o;
-  return lerp(12.0, 6.0, stageStrength(cfg, 'repair'));
+  return lerp(12.0, 6.0, s);
 }
 
 export function repairDeclipThreshold(cfg) {
+  const s = stageStrength(cfg, 'repair');
+  if (!s) return 14.0;
   const o = getOverride(cfg, 'repair', 'declipThreshold');
   if (o !== undefined) return o;
-  return lerp(14.0, 6.0, stageStrength(cfg, 'repair'));
+  return lerp(14.0, 6.0, s);
 }
 
 // The spectral estimator starts to warble beyond 14 dB. The neural
@@ -315,108 +393,142 @@ export function dfAttenLimDb(cfg, engine = cfg?.denoiseEngine, echo = false) {
 }
 
 export function eqCorrection(cfg) {
+  const s = stageStrength(cfg, 'tonebalance');
+  if (!s) return 0;
   const o = getOverride(cfg, 'tonebalance', 'correction');
   if (o !== undefined) return o;
-  return stageStrength(cfg, 'tonebalance');
+  return s;
 }
 
 export function declickCrest(cfg) {
+  const s = stageStrength(cfg, 'declick');
+  if (!s) return 40.0;
   const o = getOverride(cfg, 'declick', 'crest');
   if (o !== undefined) return o;
-  return lerp(40.0, 8.0, stageStrength(cfg, 'declick'));
+  return lerp(40.0, 8.0, s);
 }
 
 export function wpeTaps(cfg) {
+  const s = stageStrength(cfg, 'dereverb');
+  if (!s) return 8;
   const o = getOverride(cfg, 'dereverb', 'taps');
   if (o !== undefined) return Math.max(1, Math.round(o));
-  return Math.round(lerp(8, 18, stageStrength(cfg, 'dereverb')));
+  return Math.round(lerp(8, 18, s));
 }
 
 export function wpeIterations(cfg) {
+  const s = stageStrength(cfg, 'dereverb');
+  if (!s) return 1;
   const o = getOverride(cfg, 'dereverb', 'iterations');
   if (o !== undefined) return Math.max(1, Math.round(o));
-  return Math.round(lerp(1, 2, stageStrength(cfg, 'dereverb')));
+  return Math.round(lerp(1, 2, s));
 }
 
 export function dereverbTailDb(cfg) {
+  const s = stageStrength(cfg, 'dereverb');
+  if (!s) return 0;
   const o = getOverride(cfg, 'dereverb', 'tailDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0, 15, stageStrength(cfg, 'dereverb'));
+  return lerp(0, 15, s);
 }
 
 export function dropoutMaxGapMs(cfg) {
+  const s = stageStrength(cfg, 'dropouts');
+  if (!s) return 0;
   const o = getOverride(cfg, 'dropouts', 'maxGapMs');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 50.0, stageStrength(cfg, 'dropouts'));
+  return lerp(0.0, 50.0, s);
 }
 
 export function dethumpMarginDb(cfg) {
+  const s = stageStrength(cfg, 'dethump');
+  if (!s) return 27.0;
   const o = getOverride(cfg, 'dethump', 'marginDb');
   if (o !== undefined) return o;
-  return lerp(27.0, 12.0, stageStrength(cfg, 'dethump'));
+  return lerp(27.0, 12.0, s);
 }
 
 export function dethumpDepthDb(cfg) {
+  const s = stageStrength(cfg, 'dethump');
+  if (!s) return 0;
   const o = getOverride(cfg, 'dethump', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 18.0, stageStrength(cfg, 'dethump'));
+  return lerp(0.0, 18.0, s);
 }
 
 export function resonanceMarginDb(cfg) {
+  const s = stageStrength(cfg, 'resonance');
+  if (!s) return 18.0;
   const o = getOverride(cfg, 'resonance', 'marginDb');
   if (o !== undefined) return o;
-  return lerp(18.0, 6.0, stageStrength(cfg, 'resonance'));
+  return lerp(18.0, 6.0, s);
 }
 
 export function resonanceMaxCutDb(cfg) {
+  const s = stageStrength(cfg, 'resonance');
+  if (!s) return 0;
   const o = getOverride(cfg, 'resonance', 'maxCutDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 10.0, stageStrength(cfg, 'resonance'));
+  return lerp(0.0, 10.0, s);
 }
 
 export function effExciterAmount(cfg) {
+  const s = stageStrength(cfg, 'master');
+  if (!s) return 0;
   const o = getOverride(cfg, 'master', 'exciterAmount');
   if (o !== undefined) return Math.max(0, o);
   if (Number.isFinite(cfg?.exciterAmount)) return cfg.exciterAmount;
-  return lerp(0.0, 1.0, stageStrength(cfg, 'master'));
+  return lerp(0.0, 1.0, s);
 }
 
 export function deessThresholdDb(cfg) {
+  const s = stageStrength(cfg, 'deess');
+  if (!s) return 6.0;
   const o = getOverride(cfg, 'deess', 'thresholdDb');
   if (o !== undefined) return o;
-  return lerp(6.0, -9.0, stageStrength(cfg, 'deess'));
+  return lerp(6.0, -9.0, s);
 }
 
 export function deessMaxDb(cfg) {
+  const s = stageStrength(cfg, 'deess');
+  if (!s) return 0;
   const o = getOverride(cfg, 'deess', 'maxDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 14.0, stageStrength(cfg, 'deess'));
+  return lerp(0.0, 14.0, s);
 }
 
 export function gateDepthDb(cfg) {
+  const s = stageStrength(cfg, 'gate');
+  if (!s) return 0;
   const o = getOverride(cfg, 'gate', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
   // A quiet, steady background: a deeper gate pumps against what is left under the words.
-  return lerp(0.0, 10.0, stageStrength(cfg, 'gate'));
+  return lerp(0.0, 10.0, s);
 }
 
 export function breathDepthDb(cfg) {
+  const s = stageStrength(cfg, 'breath');
+  if (!s) return 0;
   const o = getOverride(cfg, 'breath', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 14.0, stageStrength(cfg, 'breath'));
+  return lerp(0.0, 14.0, s);
 }
 
 export function crosstalkDepthDb(cfg) {
+  const s = stageStrength(cfg, 'mixdown');
+  if (!s) return 0;
   const o = getOverride(cfg, 'mixdown', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 15.0, stageStrength(cfg, 'mixdown'));
+  return lerp(0.0, 15.0, s);
 }
 
 export function effMaxPause(cfg) {
+  const s = stageStrength(cfg, 'tighten');
+  if (!s) return 4.0;
   const maxO = getOverride(cfg, 'tighten', 'maxPauseS');
   const maxVal = maxO !== undefined ? maxO : (Number.isFinite(cfg?.maxPauseS) ? cfg.maxPauseS : null);
   if (maxVal !== null) return maxVal;
-  const derived = lerp(4.0, 1.0, stageStrength(cfg, 'tighten'));
+  const derived = lerp(4.0, 1.0, s);
   const targetO = getOverride(cfg, 'tighten', 'targetPauseS');
   const targetVal = targetO !== undefined ? targetO : (Number.isFinite(cfg?.targetPauseS) ? cfg.targetPauseS : null);
   if (targetVal !== null) {
@@ -426,10 +538,12 @@ export function effMaxPause(cfg) {
 }
 
 export function effTargetPause(cfg) {
+  const s = stageStrength(cfg, 'tighten');
+  if (!s) return 1.2;
   const targetO = getOverride(cfg, 'tighten', 'targetPauseS');
   const targetVal = targetO !== undefined ? targetO : (Number.isFinite(cfg?.targetPauseS) ? cfg.targetPauseS : null);
   if (targetVal !== null) return targetVal;
-  const derived = lerp(1.2, 0.4, stageStrength(cfg, 'tighten'));
+  const derived = lerp(1.2, 0.4, s);
   const maxO = getOverride(cfg, 'tighten', 'maxPauseS');
   const maxVal = maxO !== undefined ? maxO : (Number.isFinite(cfg?.maxPauseS) ? cfg.maxPauseS : null);
   if (maxVal !== null) {
@@ -441,29 +555,37 @@ export function effTargetPause(cfg) {
 // With automatic timing, ease into cuts up to Gentle. Preserve explicit
 // requests for a particular pause length or amount of end padding.
 export function pauseAmounts(cfg) {
-  const amount = Math.min(1, stageStrength(cfg, 'tighten') / 0.45);
+  const s = stageStrength(cfg, 'tighten');
+  if (!s) return { gap: 0, outer: 0 };
+  const amount = Math.min(1, s / 0.45);
   const fixed = getOverride(cfg, 'tighten', 'targetPauseS') !== undefined || Number.isFinite(cfg.targetPauseS);
   return { gap: fixed ? 1 : amount, outer: cfg.leadTrailS === DEFAULT_CONFIG.leadTrailS ? amount : 1 };
 }
 
 export function levelerRangeDb(cfg) {
+  const s = stageStrength(cfg, 'leveler');
+  if (!s) return 0;
   const o = getOverride(cfg, 'leveler', 'rangeDb');
   if (o !== undefined) return Math.max(0, o);
-  return 8 * correctionAmount(stageStrength(cfg, 'leveler'));
+  return 8 * correctionAmount(s);
 }
 
 export function compRatio(cfg) {
+  const s = stageStrength(cfg, 'master');
+  if (!s) return 1.0;
   const o = getOverride(cfg, 'master', 'compRatio');
   if (o !== undefined) return Math.max(1.0, o);
   // The leveler has already addressed large differences between turns.
   // Heavy compression here brings room noise back up during normalization.
-  return lerp(1.0, 2.4, stageStrength(cfg, 'master') ** 3);
+  return lerp(1.0, 2.4, s ** 3);
 }
 
 export function compThreshold(cfg) {
+  const s = stageStrength(cfg, 'master');
+  if (!s) return 0.30;
   const o = getOverride(cfg, 'master', 'compThreshold');
   if (o !== undefined) return clamp(o, 1e-4, 1.0);
-  return lerp(0.30, 0.18, stageStrength(cfg, 'master') ** 2);
+  return lerp(0.30, 0.18, s ** 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -1011,8 +1133,25 @@ export function irfft(re, im, nfft) {
   return bufRe;
 }
 
+const realUnpackCache = new Map();
+
+function getRealUnpack(half) {
+  let tbl = realUnpackCache.get(half);
+  if (tbl) return tbl;
+  const q = (half >>> 1) + 1;
+  const cos = new Float64Array(q);
+  const sin = new Float64Array(q);
+  const step = -Math.PI / half;
+  for (let k = 0; k < q; k++) {
+    cos[k] = Math.cos(step * k);
+    sin[k] = Math.sin(step * k);
+  }
+  tbl = { cos, sin };
+  if (half <= 32768) realUnpackCache.set(half, tbl);
+  return tbl;
+}
+
 export function stft(audio, { nfft, hop, sr = 48000 }) {
-  const plan = getFftPlan(nfft);
   const h = hop | 0;
   if (!(h > 0 && h <= nfft)) {
     throw new RangeError(`hop must be in [1, nfft], got ${h}`);
@@ -1031,23 +1170,67 @@ export function stft(audio, { nfft, hop, sr = 48000 }) {
 
   const re = new Float64Array(nFrames * nBins);
   const im = new Float64Array(nFrames * nBins);
-  const bufRe = new Float64Array(nfft);
-  const bufIm = new Float64Array(nfft);
 
-  const { bitrev } = plan;
-  for (let f = 0; f < nFrames; f++) {
-    const start = f * h - pad;
-    // Scatter windowed frame directly into bit-reversed slots, skipping the swap pass.
-    for (let k = 0; k < nfft; k++) {
-      const idx = start + k;
-      const dst = bitrev[k];
-      bufRe[dst] = idx >= 0 && idx < n ? audio[idx] * win[k] : 0.0;
-      bufIm[dst] = 0.0;
+  if (nfft >= 4 && (nfft & (nfft - 1)) === 0) {
+    // Packed N/2 complex FFT for real frames (~1.8-2x faster than full complex N-pt FFT).
+    const half = nfft >>> 1;
+    const quarter = half >>> 1;
+    const plan = getFftPlan(half);
+    const { bitrev } = plan;
+    const { cos: upCos, sin: upSin } = getRealUnpack(half);
+    const bufRe = new Float64Array(half);
+    const bufIm = new Float64Array(half);
+    for (let f = 0; f < nFrames; f++) {
+      const start = f * h - pad;
+      for (let k = 0; k < half; k++) {
+        const i0 = start + 2 * k;
+        const i1 = i0 + 1;
+        const dst = bitrev[k];
+        bufRe[dst] = i0 >= 0 && i0 < n ? audio[i0] * win[2 * k] : 0.0;
+        bufIm[dst] = i1 >= 0 && i1 < n ? audio[i1] * win[2 * k + 1] : 0.0;
+      }
+      fftButterflies(bufRe, bufIm, half, false, plan);
+      const base = f * nBins;
+      re[base] = bufRe[0] + bufIm[0];
+      im[base] = 0.0;
+      re[base + half] = bufRe[0] - bufIm[0];
+      im[base + half] = 0.0;
+      for (let k = 1; k < quarter; k++) {
+        const j = half - k;
+        const er = 0.5 * (bufRe[k] + bufRe[j]);
+        const ei = 0.5 * (bufIm[k] - bufIm[j]);
+        const or = 0.5 * (bufIm[k] + bufIm[j]);
+        const oi = 0.5 * (bufRe[j] - bufRe[k]);
+        const wr = upCos[k];
+        const wi = upSin[k];
+        const xr = wr * or - wi * oi;
+        const xi = wr * oi + wi * or;
+        re[base + k] = er + xr;
+        im[base + k] = ei + xi;
+        re[base + j] = er - xr;
+        im[base + j] = xi - ei;
+      }
+      re[base + quarter] = bufRe[quarter];
+      im[base + quarter] = -bufIm[quarter];
     }
-    fftButterflies(bufRe, bufIm, nfft, false, plan);
-    const base = f * nBins;
-    re.set(bufRe.subarray(0, nBins), base);
-    im.set(bufIm.subarray(0, nBins), base);
+  } else {
+    const plan = getFftPlan(nfft);
+    const { bitrev } = plan;
+    const bufRe = new Float64Array(nfft);
+    const bufIm = new Float64Array(nfft);
+    for (let f = 0; f < nFrames; f++) {
+      const start = f * h - pad;
+      for (let k = 0; k < nfft; k++) {
+        const idx = start + k;
+        const dst = bitrev[k];
+        bufRe[dst] = idx >= 0 && idx < n ? audio[idx] * win[k] : 0.0;
+        bufIm[dst] = 0.0;
+      }
+      fftButterflies(bufRe, bufIm, nfft, false, plan);
+      const base = f * nBins;
+      re.set(bufRe.subarray(0, nBins), base);
+      im.set(bufIm.subarray(0, nBins), base);
+    }
   }
 
   const freqs = new Float32Array(nBins);
@@ -1058,7 +1241,6 @@ export function stft(audio, { nfft, hop, sr = 48000 }) {
 }
 
 export function istft(re, im, nBins, nFrames, { nfft, hop, length } = {}) {
-  const plan = getFftPlan(nfft);
   const h = hop | 0;
   if (!(h > 0 && h <= nfft)) {
     throw new RangeError(`hop must be in [1, nfft], got ${h}`);
@@ -1073,45 +1255,97 @@ export function istft(re, im, nBins, nFrames, { nfft, hop, length } = {}) {
   const paddedLen = (nFrames - 1) * h + nfft;
   const acc = new Float64Array(paddedLen);
   const wSum = new Float64Array(paddedLen);
-  const bufRe = new Float64Array(nfft);
-  const bufIm = new Float64Array(nfft);
   const half = nfft >>> 1;
   const copyBins = Math.min(nBins, half + 1);
-
-  const { bitrev } = plan;
   const winSq = new Float64Array(nfft);
   for (let k = 0; k < nfft; k++) winSq[k] = win[k] * win[k];
   const fullBins = copyBins === half + 1;
-  for (let f = 0; f < nFrames; f++) {
-    const base = f * nBins;
-    if (!fullBins) {
-      bufRe.fill(0);
-      bufIm.fill(0);
+
+  if (nfft >= 4 && (nfft & (nfft - 1)) === 0) {
+    // Packed N/2 complex FFT inverse (reusing forward butterflies on conjugated packed spectrum).
+    const quarter = half >>> 1;
+    const invHalf = 1.0 / half;
+    const plan = getFftPlan(half);
+    const { bitrev } = plan;
+    const { cos: upCos, sin: upSin } = getRealUnpack(half);
+    const bufRe = new Float64Array(half);
+    const bufIm = new Float64Array(half);
+    for (let f = 0; f < nFrames; f++) {
+      const base = f * nBins;
+      const x0 = copyBins > 0 ? re[base] : 0.0;
+      const xM = fullBins ? re[base + half] : 0.0;
+      bufRe[0] = 0.5 * (x0 + xM);
+      bufIm[0] = -0.5 * (x0 - xM); // conjugated
+      for (let k = 1; k < quarter; k++) {
+        const j = half - k;
+        const xkr = k < copyBins ? re[base + k] : 0.0;
+        const xki = k < copyBins && im ? im[base + k] : 0.0;
+        const xjr = j < copyBins ? re[base + j] : 0.0;
+        const xji = j < copyBins && im ? im[base + j] : 0.0;
+        const er = 0.5 * (xkr + xjr);
+        const ei = 0.5 * (xki - xji);
+        const dr = 0.5 * (xkr - xjr);
+        const di = 0.5 * (xki + xji);
+        const wr = upCos[k];
+        const wi = -upSin[k];
+        const or = wr * dr - wi * di;
+        const oi = wr * di + wi * dr;
+        const dk = bitrev[k];
+        const dj = bitrev[j];
+        bufRe[dk] = er - oi;
+        bufIm[dk] = -(ei + or);
+        bufRe[dj] = er + oi;
+        bufIm[dj] = ei - or;
+      }
+      const dq = bitrev[quarter];
+      bufRe[dq] = quarter < copyBins ? re[base + quarter] : 0.0;
+      bufIm[dq] = quarter < copyBins && im ? im[base + quarter] : 0.0;
+      fftButterflies(bufRe, bufIm, half, false, plan);
+      const start = f * h;
+      for (let k = 0; k < half; k++) {
+        const k0 = 2 * k;
+        const k1 = k0 + 1;
+        acc[start + k0] += bufRe[k] * invHalf * win[k0];
+        acc[start + k1] += -bufIm[k] * invHalf * win[k1];
+        wSum[start + k0] += winSq[k0];
+        wSum[start + k1] += winSq[k1];
+      }
     }
-    // Scatter Hermitian-symmetric spectrum directly into bit-reversed slots.
-    bufRe[0] = re[base];
-    bufIm[0] = 0.0;
-    const dHalf = bitrev[half];
-    if (fullBins) {
-      bufRe[dHalf] = re[base + half];
-      bufIm[dHalf] = 0.0;
-    }
-    const symEnd = Math.min(half, copyBins);
-    for (let k = 1; k < symEnd; k++) {
-      const rv = re[base + k];
-      const iv = im ? im[base + k] : 0.0;
-      const d0 = bitrev[k];
-      const d1 = bitrev[nfft - k];
-      bufRe[d0] = rv;
-      bufIm[d0] = iv;
-      bufRe[d1] = rv;
-      bufIm[d1] = -iv;
-    }
-    fftButterflies(bufRe, bufIm, nfft, true, plan);
-    const start = f * h;
-    for (let k = 0; k < nfft; k++) {
-      acc[start + k] += bufRe[k] * win[k];
-      wSum[start + k] += winSq[k];
+  } else {
+    const plan = getFftPlan(nfft);
+    const { bitrev } = plan;
+    const bufRe = new Float64Array(nfft);
+    const bufIm = new Float64Array(nfft);
+    for (let f = 0; f < nFrames; f++) {
+      const base = f * nBins;
+      if (!fullBins) {
+        bufRe.fill(0);
+        bufIm.fill(0);
+      }
+      bufRe[0] = re[base];
+      bufIm[0] = 0.0;
+      const dHalf = bitrev[half];
+      if (fullBins) {
+        bufRe[dHalf] = re[base + half];
+        bufIm[dHalf] = 0.0;
+      }
+      const symEnd = Math.min(half, copyBins);
+      for (let k = 1; k < symEnd; k++) {
+        const rv = re[base + k];
+        const iv = im ? im[base + k] : 0.0;
+        const d0 = bitrev[k];
+        const d1 = bitrev[nfft - k];
+        bufRe[d0] = rv;
+        bufIm[d0] = iv;
+        bufRe[d1] = rv;
+        bufIm[d1] = -iv;
+      }
+      fftButterflies(bufRe, bufIm, nfft, true, plan);
+      const start = f * h;
+      for (let k = 0; k < nfft; k++) {
+        acc[start + k] += bufRe[k] * win[k];
+        wSum[start + k] += winSq[k];
+      }
     }
   }
 
@@ -1324,13 +1558,17 @@ const SOS_BLOCK = 4096;
 /** Filters `src` into `dst`, which may be the same array. In blocks, so that an hour of sound needs no 64-bit copy. */
 function sosfiltInto(sos, src, dst, backwards = false, steady = false, state = new Float64Array(2 * sos.length)) {
   const n = src.length;
-  const buf = new Float64Array(SOS_BLOCK);
+  const nSec = sos.length;
+  if (nSec === 0) {
+    if (dst !== src) dst.set(src);
+    return;
+  }
+  const buf = nSec > 1 ? new Float64Array(SOS_BLOCK) : null;
   for (let start = 0; start < n; start += SOS_BLOCK) {
     const m = Math.min(SOS_BLOCK, n - start);
     const first = backwards ? n - 1 - start : start;
     const step = backwards ? -1 : 1;
-    for (let i = 0; i < m; i++) buf[i] = src[first + step * i];
-    for (let s = 0; s < sos.length; s++) {
+    for (let s = 0; s < nSec; s++) {
       const sec = sos[s];
       const a0 = sec[3];
       const b0 = sec[0] / a0;
@@ -1341,23 +1579,49 @@ function sosfiltInto(sos, src, dst, backwards = false, steady = false, state = n
       let z1 = state[2 * s];
       let z2 = state[2 * s + 1];
       // Start both passes of a zero-phase filter in equilibrium at the reflected edge.
-      // Zero initialization would turn even a constant offset into a bass transient.
       if (steady && !start) {
-        const dc = buf[0] * (b0 + b1 + b2) / Math.max(1e-18, 1 + a1 + a2);
-        z1 = dc - b0 * buf[0];
-        z2 = b2 * buf[0] - a2 * dc;
+        const x0 = s === 0 ? src[first] : buf[0];
+        const dc = x0 * (b0 + b1 + b2) / Math.max(1e-18, 1 + a1 + a2);
+        z1 = dc - b0 * x0;
+        z2 = b2 * x0 - a2 * dc;
       }
-      for (let i = 0; i < m; i++) {
-        const x = buf[i];
-        const y = b0 * x + z1;
-        z1 = b1 * x - a1 * y + z2;
-        z2 = b2 * x - a2 * y;
-        buf[i] = y;
+      if (s === 0 && s === nSec - 1) {
+        for (let i = 0; i < m; i++) {
+          const idx = first + step * i;
+          const x = src[idx];
+          const y = b0 * x + z1;
+          z1 = b1 * x - a1 * y + z2;
+          z2 = b2 * x - a2 * y;
+          dst[idx] = y;
+        }
+      } else if (s === 0) {
+        for (let i = 0; i < m; i++) {
+          const x = src[first + step * i];
+          const y = b0 * x + z1;
+          z1 = b1 * x - a1 * y + z2;
+          z2 = b2 * x - a2 * y;
+          buf[i] = y;
+        }
+      } else if (s === nSec - 1) {
+        for (let i = 0; i < m; i++) {
+          const x = buf[i];
+          const y = b0 * x + z1;
+          z1 = b1 * x - a1 * y + z2;
+          z2 = b2 * x - a2 * y;
+          dst[first + step * i] = y;
+        }
+      } else {
+        for (let i = 0; i < m; i++) {
+          const x = buf[i];
+          const y = b0 * x + z1;
+          z1 = b1 * x - a1 * y + z2;
+          z2 = b2 * x - a2 * y;
+          buf[i] = y;
+        }
       }
       state[2 * s] = z1;
       state[2 * s + 1] = z2;
     }
-    for (let i = 0; i < m; i++) dst[first + step * i] = buf[i];
   }
 }
 
@@ -1537,22 +1801,55 @@ export function resampleAudio(audio, srcSr, dstSr, analysisOnly = false) {
   };
 
   if (exactPoly) {
+    const lastTap = taps - 1;
+    const symEnd = half & ~7;
+    const fullEnd = taps & ~3;
     for (let i = 0; i < outLen; i++) {
       const num = i * down;
       const base = Math.floor(num / up);
       const rem = num - base * up;
       const c = phases[rem];
-      let acc = 0.0;
       const lo = base - half;
       if (lo >= 0 && lo + taps <= n) {
-        for (let t = 0; t < taps; t++) acc += audio[lo + t] * c[t];
+        if (rem === 0) {
+          // Integer phase kernel is strictly symmetric: fold taps to cut multiplies in half.
+          const hi = lo + lastTap;
+          let a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0;
+          let a4 = 0.0, a5 = 0.0, a6 = 0.0, a7 = 0.0;
+          let t = 0;
+          for (; t < symEnd; t += 8) {
+            a0 += (audio[lo + t] + audio[hi - t]) * c[t];
+            a1 += (audio[lo + t + 1] + audio[hi - t - 1]) * c[t + 1];
+            a2 += (audio[lo + t + 2] + audio[hi - t - 2]) * c[t + 2];
+            a3 += (audio[lo + t + 3] + audio[hi - t - 3]) * c[t + 3];
+            a4 += (audio[lo + t + 4] + audio[hi - t - 4]) * c[t + 4];
+            a5 += (audio[lo + t + 5] + audio[hi - t - 5]) * c[t + 5];
+            a6 += (audio[lo + t + 6] + audio[hi - t - 6]) * c[t + 6];
+            a7 += (audio[lo + t + 7] + audio[hi - t - 7]) * c[t + 7];
+          }
+          for (; t < half; t++) a0 += (audio[lo + t] + audio[hi - t]) * c[t];
+          out[i] = (a0 + a1) + (a2 + a3) + (a4 + a5) + (a6 + a7) + audio[base] * c[half];
+        } else {
+          let a0 = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0;
+          let t = 0;
+          for (; t < fullEnd; t += 4) {
+            a0 += audio[lo + t] * c[t];
+            a1 += audio[lo + t + 1] * c[t + 1];
+            a2 += audio[lo + t + 2] * c[t + 2];
+            a3 += audio[lo + t + 3] * c[t + 3];
+          }
+          for (; t < taps; t++) a0 += audio[lo + t] * c[t];
+          out[i] = a0 + a1 + a2 + a3;
+        }
       } else {
+        let acc = 0.0;
         for (let t = 0; t < taps; t++) acc += audio[reflectIdx(lo + t)] * c[t];
+        out[i] = acc;
       }
-      out[i] = acc;
     }
   } else {
     const invRatio = srcSr / dstSr;
+    const fullEnd = taps & ~3;
     for (let i = 0; i < outLen; i++) {
       const pos = i * invRatio;
       const base = Math.floor(pos);
@@ -1565,7 +1862,19 @@ export function resampleAudio(audio, srcSr, dstSr, analysisOnly = false) {
       let acc1 = 0.0;
       const lo = base - half;
       if (lo >= 0 && lo + taps <= n) {
-        for (let t = 0; t < taps; t++) {
+        let a00 = 0.0, a01 = 0.0, a02 = 0.0, a03 = 0.0;
+        let a10 = 0.0, a11 = 0.0, a12 = 0.0, a13 = 0.0;
+        let t = 0;
+        for (; t < fullEnd; t += 4) {
+          const s0 = audio[lo + t], s1 = audio[lo + t + 1], s2 = audio[lo + t + 2], s3 = audio[lo + t + 3];
+          a00 += s0 * c0[t];     a10 += s0 * c1[t];
+          a01 += s1 * c0[t + 1]; a11 += s1 * c1[t + 1];
+          a02 += s2 * c0[t + 2]; a12 += s2 * c1[t + 2];
+          a03 += s3 * c0[t + 3]; a13 += s3 * c1[t + 3];
+        }
+        acc0 = a00 + a01 + a02 + a03;
+        acc1 = a10 + a11 + a12 + a13;
+        for (; t < taps; t++) {
           const s = audio[lo + t];
           acc0 += s * c0[t];
           acc1 += s * c1[t];

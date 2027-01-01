@@ -86,7 +86,11 @@ export function createPhotoMode({ camera, stage, curtain, bar, rider, heightAt, 
   curtain.addEventListener('pointerdown', (e) => {
     if (!on) return;
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    curtain.setPointerCapture?.(e.pointerId);
+    try {
+      curtain.setPointerCapture?.(e.pointerId);
+    } catch {
+      if (e.isTrusted) fingers.delete(e.pointerId);
+    }
   });
   curtain.addEventListener('pointermove', (e) => {
     const last = fingers.get(e.pointerId);
@@ -95,16 +99,19 @@ export function createPhotoMode({ camera, stage, curtain, bar, rider, heightAt, 
       yaw -= (e.clientX - last.x) * 0.006;
       pitch = clamp(pitch + (e.clientY - last.y) * 0.005, LOW, HIGH);
     } else {
-      const other = [...fingers].find(([id]) => id !== e.pointerId)[1];
-      const was = Math.hypot(last.x - other.x, last.y - other.y);
-      const is = Math.hypot(e.clientX - other.x, e.clientY - other.y);
-      if (was > 0 && is > 0) zoom(was / is);
+      let other;
+      for (const [id, pt] of fingers) if (id !== e.pointerId) { other = pt; break; }
+      if (other) {
+        const was = Math.hypot(last.x - other.x, last.y - other.y);
+        const is = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+        if (was > 0 && is > 0) zoom(was / is);
+      }
     }
     last.x = e.clientX;
     last.y = e.clientY;
     aim();
   });
-  for (const type of ['pointerup', 'pointercancel']) {
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     curtain.addEventListener(type, (e) => fingers.delete(e.pointerId));
   }
   curtain.addEventListener('wheel', (e) => {

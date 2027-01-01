@@ -69,50 +69,27 @@ export async function retryDownload(fn, { onBytes, signal, retries = DOWNLOAD_RE
   }
 }
 
-async function fetchAssetOnce(url, onBytes, expectedSize, signal) {
-  if (!signal) return modelAsset(url, onBytes, expectedSize);
-  signal.throwIfAborted?.();
-  const valid = (bytes) => bytes.length > 0 && (!expectedSize || bytes.length === expectedSize);
-  let cache;
-  try {
-    cache = await globalThis.caches?.open('podcare-models-v1');
-    const hit = await cache?.match(url.href);
-    if (hit?.ok) {
-      const bytes = new Uint8Array(await hit.arrayBuffer());
-      signal.throwIfAborted?.();
-      if (valid(bytes)) {
-        onBytes?.(bytes.length);
-        return bytes;
-      }
-    }
-  } catch (err) {
-    if (signal.aborted) throw err;
-    cache = null;
-  }
-  const response = await fetch(url, { signal });
-  if (!response.ok) throw new Error(`${url.pathname.split('/').pop()}: HTTP ${response.status}`);
-  const counted = onBytes && response.body ? new Response(response.body.pipeThrough(new TransformStream({
-    transform(chunk, controller) {
-      if (signal.aborted) { controller.error(signal.reason); return; }
-      onBytes(chunk.length);
-      controller.enqueue(chunk);
-    },
-  }))) : response;
-  const bytes = new Uint8Array(await counted.arrayBuffer());
-  signal.throwIfAborted?.();
-  if (!valid(bytes)) throw new Error('Incomplete model file');
-  await cache?.put(url.href, new Response(bytes)).catch(() => {});
-  return bytes;
+export async function fetchAssetOnce(url, onBytes, expectedSize, signal) {
+  return modelAsset(url, onBytes, expectedSize, signal ? { signal } : undefined);
+}
+
+export function prefetchConcurrency(nav = globalThis.navigator, workerName = globalThis.name) {
+  if (workerName === 'low-ram') return 3;
+  if (nav?.connection?.saveData) return 3;
+  if (Number.isFinite(nav?.deviceMemory) && nav.deviceMemory <= 4) return 3;
+  if (/iPhone|iPad|iPod|Mobile|Android/i.test(nav?.userAgent || '')) return 3;
+  return 5;
 }
 
 async function loadAsset(url, onBytes, expectedSize, signal) {
   return retryDownload((count) => fetchAssetOnce(url, count, expectedSize, signal), { onBytes, signal });
 }
 
-async function load({ path, parts = 1, size }, onBytes, signal) {
+async function load({ path, parts = 1, size }, onBytes, signal, concurrency = prefetchConcurrency()) {
   const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
   if (parts === 1) return loadAsset(url(0), onBytes, size, signal);
   const bytes = new Uint8Array(size);
+  const workers = Math.max(1, Math.min(parts, concurrency));
   let next = 0;
   const fetchParts = async () => {
     while (next < parts) {
@@ -121,14 +98,14 @@ async function load({ path, parts = 1, size }, onBytes, signal) {
       bytes.set(await loadAsset(url(part), onBytes, Math.min(PART, size - part * PART), signal), part * PART);
     }
   };
-  await Promise.all([fetchParts(), fetchParts(), fetchParts()]);
+  await Promise.all(Array.from({ length: workers }, () => fetchParts()));
   return bytes;
 }
 
-/** Downloads compressed external weights with 3-way prefetch and streams straight into a single raw Uint8Array. */
-export async function loadWeights(meta, onBytes, signal) {
+/** Downloads compressed external weights with a decoupled sliding-window fetch pool and streams into one Uint8Array. */
+export async function loadWeights(meta, onBytes, signal, { concurrency = prefetchConcurrency(), partSize = PART } = {}) {
   const { path, parts = 1, size, rawSize, encoding } = meta;
-  if (!encoding) return load(meta, onBytes, signal);
+  if (!encoding) return load(meta, onBytes, signal, concurrency);
   signal?.throwIfAborted?.();
   const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
   const out = new Uint8Array(rawSize);
@@ -147,29 +124,90 @@ export async function loadWeights(meta, onBytes, signal) {
     }
   })();
 
-  const prefetch = new Array(parts);
-  const startFetch = (p) => {
-    const promise = loadAsset(url(p), onBytes, Math.min(PART, size - p * PART), signal);
-    promise.catch(() => {});
-    return promise;
+  const localAbort = new AbortController();
+  const onExternalAbort = () => localAbort.abort(signal.reason || new DOMException('Aborted', 'AbortError'));
+  signal?.addEventListener?.('abort', onExternalAbort, { once: true });
+
+  const windowSize = Math.max(1, Math.min(parts, concurrency));
+  const ready = new Array(parts).fill(null);
+  let nextFetch = 0;
+  let nextWrite = 0;
+  let active = 0;
+  let failed = null;
+  let wakeFn = null;
+  const wake = () => {
+    if (wakeFn) {
+      const fn = wakeFn;
+      wakeFn = null;
+      fn();
+    }
   };
-  for (let p = 0; p < Math.min(3, parts); p++) prefetch[p] = startFetch(p);
+  const wait = () => new Promise((resolve) => { wakeFn = resolve; });
+  pumpOut.catch((err) => {
+    if (!failed) {
+      failed = err;
+      localAbort.abort(err);
+    }
+    wake();
+  });
+
+  const fill = () => {
+    while (
+      !failed
+      && !localAbort.signal.aborted
+      && active < windowSize
+      && nextFetch < nextWrite + windowSize
+      && nextFetch < parts
+    ) {
+      const p = nextFetch++;
+      active++;
+      loadAsset(url(p), onBytes, Math.min(partSize, size - p * partSize), localAbort.signal).then(
+        (bytes) => {
+          active--;
+          if (failed || localAbort.signal.aborted) {
+            wake();
+            return;
+          }
+          ready[p] = bytes;
+          fill();
+          wake();
+        },
+        (err) => {
+          active--;
+          if (!failed) {
+            failed = err;
+            localAbort.abort(err);
+          }
+          wake();
+        },
+      );
+    }
+  };
+
   try {
-    for (let p = 0; p < parts; p++) {
-      signal?.throwIfAborted?.();
-      const bytes = await prefetch[p];
-      signal?.throwIfAborted?.();
-      prefetch[p] = null;
-      if (p + 3 < parts) prefetch[p + 3] = startFetch(p + 3);
+    fill();
+    while (nextWrite < parts) {
+      while (!ready[nextWrite] && !failed && !localAbort.signal.aborted) await wait();
+      localAbort.signal.throwIfAborted?.();
+      if (failed) throw failed;
+      const bytes = ready[nextWrite];
+      ready[nextWrite] = null;
+      nextWrite++;
+      // Advance the sliding window before awaiting inflation so network fetches stay decoupled from writer.write().
+      fill();
       await writer.write(bytes);
     }
     await writer.close();
     await pumpOut;
   } catch (err) {
-    prefetch.fill(null);
+    failed ||= err;
+    localAbort.abort(err);
+    ready.fill(null);
     await writer.abort(err).catch(() => {});
     await pumpOut.catch(() => {});
     throw err;
+  } finally {
+    signal?.removeEventListener?.('abort', onExternalAbort);
   }
   if (writeAt !== rawSize) throw new Error(`Incomplete weights: got ${writeAt} of ${rawSize} bytes`);
   return out;
@@ -264,28 +302,47 @@ async function start() {
   const totalDownload = DOWNLOAD - FILES.runtime.size + runtimeMeta.size;
   const onBytes = (count) => postMessage({ type: 'download', loaded: (loaded += count), total: totalDownload });
 
-  // Download runtime + encoder first, then overlap separator downloads with encoder shader compile
-  // while still freeing encoder's ~211 MB raw JS buffer before creating the separator sessions.
+  // Start unzipping the WASM runtime as soon as it finishes so decompression overlaps with encoderWeights.
+  // Desktop devices overlap separator downloads immediately; mobile/low-RAM devices start sepLoad as soon
+  // as encoderWeights completes (overlapping encoder shader compilation, never blocked behind unzip).
+  const loadAbort = new AbortController();
+  const sepAbort = new AbortController();
+  const concurrency = prefetchConcurrency();
+  const startSepLoad = () => {
+    const p = Promise.all([
+      Promise.all(SEP_STAGES.map((name) => load(FILES[wide ? `${name}Wide` : name], onBytes, sepAbort.signal, concurrency))),
+      loadWeights(FILES.separatorWeights, onBytes, sepAbort.signal, { concurrency }),
+    ]);
+    p.catch(() => {});
+    return p;
+  };
+  let sepLoad = concurrency > 3 ? startSepLoad() : null;
+
   const ortPromise = loadOrt(useJspi);
-  let [ort, runtime, encoderGraph, encoderWeights] = await Promise.all([
+  const wasmPromise = load(runtimeMeta, onBytes, loadAbort.signal, concurrency).then(unzip);
+  const encoderGraphPromise = load(FILES[wide ? 'encoderWide' : 'encoder'], onBytes, loadAbort.signal, concurrency);
+  const encoderWeightsPromise = loadWeights(FILES.encoderWeights, onBytes, loadAbort.signal, { concurrency })
+    .then((bytes) => {
+      sepLoad ||= startSepLoad();
+      return bytes;
+    });
+
+  let [ort, wasmBinary, encoderGraph, encoderWeights] = await Promise.all([
     ortPromise,
-    load(runtimeMeta, onBytes),
-    load(FILES[wide ? 'encoderWide' : 'encoder'], onBytes),
-    loadWeights(FILES.encoderWeights, onBytes),
-  ]);
-  const wasmBinary = await unzip(runtime);
-  runtime = null;
+    wasmPromise,
+    encoderGraphPromise,
+    encoderWeightsPromise,
+  ]).catch((err) => {
+    loadAbort.abort(err);
+    sepAbort.abort(err);
+    throw err;
+  });
 
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.wasmBinary = wasmBinary;
   ort.env.webgpu.powerPreference = 'high-performance';
 
-  const sepAbort = new AbortController();
-  const sepLoad = Promise.all([
-    Promise.all(SEP_STAGES.map((name) => load(FILES[wide ? `${name}Wide` : name], onBytes, sepAbort.signal))),
-    loadWeights(FILES.separatorWeights, onBytes, sepAbort.signal),
-  ]);
-  sepLoad.catch(() => {});
+  sepLoad ||= startSepLoad();
 
   let encoder;
   try {
@@ -364,11 +421,15 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
       const srcStart = Math.max(0, f0 - 1);
       const srcEnd = Math.min(FRAMES, f0 + SEG + 1);
       const dstFrame = srcStart - (f0 - 1);
-      const segLen = (srcEnd - srcStart) * BINS;
+      const segFrames = srcEnd - srcStart;
+      const segLen = segFrames * BINS;
+      const copyOff = dstFrame * BINS;
       for (let c = 0; c < 4; c++) {
         const dstOff = c * SEG_PAD * BINS;
-        specSeg.fill(0, dstOff, dstOff + SEG_PAD * BINS);
-        specSeg.set(specData.subarray(c * PLANE + srcStart * BINS, c * PLANE + srcStart * BINS + segLen), dstOff + dstFrame * BINS);
+        // Zero only the unfilled halo frames instead of clearing all 66 frames before overwriting.
+        if (copyOff > 0) specSeg.fill(0, dstOff, dstOff + copyOff);
+        if (copyOff + segLen < SEG_PAD * BINS) specSeg.fill(0, dstOff + copyOff + segLen, dstOff + SEG_PAD * BINS);
+        specSeg.set(specData.subarray(c * PLANE + srcStart * BINS, c * PLANE + srcStart * BINS + segLen), dstOff + copyOff);
       }
       const spT = new ort.Tensor('float32', specSeg, [1, 4, SEG_PAD, BINS]);
       let bT;
@@ -489,10 +550,12 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
         const srcEnd = Math.min(FRAMES, f0 + SEG + 1);
         const dstFrame = srcStart - (f0 - 1);
         const segLen = (srcEnd - srcStart) * BANDS;
+        const copyOff = dstFrame * BANDS;
         for (let c = 0; c < SPEC_DIM; c++) {
           const dstOff = c * SEG_PAD * BANDS;
-          hSeg.fill(0, dstOff, dstOff + SEG_PAD * BANDS);
-          hSeg.set(hData.subarray(c * allFrameStride + srcStart * BANDS, c * allFrameStride + srcStart * BANDS + segLen), dstOff + dstFrame * BANDS);
+          if (copyOff > 0) hSeg.fill(0, dstOff, dstOff + copyOff);
+          if (copyOff + segLen < SEG_PAD * BANDS) hSeg.fill(0, dstOff + copyOff + segLen, dstOff + SEG_PAD * BANDS);
+          hSeg.set(hData.subarray(c * allFrameStride + srcStart * BANDS, c * allFrameStride + srcStart * BANDS + segLen), dstOff + copyOff);
         }
         const hT = new ort.Tensor(type, hSeg, [1, SPEC_DIM, SEG_PAD, BANDS]);
         let mT;
@@ -580,6 +643,9 @@ let inFlight = Promise.resolve();
 const loading = () => (engine ||= start().then((sessions) => {
   postMessage({ type: 'ready' });
   return sessions;
+}, (error) => {
+  engine = null;
+  throw error;
 }));
 
 function makeBuffers() {

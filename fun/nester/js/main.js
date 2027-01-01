@@ -228,7 +228,11 @@ async function boot() {
     sound.unlock();
     canvas.focus({ preventScroll: true });
     drag = { pointerId: event.pointerId, cell, last: cell, before: null, lay: !pebbles.has(cell) };
-    canvas.setPointerCapture(event.pointerId);
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+      if (event.isTrusted) { drag = null; return; }
+    }
     // The right button marks at once.
     if (event.button === 2) { drag.before = snapshot(); mark(cell, drag.lay); }
     board.hover(cell);

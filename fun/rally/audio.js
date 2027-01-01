@@ -265,8 +265,20 @@ function buildGraph(ctx) {
     skidPanner,
     noiseBuffer: noise,
     sources: [...oscillators, ...buffers],
+    fxLoopDefs: [
+      ['skid', realSkidFilter],
+      ['gravel', realGravelFilter],
+      ['brook', realBrookGain],
+      ['crowd', crowdFilter],
+      ['rain', rainGain],
+      ['roof', roofGain],
+      ['night', nightGain],
+      ['birds', birdsGain],
+    ],
   };
 }
+
+const ZERO_WHEEL_OFF = [0, 0, 0, 0];
 
 export function createAudio() {
   let ctx, graph, connecting;
@@ -552,7 +564,10 @@ export function createAudio() {
 
   // Stop talking, and drop the engine's return that was timed to the last word.
   function hush() {
-    talking?.stop();
+    if (talking) {
+      try { talking.stop(); } catch { /* Already stopped or closed. */ }
+      talking = undefined;
+    }
     talkingUntil = 0;
     graph.master.gain.cancelScheduledValues(ctx.currentTime);
   }
@@ -601,6 +616,14 @@ export function createAudio() {
       voice.connect(graph.exhaustTone, 0);
       voice.connect(graph.bayTone, 1);
       graph.voice = voice;
+      graph.voiceParams = {
+        rpm: voice.parameters.get('rpm'),
+        load: voice.parameters.get('load'),
+        cut: voice.parameters.get('cut'),
+        boost: voice.parameters.get('boost'),
+        speed: voice.parameters.get('speed'),
+        gear: voice.parameters.get('gear'),
+      };
     } catch {}
   }
 
@@ -630,12 +653,18 @@ export function createAudio() {
     if (!ctx) return;
     bankAbort?.abort();
     bankAbort = null;
+    if (talking) {
+      try { talking.stop(); } catch { /* Already stopped or closed. */ }
+      talking = undefined;
+    }
     stopAllSampleLoops();
     decodedBuffers.clear();
     pendingFiles.clear();
     graph.master.disconnect();
     graph.cues.disconnect();
-    for (const source of graph.sources) source.stop();
+    for (const source of graph.sources) {
+      try { source.stop(); } catch { /* Already stopped or closed. */ }
+    }
     graph = null;
     carId = undefined;
     prevBackfire = prevLanding = prevBump = prevImpact = prevBlowoff = cueTailUntil = talkingUntil = 0;
@@ -780,7 +809,10 @@ export function createAudio() {
       if (!cueReady() || !buffer) return false;
       const now = ctx.currentTime;
       if (urgent) {
-        talking?.stop();
+        if (talking) {
+          try { talking.stop(); } catch { /* Already stopped or closed. */ }
+          talking = undefined;
+        }
         talkingUntil = now;
       } else if (talkingUntil - now > 0.3) return false;
       const at = Math.max(now, talkingUntil), end = at + buffer.duration;
@@ -856,14 +888,14 @@ export function createAudio() {
         if (lastGear !== undefined) fireShiftClunk(gear > lastGear);
         lastGear = gear;
       }
-      if (graph.voice) {
-        const engine = graph.voice.parameters;
-        ease(engine.get('rpm'), rpm * doppler, 0.026);
-        ease(engine.get('load'), load, 0.025);
-        engine.get('cut').setValueAtTime(throttle > 0.5 && rpm >= redline * 0.975 ? 1 : 0, now);
-        ease(engine.get('boost'), boost, 0.05);
-        ease(engine.get('speed'), speed * doppler, 0.035);
-        engine.get('gear').value = Math.max(0, gear);
+      if (graph.voiceParams) {
+        const engine = graph.voiceParams;
+        ease(engine.rpm, rpm * doppler, 0.026);
+        ease(engine.load, load, 0.025);
+        engine.cut.setValueAtTime(throttle > 0.5 && rpm >= redline * 0.975 ? 1 : 0, now);
+        ease(engine.boost, boost, 0.05);
+        ease(engine.speed, speed * doppler, 0.035);
+        engine.gear.value = Math.max(0, gear);
       }
       // The driver hears the gears, the turbo and the valves; the bodywork leaves only the boom of the exhaust.
       ease(graph.exhaustGain.gain, around.inside ? 1.2 : 1.4, 0.04);
@@ -880,20 +912,13 @@ export function createAudio() {
       prevBlowoff = blowoff;
 
       // Gravel, tarmac roll, wet spray, wind, tyre screech, brake squeal, pass-by, ambience & brook
-      for (const [key, dest] of [
-        ['skid', graph.realSkidFilter],
-        ['gravel', graph.realGravelFilter],
-        ['brook', graph.realBrookGain],
-        ['crowd', graph.crowdFilter],
-        ['rain', graph.rainGain],
-        ['roof', graph.roofGain],
-        ['night', graph.nightGain],
-        ['birds', graph.birdsGain],
-      ]) {
+      const fxLoopDefs = graph.fxLoopDefs;
+      for (let i = 0; i < fxLoopDefs.length; i++) {
+        const [key, dest] = fxLoopDefs[i];
         if (!activeFxLoops[key] && decodedBuffers.has(loopFile(key))) activeFxLoops[key] = startLoopNode(key, dest);
       }
 
-      const wheelOff = state.wheelOff || [0, 0, 0, 0];
+      const wheelOff = state.wheelOff || ZERO_WHEEL_OFF;
       const offPan = clamp((finite(wheelOff[1]) + finite(wheelOff[3]) - finite(wheelOff[0]) - finite(wheelOff[2])) * 0.45, -0.85, 0.85);
       const gravelPulse = 0.87 + 0.13 * Math.sin(finite(state.wheelSpin) * 0.41);
       const gravelAmt = rolling * (0.09 + 0.24 * grit + 0.26 * slip) * gravelPulse;
@@ -986,8 +1011,14 @@ export function createAudio() {
       let brookLevel = 0;
       if (route?.brook) {
         let brookDelta = Infinity;
-        for (const d of route.brook.crossings ?? [route.brook.distance]) {
-          if (Math.abs(distance - d) < Math.abs(brookDelta)) brookDelta = distance - d;
+        const crossings = route.brook.crossings;
+        if (crossings) {
+          for (let i = 0; i < crossings.length; i++) {
+            const d = crossings[i];
+            if (Math.abs(distance - d) < Math.abs(brookDelta)) brookDelta = distance - d;
+          }
+        } else {
+          brookDelta = distance - route.brook.distance;
         }
         const distToBrook = Math.abs(brookDelta);
         if (distToBrook < 48) {

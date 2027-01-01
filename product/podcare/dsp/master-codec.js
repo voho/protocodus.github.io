@@ -159,6 +159,72 @@ function measureTruePeakLin(audio) {
   return scanPeaks(audio).peak;
 }
 
+/** Fast bound-skipping overshoot finder using the exact same 4x polyphase
+ * Kaiser-sinc detector as scanPeaks(). Returns only hop indices whose peak
+ * exceeds ceilLin, or null when the entire buffer is already compliant. */
+function findOvershootBlocks(audio, sr, ceilLin) {
+  const n = audio.length;
+  const hop = Math.max(1, Math.round(0.0005 * sr));
+  const { phases, l1Norms } = TP_FILTER;
+  const h1 = phases[1], h2 = phases[2], h3 = phases[3];
+  const bound = 1.25 * Math.max(...l1Norms);
+  let hits = null;
+  let wasSkipped = true;
+  let previous = 0;
+
+  for (let start = 0, b = 0; start < n; start += hop, b++) {
+    const end = Math.min(start + hop, n);
+    let high = 0;
+    const through = Math.min(n, end + TP_HALF + 1);
+    for (let j = Math.max(0, start - TP_HALF - 1); j < through; j++) {
+      const a = Math.abs(audio[j]);
+      if (a > high) high = a;
+    }
+    if (high * bound <= ceilLin) {
+      wasSkipped = true;
+      previous = 0;
+      continue;
+    }
+    if (wasSkipped && start > 0) {
+      const pi = start - 1;
+      const pBase = pi - TP_HALF + 1;
+      const pLo = Math.max(0, -pBase);
+      const pHi = Math.min(TP_TAPS_PER_PHASE, n - pBase);
+      let c = 0;
+      for (let j = pLo; j < pHi; j++) c += h3[j] * audio[pBase + j];
+      previous = c;
+    }
+    wasSkipped = false;
+    let top = 0;
+    for (let i = start; i < end; i++) {
+      const base = i - TP_HALF + 1;
+      const lo = Math.max(0, -base);
+      const hi = Math.min(TP_TAPS_PER_PHASE, n - base);
+      let a = 0, b1 = 0, c = 0;
+      for (let j = lo; j < hi; j++) {
+        const sample = audio[base + j];
+        a += h1[j] * sample;
+        b1 += h2[j] * sample;
+        c += h3[j] * sample;
+      }
+      const x = audio[i], y = i + 1 < n ? audio[i + 1] : 0;
+      const p = Math.max(
+        previous ? crest(previous, x, a) : Math.abs(x),
+        crest(x, a, b1),
+        crest(a, b1, c),
+        crest(b1, c, y),
+      );
+      if (p > top) top = p;
+      previous = c;
+    }
+    if (top > ceilLin) {
+      if (!hits) hits = [];
+      hits.push({ b, peak: top });
+    }
+  }
+  return { hits, hop };
+}
+
 // ---------------------------------------------------------------------------
 // ITU-R BS.1770-4 / EBU R128 Loudness Measurement
 // ---------------------------------------------------------------------------
@@ -323,29 +389,94 @@ export function compress(audio, sr, cfg, level = 1.0) {
   const c = normalizeConfig(cfg);
   const ratio = compRatio(c);
   if (!audio?.length || ratio <= 1.001) return new Float32Array(audio || 0);
+  const manual = c.stageOverrides?.master || {};
+  const attackMs = Number.isFinite(manual.compAttackMs)
+    ? Math.max(1, Math.min(50, manual.compAttackMs))
+    : 9;
+  const knee = Number.isFinite(manual.compKneeDb)
+    ? Math.max(0, Math.min(18, manual.compKneeDb))
+    : 6;
+  const relOverride = Number.isFinite(manual.compReleaseMs) && manual.compReleaseMs > 0
+    ? Math.max(30, Math.min(600, manual.compReleaseMs))
+    : null;
+  // Auto dual-stage opto/broadcast release: fast ~60 ms transient recovery +
+  // slow ~220 ms sustained leveling. Manual compReleaseMs scales both around
+  // the same ratio (matching 60 / 220 ms at 125 ms nominal).
+  const fastRelMs = relOverride === null ? 60 : Math.max(15, Math.min(600, relOverride * 0.48));
+  const slowRelMs = relOverride === null ? 220 : Math.max(30, Math.min(1200, relOverride * 1.76));
+  const slowChargeMs = Math.max(40, Math.min(400, slowRelMs * 0.8));
+
   const threshold = Math.max(1e-8, compThreshold(c) * level);
   const hop = Math.max(1, Math.round(0.0025 * sr));
   const energy = filteredEnergy(kWeighting(sr), audio, hop, true);
   const n = energy.length;
   for (let i = 1; i < n; i++) energy[i] += energy[i - 1];
+  const blockPeak = new Float32Array(n);
+  for (let b = 0; b < n; b++) {
+    const start = b * hop;
+    const end = Math.min(audio.length, start + hop);
+    let pk = 0;
+    for (let k = start; k < end; k++) {
+      const a = Math.abs(audio[k]);
+      if (a > pk) pk = a;
+    }
+    blockPeak[b] = pk;
+  }
   function rmsAround(i, radius) {
     const start = Math.max(0, i - radius);
     const end = Math.min(n, i + radius + 1);
     const samples = Math.min(audio.length, end * hop) - start * hop;
     return Math.sqrt((energy[end - 1] - (start ? energy[start - 1] : 0)) / samples);
   }
-  const knee = 6;
   const slope = 1 / ratio - 1;
-  const reduction = new Float32Array(n);
+  const halfKnee = knee * 0.5;
+  const aAtt = Math.exp(-hop / Math.max(1e-6, (attackMs * 0.001) * sr));
+  const aFastRel = Math.exp(-hop / Math.max(1e-6, (fastRelMs * 0.001) * sr));
+  const aSlowCharge = Math.exp(-hop / Math.max(1e-6, (slowChargeMs * 0.001) * sr));
+  const aSlowRel = Math.exp(-hop / Math.max(1e-6, (slowRelMs * 0.001) * sr));
+
+  const gains = new Float32Array(n);
+  let fastGr = 0;
+  let slowGr = 0;
   for (let i = 0; i < n; i++) {
     const j = Math.min(n - 1, i + 4); // 10 ms preview, with no delay in the audio path
-    const v = Math.max(0.65 * rmsAround(j, 1), rmsAround(j, 4));
+    const vFast = rmsAround(j, 1);
+    const vSlow = rmsAround(j, 4);
+    const v = Math.max(0.65 * vFast, vSlow);
     const diff = linToDb(v / threshold);
-    if (diff <= -knee / 2) continue;
-    reduction[i] = slope * (diff < knee / 2 ? (diff + knee / 2) ** 2 / (2 * knee) : diff);
+    let target = 0;
+    if (knee > 0) {
+      if (diff > -halfKnee) {
+        target = slope * (diff < halfKnee ? (diff + halfKnee) ** 2 / (2 * knee) : diff);
+      }
+    } else if (diff > 0) {
+      target = slope * diff;
+    }
+
+    // Scale-invariant local crest factor over the same 22.5 ms window as vSlow:
+    // high-crest isolated transients limit slow opto cell charging so recovery
+    // stays snappy without pumping.
+    let pSlow = vFast;
+    const pStart = Math.max(0, j - 4);
+    const pEnd = Math.min(n, j + 5);
+    for (let k = pStart; k < pEnd; k++) {
+      if (blockPeak[k] > pSlow) pSlow = blockPeak[k];
+    }
+    const crest = pSlow / Math.max(vSlow, 1e-12);
+    const crestMix = Math.max(0, Math.min(1, (crest - 2.5) / 3.5));
+    const slowTarget = target * (1 - 0.85 * crestMix);
+
+    if (i === 0) {
+      fastGr = target;
+      slowGr = 0;
+    } else {
+      const cFast = target < fastGr ? aAtt : aFastRel;
+      fastGr = cFast * fastGr + (1 - cFast) * target;
+      const cSlow = slowTarget < slowGr ? aSlowCharge : aSlowRel;
+      slowGr = cSlow * slowGr + (1 - cSlow) * slowTarget;
+    }
+    gains[i] = dbToLin(Math.min(fastGr, slowGr));
   }
-  const gains = smoothGain(reduction, 0.009 * sr / hop, 0.125 * sr / hop);
-  for (let i = 0; i < n; i++) gains[i] = dbToLin(gains[i]);
   const out = gainToSamples(gains, hop, audio.length);
   for (let i = 0; i < out.length; i++) out[i] *= audio[i];
   return out;
@@ -378,27 +509,143 @@ function airProfile(audio, sr) {
 // Half-band interpolation and matched decimation around the nonlinearity.
 // The even input phase is exact, so only the odd phase needs convolution.
 // The two midpoint offsets cancel. No time shift against the dry signal.
-function excite2x(hp, drive, level) {
+// Optimizations: symmetric tap folding (halves multiplies), skipping
+// zero-envelope / near-silent blocks, and reusable scratch buffers.
+function excite2x(hp, drive, level, envelope, envOffset, hop, scratch) {
   const weights = TP_FILTER.phases[2];
+  const lastTap = TP_TAPS_PER_PHASE - 1;
   const n = hp.length;
-  const odd = new Float32Array(n);
-  const shape = (v) => {
-    const x = v / level;
-    return level * (Math.tanh(drive * x) + 0.25 * x * x / (Math.abs(x) + 0.08));
-  };
-  for (let i = 0; i < n; i++) {
-    const from = i - TP_HALF + 1;
-    let v = 0;
-    const end = Math.min(weights.length, n - from);
-    for (let j = Math.max(0, -from); j < end; j++) v += weights[j] * hp[from + j];
-    odd[i] = shape(v);
+  if (!n) return hp;
+
+  const odd = scratch.odd.length >= n ? scratch.odd.subarray(0, n) : (scratch.odd = new Float32Array(n));
+  const BLOCK = 128;
+  const nBlocks = Math.ceil(n / BLOCK);
+  const active = scratch.active.length >= nBlocks ? scratch.active.subarray(0, nBlocks) : (scratch.active = new Uint8Array(nBlocks));
+  const invLevel = 1 / level;
+  const silentThresh = 1e-6 * level;
+  const hasEnv = Boolean(envelope && envelope.length);
+  const envLast = hasEnv ? envelope.length - 1 : 0;
+  const envGuard = Math.max(hop * 2, 160);
+
+  let anyActive = false;
+  for (let blk = 0; blk < nBlocks; blk++) {
+    const s = blk * BLOCK;
+    const e = Math.min(n, s + BLOCK);
+    let envOk = !hasEnv;
+    if (hasEnv) {
+      const k0 = Math.max(0, Math.min(envLast, Math.floor((envOffset + s - envGuard) / hop)));
+      const k1 = Math.max(0, Math.min(envLast, Math.ceil((envOffset + e + envGuard) / hop)));
+      for (let k = k0; k <= k1; k++) {
+        if (envelope[k] > 1e-4) {
+          envOk = true;
+          break;
+        }
+      }
+    }
+    if (!envOk) {
+      active[blk] = 0;
+      continue;
+    }
+    let sigOk = false;
+    const p0 = Math.max(0, s - TP_HALF);
+    const p1 = Math.min(n, e + TP_HALF);
+    for (let i = p0; i < p1; i++) {
+      const v = hp[i];
+      if (v > silentThresh || v < -silentThresh) {
+        sigOk = true;
+        break;
+      }
+    }
+    active[blk] = sigOk ? 1 : 0;
+    if (sigOk) anyActive = true;
   }
-  for (let i = 0; i < n; i++) {
-    const from = i - TP_HALF;
-    let v = 0;
-    const end = Math.min(weights.length, n - from);
-    for (let j = Math.max(0, -from); j < end; j++) v += weights[j] * odd[from + j];
-    hp[i] = 0.5 * (shape(hp[i]) + v);
+
+  if (!anyActive) {
+    hp.fill(0);
+    return hp;
+  }
+
+  const interiorStart = TP_HALF - 1;
+  const interiorEnd = n - TP_HALF;
+
+  // Pass 1: half-band odd-phase interpolation + nonlinearity
+  for (let blk = 0; blk < nBlocks; blk++) {
+    const s = blk * BLOCK;
+    const e = Math.min(n, s + BLOCK);
+    if (!active[blk]) {
+      odd.fill(0, s, e);
+      continue;
+    }
+    if (s >= interiorStart && e <= interiorEnd) {
+      for (let i = s; i < e; i++) {
+        const from = i - TP_HALF + 1;
+        let v = 0;
+        for (let j = 0; j < TP_HALF; j++) {
+          v += weights[j] * (hp[from + j] + hp[from + lastTap - j]);
+        }
+        const x = v * invLevel;
+        const ax = x < 0 ? -x : x;
+        odd[i] = level * (Math.tanh(drive * x) + 0.25 * x * x / (ax + 0.08));
+      }
+    } else {
+      for (let i = s; i < e; i++) {
+        const from = i - TP_HALF + 1;
+        let v = 0;
+        if (i >= interiorStart && i < interiorEnd) {
+          for (let j = 0; j < TP_HALF; j++) {
+            v += weights[j] * (hp[from + j] + hp[from + lastTap - j]);
+          }
+        } else {
+          const end = Math.min(TP_TAPS_PER_PHASE, n - from);
+          for (let j = Math.max(0, -from); j < end; j++) v += weights[j] * hp[from + j];
+        }
+        const x = v * invLevel;
+        const ax = x < 0 ? -x : x;
+        odd[i] = level * (Math.tanh(drive * x) + 0.25 * x * x / (ax + 0.08));
+      }
+    }
+  }
+
+  // Pass 2: matched half-band decimation + even-phase nonlinearity (zero shift)
+  const decStart = TP_HALF;
+  const decEnd = n - TP_HALF;
+  for (let blk = 0; blk < nBlocks; blk++) {
+    const s = blk * BLOCK;
+    const e = Math.min(n, s + BLOCK);
+    if (!active[blk]) {
+      hp.fill(0, s, e);
+      continue;
+    }
+    if (s >= decStart && e <= decEnd) {
+      for (let i = s; i < e; i++) {
+        const from = i - TP_HALF;
+        let v = 0;
+        for (let j = 0; j < TP_HALF; j++) {
+          v += weights[j] * (odd[from + j] + odd[from + lastTap - j]);
+        }
+        const x = hp[i] * invLevel;
+        const ax = x < 0 ? -x : x;
+        const shapedEven = level * (Math.tanh(drive * x) + 0.25 * x * x / (ax + 0.08));
+        hp[i] = 0.5 * (shapedEven + v);
+      }
+    } else {
+      for (let i = s; i < e; i++) {
+        const from = i - TP_HALF;
+        let v = 0;
+        if (i >= decStart && i <= decEnd) {
+          for (let j = 0; j < TP_HALF; j++) {
+            v += weights[j] * (odd[from + j] + odd[from + lastTap - j]);
+          }
+        } else {
+          const end = Math.min(TP_TAPS_PER_PHASE, n - from);
+          for (let j = Math.max(0, -from); j < end; j++) v += weights[j] * odd[from + j];
+        }
+        const x = hp[i] * invLevel;
+        const ax = x < 0 ? -x : x;
+        const shapedEven = level * (Math.tanh(drive * x) + 0.25 * x * x / (ax + 0.08));
+        hp[i] = 0.5 * (shapedEven + v);
+      }
+    }
   }
   return hp;
 }
@@ -411,11 +658,26 @@ export function applyExciter(audio, sr, cfg, level = 1.0) {
   const hp = butterworthSos(2, 4000, 'highpass', sr);
   const bp = butterworthSos(2, [4000, Math.min(16000, sr * 0.46)], 'bandpass', sr);
   const wetGain = 0.14 * effExciterAmount(c) * profile.amount;
-  const out = processChunked(audio, sr, (chunk) => {
-    const treble = sosfiltfilt(hp, chunk, 96);
-    return sosfiltfilt(bp, excite2x(treble, c.exciterDrive, Math.max(level, 1e-8)), 96);
-  }, { chunkS: 15, overlapS: 0.05 });
+  const safeLevel = Math.max(level, 1e-8);
   const { envelope, hop } = profile;
+  const chunkS = 15;
+  const chunkLen = Math.max(1, Math.trunc(chunkS * sr));
+  const scratch = { odd: new Float32Array(0), active: new Uint8Array(0) };
+  let chunkOffset = 0;
+  const out = processChunked(audio, sr, (chunk) => {
+    const offset = chunkOffset;
+    chunkOffset += chunkLen;
+    const treble = sosfiltfilt(hp, chunk, 96);
+    excite2x(treble, c.exciterDrive, safeLevel, envelope, offset, hop, scratch);
+    let anyNz = false;
+    for (let i = 0; i < treble.length; i++) {
+      if (treble[i] !== 0) {
+        anyNz = true;
+        break;
+      }
+    }
+    return anyNz ? sosfiltfilt(bp, treble, 96) : treble;
+  }, { chunkS, overlapS: 0.05 });
   for (let i = 0; i < out.length; i++) {
     const pos = Math.min(envelope.length - 1, Math.max(0, i / hop - 0.5));
     const k = Math.floor(pos);
@@ -429,9 +691,9 @@ export function applyExciter(audio, sr, cfg, level = 1.0) {
 // 5 ms Lookahead Brickwall True-Peak Limiter
 // ---------------------------------------------------------------------------
 
-/** Raised cosine lookahead in dB. Both ends of every half-millisecond
- * interval meet its ceiling. Release quickly after an isolated click,
- * more gently when the limiter has been working for several syllables. */
+/** Raised cosine lookahead in dB with dual-stage transient/sustained release
+ * and a localized second-pass overshoot micro-trim (no whole-track global trim).
+ * Both ends of every half-millisecond interval meet its ceiling. */
 export function applyTruePeakLimiter(audio, sr, ceilingDb, detector) {
   if (!audio?.length) return new Float32Array(0);
   if (!Number.isFinite(ceilingDb)) return audio.slice();
@@ -441,35 +703,109 @@ export function applyTruePeakLimiter(audio, sr, ceilingDb, detector) {
   if (peak <= target) return audio.slice();
 
   const n = audio.length;
+  const nBlocks = peaks.length;
   const attack = Math.max(1, Math.round(0.005 * sr / hop));
   const curve = Float64Array.from({ length: attack }, (_, i) => 0.5 + 0.5 * Math.cos(Math.PI * i / attack));
-  const need = peaks.map(p => p > target ? 20 * Math.log10(p / target) : 0);
+  const need = new Float32Array(nBlocks);
+  for (let b = 0; b < nBlocks; b++) {
+    const p = peaks[b];
+    if (p > target) need[b] = 20 * Math.log10(p / target);
+  }
   const out = new Float32Array(n);
-  const memory = Math.exp(-hop / (0.08 * sr));
-  let held = 0, history = 0, startGain = 1;
-  for (let b = 0; b < peaks.length; b++) {
-    history = history * memory + (1 - memory) * Math.min(1, need[b] / 3);
-    const release = 0.038 + 0.095 * history;
+  // Dual-stage release: fast ~25 ms recovery clears isolated clicks without
+  // pumping adjacent words; slow ~140 ms stage (120 ms charge) smooths sustained passages.
+  const aFastRel = Math.exp(-hop / (0.025 * sr));
+  const aSlowCharge = Math.exp(-hop / (0.120 * sr));
+  const aSlowRel = Math.exp(-hop / (0.140 * sr));
+  let fastHeld = 0, slowHeld = 0, startGain = 1;
+  for (let b = 0; b < nBlocks; b++) {
     const required = need[b];
     // Boundary b+1 belongs to this interval and the next.
-    let next = Math.max(required, held * Math.exp(-hop / (release * sr)));
-    for (let i = 0; i < attack && b + i + 1 < peaks.length; i++) {
-      next = Math.max(next, need[b + i + 1] * curve[i]);
+    let next = Math.max(required, fastHeld * aFastRel, slowHeld * aSlowRel);
+    for (let i = 0; i < attack && b + i + 1 < nBlocks; i++) {
+      const look = need[b + i + 1] * curve[i];
+      if (look > next) next = look;
     }
     if (b === 0) startGain = dbToLin(-Math.max(required, next));
     const endGain = dbToLin(-next);
     const from = b * hop;
     const len = Math.min(n - from, hop);
-    for (let i = 0; i < len; i++) out[from + i] = audio[from + i] * (startGain + (endGain - startGain) * i / len);
-    held = next;
+    if (len > 0) {
+      const step = (endGain - startGain) / len;
+      for (let i = 0; i < len; i++) out[from + i] = audio[from + i] * (startGain + step * i);
+    }
+    fastHeld = next;
+    if (required > slowHeld) {
+      slowHeld = slowHeld * aSlowCharge + required * (1 - aSlowCharge);
+    } else {
+      slowHeld *= aSlowRel;
+    }
     startGain = endGain;
   }
 
-  // Final safety check on true peak in case rapid gain curvature added >0.05 dB ISP
-  const outTp = measureTruePeakLin(out);
-  if (outTp > ceil && outTp > 0) {
-    const trim = ceil / outTp;
-    for (let i = 0; i < n; i++) out[i] *= trim;
+  // Localized second-pass overshoot micro-trim: attenuate ONLY residual
+  // overshooting blocks and a tiny raised-cosine guard around them so clean
+  // regions stay bit-identical and integrated LUFS is preserved to ±0.05 LU.
+  const cushions = [0.02, 0.06, 0.14];
+  for (let pass = 0; pass < cushions.length; pass++) {
+    const { hits, hop: trimHop } = findOvershootBlocks(out, sr, ceil);
+    if (!hits) return out;
+    const cushion = cushions[pass];
+    const padIn = 2 + pass;   // 1..2 ms smooth fade-in
+    const padOut = 3 + pass;  // 1.5..2.5 ms smooth fade-out
+    const nTrim = Math.ceil(n / trimHop);
+    const trimDb = new Float32Array(nTrim);
+    let minB = nTrim;
+    let maxB = -1;
+    for (let h = 0; h < hits.length; h++) {
+      const { b, peak: hp } = hits[h];
+      const reqDb = 20 * Math.log10(hp / ceil) + cushion;
+      if (reqDb > trimDb[b]) trimDb[b] = reqDb;
+      for (let k = 1; k <= padIn; k++) {
+        const idx = b - k;
+        if (idx < 0) break;
+        const w = 0.5 * (1 + Math.cos((Math.PI * k) / (padIn + 1)));
+        const val = reqDb * w;
+        if (val > trimDb[idx]) trimDb[idx] = val;
+      }
+      for (let k = 1; k <= padOut; k++) {
+        const idx = b + k;
+        if (idx >= nTrim) break;
+        const w = 0.5 * (1 + Math.cos((Math.PI * k) / (padOut + 1)));
+        const val = reqDb * w;
+        if (val > trimDb[idx]) trimDb[idx] = val;
+      }
+      const lo = Math.max(0, b - padIn);
+      const hi = Math.min(nTrim - 1, b + padOut);
+      if (lo < minB) minB = lo;
+      if (hi > maxB) maxB = hi;
+    }
+    for (let b = minB; b <= maxB; b++) {
+      const leftDb = b > 0 ? Math.max(trimDb[b], trimDb[b - 1]) : trimDb[b];
+      const rightDb = b + 1 < nTrim ? Math.max(trimDb[b], trimDb[b + 1]) : trimDb[b];
+      if (leftDb === 0 && rightDb === 0) continue;
+      // Only attenuate blocks that touch an active trim neighborhood.
+      const g0 = dbToLin(-leftDb);
+      const g1 = dbToLin(-rightDb);
+      const from = b * trimHop;
+      const len = Math.min(n - from, trimHop);
+      if (len > 0) {
+        const step = (g1 - g0) / len;
+        for (let i = 0; i < len; i++) out[from + i] *= g0 + step * i;
+      }
+    }
+  }
+  // Final localized safety clamp in case a pathological transient still exceeds
+  // ceil after 3 raised-cosine passes (never attenuates clean regions).
+  const { hits: finalHits, hop: finalHop } = findOvershootBlocks(out, sr, ceil);
+  if (finalHits) {
+    for (let h = 0; h < finalHits.length; h++) {
+      const { b, peak: hp } = finalHits[h];
+      const scale = ceil / hp;
+      const from = b * finalHop;
+      const end = Math.min(n, from + finalHop);
+      for (let i = from; i < end; i++) out[i] *= scale;
+    }
   }
   return out;
 }
@@ -500,7 +836,8 @@ function prepareBookend(audio, sr, cfg, name, targetLufs, logs) {
     logs.push(`${name}: silent/near-silent — kept as-is`);
     return audio;
   }
-  const gainDb = Math.min(targetLufs - m.lufsDualMono, cfg.truePeakDb - m.truePeakDb);
+  const tpLimit = cfg.master ? cfg.truePeakDb - cfg.tpLimiterMarginDb : cfg.truePeakDb;
+  const gainDb = Math.min(targetLufs - m.lufsDualMono, tpLimit - m.truePeakDb);
   const gainLin = dbToLin(gainDb);
   const out = new Float32Array(audio.length);
   for (let i = 0; i < audio.length; i++) out[i] = audio[i] * gainLin;
@@ -600,7 +937,12 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
   const enabled = stageStrength(c, 'master') > 0;
   const manual = c.stageOverrides.master || {};
   const automatic = track.clear && !Number.isFinite(manual.strength);
-  const keepDynamics = automatic && !Number.isFinite(manual.compRatio) && !Number.isFinite(manual.compThreshold);
+  const keepDynamics = automatic &&
+    !Number.isFinite(manual.compRatio) &&
+    !Number.isFinite(manual.compThreshold) &&
+    !Number.isFinite(manual.compAttackMs) &&
+    !Number.isFinite(manual.compReleaseMs) &&
+    !Number.isFinite(manual.compKneeDb);
   const keepTone = automatic && !Number.isFinite(manual.exciterAmount) && c.exciterAmount === null &&
     c.exciterDrive === DEFAULT_CONFIG.exciterDrive;
   if (keepDynamics && keepTone) logs.push('clean recording, kept the original dynamics and tone');
@@ -721,24 +1063,25 @@ export function verifyDelivery(audio, sr, cfg) {
 /** Recheck after the delivery-rate filter and bookend fades. Do not feed
  * the output through the compressor twice or boost a missing passband. */
 export function finalizeDelivery(audio, sr, cfg) {
-  let qc = verifyDelivery(audio, sr, cfg);
-  if (!cfg.master) {
+  const c = normalizeConfig(cfg);
+  let qc = verifyDelivery(audio, sr, c);
+  if (!c.master) {
     const safe = applyHeadroom(audio, []);
-    return { audio: safe, qc: safe === audio ? qc : verifyDelivery(safe, sr, cfg) };
+    return { audio: safe, qc: safe === audio ? qc : verifyDelivery(safe, sr, c) };
   }
-  const ceiling = cfg.truePeakDb - cfg.tpLimiterMarginDb;
-  const delta = qc.finite ? cfg.lufs - qc.lufsDualMono : 0;
+  const ceiling = c.truePeakDb - c.tpLimiterMarginDb;
+  const delta = qc.finite ? c.lufs - qc.lufsDualMono : 0;
   // Large differences indicate a peak-constrained or bandwidth-limited
   // program. Avoid driving the limiter harder for an unreachable target.
   const gain = Math.abs(delta) > 0.1 && Math.abs(delta) <= 1.5
     ? Math.min(delta, Math.max(0, ceiling - qc.truePeakDb - 0.05)) : 0;
   if (qc.truePeakDb > ceiling) {
     audio = applyTruePeakLimiter(audio, sr, ceiling);
-    qc = verifyDelivery(audio, sr, cfg);
+    qc = verifyDelivery(audio, sr, c);
   } else if (Math.abs(gain) > 0.05) {
     const scale = dbToLin(gain);
     audio = audio.map(v => v * scale);
-    qc = verifyDelivery(audio, sr, cfg);
+    qc = verifyDelivery(audio, sr, c);
   }
   return { audio, qc };
 }
@@ -956,37 +1299,42 @@ class Md5Hasher {
   }
 
   _compress() {
-    const { view, M } = this;
-    for (let j = 0; j < 16; j++) {
-      M[j] = view.getUint32(j * 4, true);
+    const { block, M } = this;
+    for (let j = 0, o = 0; j < 16; j++, o += 4) {
+      M[j] = (block[o] | (block[o + 1] << 8) | (block[o + 2] << 16) | (block[o + 3] << 24)) >>> 0;
     }
     let A = this.a0;
     let B = this.b0;
     let C = this.c0;
     let D = this.d0;
-    for (let i = 0; i < 64; i++) {
-      let F;
-      let g;
-      if (i < 16) {
-        F = (B & C) | (~B & D);
-        g = i;
-      } else if (i < 32) {
-        F = (D & B) | (~D & C);
-        g = (5 * i + 1) & 15;
-      } else if (i < 48) {
-        F = B ^ C ^ D;
-        g = (3 * i + 5) & 15;
-      } else {
-        F = C ^ (B | ~D);
-        g = (7 * i) & 15;
-      }
-      const sum = (A + F + MD5_K[i] + M[g]) >>> 0;
-      const rot = MD5_S[i];
-      const nextB = (B + ((sum << rot) | (sum >>> (32 - rot)))) >>> 0;
-      A = D;
-      D = C;
-      C = B;
-      B = nextB;
+    let tmp, sum, rot;
+    for (let i = 0; i < 16; i++) {
+      sum = (A + ((B & C) | (~B & D)) + MD5_K[i] + M[i]) >>> 0;
+      rot = MD5_S[i];
+      tmp = D; D = C; C = B;
+      B = (B + ((sum << rot) | (sum >>> (32 - rot)))) >>> 0;
+      A = tmp;
+    }
+    for (let i = 16; i < 32; i++) {
+      sum = (A + ((D & B) | (~D & C)) + MD5_K[i] + M[(5 * i + 1) & 15]) >>> 0;
+      rot = MD5_S[i];
+      tmp = D; D = C; C = B;
+      B = (B + ((sum << rot) | (sum >>> (32 - rot)))) >>> 0;
+      A = tmp;
+    }
+    for (let i = 32; i < 48; i++) {
+      sum = (A + (B ^ C ^ D) + MD5_K[i] + M[(3 * i + 5) & 15]) >>> 0;
+      rot = MD5_S[i];
+      tmp = D; D = C; C = B;
+      B = (B + ((sum << rot) | (sum >>> (32 - rot)))) >>> 0;
+      A = tmp;
+    }
+    for (let i = 48; i < 64; i++) {
+      sum = (A + (C ^ (B | ~D)) + MD5_K[i] + M[(7 * i) & 15]) >>> 0;
+      rot = MD5_S[i];
+      tmp = D; D = C; C = B;
+      B = (B + ((sum << rot) | (sum >>> (32 - rot)))) >>> 0;
+      A = tmp;
     }
     this.a0 = (this.a0 + A) >>> 0;
     this.b0 = (this.b0 + B) >>> 0;
@@ -1248,6 +1596,55 @@ class BitWriter {
     this.bits = bits;
   }
 
+  writeRiceBlock(resBuf, rOff, count, k) {
+    // Tight batch Rice encoder keeping bit accumulator and buffer pointer in locals.
+    const remMask = (1 << k) - 1;
+    const stopBit = 1 << k;
+    const kPlus1 = k + 1;
+    let acc = this.acc;
+    let bits = this.bits;
+    for (let i = 0; i < count; i++) {
+      const u = resBuf[rOff + i];
+      let q = u >>> k;
+      // Reserve worst-case bytes needed for unary zeros + stop bit + k remainder bits.
+      const needBytes = ((bits + q + kPlus1 + 7) >>> 3) + 1;
+      if (this.byteLen + needBytes > this.buf.length) {
+        this.acc = acc;
+        this.bits = bits;
+        this.ensure(needBytes);
+      }
+      const buf = this.buf;
+      let byteLen = this.byteLen;
+      if (q > 0) {
+        const fill = 8 - bits;
+        if (q < fill) {
+          acc <<= q;
+          bits += q;
+        } else {
+          buf[byteLen++] = (acc << fill) & 0xff;
+          q -= fill;
+          while (q >= 8) {
+            buf[byteLen++] = 0;
+            q -= 8;
+          }
+          acc = 0;
+          bits = q;
+        }
+      }
+      // Append stop bit (1) + k-bit remainder (0 <= k <= 14 -> kPlus1 <= 15 bits, fits in 32-bit int with bits <= 7).
+      acc = (acc << kPlus1) | stopBit | (u & remMask);
+      bits += kPlus1;
+      while (bits >= 8) {
+        bits -= 8;
+        buf[byteLen++] = (acc >>> bits) & 0xff;
+      }
+      acc &= (1 << bits) - 1;
+      this.byteLen = byteLen;
+    }
+    this.acc = acc;
+    this.bits = bits;
+  }
+
   alignToByte() {
     if (this.bits > 0) {
       this.acc <<= 8 - this.bits;
@@ -1315,66 +1712,77 @@ function flacSampleRateCode(sr) {
 function computeFixedResidual(pcm, start, n, order, out) {
   const count = n - order;
   const base = start + order;
+  let sad = 0;
   if (order === 0) {
     for (let i = 0; i < count; i++) {
       const r = pcm[base + i];
-      out[i] = r >= 0 ? r << 1 : -(r << 1) - 1;
+      const u = r >= 0 ? r << 1 : -(r << 1) - 1;
+      out[i] = u;
+      sad += u;
     }
   } else if (order === 1) {
     for (let i = 0; i < count; i++) {
       const p = base + i;
       const r = pcm[p] - pcm[p - 1];
-      out[i] = r >= 0 ? r << 1 : -(r << 1) - 1;
+      const u = r >= 0 ? r << 1 : -(r << 1) - 1;
+      out[i] = u;
+      sad += u;
     }
   } else if (order === 2) {
     for (let i = 0; i < count; i++) {
       const p = base + i;
       const r = pcm[p] - 2 * pcm[p - 1] + pcm[p - 2];
-      out[i] = r >= 0 ? r << 1 : -(r << 1) - 1;
+      const u = r >= 0 ? r << 1 : -(r << 1) - 1;
+      out[i] = u;
+      sad += u;
     }
   } else if (order === 3) {
     for (let i = 0; i < count; i++) {
       const p = base + i;
       const r = pcm[p] - 3 * pcm[p - 1] + 3 * pcm[p - 2] - pcm[p - 3];
-      out[i] = r >= 0 ? r << 1 : -(r << 1) - 1;
+      const u = r >= 0 ? r << 1 : -(r << 1) - 1;
+      out[i] = u;
+      sad += u;
     }
   } else {
     for (let i = 0; i < count; i++) {
       const p = base + i;
       const r = pcm[p] - 4 * pcm[p - 1] + 6 * pcm[p - 2] - 4 * pcm[p - 3] + pcm[p - 4];
-      out[i] = r >= 0 ? r << 1 : -(r << 1) - 1;
+      const u = r >= 0 ? r << 1 : -(r << 1) - 1;
+      out[i] = u;
+      sad += u;
     }
   }
-  return count;
+  return { count, sad };
 }
 
 function bestRiceParam(resU, start, count) {
   if (count === 0) return { k: 0, bits: 0 };
   const end = start + count;
   let sum = 0;
-  for (let i = start; i < end; i++) sum += resU[i];
-  // Analytic starting estimate from mean mapped residual
+  let maxU = 0;
+  for (let i = start; i < end; i++) {
+    const u = resU[i];
+    sum += u;
+    if (u > maxU) maxU = u;
+  }
+  // Analytic starting estimate from mean mapped residual.
   const mean = sum / count;
   let k0 = mean > 0.5 ? Math.round(Math.log2(mean * 0.69314718)) : 0;
   k0 = Math.max(0, Math.min(14, k0));
 
   let bestK = k0;
   let bestBits = Infinity;
-  const lo = Math.max(0, k0 - 2);
-  const hi = Math.min(14, k0 + 2);
+  const lo = Math.max(0, k0 - 1);
+  let hi = Math.min(14, k0 + 2);
+  // Ensure a single isolated click in a quiet block can still select a feasible higher k instead of falling straight to verbatim.
+  while (hi < 14 && (maxU >>> hi) > 512) hi++;
   for (let k = lo; k <= hi; k++) {
+    // O(1) unary overflow check avoids scanning infeasible candidates.
+    if ((maxU >>> k) > 512) continue;
     let bits = 4 + count * (1 + k);
-    let feasible = true;
-    for (let i = start; i < end; i++) {
-      const q = resU[i] >>> k;
-      // Avoid pathological unary runs; fall back to verbatim if maxQ > 512
-      if (q > 512) {
-        feasible = false;
-        break;
-      }
-      bits += q;
-    }
-    if (feasible && bits < bestBits) {
+    for (let i = start; i < end; i++) bits += resU[i] >>> k;
+    if (bits < bestBits) {
       bestBits = bits;
       bestK = k;
     }
@@ -1486,26 +1894,36 @@ export function encodeFlac16(audio, sr, inspectPcm) {
         let bestKs = null;
 
         const maxOrder = Math.min(4, n - 1);
+        // Fast single-pass SAD ranking selects the winning FIXED order before partition/Rice search.
+        let winOrder = 0;
+        let winSad = Infinity;
+        let winCount = 0;
         for (let order = 0; order <= maxOrder; order++) {
-          const count = computeFixedResidual(pcm, offset, n, order, resBuf);
+          const { count, sad } = computeFixedResidual(pcm, offset, n, order, resBuf);
           if (count <= 0) continue;
-          let copiedOrder = false;
-
-          // Try partition orders 0..3 where n % (1 << p) === 0 and (n >> p) > order
+          if (sad < winSad) {
+            winSad = sad;
+            winOrder = order;
+            winCount = count;
+            bestResBuf.set(resBuf.subarray(0, count));
+          }
+        }
+        if (winCount > 0) {
+          // Try partition orders 0..3 where n % (1 << p) === 0 and (n >> p) > winOrder.
           const maxPartOrder = n === BLOCK_SIZE ? 3 : 0;
           for (let pOrder = 0; pOrder <= maxPartOrder; pOrder++) {
             const nParts = 1 << pOrder;
             if (n % nParts !== 0) continue;
             const partLen = n / nParts;
-            if (partLen <= order) continue;
+            if (partLen <= winOrder) continue;
 
             const ks = [];
-            let bits = 8 + order * 16 + 2 + 4; // header + warmups + rice coding method + pOrder
+            let bits = 8 + winOrder * 16 + 2 + 4; // header + warmups + rice coding method + pOrder
             let rOff = 0;
             let feasible = true;
             for (let p = 0; p < nParts; p++) {
-              const pCount = p === 0 ? partLen - order : partLen;
-              const res = bestRiceParam(resBuf, rOff, pCount);
+              const pCount = p === 0 ? partLen - winOrder : partLen;
+              const res = bestRiceParam(bestResBuf, rOff, pCount);
               if (!Number.isFinite(res.bits)) {
                 feasible = false;
                 break;
@@ -1516,13 +1934,9 @@ export function encodeFlac16(audio, sr, inspectPcm) {
             }
             if (feasible && bits < bestTotalBits) {
               bestTotalBits = bits;
-              bestOrder = order;
+              bestOrder = winOrder;
               bestPartOrder = pOrder;
               bestKs = ks;
-              if (!copiedOrder) {
-                bestResBuf.set(resBuf.subarray(0, count));
-                copiedOrder = true;
-              }
             }
           }
         }
@@ -1550,9 +1964,7 @@ export function encodeFlac16(audio, sr, inspectPcm) {
             const pCount = p === 0 ? partLen - bestOrder : partLen;
             const k = bestKs[p];
             bw.writeBits(k, 4);
-            for (let i = 0; i < pCount; i++) {
-              bw.writeRice(bestResBuf[rOff + i], k);
-            }
+            bw.writeRiceBlock(bestResBuf, rOff, pCount, k);
             rOff += pCount;
           }
         }

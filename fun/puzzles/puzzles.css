@@ -316,7 +316,7 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .hand svg { display: block; fill: #fff; stroke: #26324a; stroke-width: 1.4; stroke-linejoin: round; }
 
 /* ---------- the adventure map ---------- */
-.map-card { width: min(96vw, 1340px); max-height: 94dvh; padding: 0 22px 22px; }
+.map-card { width: min(96vw, 1340px); max-height: 94vh; max-height: 94dvh; padding: 0 22px 22px; }
 .map-head { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; gap: 14px; margin: 0 -22px; padding: 18px 22px 0; background: #12161e; }
 .map-head h2 { margin: 0; flex: 1; }
 .map-head form { display: contents; }
@@ -517,7 +517,7 @@ dialog:focus-visible, .map-card:focus-visible { outline: none; }
 }
 
 /* ---------- sticker pictures ---------- */
-.picture-card { width: min(96vw, 980px, (97vh - 246px) * 5 / 3 + 34px); max-height: 97dvh; padding: 14px 16px 16px; }
+.picture-card { width: min(96vw, 980px, (97vh - 246px) * 5 / 3 + 34px); max-height: 97vh; max-height: 97dvh; padding: 14px 16px 16px; }
 .scene { position: relative; aspect-ratio: 5 / 3; margin-top: 10px; overflow: hidden; border-radius: 18px; background: #10151f center / cover; box-shadow: inset 0 0 0 1px var(--line); container-type: inline-size; touch-action: none; user-select: none; -webkit-user-select: none; }
 .placed, .tray button { border: 0; background: none; }
 .placed { position: absolute; padding: 0; line-height: 0; cursor: grab; filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.35)); touch-action: none; }

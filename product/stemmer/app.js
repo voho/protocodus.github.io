@@ -1,6 +1,6 @@
 // Stemmer's page. The networks load while a song is being chosen; Split waits for both.
 import { DOWNLOAD } from './engine/files.js';
-import { mixStems } from './engine/export.js';
+import { mixStems, sliceWithFades, stemsTruePeakGain } from './engine/export.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
 import { BATCH_DOWNLOAD_DELAY_MS, STEM_FORMATS, createZipBlob, downloadGroup, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
@@ -80,11 +80,16 @@ function explainCrash(stage) {
     : `The page stopped while loading the model, probably out of memory. Close other tabs and apps, then load it again. If it stops again, ${where}.`;
 }
 
+function isLowRamDevice() {
+  return IOS || (navigator.deviceMemory || 8) <= 4 || matchMedia('(pointer: coarse) and (hover: none)').matches;
+}
+
 function loadModel() {
   worker?.terminate();
   state.loadingSince = performance.now();
   setModel('downloading', 'Loading the model', '', 0);
-  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module' });
+  // Pass low-ram via Worker.name so iPadOS 13+ (desktop UA) is capped at concurrency 3 before worker start.
+  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: isLowRamDevice() ? 'low-ram' : '' });
   worker.onmessage = ({ data }) => receive[data.type](data);
   worker.onerror = (event) => {
     event.preventDefault();
@@ -132,8 +137,7 @@ function showError(text) {
 }
 
 function showMemoryWarning(durationS = 0) {
-  const lowRam = (navigator.deviceMemory || 8) <= 4 || matchMedia('(pointer: coarse) and (hover: none)').matches;
-  const warn = lowRam && durationS > LOW_RAM_WARN_MINUTES * 60;
+  const warn = isLowRamDevice() && durationS > LOW_RAM_WARN_MINUTES * 60;
   $('memory-warning').textContent = warn
     ? `This song is ${clock(durationS)} long. On phones or devices with limited memory, splitting songs over ${LOW_RAM_WARN_MINUTES} minutes may cause the tab to reload.`
     : '';
@@ -163,7 +167,7 @@ async function openSong(file, sampleKey = '') {
       throw new Error(`“${file.name}” is too short to split. Choose a song at least a fraction of a second long.`);
     }
     if (decoded.duration > MAX_MINUTES * 60) throw new Error(`“${file.name}” is ${clock(decoded.duration)} long. Stemmer takes up to ${MAX_MINUTES} minutes${IOS ? ' on this device. Use a computer for longer songs' : ''}.`);
-    state.song = { name: file.name.replace(/\.[^.]+$/, ''), buffer: decoded };
+    state.song = { name: file.name.replace(/\.[^.]+$/, '') || 'song', buffer: decoded };
     state.stems = null;
     state.gain = null;
     $('song-name').textContent = file.name;
@@ -289,10 +293,10 @@ function addChunk({ done, count, from, stems }) {
   if (done < count) return;
   const seconds = Math.round(since(job.startedAt));
   track('stemmer_split', { result: 'complete', duration_seconds: seconds });
-  const peak = job.peak;
   endJob();
   state.stems = rows.map((row) => row.buffer);
-  state.gain = 1 / peak;
+  // Compute exact 4x Catmull-Rom true-peak gain lazily on first non-wav_32 export.
+  state.gain = null;
   // Release the original decoded AudioBuffer once splitting completes (up to 317 MB for 15 min).
   state.song.buffer = null;
   mixer.load(state.stems);
@@ -351,7 +355,14 @@ function showRows(list) {
       return ratio * buffer.duration;
     };
     let drag = null;
+    let scrubRaf = 0;
+    let pendingScrubX = 0;
     let suppressClick = false;
+    const cancelScrub = () => {
+      if (!scrubRaf) return;
+      cancelAnimationFrame(scrubRaf);
+      scrubRaf = 0;
+    };
     paper.addEventListener('pointerdown', (event) => {
       if (state.job || event.button !== 0 || !event.isPrimary) return;
       drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, captured: false };
@@ -371,10 +382,17 @@ function showRows(list) {
           try { paper.setPointerCapture(event.pointerId); drag.captured = true; } catch {}
         }
       }
-      mixer.seek(positionFromClientX(event.clientX));
+      pendingScrubX = event.clientX;
+      if (!scrubRaf) {
+        scrubRaf = requestAnimationFrame(() => {
+          scrubRaf = 0;
+          if (!state.job) mixer.seek(positionFromClientX(pendingScrubX));
+        });
+      }
     });
     const endDrag = (event) => {
       if (!drag || event.pointerId !== drag.id) return;
+      cancelScrub();
       if (drag.captured) {
         try { paper.releasePointerCapture(event.pointerId); } catch {}
       }
@@ -388,6 +406,7 @@ function showRows(list) {
     paper.addEventListener('pointerup', endDrag);
     paper.addEventListener('pointercancel', (event) => {
       if (!drag || event.pointerId !== drag.id) return;
+      cancelScrub();
       if (drag.captured) {
         try { paper.releasePointerCapture(event.pointerId); } catch {}
       }
@@ -439,24 +458,68 @@ function showRows(list) {
       row.level = el('input', { type: 'range', min: '0', max: '150', step: '1', value: '100' });
       row.level.setAttribute('aria-label', `${name} volume`);
       row.level.setAttribute('aria-valuetext', '100%');
+      row.level.title = 'Double-click or press 0 to reset to 100%';
       row.levelOut = el('output', { className: 'num', textContent: '100%' });
       row.level.addEventListener('input', () => {
         const track = state.stems && mixer.tracks[at];
         if (track) mixer.setLevel(track, Number(row.level.value) / 100);
       });
+      const resetLevel = () => {
+        const track = state.stems && mixer.tracks[at];
+        if (track) mixer.setLevel(track, 1);
+      };
+      row.level.addEventListener('dblclick', resetLevel);
+      row.level.addEventListener('keydown', (event) => {
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (event.key === '0' || event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault();
+          resetLevel();
+        }
+      });
       row.levelWrap = el('div', { className: 'row-level' }, el('span', { className: 'row-fader-label', textContent: 'Vol' }), row.level, row.levelOut);
       row.pan = el('input', { type: 'range', min: '-100', max: '100', step: '1', value: '0' });
       row.pan.setAttribute('aria-label', `${name} pan`);
       row.pan.setAttribute('aria-valuetext', 'Center');
-      row.pan.title = 'Double-click to center';
+      row.pan.title = 'Double-click or press 0 to center';
       row.panOut = el('output', { className: 'num', textContent: 'C' });
       row.pan.addEventListener('input', () => {
         const track = state.stems && mixer.tracks[at];
         if (track) mixer.setPan(track, Number(row.pan.value) / 100);
       });
-      row.pan.addEventListener('dblclick', () => {
+      const centerPan = () => {
         const track = state.stems && mixer.tracks[at];
         if (track) mixer.setPan(track, 0);
+      };
+      row.pan.addEventListener('dblclick', centerPan);
+      let lastPanTap = 0;
+      let panDownX = 0;
+      let panDownY = 0;
+      row.pan.addEventListener('pointerdown', (event) => {
+        if (event.pointerType === 'mouse') return;
+        panDownX = event.clientX;
+        panDownY = event.clientY;
+      });
+      row.pan.addEventListener('pointerup', (event) => {
+        if (event.pointerType === 'mouse' || row.pan.disabled) return;
+        // Ignore drags so quick consecutive adjustments never snap back to center.
+        if (Math.hypot(event.clientX - panDownX, event.clientY - panDownY) > 8) {
+          lastPanTap = 0;
+          return;
+        }
+        const now = performance.now();
+        if (now - lastPanTap < 320) {
+          lastPanTap = 0;
+          centerPan();
+        } else {
+          lastPanTap = now;
+        }
+      });
+      row.pan.addEventListener('keydown', (event) => {
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (event.key === '0' || event.key === 'c' || event.key === 'C' || event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault();
+          centerPan();
+        }
       });
       row.panWrap = el('div', { className: 'row-pan' }, el('span', { className: 'row-fader-label', textContent: 'Pan' }), row.pan, row.panOut);
       row.faders = el('div', { className: 'row-faders' }, row.levelWrap, row.panWrap);
@@ -486,6 +549,11 @@ function mixerChanged() {
   const hasMarks = mixer.loopStart !== null || mixer.loopEnd !== null;
   $('loop-clear').hidden = !hasMarks;
   $('loop-clear').disabled = working || !hasTracks;
+  const abRange = activeAbRange();
+  $('ab-export-wrap').hidden = !abRange;
+  $('ab-export').disabled = !abRange || state.saving;
+  if (!abRange) $('ab-export').checked = false;
+  else $('ab-export-label').textContent = `Export A–B section only (${clock(abRange.start)}–${clock(abRange.end)})`;
   $('speed').disabled = working || !hasTracks;
   const rateText = String(mixer.rate);
   if ($('speed').value !== rateText) $('speed').value = rateText;
@@ -524,18 +592,46 @@ function mixerChanged() {
     row.solo.setAttribute('aria-pressed', Boolean(track?.solo));
     row.node.classList.toggle('is-quiet', Boolean(track) && (!mixer.audible(track) || pct === 0));
   });
-  if (state.stems) renderMixDownloads();
+  if (state.stems) {
+    const abExportKey = abRange && $('ab-export').checked ? `${abRange.start.toFixed(2)}-${abRange.end.toFixed(2)}` : '';
+    if (abExportKey !== lastAbKey) {
+      lastAbKey = abExportKey;
+      renderDownloads();
+    } else {
+      renderMixDownloads();
+    }
+  }
   showTime();
 }
 
 function showTime() {
   const time = mixer.time();
   const { duration } = mixer;
-  $('time').textContent = state.job ? 'Ready to play when the split is done' : `${clock(time)} / ${clock(duration)}`;
-  for (const { head, paper } of rows) {
-    head.style.left = `${duration ? (100 * time) / duration : 0}%`;
-    paper.setAttribute('aria-valuenow', Math.round(time));
-    paper.setAttribute('aria-valuetext', clock(time));
+  const text = state.job ? 'Ready to play when the split is done' : `${clock(time)} / ${clock(duration)}`;
+  if (showTime.lastText !== text) {
+    showTime.lastText = text;
+    $('time').textContent = text;
+  }
+  const pct = duration ? `${(100 * time) / duration}%` : '0%';
+  const rounded = Math.round(time);
+  const valueText = clock(time);
+  const rowsChanged = showTime.lastRows !== rows;
+  const updateLeft = rowsChanged || showTime.lastPct !== pct;
+  const updateAria = rowsChanged || showTime.lastSec !== rounded || showTime.lastValueText !== valueText;
+  if (updateLeft) showTime.lastPct = pct;
+  if (updateAria) {
+    showTime.lastSec = rounded;
+    showTime.lastValueText = valueText;
+  }
+  if (rowsChanged) showTime.lastRows = rows;
+  if (updateLeft || updateAria) {
+    for (const { head, paper } of rows) {
+      if (updateLeft) head.style.left = pct;
+      if (updateAria) {
+        paper.setAttribute('aria-valuenow', rounded);
+        paper.setAttribute('aria-valuetext', valueText);
+      }
+    }
   }
   cancelAnimationFrame(showTime.frame);
   if (mixer.playing) showTime.frame = requestAnimationFrame(showTime);
@@ -544,24 +640,57 @@ function showTime() {
 // ---------------------------------------------------------------------------
 // Saving
 // ---------------------------------------------------------------------------
-/** A stem can peak above full scale although the song does not. Only 32-bit float can hold that, so
- * for other formats all four are turned down by the same amount and still add up to the song. */
+/** True-peak gain (-0.1 dBTP) shared across all four stems so they stay sum-coherent without inter-sample clipping. */
 function headroom() {
-  let peak = 1;
-  for (const buffer of state.stems) {
-    for (let c = 0; c < 2; c++) {
-      const data = buffer.getChannelData(c);
-      for (let i = 0; i < data.length; i++) {
-        const v = Math.abs(data[i]);
-        if (Number.isFinite(v) && v > peak) peak = v;
-      }
-    }
-  }
-  return 1 / peak;
+  if (!state.stems?.length) return 1;
+  return stemsTruePeakGain(state.stems.map((buffer) => [0, 1].map((c) => buffer.getChannelData(c))));
+}
+
+function activeAbRange() {
+  const dur = mixer.duration;
+  if (!state.stems || !dur || (mixer.loopStart === null && mixer.loopEnd === null)) return null;
+  const start = mixer.loopStart ?? 0;
+  const end = mixer.loopEnd ?? dur;
+  return end - start >= 0.25 ? { start, end } : null;
+}
+
+function exportAbRange() {
+  return $('ab-export')?.checked ? activeAbRange() : null;
+}
+
+function abSuffix(range) {
+  if (!range) return '';
+  const tag = (s) => `${Math.floor(s / 60)}m${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  return ` (${tag(range.start)}-${tag(range.end)})`;
+}
+
+function abSubarrays(buffer, range) {
+  const srcLen = buffer.length;
+  const i0 = Math.max(0, Math.min(srcLen, Math.floor(range.start * SR)));
+  const i1 = Math.max(i0, Math.min(srcLen, Math.ceil(range.end * SR)));
+  return [0, 1].map((c) => buffer.getChannelData(c).subarray(i0, i1));
+}
+
+function bufferChannels(buffer, range) {
+  if (!range) return [0, 1].map((c) => buffer.getChannelData(c).slice());
+  const views = abSubarrays(buffer, range);
+  return sliceWithFades(views, SR, 0, views[0].length / SR);
 }
 
 const MIME_TYPES = { wav: 'audio/wav', flac: 'audio/flac', mp3: 'audio/mpeg' };
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms, isAborted) => new Promise((resolve) => {
+  if (isAborted?.()) { resolve(); return; }
+  let poll = null;
+  const finish = () => {
+    clearTimeout(timer);
+    if (poll !== null) clearInterval(poll);
+    resolve();
+  };
+  const timer = setTimeout(finish, ms);
+  if (isAborted) {
+    poll = setInterval(() => { if (isAborted()) finish(); }, 25);
+  }
+});
 
 function createExportRunner() {
   let encoder = null;
@@ -650,17 +779,14 @@ function handleExportError(error, type) {
   track('stemmer_export_error', { file_extension: type });
 }
 
-function copyChannels(buffer) {
-  return [0, 1].map((c) => buffer.getChannelData(c).slice());
-}
-
 const allDownloads = downloadGroup(STEM_FORMATS, 'all stems', 'download_all', format => save(rows, format));
 $('save-all').insertBefore(allDownloads, document.querySelector('#save-all .save-zip'));
 
 const mixDownloads = downloadGroup(STEM_FORMATS, 'current mix', 'download_mix', format => saveMix(format));
 $('save-mix').append(mixDownloads);
-const mixTrackMeta = { buffer: null, sizes: {} };
+const mixTrackMeta = { source: null, buffer: null, sizes: {} };
 let lastMixKey = '';
+let lastAbKey = '';
 
 function audibleRows() {
   if (!state.stems) return [];
@@ -689,16 +815,30 @@ function mixInfo(list) {
   return { summary: labels.join(' + '), suffix: plainNames.join(' + ') };
 }
 
+function abSizeTarget(buffer, abRange) {
+  if (!abRange) return null;
+  const views = abSubarrays(buffer, abRange);
+  return {
+    length: views[0].length,
+    numberOfChannels: 2,
+    sampleRate: SR,
+    getChannelData: (c) => views[c],
+  };
+}
+
 function renderMixDownloads() {
   if (!state.stems || !rows[0]?.buffer) return;
   const list = audibleRows();
   const { summary } = mixInfo(list);
-  const key = list.map(({ row, track }) => `${row.name}:${track.level ?? 1}:${track.pan ?? 0}`).join('|');
-  if (mixTrackMeta.buffer !== rows[0].buffer || key !== lastMixKey) {
+  const abRange = exportAbRange();
+  const abKey = abRange ? `${abRange.start.toFixed(2)}-${abRange.end.toFixed(2)}` : '';
+  const key = `${list.map(({ row, track }) => `${row.name}:${track.level ?? 1}:${track.pan ?? 0}`).join('|')}|${abKey}`;
+  if (mixTrackMeta.source !== rows[0].buffer || key !== lastMixKey) {
     lastMixKey = key;
+    mixTrackMeta.source = rows[0].buffer;
     mixTrackMeta.sizes = {};
   }
-  mixTrackMeta.buffer = rows[0].buffer;
+  mixTrackMeta.buffer = abRange ? abSizeTarget(rows[0].buffer, abRange) : rows[0].buffer;
   const plainNames = list.map(({ row }) => row.name);
   const activePreset = plainNames.length === rows.length ? 'full'
     : plainNames.length === 3 && !plainNames.includes('Vocals') ? 'instrumental'
@@ -708,7 +848,7 @@ function renderMixDownloads() {
     button.setAttribute('aria-pressed', String(button.dataset.mixPreset === activePreset));
     button.disabled = state.saving;
   }
-  $('mix-summary').textContent = summary;
+  $('mix-summary').textContent = abRange ? `${summary} · A–B ${clock(abRange.start)}–${clock(abRange.end)}` : summary;
   updateDownloads(mixDownloads, [mixTrackMeta], state.saving || list.length === 0);
 }
 
@@ -733,8 +873,10 @@ function applyMixPreset(preset) {
 
 function renderDownloads() {
   if (!state.stems) return;
-  for (const row of rows) updateDownloads(row.downloads, [row], state.saving);
-  updateDownloads(allDownloads, rows, state.saving);
+  const abRange = exportAbRange();
+  const targets = abRange ? rows.map((row) => ({ buffer: abSizeTarget(row.buffer, abRange), sizes: {} })) : rows;
+  rows.forEach((row, i) => updateDownloads(row.downloads, [targets[i]], state.saving));
+  updateDownloads(allDownloads, targets, state.saving);
   $('zip-format').disabled = state.saving;
   $('save-zip').disabled = state.saving;
   renderMixDownloads();
@@ -744,22 +886,28 @@ async function saveZip(format) {
   if (state.saving || !state.stems) return;
   const type = format.split('_')[0];
   const { name } = state.song;
+  const abRange = exportAbRange();
+  const tag = abSuffix(abRange);
   const runner = createExportRunner();
   const entries = [];
   beginExport(runner);
   try {
-    const gain = format === 'wav_32' ? 1 : (state.gain ??= headroom());
+    // Zero-copy subarray scan keeps all stems sum-coherent without holding 4 sliced copies in RAM.
+    const gain = format === 'wav_32' ? 1
+      : abRange ? stemsTruePeakGain(rows.map((row) => abSubarrays(row.buffer, abRange)), format)
+      : (state.gain ??= headroom());
     for (let i = 0; i < rows.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = rows[i];
       $('mixer-note').textContent = `Packing ${row.name} (${i + 1}/${rows.length}) as ${type.toUpperCase()}…`;
-      const bytes = await runner.encode(copyChannels(row.buffer), format, gain, { title: `${name} - ${row.name}` });
-      row.sizes[format] = { bytes: bytes.byteLength };
-      entries.push({ name: `${name} - ${row.name}.${type}`, data: bytes });
+      const channels = bufferChannels(row.buffer, abRange);
+      const bytes = await runner.encode(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
+      if (!abRange) row.sizes[format] = { bytes: bytes.byteLength };
+      entries.push({ name: `${name} - ${row.name}${tag}.${type}`, data: bytes });
     }
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     const blob = createZipBlob(entries);
-    triggerDownload(blob, `${name} - stems.zip`, 'application/zip');
+    triggerDownload(blob, `${name} - stems${tag}.zip`, 'application/zip');
     track('stemmer_download', { file_extension: 'zip' });
     $('mixer-note').textContent = gain < 1
       ? `Saved ZIP. All stems are ${(-20 * Math.log10(gain)).toFixed(1)} dB quieter, so that the loudest one does not clip.` : 'Saved ZIP.';
@@ -777,19 +925,21 @@ async function saveMix(format) {
   const type = format.split('_')[0];
   const { name } = state.song;
   const { suffix } = mixInfo(list);
+  const abRange = exportAbRange();
+  const tag = abSuffix(abRange);
   const runner = createExportRunner();
   beginExport(runner);
   try {
     $('mixer-note').textContent = `Preparing ${suffix} as ${type.toUpperCase()}…`;
     const sum = mixStems(list.map(({ row, track }) => ({
-      channels: [0, 1].map((c) => row.buffer.getChannelData(c)),
+      channels: abRange ? bufferChannels(row.buffer, abRange) : [0, 1].map((c) => row.buffer.getChannelData(c)),
       gain: track.level ?? 1,
       pan: track.pan ?? 0,
     })), format);
-    const bytes = await runner.encode(sum.channels, format, sum.gain, { title: `${name} - ${suffix}` });
+    const bytes = await runner.encode(sum.channels, format, sum.gain, { title: `${name} - ${suffix}${tag}` });
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     mixTrackMeta.sizes[format] = { bytes: bytes.byteLength };
-    triggerDownload(bytes, `${name} - ${suffix}.${type}`, MIME_TYPES[type]);
+    triggerDownload(bytes, `${name} - ${suffix}${tag}.${type}`, MIME_TYPES[type]);
     track('stemmer_download', { file_extension: type });
     $('mixer-note').textContent = sum.gain < 1
       ? `Saved ${suffix}. Turned down ${(-20 * Math.log10(sum.gain)).toFixed(1)} dB to avoid clipping.` : `Saved ${suffix}.`;
@@ -804,20 +954,26 @@ async function save(list, format) {
   if (state.saving || !state.stems) return;
   const type = format.split('_')[0];
   const { name } = state.song;
+  const abRange = exportAbRange();
+  const tag = abSuffix(abRange);
   const runner = createExportRunner();
   beginExport(runner);
   try {
-    const gain = format === 'wav_32' ? 1 : (state.gain ??= headroom());
+    // Always compute A-B headroom across all 4 stems (zero-copy) so single-stem A-B exports stay sum-coherent.
+    const gain = format === 'wav_32' ? 1
+      : abRange ? stemsTruePeakGain(rows.map((row) => abSubarrays(row.buffer, abRange)), format)
+      : (state.gain ??= headroom());
     for (let i = 0; i < list.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = list[i];
       const count = list.length > 1 ? ` (${i + 1}/${list.length})` : '';
       $('mixer-note').textContent = `Preparing ${row.name}${count} as ${type.toUpperCase()}…`;
-      const bytes = await runner.encode(copyChannels(row.buffer), format, gain, { title: `${name} - ${row.name}` });
-      row.sizes[format] = { bytes: bytes.byteLength };
-      triggerDownload(bytes, `${name} - ${row.name}.${type}`, MIME_TYPES[type]);
+      const channels = bufferChannels(row.buffer, abRange);
+      const bytes = await runner.encode(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
+      if (!abRange) row.sizes[format] = { bytes: bytes.byteLength };
+      triggerDownload(bytes, `${name} - ${row.name}${tag}.${type}`, MIME_TYPES[type]);
       track('stemmer_download', { file_extension: type });
-      if (i + 1 < list.length) await sleep(BATCH_DOWNLOAD_DELAY_MS);
+      if (i + 1 < list.length) await sleep(BATCH_DOWNLOAD_DELAY_MS, () => runner.aborted);
     }
     $('mixer-note').textContent = gain < 1
       ? `Saved. All stems are ${(-20 * Math.log10(gain)).toFixed(1)} dB quieter, so that the loudest one does not clip.` : 'Saved.';
@@ -839,13 +995,31 @@ $('file').addEventListener('change', () => {
   openSong($('file').files[0]);
   $('file').value = '';
 });
-for (const type of ['dragover', 'dragleave', 'drop']) {
-  document.addEventListener(type, (event) => {
-    event.preventDefault();
-    $('dropzone').classList.toggle('is-over', type === 'dragover');
-    if (type === 'drop') openSong(event.dataTransfer.files[0]);
-  });
-}
+let dragTimer = 0;
+const clearDropHighlight = () => {
+  if (dragTimer) {
+    clearTimeout(dragTimer);
+    dragTimer = 0;
+  }
+  $('dropzone').classList.remove('is-over');
+};
+document.addEventListener('dragover', (event) => {
+  event.preventDefault();
+  $('dropzone').classList.add('is-over');
+  if (dragTimer) clearTimeout(dragTimer);
+  // Watchdog (above the HTML spec's 350 +/- 200 ms dragover cadence) clears .is-over even if dragleave is skipped.
+  dragTimer = setTimeout(clearDropHighlight, 650);
+});
+document.addEventListener('dragleave', (event) => {
+  event.preventDefault();
+  if (event.target === document.documentElement) clearDropHighlight();
+});
+document.addEventListener('drop', (event) => {
+  event.preventDefault();
+  clearDropHighlight();
+  const file = event.dataTransfer?.files?.[0];
+  if (file) openSong(file);
+});
 $('split').addEventListener('click', split);
 $('cancel').addEventListener('click', cancel);
 $('play').addEventListener('click', () => (mixer.playing ? mixer.pause() : mixer.play()));
@@ -858,26 +1032,37 @@ $('mono').addEventListener('click', () => mixer.toggleMono());
 $('reset-mix').addEventListener('click', () => mixer.reset());
 const shortcutsDialog = $('shortcuts-dialog');
 let shortcutsReturnFocus = null;
+function restoreShortcutsFocus() {
+  const target = shortcutsReturnFocus;
+  shortcutsReturnFocus = null;
+  if (target && typeof target.focus === 'function' && target.isConnected) target.focus();
+}
+function closeShortcuts() {
+  if (!shortcutsDialog) return;
+  if (typeof shortcutsDialog.close === 'function') {
+    if (shortcutsDialog.open) shortcutsDialog.close();
+  } else if (shortcutsDialog.hasAttribute('open')) {
+    shortcutsDialog.removeAttribute('open');
+    restoreShortcutsFocus();
+  }
+}
 function openShortcuts(trigger = $('shortcuts-btn')) {
   if (!shortcutsDialog) return;
-  if (shortcutsDialog.open) {
-    shortcutsDialog.close();
+  if (shortcutsDialog.open || shortcutsDialog.hasAttribute('open')) {
+    closeShortcuts();
     return;
   }
-  shortcutsReturnFocus = trigger || document.activeElement;
+  shortcutsReturnFocus = trigger?.isConnected ? trigger : document.activeElement;
   if (typeof shortcutsDialog.showModal === 'function') shortcutsDialog.showModal();
   else shortcutsDialog.setAttribute('open', '');
 }
 $('shortcuts-btn').addEventListener('click', () => openShortcuts($('shortcuts-btn')));
-$('shortcuts-close').addEventListener('click', () => shortcutsDialog.close());
+$('shortcuts-close').addEventListener('click', () => closeShortcuts());
 shortcutsDialog.addEventListener('click', (event) => {
-  if (event.target === shortcutsDialog) shortcutsDialog.close();
+  if (event.target === shortcutsDialog) closeShortcuts();
 });
-shortcutsDialog.addEventListener('close', () => {
-  const target = shortcutsReturnFocus;
-  shortcutsReturnFocus = null;
-  if (target && typeof target.focus === 'function' && target.isConnected) target.focus();
-});
+shortcutsDialog.addEventListener('close', restoreShortcutsFocus);
+$('ab-export').addEventListener('change', () => renderDownloads());
 $('cancel-export').addEventListener('click', () => state.exportCancel?.());
 $('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
 for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {
@@ -891,9 +1076,17 @@ document.addEventListener('keydown', (event) => {
     openShortcuts(document.activeElement?.isConnected ? document.activeElement : $('shortcuts-btn'));
     return;
   }
-  if (shortcutsDialog.open) return;
-  if (event.target?.closest?.('button, a, [role="slider"]')) return;
+  if (shortcutsDialog.open || shortcutsDialog.hasAttribute('open')) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeShortcuts();
+    }
+    return;
+  }
+  const onButton = Boolean(event.target?.closest?.('button, a'));
+  const onSlider = Boolean(event.target?.closest?.('[role="slider"]'));
   if (event.key === ' ') {
+    if (onButton || onSlider) return;
     event.preventDefault();
     if (mixer.playing) mixer.pause();
     else mixer.play();
@@ -912,14 +1105,14 @@ document.addEventListener('keydown', (event) => {
   } else if ((event.key === 'r' || event.key === 'R') && state.stems && mixer.hasChanges()) {
     event.preventDefault();
     mixer.reset();
-  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+  } else if (!onSlider && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
     event.preventDefault();
     const delta = (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 1 : 5);
     mixer.seek(mixer.time() + delta);
-  } else if (event.key === 'Home' || event.key === '0') {
+  } else if (!onSlider && (event.key === 'Home' || event.key === '0')) {
     event.preventDefault();
     mixer.seek(0);
-  } else if (event.key === 'End') {
+  } else if (!onSlider && event.key === 'End') {
     event.preventDefault();
     mixer.seek(mixer.duration);
   } else if (state.stems) {
@@ -938,7 +1131,14 @@ $('model-load').addEventListener('click', () => {
 });
 countToolControls('stemmer');
 window.addEventListener('beforeunload', (event) => {
-  if (state.job || state.saving) event.preventDefault();
+  if (state.job || state.saving) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
+window.addEventListener('pagehide', () => {
+  cancelAnimationFrame(showTime.frame);
+  if (mixer.playing) mixer.pause();
 });
 
 $('song-note').textContent = `WAV, MP3, FLAC, M4A or OGG · Up to ${MAX_MINUTES} minutes`;

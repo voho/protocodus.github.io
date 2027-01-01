@@ -2,17 +2,43 @@
 
 const MOBILE_RE = /iPhone|iPad|iPod|Android|Mobile/i;
 
-/** Keeps 1 previous take on mobile/low-RAM devices and 2 on desktop to bound AudioBuffer RAM. */
-export function maxHistoryLimit({ deviceMemory, userAgent = '' } = {}) {
+/** Keeps 1 previous take on mobile/iPadOS/low-RAM devices and 2 on desktop to bound AudioBuffer RAM. */
+export function maxHistoryLimit({ deviceMemory, userAgent = '', maxTouchPoints = 0 } = {}) {
   if (Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 4) return 1;
-  if (MOBILE_RE.test(String(userAgent))) return 1;
+  const ua = String(userAgent);
+  if (MOBILE_RE.test(ua) || (Number(maxTouchPoints) > 1 && /Macintosh/i.test(ua))) return 1;
   return 2;
 }
 
-/** Pushes a non-empty take snapshot onto the bounded history stack. */
+/** Drops derived AudioBuffer caches from a sample snapshot while keeping source buffer, loopPatch, and latent. */
+export function compactSampleSnapshot(sample) {
+  if (!sample || typeof sample !== 'object') return sample;
+  if (
+    !sample.loopBuffer
+    && !sample.trimmedBuffer
+    && !sample.trimmedLoopBuffer
+    && !sample.widthBuffer
+    && !sample.widthKey
+    && !sample.widthCache
+  ) {
+    return sample;
+  }
+  const { widthCache, ...rest } = sample;
+  return {
+    ...rest,
+    loopBuffer: null,
+    trimmedBuffer: null,
+    trimmedLoopBuffer: null,
+    widthBuffer: null,
+    widthKey: '',
+  };
+}
+
+/** Pushes a non-empty take snapshot onto the bounded history stack, releasing derived caches for GC. */
 export function pushTake(history, samples, limit = 2) {
   if (limit <= 0 || !Array.isArray(samples) || !samples.some(Boolean)) return history.slice(-Math.max(0, limit));
-  const next = [...history, samples.slice()];
+  const compacted = samples.map((sample) => compactSampleSnapshot(sample));
+  const next = [...history, compacted];
   return next.length > limit ? next.slice(next.length - limit) : next;
 }
 
@@ -58,4 +84,41 @@ export function resolveShortcutAction(event, { samples = [], activeIndex = -1, p
   }
 
   return null;
+}
+
+/** Formats screen-reader value text for the Pitch slider (-12..+12 semitones). */
+export function formatPitchText(semitones) {
+  const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, Math.round(semitones))) : 0;
+  if (st === 0) return '0 semitones (original)';
+  return `${st > 0 ? '+' : ''}${st} ${Math.abs(st) === 1 ? 'semitone' : 'semitones'}`;
+}
+
+/** Formats screen-reader value text for the Stereo Width slider (0..150%). */
+export function formatWidthText(percent) {
+  const w = Number.isFinite(percent) ? Math.max(0, Math.min(150, Math.round(percent))) : 100;
+  if (w === 0) return '0% (mono)';
+  if (w === 100) return '100% (original stereo)';
+  if (w > 100) return `${w}% (wide stereo)`;
+  return `${w}% (narrow stereo)`;
+}
+
+/**
+ * Resolves ARIA slider keyboard navigation on a focused waveform:
+ * - ArrowLeft / ArrowDown: -0.5 s (-2.0 s with Shift)
+ * - ArrowRight / ArrowUp: +0.5 s (+2.0 s with Shift)
+ * - Home: jump to start (0 s)
+ * - End: jump to end (duration)
+ * - Enter: toggle play/pause
+ */
+export function resolveWaveformKey(event, currentTime = 0, duration = 0) {
+  if (!event || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return null;
+  const dur = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const cur = Number.isFinite(currentTime) ? Math.max(0, Math.min(dur, currentTime)) : 0;
+  if (event.key === 'Enter') return { type: 'toggle' };
+  if (event.key === 'Home') return { type: 'seek', time: 0 };
+  if (event.key === 'End') return { type: 'seek', time: dur };
+  const dir = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+  if (!dir) return null;
+  const step = event.shiftKey ? 2.0 : 0.5;
+  return { type: 'seek', time: Math.max(0, Math.min(dur, cur + dir * step)) };
 }

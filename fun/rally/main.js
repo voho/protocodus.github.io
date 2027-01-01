@@ -637,13 +637,9 @@ document.querySelector('.controls-open').onclick = $('menu-controls').onclick = 
 $('controls-close').onclick = () => $('controls-dialog').close();
 for (const d of document.querySelectorAll('dialog'))
   d.addEventListener('click', (e) => {
-    if (
-      e.target === d &&
-      (e.clientX < d.getBoundingClientRect().left ||
-        e.clientX > d.getBoundingClientRect().right ||
-        e.clientY < d.getBoundingClientRect().top ||
-        e.clientY > d.getBoundingClientRect().bottom)
-    )
+    if (e.target !== d) return;
+    const box = d.getBoundingClientRect();
+    if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)
       d.close();
   });
 

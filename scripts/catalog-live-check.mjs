@@ -10,12 +10,23 @@ const timeoutMs = 12_000;
 const maxBodyBytes = 3 * 1024 * 1024;
 const notes = [], drift = [], unavailable = [], verified = [];
 
-class VerificationError extends Error {}
+class VerificationError extends Error {
+  constructor(message, retryable = true) {
+    super(message);
+    this.retryable = retryable;
+  }
+}
+
+const NAMED_ENTITIES = {
+  amp: '&', quot: '"', apos: "'", lt: '<', gt: '>',
+};
 
 function decode(value) {
-  return value.replace(/&(?:amp|quot|apos|lt|gt);/g, entity => ({
-    '&amp;': '&', '&quot;': '"', '&apos;': "'", '&lt;': '<', '&gt;': '>',
-  })[entity]);
+  return value.replace(/&(?:(amp|quot|apos|lt|gt)|#(\d+)|#x([0-9a-f]+));/gi, (full, named, dec, hex) => {
+    if (named) return NAMED_ENTITIES[named.toLowerCase()];
+    const code = dec ? Number.parseInt(dec, 10) : Number.parseInt(hex, 16);
+    return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+  });
 }
 
 function attributes(tag) {
@@ -35,12 +46,15 @@ function listing(html, base) {
   const checked = [...html.matchAll(/<input\b[^>]*>/gi)].some(([tag]) =>
     attributes(tag).value === 'Protocodus' && /\bchecked(?:\s|=|\/?>)/i.test(tag));
   if (!checked) throw new VerificationError('Shop developer filter is missing; listing markup may have changed.');
+  const baseUrl = new URL(base);
   const urls = [...html.matchAll(/<a\b[^>]*>/gi)].map(([tag]) => attributes(tag).href)
-    .filter(Boolean).map(href => new URL(href, base));
-  const products = [...new Set(urls.filter(url => url.origin === new URL(base).origin &&
+    .filter(Boolean).map(href => {
+      try { return new URL(href, baseUrl); } catch { return null; }
+    }).filter(Boolean);
+  const products = [...new Set(urls.filter(url => url.origin === baseUrl.origin &&
     /^\/shop\/rack-extension\/[^/]+\/$/.test(url.pathname)).map(url => url.origin + url.pathname))];
   if (!products.length) throw new VerificationError('Shop returned no recognizable products; verify the listing manually.');
-  const pages = [...new Set(urls.filter(url => url.origin === new URL(base).origin &&
+  const pages = [...new Set(urls.filter(url => url.origin === baseUrl.origin &&
     url.pathname === '/shop/browse/' && url.searchParams.get('developer') === 'Protocodus' &&
     /^\d+$/.test(url.searchParams.get('page') || '')).map(url => url.href))];
   return { products, pages };
@@ -87,9 +101,10 @@ async function request(url, { probe = false, fetcher = fetch, retryDelay = 750 }
       const result = { status: response.status, headers: response.headers, body: '' };
       if (probe || !response.ok) {
         // Even an ignored Range must never result in downloading the archive.
-        await response.body?.cancel();
+        await response.body?.cancel().catch(() => {});
         return result;
       }
+      if (!response.body) return result;
       const reader = response.body.getReader();
       const chunks = [];
       let length = 0;
@@ -98,13 +113,16 @@ async function request(url, { probe = false, fetcher = fetch, retryDelay = 750 }
           const { done, value } = await reader.read();
           if (done) break;
           length += value.length;
-          if (length > maxBodyBytes) throw new VerificationError('Response exceeds the 3 MiB metadata limit.');
+          if (length > maxBodyBytes) {
+            throw new VerificationError(`Could not verify ${url}: response exceeds the 3 MiB metadata limit.`, false);
+          }
           chunks.push(value);
         }
-      } finally { await reader.cancel(); }
+      } finally { await reader.cancel().catch(() => {}); }
       result.body = Buffer.concat(chunks).toString('utf8');
       return result;
     } catch (error) {
+      if (error instanceof VerificationError && !error.retryable) throw error;
       if (attempt === 2) {
         throw new VerificationError(`Could not verify ${url}: ${error.name === 'AbortError' ? 'request timed out' : error.message}`);
       }
@@ -137,7 +155,8 @@ function soundcloudPlaylistId(embedHtml) {
   const iframe = embedHtml?.match(/<iframe\b[^>]*>/i)?.[0];
   const src = iframe && attributes(iframe).src;
   if (!src) return null;
-  const player = new URL(src);
+  let player;
+  try { player = new URL(src); } catch { return null; }
   if (player.hostname !== 'w.soundcloud.com') return null;
   const resource = player.searchParams.get('url');
   // Decode only the URL parameter; iframe HTML can contain literal width="100%".
@@ -293,7 +312,33 @@ async function selfTest() {
   } });
   assert.equal(attempts, 2); assert.deepEqual(json(retried, 'fixture'), {});
   await assert.rejects(() => request('https://example.com/outage', { retryDelay: 1, fetcher: async () => new Response('', { status: 503 }) }), VerificationError);
-  console.log('Catalog monitor self-check passed: parser guards, gallery scope, drift sets, retries and zero archive-body reads.');
+  // Oversized metadata must fail fast on attempt 1 (no 3x retry downloading 9+ MiB).
+  let bigAttempts = 0;
+  let bigCancelled = false;
+  await assert.rejects(() => request('https://example.com/huge', { retryDelay: 1, fetcher: async () => {
+    bigAttempts++;
+    return {
+      status: 200,
+      ok: true,
+      headers: new Headers(),
+      body: {
+        getReader: () => ({
+          read: async () => ({ done: false, value: new Uint8Array(maxBodyBytes + 1) }),
+          cancel: async () => { bigCancelled = true; },
+        }),
+      },
+    };
+  } }), /https:\/\/example\.com\/huge.*3 MiB metadata limit/);
+  assert.equal(bigAttempts, 1, 'oversized metadata fails without retrying');
+  assert.equal(bigCancelled, true, 'oversized stream is cancelled');
+  // Malformed href must not crash listing(), and numeric HTML entities decode cleanly (incl. zero-padded & out-of-range).
+  assert.deepEqual(
+    listing(`<input value="Protocodus" checked><a href="http://[bad">Broken</a><a href="/shop/rack-extension/ok/">It&#039;s OK</a>`, 'https://www.reasonstudios.com').products,
+    ['https://www.reasonstudios.com/shop/rack-extension/ok/'],
+  );
+  assert.equal(decode('a &amp; b &quot;c&quot; &#039;d&#39; &#x27;e&#x27; &#34;f&#34; &#38; &#x110000;'), `a & b "c" 'd' 'e' "f" & &#x110000;`);
+  assert.equal(soundcloudPlaylistId('<iframe src="http://[bad"></iframe>'), null);
+  console.log('Catalog monitor self-check passed: parser guards, gallery scope, drift sets, retries, fail-fast limit and zero archive-body reads.');
 }
 
 try {

@@ -84,7 +84,7 @@ export class AudioEngine {
         this.reverbImpulse = roomImpulse(this.context, 1.6);
         this.connectReverb();
       }
-      if (this.context.state === 'suspended') this.context.resume().catch(() => {});
+      if (this.context.state === 'suspended' || this.context.state === 'interrupted') this.context.resume().catch(() => {});
       this.prepareMusic();
       // A song that failed earlier, perhaps on a dropped connection, gets another chance.
       this.musicBlocked = false; this.failedSongs.clear();
@@ -135,14 +135,24 @@ export class AudioEngine {
       osc.connect(gain); gain.connect(bus); sources.push(osc); nodes.push(gain);
     }
     bus.gain.setValueAtTime(0, t); bus.gain.linearRampToValueAtTime(1, t + 2); bus.connect(this.master);
-    noise.onended = () => { for (const node of [...sources, ...nodes]) node.disconnect(); };
+    const ambience = { environment, bus, sources, nodes, disconnected: false };
+    noise.onended = () => {
+      if (ambience.disconnected) return;
+      ambience.disconnected = true;
+      for (let i = 0; i < sources.length; i++) sources[i].disconnect();
+      for (let i = 0; i < nodes.length; i++) nodes[i].disconnect();
+    };
     for (const source of sources) source.start(t);
-    this.ambience = { environment, bus, sources };
+    this.ambience = ambience;
   }
   // A gale howls through a filter that rises with its force.
   playGale(force) {
     if (force <= 0) {
-      if (this.gale) { this.gale.noise.stop(); this.gale = null; }
+      if (this.gale) {
+        const { noise, filter, gain } = this.gale;
+        this.gale = null;
+        try { noise.stop(); } catch { noise.disconnect(); filter.disconnect(); gain.disconnect(); }
+      }
       return;
     }
     const c = this.context, t = c.currentTime;
@@ -159,7 +169,17 @@ export class AudioEngine {
   // A dreadnought is heard before it is seen: slow engines that swell as it nears.
   playEngines(near) {
     if (near <= 0) {
-      if (this.engines) { for (const voice of this.engines.voices) voice.stop(); this.engines = null; }
+      if (this.engines) {
+        const { voices, filter, gain } = this.engines;
+        this.engines = null;
+        for (let i = 0; i < voices.length; i++) {
+          try { voices[i].stop(); }
+          catch {
+            voices[i].disconnect();
+            if (i === 0) { filter?.disconnect(); gain?.disconnect(); }
+          }
+        }
+      }
       return;
     }
     const c = this.context, t = c.currentTime;
@@ -168,16 +188,25 @@ export class AudioEngine {
       const voices = [31, 31.7, 62.4, 93.5].map(frequency => { const voice = c.createOscillator(); voice.type = 'sawtooth'; voice.frequency.value = frequency; voice.connect(filter); voice.start(t); return voice; });
       filter.connect(gain); gain.connect(this.master);
       voices[0].onended = () => { for (const node of [...voices, filter, gain]) node.disconnect(); };
-      this.engines = { voices, gain };
+      this.engines = { voices, filter, gain };
     }
     this.engines.gain.gain.setTargetAtTime(near * .11, t, .35);
   }
   stopAmbience(fade = 0) {
     if (!this.ambience) return;
-    const { bus, sources } = this.ambience, t = this.context.currentTime;
+    const ambience = this.ambience, { bus, sources, nodes } = ambience, t = this.context.currentTime;
     this.ambience = null;
     if (fade) { bus.gain.cancelScheduledValues(t); bus.gain.setTargetAtTime(0, t, fade / 4); }
-    for (const source of sources) source.stop(t + fade);
+    let failed = false;
+    for (let i = 0; i < sources.length; i++) {
+      try { sources[i].stop(t + fade); }
+      catch { failed = true; }
+    }
+    if (failed && !ambience.disconnected) {
+      ambience.disconnected = true;
+      for (let i = 0; i < sources.length; i++) sources[i].disconnect();
+      for (let i = 0; i < nodes.length; i++) nodes[i].disconnect();
+    }
   }
   stopVoices() {
     for (const voice of [...this.sampleVoices, ...this.synthVoices]) {
@@ -377,12 +406,26 @@ export class AudioEngine {
       const nodes = [gain, filter, air]; this.route(gain, nodes, pan);
       for (const source of sources) { this.trackSynth(source, []); source.start(t); }
       const ended = hiss.onended;
-      hiss.onended = () => { ended(); nodes.forEach(node => node.disconnect()); this.beamVoice = null; };
-      this.beamVoice = { gain, sources };
+      const beam = { gain, sources, nodes, ended, cleaned: false };
+      const cleanup = () => {
+        if (beam.cleaned) return;
+        beam.cleaned = true;
+        ended();
+        for (let i = 1; i < sources.length; i++) sources[i].onended?.();
+        for (let i = 0; i < nodes.length; i++) nodes[i].disconnect();
+        if (this.beamVoice === beam) this.beamVoice = null;
+      };
+      beam.cleanup = cleanup;
+      hiss.onended = cleanup;
+      this.beamVoice = beam;
     }
-    const { gain, sources } = this.beamVoice;
+    const beam = this.beamVoice, { gain, sources } = beam;
     gain.gain.cancelScheduledValues(t); gain.gain.setTargetAtTime(.075, t, .025); gain.gain.setTargetAtTime(0, t + .15, .05);
-    for (const source of sources) source.stop(t + .5);
+    let failed = false;
+    for (let i = 0; i < sources.length; i++) {
+      try { sources[i].stop(t + .5); } catch { failed = true; }
+    }
+    if (failed) beam.cleanup();
   }
   // Every cue plays a CC0 recording; its original synth layer only stands in
   // when that file could not be loaded.

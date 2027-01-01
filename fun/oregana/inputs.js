@@ -184,7 +184,11 @@ export function setupInputs({ startAudio, noteOn, noteOff, divisionNoteOn, divis
     key.focus({ preventScroll: true });
     startAudio();
     pointers.add(event.pointerId);
-    keyboard.setPointerCapture(event.pointerId);
+    try {
+      keyboard.setPointerCapture(event.pointerId);
+    } catch {
+      if (event.isTrusted) { pointers.delete(event.pointerId); return; }
+    }
     playPointer(event, key);
   });
   keyboard.addEventListener('pointermove', event => {
@@ -216,7 +220,8 @@ export function setupInputs({ startAudio, noteOn, noteOff, divisionNoteOn, divis
   keyboard.addEventListener('focusin', event => {
     const key = event.target.closest('.organ-key');
     if (!key) return;
-    key.parentElement.querySelector('[tabindex="0"]').tabIndex = -1;
+    const prev = key.parentElement?.querySelector('[tabindex="0"]');
+    if (prev) prev.tabIndex = -1;
     key.tabIndex = 0;
   });
 

@@ -268,7 +268,7 @@ export function createAudio({ storage = defaultStorage() } = {}) {
     voices.delete(record);
     if (!context) return;
     const now = context.currentTime;
-    try { record.gain.gain.cancelScheduledValues(now); record.gain.gain.setTargetAtTime(0, now, time); record.source.stop(now + time * 5); } catch { /* Already stopped. */ }
+    try { record.gain.gain.cancelScheduledValues(now); record.gain.gain.setTargetAtTime(0, now, time); record.source.stop(now + time * 5); } catch { release(record); }
   }
   function stopEffects() {
     for (const record of [...voices]) fadeOut(record, .008);
@@ -302,19 +302,35 @@ export function createAudio({ storage = defaultStorage() } = {}) {
       fade.cancelScheduledValues(context.currentTime); fade.setTargetAtTime(1, context.currentTime + drained, .02);
     }, 80);
   }
+  function disconnectBed(bed) {
+    if (bed.disconnected) return;
+    bed.disconnected = true;
+    try { bed.source.disconnect(); bed.gain.disconnect(); bed.panner?.disconnect(); } catch { /* Already disconnected. */ }
+  }
   function stopAmbient() {
-    for (const bed of beds.values()) { bed.gain.gain.setTargetAtTime(0, context.currentTime, .05); try { bed.source.stop(context.currentTime + .3); } catch { /* Already stopped. */ } }
+    if (!context) { beds.clear(); return; }
+    const now = context.currentTime;
+    for (const bed of beds.values()) {
+      bed.gain.gain.cancelScheduledValues(now);
+      bed.gain.gain.setTargetAtTime(0, now, .05);
+      try { bed.source.stop(now + .3); } catch { disconnectBed(bed); }
+    }
     beds.clear();
   }
+  const duckTargets = [];
   // Sidechain-style ducking: alerts and voices pull the combat buses and the soundtrack down for their
   // length, then release. Overlapping cues keep the deepest dip until the last one ends.
   function duck(depth, seconds) {
     const now = context.currentTime;
-    for (const [name, nodes, scale] of [['combat', [combatDuck, combatSend], 1], ['music', [musicDuck], .7]]) {
-      const state = ducks[name] ??= { depth: 0, until: 0 }, amount = depth * scale;
+    if (!duckTargets.length) {
+      duckTargets.push({ name: 'combat', nodes: [combatDuck, combatSend], scale: 1 }, { name: 'music', nodes: [musicDuck], scale: .7 });
+    }
+    for (let i = 0; i < duckTargets.length; i++) {
+      const target = duckTargets[i], state = ducks[target.name] ??= { depth: 0, until: 0 }, amount = depth * target.scale;
       state.depth = now < state.until ? Math.max(state.depth, amount) : amount;
       state.until = Math.max(state.until, now + seconds);
-      for (const node of nodes) {
+      for (let j = 0; j < target.nodes.length; j++) {
+        const node = target.nodes[j];
         node.gain.cancelScheduledValues(now);
         node.gain.setTargetAtTime(1 - state.depth, now, .03);
         node.gain.setTargetAtTime(1, state.until, .25);
@@ -510,15 +526,17 @@ export function createAudio({ storage = defaultStorage() } = {}) {
           const source = context.createBufferSource(), gain = context.createGain(), panner = context.createStereoPanner?.();
           source.buffer = buffer; source.loop = true; gain.gain.value = 0; source.connect(gain);
           if (panner) { gain.connect(panner); panner.connect(buses.ambient); } else gain.connect(buses.ambient);
+          bed = { source, gain, panner, target: 0, pan: 0, quietSince: null, disconnected: false };
+          source.onended = () => disconnectBed(bed);
           source.start(now, Math.random() * buffer.duration);
-          bed = { source, gain, panner, target: 0, pan: 0, quietSince: null }; beds.set(name, bed);
+          beds.set(name, bed);
         }
         if (!bed) continue;
         // Unchanged levels add no automation events; the soundscape refreshes them four times a second.
         if (Math.abs(target - bed.target) > .005) { bed.target = target; bed.gain.gain.setTargetAtTime(target, now, .6); }
         if (bed.panner && Math.abs(pan - bed.pan) > .01) { bed.pan = pan; bed.panner.pan.setTargetAtTime(pan, now, .6); }
         if (target > .01) bed.quietSince = null;
-        else if ((bed.quietSince ??= now) < now - 3) { try { bed.source.stop(); } catch { /* Already stopped. */ } beds.delete(name); }
+        else if ((bed.quietSince ??= now) < now - 3) { try { bed.source.stop(); } catch { disconnectBed(bed); } beds.delete(name); }
       }
     },
     // Combat intensity 0–1 opens the soundtrack's lowpass and lifts its level.
@@ -584,6 +602,7 @@ export function createAudio({ storage = defaultStorage() } = {}) {
       disposed = true; stopEffects(); pending = [];
       clearTimeout(pauseTimer); clearTimeout(musicTimer); clearTimeout(reverbTimer);
       if (context) stopAmbient();
+      duckTargets.length = 0;
       bank?.close(); musicStream?.dispose();
       musicSource?.disconnect();
       if (context && context.state !== 'closed') context.close().catch(() => {});

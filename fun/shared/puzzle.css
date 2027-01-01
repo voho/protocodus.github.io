@@ -380,7 +380,7 @@ body:has(#stage:focus-visible) .progress-area { filter: brightness(1.25); }
   .toolbar .btn { min-height: 44px; padding: 0 10px; }
   .timer { font-size: 1.4rem; }
   .toast { bottom: 80px; }
-  .card { max-height: 94dvh; padding: 18px 22px; }
+  .card { max-height: 94vh; max-height: 94dvh; padding: 18px 22px; }
 }
 @media (prefers-reduced-motion: reduce) {
   progress::-webkit-progress-value { transition: none; }

@@ -20,7 +20,8 @@ export function t(text, names) {
     const numbers = text.match(NUMBER) || [];
     out = dictionary[text.replace(NUMBER, '#')]?.replace(/#/g, () => localNumber(numbers.shift())) ?? text;
   }
-  return names ? out.replace(/\{(\w+)\}/g, (_, name) => names[name]) : out;
+  return names ? out.replace(/\{(\w+)\}/g, (match, name) =>
+    Object.prototype.hasOwnProperty.call(names, name) && names[name] !== undefined ? names[name] : match) : out;
 }
 
 export function localNumber(text) {
@@ -75,6 +76,7 @@ export function preferredLanguage() {
 }
 
 export function setLanguage(next) {
+  if (!Object.prototype.hasOwnProperty.call(DICTIONARIES, next)) return;
   try { localStorage.setItem(KEY, next); }
   catch { /* It still applies until the page closes. */ }
   use(next);

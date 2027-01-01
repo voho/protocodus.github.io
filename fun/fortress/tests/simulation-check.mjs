@@ -31,13 +31,16 @@ const replays = {
     { version: 2, seed: 35, shots: [['small-bomb', 50, 94], ['small-bomb', 52, 95, 'right']] },
   ],
   large: [
+    // PR #198 lowered buckled steel resistance (BUCKLED = 0.45), shifting pier 161's
+    // fracture by one tick so shot 6 at 44° grazed beam 182 and shielded barrel 321.
+    // Launching shot 6 at 43° clears the same keep cleanly under par (307 / 320 gold).
     { seed: 52, shots: [
       ['big-bomb', 25, 77],
       ['big-bomb', 69, 84, 'right'],
       ['small-bomb', 65, 82, 'right'],
       ['big-stone', 56, 95, 'right'],
       ['small-stone', 25, 81, 'right'],
-      ['big-bomb', 44, 76, 'right'],
+      ['big-bomb', 43, 76, 'right'],
       ['big-bomb', 52, 100],
     ] },
   ],

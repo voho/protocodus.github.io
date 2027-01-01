@@ -340,6 +340,26 @@ try {
   assert.ok(!(await page.locator('#shortcuts-dialog').evaluate((d) => d.open)), 'Escape closes shortcuts dialog');
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'shortcuts-btn', 'focus returns to trigger');
 
+  // Seed quick-clear button appears when locked, clears cleanly, and restores focus to #seed.
+  assert.ok(await page.locator('#seed-clear').isHidden(), 'Clear seed hidden when blank');
+  await page.locator('.sample-row .seed-btn').first().click();
+  assert.ok(await page.locator('#seed-clear').isVisible(), 'Clear seed appears after locking seed');
+  assert.ok((await page.inputValue('#seed')).length > 0, 'seed input filled');
+  await page.click('#seed-clear');
+  assert.equal(await page.inputValue('#seed'), '', 'Clear seed empties seed input');
+  assert.ok(await page.locator('#seed-clear').isHidden(), 'Clear seed hides again');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'seed', 'focus returns to #seed');
+
+  // Pitch/Width sliders expose descriptive aria-valuetext and waveform slider supports Home/End/Shift+Arrow.
+  assert.equal(await page.getAttribute('#pitch', 'aria-valuetext'), '0 semitones (original)');
+  assert.equal(await page.getAttribute('#width', 'aria-valuetext'), '100% (original stereo)');
+  const firstPaper = page.locator('.sample-paper').first();
+  await firstPaper.focus();
+  await page.keyboard.press('End');
+  assert.ok(Number(await firstPaper.getAttribute('aria-valuenow')) >= 1.9, 'End seeks to end of waveform');
+  await page.keyboard.press('Home');
+  assert.equal(Number(await firstPaper.getAttribute('aria-valuenow')), 0, 'Home seeks to start of waveform');
+
   // Responsive phone check.
   await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });

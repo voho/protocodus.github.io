@@ -439,22 +439,28 @@ export function createAudio() {
 
   /* --- one-shots ------------------------------------------------------- */
 
-  function trackShot(source, gain, start, duration, peak, attack = 0, echo = true) {
+  function cleanupShot(shot) {
+    if (shot.cleaned) return;
+    shot.cleaned = true;
+    oneShots.delete(shot);
+    shot.source.disconnect();
+    shot.gain.disconnect();
+    if (shot.extras) for (let i = 0; i < shot.extras.length; i++) shot.extras[i].disconnect();
+    shot.source.onended = null;
+  }
+
+  function trackShot(source, gain, start, duration, peak, attack = 0, echo = true, extras = null) {
     if (valley && echo) gain.connect(valley.send);
     const shot = {
-      source, gain, start, peak,
+      source, gain, start, peak, extras,
       retiring: false,
+      cleaned: false,
       attackEnd: start + attack,
       end: start + duration,
       stop: start + duration + 0.05,
     };
     oneShots.add(shot);
-    source.onended = () => {
-      oneShots.delete(shot);
-      source.disconnect();
-      gain.disconnect();
-      source.onended = null;
-    };
+    source.onended = () => cleanupShot(shot);
   }
 
   function retireShots(t) {
@@ -471,7 +477,7 @@ export function createAudio() {
         // fragment of the old cue to play on the next resume.
         gain.cancelScheduledValues(t);
         gain.setValueAtTime(0, t);
-        shot.source.stop(t);
+        try { shot.source.stop(t); } catch { cleanupShot(shot); }
         continue;
       }
       if (typeof gain.cancelAndHoldAtTime === 'function') {
@@ -491,7 +497,7 @@ export function createAudio() {
       }
       const stop = Math.min(t + ONE_SHOT_FADE, shot.stop);
       gain.linearRampToValueAtTime(0, stop);
-      shot.source.stop(stop);
+      try { shot.source.stop(stop); } catch { cleanupShot(shot); }
     }
   }
 
@@ -523,10 +529,11 @@ export function createAudio() {
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(gain, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(towards(pan));
+    const out = towards(pan);
+    o.connect(g).connect(out);
     o.start(t);
     o.stop(t + dur + 0.05);
-    trackShot(o, g, t, dur, gain, 0.012);
+    trackShot(o, g, t, dur, gain, 0.012, true, out !== master ? [out] : null);
   }
 
   function burst(dur, freq, level, type = 'lowpass', sweepTo = null, delay = 0, buffer = null, pan = 0, attack = 0,
@@ -556,14 +563,14 @@ export function createAudio() {
         src.connect(f).connect(g).connect(panner).connect(master);
         src.start(t, Math.random() * (NOISE_SECONDS * 0.5));
         src.stop(t + dur + 0.05);
-        trackShot(src, g, t, dur, gain, attack, echo);
+        trackShot(src, g, t, dur, gain, attack, echo, [f, panner]);
         return;
       } catch { /* fallback to standard routing */ }
     }
     src.connect(f).connect(g).connect(master);
     src.start(t, Math.random() * (NOISE_SECONDS * 0.5));
     src.stop(t + dur + 0.05);
-    trackShot(src, g, t, dur, gain, attack, echo);
+    trackShot(src, g, t, dur, gain, attack, echo, [f]);
   }
 
   return {

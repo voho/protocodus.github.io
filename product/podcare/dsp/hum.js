@@ -2,19 +2,47 @@
 // only the coherent part. A fixed-Q notch gets wider on each overtone and removes speech.
 import {
   dbToLin, dehumMarginDb, dehumMaxHarmonics, hannWindow, normalizeConfig,
-  percentile, processChunked, repairMix, resampleAudio, rfft,
+  percentile, processChunked, repairMix, resampleAudio,
 } from './core.js';
 
 const RATE = 4096; // one-second FFT, bins 1 Hz apart
+const HALF = RATE >>> 1;
 const HOP = RATE / 8;
 const WINDOW = hannWindow(RATE);
 const TAU = 2 * Math.PI;
-const MAX_HZ = 1500;
+const MAX_HZ = 1800;
+
+// Zero-alloc packed N/2=2048 complex FFT for RATE=4096 real spectra.
+const BITREV = new Uint16Array(HALF);
+for (let i = 0; i < HALF; i++) {
+  let v = i, r = 0;
+  for (let bit = 1; bit < HALF; bit <<= 1) { r = (r << 1) | (v & 1); v >>>= 1; }
+  BITREV[i] = r;
+}
+const TW_R = new Float64Array(HALF);
+const TW_I = new Float64Array(HALF);
+for (let i = 0; i < HALF; i++) {
+  const a = (-TAU * i) / HALF;
+  TW_R[i] = Math.cos(a);
+  TW_I[i] = Math.sin(a);
+}
+const UNPACK_R = new Float64Array((HALF >>> 1) + 1);
+const UNPACK_I = new Float64Array((HALF >>> 1) + 1);
+for (let k = 0; k <= (HALF >>> 1); k++) {
+  const a = (-Math.PI * k) / HALF;
+  UNPACK_R[k] = Math.cos(a);
+  UNPACK_I[k] = Math.sin(a);
+}
+const specBufRe = new Float64Array(HALF);
+const specBufIm = new Float64Array(HALF);
+const specRe = new Float64Array(HALF + 1);
+const specIm = new Float64Array(HALF + 1);
+const floorScratch = new Float64Array(26);
 
 function spectrum(x, center, frame) {
   let sum = 0;
   let weight = 0;
-  const offset = center - RATE / 2;
+  const offset = center - HALF;
   for (let i = 0; i < RATE; i++) {
     const at = offset + i;
     const w = at >= 0 && at < x.length ? WINDOW[i] : 0;
@@ -22,18 +50,76 @@ function spectrum(x, center, frame) {
     sum += frame[i];
     weight += w;
   }
-  const dc = sum / weight;
+  const dc = weight > 0 ? sum / weight : 0;
   for (let i = 0; i < RATE; i++) {
     if (offset + i >= 0 && offset + i < x.length) frame[i] -= dc * WINDOW[i];
   }
-  const { re, im } = rfft(frame);
-  return { re, im, weight };
+  for (let i = 0; i < HALF; i++) {
+    const dst = BITREV[i];
+    specBufRe[dst] = frame[2 * i];
+    specBufIm[dst] = frame[2 * i + 1];
+  }
+  for (let i = 0; i < HALF; i += 2) {
+    const r0 = specBufRe[i], i0 = specBufIm[i], r1 = specBufRe[i + 1], i1 = specBufIm[i + 1];
+    specBufRe[i] = r0 + r1; specBufIm[i] = i0 + i1;
+    specBufRe[i + 1] = r0 - r1; specBufIm[i + 1] = i0 - i1;
+  }
+  for (let size = 4; size <= HALF; size <<= 1) {
+    const half = size >>> 1;
+    const step = HALF / size;
+    for (let start = 0; start < HALF; start += size) {
+      for (let k = 0; k < half; k++) {
+        const ti = k * step;
+        const wr = TW_R[ti], wi = TW_I[ti];
+        const i0 = start + k, i1 = i0 + half;
+        const tr = wr * specBufRe[i1] - wi * specBufIm[i1];
+        const tm = wr * specBufIm[i1] + wi * specBufRe[i1];
+        specBufRe[i1] = specBufRe[i0] - tr; specBufIm[i1] = specBufIm[i0] - tm;
+        specBufRe[i0] += tr; specBufIm[i0] += tm;
+      }
+    }
+  }
+  specRe[0] = specBufRe[0] + specBufIm[0];
+  specIm[0] = 0;
+  specRe[HALF] = specBufRe[0] - specBufIm[0];
+  specIm[HALF] = 0;
+  const q = HALF >>> 1;
+  for (let k = 1; k < q; k++) {
+    const j = HALF - k;
+    const er = 0.5 * (specBufRe[k] + specBufRe[j]);
+    const ei = 0.5 * (specBufIm[k] - specBufIm[j]);
+    const or = 0.5 * (specBufIm[k] + specBufIm[j]);
+    const oi = 0.5 * (specBufRe[j] - specBufRe[k]);
+    const wr = UNPACK_R[k], wi = UNPACK_I[k];
+    const tr = wr * or - wi * oi;
+    const ti = wr * oi + wi * or;
+    specRe[k] = er + tr;
+    specIm[k] = ei + ti;
+    specRe[j] = er - tr;
+    specIm[j] = ti - ei;
+  }
+  specRe[q] = specBufRe[q];
+  specIm[q] = -specBufIm[q];
+  return { re: specRe, im: specIm, weight };
 }
 
 function noiseFloor(x, k) {
-  const values = [];
-  for (let d = 4; d <= 16; d++) values.push(x[k - d], x[k + d]);
-  return percentile(values, 50);
+  let len = 0;
+  for (let d = 4; d <= 16; d++) {
+    floorScratch[len++] = x[k - d];
+    floorScratch[len++] = x[k + d];
+  }
+  // Zero-alloc 26-element insertion sort for exact median (matches percentile(..., 50)).
+  for (let i = 1; i < len; i++) {
+    const v = floorScratch[i];
+    let j = i - 1;
+    while (j >= 0 && floorScratch[j] > v) {
+      floorScratch[j + 1] = floorScratch[j];
+      j--;
+    }
+    floorScratch[j + 1] = v;
+  }
+  return 0.5 * (floorScratch[12] + floorScratch[13]);
 }
 
 function lineNear(db, hz, radius) {
@@ -44,8 +130,8 @@ function lineNear(db, hz, radius) {
   return { hz: k + 0.5 * (a - c) / (a - 2 * b + c), margin: b - noiseFloor(db, k) };
 }
 
-function findGrid(db, maxH, margin) {
-  const mains = [50, 60];
+function findGrid(db, maxH, margin, lockedMains = 0) {
+  const mains = lockedMains === 50 || lockedMains === 60 ? [lockedMains] : [50, 60];
   const base = mains.map(f => lineNear(db, f, 2)).filter(p => p && p.margin >= margin);
   if (base.length) return { f0: base.sort((a, b) => b.margin - a.margin)[0].hz, missing: false };
 
@@ -68,20 +154,29 @@ function findGrid(db, maxH, margin) {
 
 // Bound the probe irrespective of episode length. Quiet percentiles reveal lines under
 // vowels, and the upper percentile catches appliances which cycle on and off.
-function detect(audio, sr, maxH, margin) {
+function detect(audio, sr, maxH, margin, lockedMains = 0, preX = null) {
   const frame = new Float64Array(RATE);
   const bins = Math.ceil(Math.min(8, maxH) * 62) + 18;
   const count = Math.min(120, Math.max(1, Math.floor(2 * audio.length / sr) - 1));
   const powers = Array.from({ length: bins }, () => new Float64Array(count));
+  // Resample continuously once when bounded (<= 120 s) so overlapping 1 s probes do not
+  // redundantly resample the same audio multiple times.
+  const probeSrc = preX || (audio.length <= 120 * sr ? resampleAudio(audio, sr, RATE, true) : null);
   for (let j = 0; j < count; j++) {
-    const start = Math.round(Math.max(0, audio.length - sr) * j / Math.max(1, count - 1));
-    const probe = resampleAudio(audio.subarray(start, start + sr), sr, RATE, true);
+    let probe;
+    if (probeSrc) {
+      const start = Math.round(Math.max(0, probeSrc.length - RATE) * j / Math.max(1, count - 1));
+      probe = probeSrc.subarray(start, start + RATE);
+    } else {
+      const start = Math.round(Math.max(0, audio.length - sr) * j / Math.max(1, count - 1));
+      probe = resampleAudio(audio.subarray(start, start + sr), sr, RATE, true);
+    }
     const { re, im, weight } = spectrum(probe, Math.floor(probe.length / 2), frame);
     for (let k = 0; k < bins; k++) powers[k][j] = (re[k] ** 2 + im[k] ** 2) * 4 / weight ** 2;
   }
   for (const p of [15, 50, 85]) {
     const db = powers.map(v => 10 * Math.log10(percentile(v, p) + 1e-20));
-    const grid = findGrid(db, maxH, margin + (p === 85 ? 3 : 0));
+    const grid = findGrid(db, maxH, margin + (p === 85 ? 3 : 0), lockedMains);
     if (grid) return grid;
   }
   return null;
@@ -122,19 +217,72 @@ function analyseLine(hz, count) {
 function fitSteady({ re, im, magnitude, floor }, good) {
   const n = re.length;
   if (n < 20 || good.length < Math.max(6, n / 16) || good.at(-1) - good[0] < 0.6 * n) return null;
-  let best = 0, rate = 0;
-  for (let bin = -n; bin <= n; bin++) {
-    const delta = TAU * bin / (16 * n);
-    let x = 0, y = 0;
-    for (const j of good) {
-      const c = Math.cos(delta * j) / magnitude[j], s = Math.sin(delta * j) / magnitude[j];
-      x += re[j] * c + im[j] * s;
-      y += im[j] * c - re[j] * s;
+  const gLen = good.length;
+  const ur = new Float64Array(gLen);
+  const ui = new Float64Array(gLen);
+  for (let i = 0; i < gLen; i++) {
+    const j = good[i];
+    const inv = 1.0 / (magnitude[j] || 1e-20);
+    ur[i] = re[j] * inv;
+    ui[i] = im[j] * inv;
+  }
+  const score = (delta) => {
+    // Advance unit phasor via recurrence on contiguous indices (resync every 64 steps or on gaps).
+    const stepC = Math.cos(delta), stepS = Math.sin(delta);
+    let x = 0.0, y = 0.0;
+    let c = 0.0, s = 0.0, prevJ = -2, run = 0;
+    for (let i = 0; i < gLen; i++) {
+      const j = good[i];
+      if (j === prevJ + 1 && run < 64) {
+        const nc = c * stepC - s * stepS;
+        s = c * stepS + s * stepC;
+        c = nc;
+        run++;
+      } else {
+        const ang = delta * j;
+        c = Math.cos(ang);
+        s = Math.sin(ang);
+        run = 0;
+      }
+      prevJ = j;
+      x += ur[i] * c + ui[i] * s;
+      y += ui[i] * c - ur[i] * s;
     }
-    const power = x * x + y * y;
+    return x * x + y * y;
+  };
+  const step = TAU / (16 * n);
+  let best = 0.0, rate = 0.0;
+  for (let bin = -n; bin <= n; bin++) {
+    const delta = bin * step;
+    const power = score(delta);
     if (power > best) { rate = delta; best = power; }
   }
-  if (best < (0.76 * good.length) ** 2) return null;
+  // Golden-section sub-bin refinement prevents phase drift across 30 s chunks.
+  const phi = 0.6180339887498949;
+  let lo = rate - step;
+  let hi = rate + step;
+  let x1 = hi - phi * (hi - lo);
+  let x2 = lo + phi * (hi - lo);
+  let f1 = score(x1);
+  let f2 = score(x2);
+  for (let iter = 0; iter < 14; iter++) {
+    if (f1 > f2) {
+      hi = x2;
+      x2 = x1;
+      f2 = f1;
+      x1 = hi - phi * (hi - lo);
+      f1 = score(x1);
+    } else {
+      lo = x1;
+      x1 = x2;
+      f1 = f2;
+      x2 = lo + phi * (hi - lo);
+      f2 = score(x2);
+    }
+  }
+  if (f1 > best) { best = f1; rate = x1; }
+  if (f2 > best) { best = f2; rate = x2; }
+  if (best < (0.76 * gLen) ** 2) return null;
   const x = percentile(good.map(j => re[j] * Math.cos(rate * j) + im[j] * Math.sin(rate * j)), 50);
   const y = percentile(good.map(j => im[j] * Math.cos(rate * j) - re[j] * Math.sin(rate * j)), 50);
   const a = Math.hypot(x, y);
@@ -212,16 +360,28 @@ function estimate(line, base, order) {
     const smaller = Math.min(magnitude[a], magnitude[j]);
     if (Math.hypot(re[j] - re[a], im[j] - im[a]) > 1.2 * smaller) continue;
     if (magnitude.subarray(a, j).some(v => v < smaller * 0.3)) continue;
+    // Bridge in polar coordinates (linear magnitude + unwrapped phase) to avoid
+    // Cartesian chord dips when phase rotates across a masked gap.
+    const magA = magnitude[a];
+    const magJ = magnitude[j];
+    const phA = Math.atan2(im[a], re[a]);
+    const phJ = Math.atan2(im[j], re[j]);
+    let dPh = phJ - phA;
+    while (dPh > Math.PI) dPh -= TAU;
+    while (dPh < -Math.PI) dPh += TAU;
     for (let k = a + 1; k < j; k++) {
-      real[k] = re[a] + (re[j] - re[a]) * (k - a) / (j - a);
-      imag[k] = im[a] + (im[j] - im[a]) * (k - a) / (j - a);
+      const t = (k - a) / (j - a);
+      const m = magA + (magJ - magA) * t;
+      const ph = phA + dPh * t;
+      real[k] = m * Math.cos(ph);
+      imag[k] = m * Math.sin(ph);
     }
   }
   return [real, imag];
 }
 
-function subtract(audio, sr, grid, count, margin, found, mix) {
-  const x = resampleAudio(audio, sr, RATE, true);
+function subtract(audio, sr, grid, count, margin, found, mix, preX = null) {
+  const x = preX || resampleAudio(audio, sr, RATE, true);
   const n = Math.floor(x.length / HOP) + 1;
   const lines = Array.from({ length: count }, (_, i) => analyseLine(grid.f0 * (i + 1), n));
   const frame = new Float64Array(RATE);
@@ -279,20 +439,29 @@ function subtract(audio, sr, grid, count, margin, found, mix) {
 
 export function dehumTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
-  const maxH = Math.min(24, dehumMaxHarmonics(c));
+  const maxH = Math.min(20, dehumMaxHarmonics(c));
   const margin = dehumMarginDb(c);
+  const rawMains = c.stageOverrides?.dehum?.mainsHz;
+  const lockedMains = rawMains === 50 || rawMains === 60 ? rawMains : 0;
   const empty = { audio: track.audio, log: `dehum: ${track.name} — no mains hum detected`, metrics: { f0: null, harmonics: [] } };
   if (!maxH || track.audio.length < 0.7 * c.sr) return empty;
   ctx.checkAbort?.();
-  const grid = detect(track.audio, c.sr, maxH, margin);
+  const singleChunk = track.audio.length <= Math.trunc(30 * c.sr) + Math.trunc(1.5 * c.sr);
+  const preX = singleChunk ? resampleAudio(track.audio, c.sr, RATE, true) : null;
+  const grid = detect(track.audio, c.sr, maxH, margin, lockedMains, preX);
   if (!grid) return empty;
   const count = Math.min(maxH, Math.floor(MAX_HZ / grid.f0));
   const found = new Set();
   const mix = repairMix(c, 'dehum');
-  const audio = processChunked(track.audio, c.sr, x => subtract(x, c.sr, grid, count, margin, found, mix), {
-    chunkS: 30, overlapS: 1.5, checkAbort: ctx.checkAbort,
-    onProgress: (done, total) => ctx.onProgress?.(done / total),
-  });
+  const audio = processChunked(
+    track.audio,
+    c.sr,
+    x => subtract(x, c.sr, grid, count, margin, found, mix, x === track.audio ? preX : null),
+    {
+      chunkS: 30, overlapS: 1.5, checkAbort: ctx.checkAbort,
+      onProgress: (done, total) => ctx.onProgress?.(done / total),
+    },
+  );
   if (!found.size) return empty;
   // A faint line can be detectable well below the speech. Ignore it on
   // clean takes unless it reaches an audible level relative to the voice.

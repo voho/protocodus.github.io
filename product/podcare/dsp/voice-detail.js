@@ -5,29 +5,90 @@ import { blockRms, percentile, transformComplex } from './core.js';
 
 const N = 1024;
 const HOP = N / 2;
+const QUARTER = N / 4;
 const LOOK = 72; // ±768 ms at 48 kHz
 const WINDOW = Float64Array.from({ length: N }, (_, k) => Math.sin(Math.PI * (k + 0.5) / N));
+const TW_COS = Float64Array.from({ length: QUARTER }, (_, k) => Math.cos((-2 * Math.PI * k) / N));
+const TW_SIN = Float64Array.from({ length: QUARTER }, (_, k) => Math.sin((-2 * Math.PI * k) / N));
 const EDGES = [0, 5, 9, 14, 20, 27, 35, 43, 51, 60, 70, 81, 94, 109, 126, 146, 169, 196, 227, 263, 305, 354];
 const BANDS = EDGES.length - 1;
 const CENTERS = EDGES.slice(1).map((edge, i) => (edge + EDGES[i]) / 2);
 const db = (a, b) => 10 * Math.log10((a + 1e-20) / (b + 1e-20));
+const PACK_RE = new Float64Array(HOP);
+const PACK_IM = new Float64Array(HOP);
 
 function fade(t) {
   const x = Math.min(1, Math.max(0, t));
   return x * x * (3 - 2 * x);
 }
 
+// Packed N/2-point real FFT (~2x faster than transformComplex(1024), exact power-of-2
+// radix-2 instead of Bluestein realTransform(1024)).
 function spectrum(audio, start, real, imag) {
-  for (let k = 0; k < N; k++) real[k] = (audio[start + k] ?? 0) * WINDOW[k];
-  imag.fill(0);
-  transformComplex(real, imag);
+  for (let k = 0; k < HOP; k++) {
+    const i0 = 2 * k;
+    const i1 = i0 + 1;
+    PACK_RE[k] = (audio[start + i0] ?? 0) * WINDOW[i0];
+    PACK_IM[k] = (audio[start + i1] ?? 0) * WINDOW[i1];
+  }
+  transformComplex(PACK_RE, PACK_IM, false);
+  real[0] = PACK_RE[0] + PACK_IM[0];
+  imag[0] = 0;
+  real[HOP] = PACK_RE[0] - PACK_IM[0];
+  imag[HOP] = 0;
+  real[QUARTER] = PACK_RE[QUARTER];
+  imag[QUARTER] = -PACK_IM[QUARTER];
+  for (let k = 1; k < QUARTER; k++) {
+    const r1 = PACK_RE[k], i1 = PACK_IM[k];
+    const r2 = PACK_RE[HOP - k], i2 = PACK_IM[HOP - k];
+    const sr = 0.5 * (r1 + r2);
+    const si = 0.5 * (i1 - i2);
+    const dr = 0.5 * (i1 + i2);
+    const di = 0.5 * (r2 - r1);
+    const c = TW_COS[k], s = TW_SIN[k];
+    const tr = c * dr - s * di;
+    const ti = c * di + s * dr;
+    real[k] = sr + tr;
+    imag[k] = si + ti;
+    real[HOP - k] = sr - tr;
+    imag[HOP - k] = -si + ti;
+  }
+}
+
+function inverseSpectrum(real, imag, out) {
+  const sum0 = real[0];
+  const diff0 = real[HOP];
+  PACK_RE[0] = 0.5 * (sum0 + diff0);
+  PACK_IM[0] = 0.5 * (sum0 - diff0);
+  PACK_RE[QUARTER] = real[QUARTER];
+  PACK_IM[QUARTER] = -imag[QUARTER];
+  for (let k = 1; k < QUARTER; k++) {
+    const r1 = real[k], i1 = imag[k];
+    const r2 = real[HOP - k], i2 = imag[HOP - k];
+    const sr = 0.5 * (r1 + r2);
+    const si = 0.5 * (i1 - i2);
+    const ar = r1 - r2;
+    const ai = i1 + i2;
+    const c = TW_COS[k], s = TW_SIN[k]; // conjugate twiddle = (c, -s)
+    const ur = 0.5 * (c * ar + s * ai);
+    const ui = 0.5 * (c * ai - s * ar);
+    PACK_RE[k] = sr - ui;
+    PACK_IM[k] = si + ur;
+    PACK_RE[HOP - k] = sr + ui;
+    PACK_IM[HOP - k] = -si + ur;
+  }
+  transformComplex(PACK_RE, PACK_IM, true);
+  for (let k = 0; k < HOP; k++) {
+    out[2 * k] = PACK_RE[k];
+    out[2 * k + 1] = PACK_IM[k];
+  }
 }
 
 /** Look for a persistent steep upper edge in the actual recording.
- * Never extrapolate a telephone passband, an isolated tone or an already
- * wideband source. This test is only requested for low-rate MP3 inputs. */
+ * Supports 24–48 kHz sample rates. Never extrapolate a telephone passband,
+ * an isolated tone or an already wideband source. */
 export function codecEdge(audio, sr) {
-  if (sr !== 48000 || audio.length < sr * 0.4) return 0;
+  if (sr < 24000 || sr > 48000 || audio.length < sr * 0.4) return 0;
   const power = new Float64Array(HOP);
   const re = new Float64Array(N), im = new Float64Array(N);
   const frames = Math.min(192, Math.floor(audio.length / HOP) - 1);
@@ -40,8 +101,10 @@ export function codecEdge(audio, sr) {
       total += energy;
     }
   }
+  const kLo = Math.max(20, Math.round((108 * 48000) / sr));
+  const kHi = Math.min(HOP - 28, Math.round((265 * 48000) / sr));
   let edge = 0, steepest = 24;
-  for (let k = 108; k <= 265; k++) {
+  for (let k = kLo; k <= kHi; k++) {
     let before = 0, after = 0, peak = 0;
     for (let i = k - 18; i < k - 4; i++) {
       before += power[i];
@@ -113,7 +176,8 @@ function detailMask(t, at, floor, gains, scratch, reference, limit) {
 // offset preserves phase across 50% overlaps. The tapered copy stays well
 // below the original and is never used to generate a vowel or a pitch.
 function extend(f, edge, reference, limit, re, im) {
-  const width = 2 * Math.round(Math.min(0.47 * edge, 76) / 2);
+  const width = 2 * Math.round(Math.min(0.47 * edge, 76, HOP - 1 - edge) / 2);
+  if (width < 8) return false;
   let energy = 0, log = 0, middle = 0;
   for (let k = 8; k < edge; k++) {
     const p = f.re[k] ** 2 + f.im[k] ** 2;
@@ -141,7 +205,7 @@ function extend(f, edge, reference, limit, re, im) {
  * The original samples are never changed, even on a protection bypass. */
 export function restoreDetail(dry, wet, { sr, edge, strength, echo, checkAbort, onProgress }) {
   const unchanged = { audio: wet, restoredFrames: 0, extendedFrames: 0, edgeHz: 0 };
-  if (sr !== 48000 || (!edge && dry === wet) || !strength || wet.length < N) return unchanged;
+  if (sr < 24000 || sr > 48000 || (!edge && dry === wet) || !strength || wet.length < N) return unchanged;
   const reference = (percentile(blockRms(wet, HOP), 95) * HOP) ** 2;
   if (reference < 1e-9) return unchanged;
   const count = Math.ceil(wet.length / HOP) + 1;
@@ -150,7 +214,10 @@ export function restoreDetail(dry, wet, { sr, edge, strength, echo, checkAbort, 
   const floor = new Float64Array(BANDS), gains = new Float64Array(BANDS);
   const scratch = new Float64Array(2 * LOOK / 3 + 1);
   const re = new Float64Array(N), im = new Float64Array(N);
+  const timeBuf = new Float64Array(N);
   const mix = (edge ? 0.62 : 0.34) * (echo ? 0.15 : 1);
+  const kStart = Math.max(EDGES[5], Math.round((36 * 48000) / sr));
+  const kEnd = Math.min(350, HOP - 1, Math.round((320 * 48000) / sr));
   // After suppression the highest band can contain just the codec's
   // residual noise. Recover real input there, never transpose that noise.
   const lift = dry === wet && !echo ? strength * 0.42 : 0;
@@ -171,10 +238,10 @@ export function restoreDetail(dry, wet, { sr, edge, strength, echo, checkAbort, 
     if (dry !== wet) {
       detailMask(t, at, floor, gains, scratch, reference, mix);
       let b = 0;
-      for (let k = 36; k < 320; k++) {
-        while (k > CENTERS[b + 1]) b++;
+      for (let k = kStart; k < kEnd; k++) {
+        while (b < BANDS - 2 && k > CENTERS[b + 1]) b++;
         const blend = (k - CENTERS[b]) / (CENTERS[b + 1] - CENTERS[b]);
-        const gain = (gains[b] + (gains[b + 1] - gains[b]) * blend) * fade((k - 36) / 15) * fade((320 - k) / 75);
+        const gain = (gains[b] + (gains[b + 1] - gains[b]) * blend) * fade((k - kStart) / 15) * fade((kEnd - k) / 75);
         if (gain < 0.001) continue;
         re[k] = gain * f.diffRe[k];
         im[k] = gain * f.diffIm[k];
@@ -188,13 +255,9 @@ export function restoreDetail(dry, wet, { sr, edge, strength, echo, checkAbort, 
     }
     if (!active) continue;
     if (audio === dry) audio = dry.slice();
-    for (let k = 1; k < HOP; k++) {
-      re[N - k] = re[k];
-      im[N - k] = -im[k];
-    }
-    transformComplex(re, im, true);
+    inverseSpectrum(re, im, timeBuf);
     const start = (t - 1) * HOP;
-    for (let j = Math.max(0, -start); j < Math.min(N, audio.length - start); j++) audio[start + j] += WINDOW[j] * re[j];
+    for (let j = Math.max(0, -start); j < Math.min(N, audio.length - start); j++) audio[start + j] += WINDOW[j] * timeBuf[j];
   }
   return { audio, restoredFrames, extendedFrames, edgeHz: Math.round(edge * sr / N) };
 }

@@ -172,10 +172,19 @@ function hasKey(raw, keyValue) {
   if (mode === 'minor') {
     const full = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*min(?:or)?(?:$|[^a-zA-Z])`, 'i');
     if (full.test(norm)) return true;
-    // Avoid matching the English verb "am" (e.g. "I am playing guitar") as A minor.
-    const compact = root === 'A'
-      ? new RegExp(`(?:(?:^|[^a-zA-Z#])Am|(?:\\bin\\s+)am)(?:$|[^a-zA-Z])`)
-      : new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*m(?:$|[^a-zA-Z])`, 'i');
+    // Match compact minor notation cleanly:
+    // - Sharp roots (e.g. "f#m", "c#m") never collide with prose/units/genres (unlike "ebm"), so keep case-insensitive.
+    // - Other roots require uppercase root + lowercase 'm' (or explicit "in <root>m"), and
+    //   "in fm" only matches at end-of-phrase / before punctuation so "in fm pads/synthesizer" never drops F minor.
+    const rLower = root.toLowerCase().replace('#', '\\#');
+    let compact;
+    if (root.includes('#')) {
+      compact = new RegExp(`(?:^|[^a-zA-Z#])${r}m(?:$|[^a-zA-Z])`, 'i');
+    } else if (root === 'F') {
+      compact = /(?:(?:^|[^a-zA-Z#])Fm(?:$|[^a-zA-Z])|(?:\bin\s+)fm(?=$|[,.;:!?]))/;
+    } else {
+      compact = new RegExp(`(?:(?:^|[^a-zA-Z#])${r}m|(?:\\bin\\s+)${rLower}m)(?:$|[^a-zA-Z])`);
+    }
     return compact.test(norm);
   }
   const re = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*maj(?:or)?(?:$|[^a-zA-Z])`, 'i');
@@ -231,8 +240,9 @@ export function composePrompt({
   seconds = DEFAULT_SECONDS,
   channels = 'stereo',
 } = {}) {
-  const raw = String(prompt).trim().replace(/\s+/g, ' ');
-  const bpmNum = bpm === '' || bpm === null || bpm === undefined ? null : Number(bpm);
+  const raw = String(prompt ?? '').trim().replace(/\s+/g, ' ');
+  const bpmClean = typeof bpm === 'string' ? bpm.trim() : bpm;
+  const bpmNum = bpmClean === '' || bpmClean === null || bpmClean === undefined ? null : Number(bpmClean);
   const channelsMode = channels === 'mono' ? 'mono' : 'stereo';
 
   if (bpmNum !== null && (!Number.isFinite(bpmNum) || bpmNum < 40 || bpmNum > 240)) {

@@ -14,7 +14,7 @@ import { FACTORY_PRESETS } from '../product/podcare/presets.js';
 const dir = fileURLToPath(new URL('../product/podcare/sample/', import.meta.url));
 
 function read(name) {
-  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', `${dir}${name}.flac`, '-f', 'f32le', '-'], { maxBuffer: 1 << 28 });
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', `${dir}${name}.flac`, '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'], { maxBuffer: 1 << 28 });
   return { name, sr: 48000, audio: new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length)) };
 }
 

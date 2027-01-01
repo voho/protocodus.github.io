@@ -146,6 +146,7 @@ export function createSound(storageKey) {
       noiseBuffer ||= recordNoise();
       recordRoom(room);
     }
+    if (context.state === 'closed') return null;
     // Suspended, or interrupted by a phone call on iOS.
     if (context.state !== 'running' && !document.hidden) context.resume().catch(() => {});
     return context;
@@ -153,18 +154,33 @@ export function createSound(storageKey) {
 
   /* ---------- one note ---------- */
   function send(source, level, wet, to, pan = 0) {
-    let out = level;
-    if (pan && context.createStereoPanner) { out = context.createStereoPanner(); out.pan.value = pan; level.connect(out); }
+    let out = level, panner = null, share = null;
+    if (pan && context.createStereoPanner) {
+      panner = context.createStereoPanner();
+      panner.pan.value = pan;
+      out = panner;
+      level.connect(panner);
+    }
     source.connect(level);
     out.connect(to);
-    if (wet) { const share = context.createGain(); share.gain.value = wet; out.connect(share).connect(echo); }
+    if (wet) {
+      share = context.createGain();
+      share.gain.value = wet;
+      out.connect(share).connect(echo);
+    }
+    return () => {
+      level.disconnect();
+      panner?.disconnect();
+      share?.disconnect();
+    };
   }
   function strike(freq, { gain = 0.3, at = 0, wet = 0.25, to = effects, pan = 0, voice = world.voice } = {}) {
     const source = context.createBufferSource(), level = context.createGain();
     source.buffer = learn(voice);
     source.playbackRate.value = freq / BASE;
     level.gain.value = gain;
-    send(source, level, wet, to, pan);
+    const cleanup = send(source, level, wet, to, pan);
+    source.onended = () => { source.disconnect(); cleanup(); };
     source.start(context.currentTime + at);
   }
   /* A tone that slides, for whooshes, thumps and grumbles. */
@@ -176,7 +192,8 @@ export function createSound(storageKey) {
     level.gain.setValueAtTime(0, t0);
     level.gain.linearRampToValueAtTime(gain, t0 + 0.005);
     level.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-    send(osc, level, wet, out);
+    const cleanup = send(osc, level, wet, out);
+    osc.onended = () => { osc.disconnect(); cleanup(); };
     osc.start(t0);
     osc.stop(t0 + duration + 0.03);
   }
@@ -189,7 +206,8 @@ export function createSound(storageKey) {
     level.gain.setValueAtTime(gain, t0);
     level.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
     source.connect(biquad);
-    send(biquad, level, wet, out);
+    const cleanup = send(biquad, level, wet, out);
+    source.onended = () => { source.disconnect(); biquad.disconnect(); cleanup(); };
     source.start(t0, Math.random());
     source.stop(t0 + duration + 0.03);
   }
@@ -216,8 +234,8 @@ export function createSound(storageKey) {
     const bar = Math.floor(tick / 8) % 4, beat = tick % 8, chord = world.chords[bridge ? 3 - bar : bar], length = 30 / (world.bpm * calm);
     // The tune comes back three times out of four, so it can be hummed.
     if (tick % 64 === 0) melody = compose();
-    const line = tick % 64 >= 32 && tick % 64 < 48 ? melody.slice().reverse() : melody;
-    const step = line[tick % 16];
+    const pos = tick % 16;
+    const step = tick % 64 >= 32 && tick % 64 < 48 ? melody[melody.length - 1 - pos] : melody[pos];
     if (step !== null) {
       strike(note(step, bridge ? 1 : 0), { gain: (bridge ? 0.08 : 0.12) + (beat % 4 ? 0 : 0.03), at, wet: bridge ? 0.9 : 0.5, to: music, pan: (step - 4) * 0.09 });
       // A second voice joins in once the board is well under way.
@@ -247,7 +265,8 @@ export function createSound(storageKey) {
     level.gain.linearRampToValueAtTime(0.085, t0 + length * 0.4);
     level.gain.setValueAtTime(0.085, t0 + length * 0.7);
     level.gain.linearRampToValueAtTime(0, t0 + length * 1.35);
-    send(source, level, 0.3, music);
+    const cleanup = send(source, level, 0.3, music);
+    source.onended = () => { source.disconnect(); cleanup(); };
     source.start(t0);
     source.stop(t0 + length * 1.4);
   }
@@ -267,7 +286,17 @@ export function createSound(storageKey) {
     source.connect(filter).connect(level).connect(music);
     source.start();
     swell.start();
-    bed = { stop() { source.stop(); swell.stop(); } };
+    bed = {
+      stop() {
+        try { source.stop(); } catch { /* Already stopped or closed. */ }
+        try { swell.stop(); } catch { /* Already stopped or closed. */ }
+        source.disconnect();
+        filter.disconnect();
+        level.disconnect();
+        swell.disconnect();
+        depth.disconnect();
+      },
+    };
   }
   function keepPlaying() {
     if (context.state !== 'running') return;
@@ -299,7 +328,7 @@ export function createSound(storageKey) {
     bed = null;
   }
   document.addEventListener('visibilitychange', () => {
-    if (!context) return;
+    if (!context || context.state === 'closed') return;
     if (document.hidden) context.suspend().catch(() => {});
     else if (mode !== 'off') context.resume().catch(() => {});
   });

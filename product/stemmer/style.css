@@ -48,8 +48,11 @@
 .tool-studio .shortcuts-btn { min-width: 2.75rem; min-height: 2.75rem; padding-inline: 0.5rem; }
 .shortcuts-dialog {
   box-sizing: border-box;
-  width: min(26rem, calc(100vw - 2rem));
-  max-height: calc(100vh - 2rem);
+  width: min(26rem, calc(100vw - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  max-height: calc(100vh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 1.25rem;
   border: 1px solid var(--rule);
   border-radius: 12px;
@@ -115,6 +118,7 @@
 @media not all and (max-width: 56rem) {
   .mixer .transport { top: var(--header-height, 3.25rem); }
 }
+.row-paper { touch-action: pan-y pinch-zoom; }
 .row-paper.is-dragging { cursor: ew-resize; }
 .row-loop {
   position: absolute;
@@ -154,6 +158,25 @@
 .mixer.is-working .row-paper { cursor: progress; }
 .mixer.is-working .row-head { width: 0; }
 .row.is-song { grid-template-columns: 4.5rem minmax(0, 1fr); }
+.ab-export {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding-inline: calc(0.75rem + 1px);
+  font-size: 0.9375rem;
+  font-weight: 560;
+  color: var(--ink);
+  cursor: pointer;
+}
+.ab-export[hidden] { display: none; }
+.ab-export input[type='checkbox'] {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
 .save-mix { border-top: 1px solid var(--rule-soft); padding-top: 1.25rem; }
 #mix-summary { margin-top: 0.25rem; }
 #memory-warning { color: #8a5200; border: 1px solid #d4b483; }
@@ -182,7 +205,9 @@
   background: #fff;
   color: var(--ink);
   font-weight: 580;
+  cursor: pointer;
 }
+.save-zip button:disabled { opacity: 0.45; cursor: default; }
 
 @media (max-width: 55rem) {
   .row { grid-template-columns: minmax(0, 1fr) auto; }
@@ -198,4 +223,36 @@
 @media (max-width: 23rem) {
   .tool-studio .rows > li { column-gap: 0.4rem; }
   #samples .sample-chip { padding-inline: 0.5rem; font-size: 0.8125rem; }
+}
+@media print {
+  .mixer .transport,
+  .save-all,
+  .save-mix,
+  .save-zip,
+  .row-switches,
+  .row-faders,
+  .ab-export,
+  #cancel-export,
+  #shortcuts-btn,
+  #shortcuts-dialog { display: none !important; }
+  .row-loop { background: none; border-inline: 1.5px solid #000; }
+}
+@media (forced-colors: active) {
+  .toggle-loop[aria-pressed='true'],
+  .row-switches button[aria-pressed='true'],
+  .sample-chip[aria-pressed='true'] {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+  .toggle-loop[aria-pressed='true']:focus-visible,
+  .row-switches button[aria-pressed='true']:focus-visible,
+  .sample-chip[aria-pressed='true']:focus-visible {
+    outline-color: CanvasText;
+  }
+  .row-loop {
+    border-inline-color: Highlight;
+    background: transparent;
+  }
 }

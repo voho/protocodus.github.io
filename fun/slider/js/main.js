@@ -185,7 +185,11 @@ async function boot() {
     sound.unlock();
     canvas.focus({ preventScroll: true });
     drag = { pointerId: event.pointerId, piece, cell, x: point.x, z: point.z, ways: slides(puzzle, position, piece), step: 0, pull: 0, moved: false };
-    canvas.setPointerCapture(event.pointerId);
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+      if (event.isTrusted) { drag = null; return; }
+    }
     board.hover(piece);
   });
   canvas.addEventListener('pointermove', (event) => {

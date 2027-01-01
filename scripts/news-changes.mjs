@@ -22,10 +22,11 @@ if (process.argv.includes('--done')) {
 } else {
   const days = new Map();
   for (const [repo, last] of Object.entries(state.repos)) {
-    const known = new Set(git(repo, 'rev-list', last).split('\n'));
+    const known = new Set(git(repo, 'rev-list', last).split('\n').filter(Boolean));
     for (const line of git(repo, 'log', 'origin/main', '--no-merges', '--reverse', '--date=format-local:%Y-%m-%d', '--format=%H %cd %h %s').split('\n')) {
+      if (!line) continue;
       const [hash, date, ...rest] = line.split(' ');
-      if (date >= today || date <= state.through && known.has(hash)) continue;
+      if (!hash || !date || date >= today || (date <= state.through && known.has(hash))) continue;
       const day = date <= state.through ? 'late' : date;
       days.set(day, [...days.get(day) || [], `${repo} ${rest.join(' ')}`]);
     }
