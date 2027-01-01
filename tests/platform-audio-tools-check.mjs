@@ -965,6 +965,8 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   assert.match(css, /@media \(forced-colors: active\)[\s\S]*?\[aria-pressed='true'\]:focus-visible[\s\S]*?outline-color:\s*CanvasText/, 'forced-colors pressed buttons keep visible focus ring');
   assert.match(css, /@media print[\s\S]*?\.variations/, 'print hides .variations');
   assert.match(css, /@media print[\s\S]*?\.shortcuts-dialog/, 'print hides .shortcuts-dialog');
+  assert.match(css, /@media print\s*\{[\s\S]*?^\s*\.shortcuts-dialog,/m, '.shortcuts-dialog hidden at top level in print (outside .tool-studio)');
+  assert.match(css, /@media \(forced-colors: active\)[\s\S]*?\.shortcuts-dialog :is\(button, \.btn-text\):focus-visible/, 'forced-colors covers shortcuts-dialog close focus ring');
   assert.match(css, /@media print[\s\S]*?\.save-zip/, 'print hides .save-zip');
   assert.match(css, /\.shortcuts-dialog\s*\{/, 'shared shortcuts-dialog rule present');
   assert.match(css, /\.save-zip\s*\{/, 'shared save-zip rule present');

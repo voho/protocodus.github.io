@@ -51,7 +51,7 @@ svg.tool-icon, .btn svg.tool-icon {
   border-radius: 1rem;
   box-shadow: 0 2px 4px #1c302607, 0 10px 24px #1c302606;
 }
-.tool-panel > .notice { margin: 1rem var(--pad) 0; }
+.tool-panel > .notice { margin: 1rem var(--pad) 0; align-items: center; }
 .tool-examples, .tool-actions, .model-status {
   display: flex;
   align-items: center;
@@ -497,7 +497,10 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   .intro:not([hidden]) ~ .studio .file-panel,
   .tool-studio .rows > li,
   .file-download,
-  .tool-studio :is(.tool-examples button, .row-switches button, .toggle-loop, .variations button) {
+  .tool-studio :is(.tool-examples button, .row-switches button, .toggle-loop, .variations button),
+  .shortcuts-dialog,
+  .shortcuts-list kbd,
+  .save-zip :is(select, button) {
     border-color: var(--ink);
   }
   .tool-studio .model .progress-track { outline: 1px solid var(--ink); }
@@ -548,9 +551,14 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
     outline-color: CanvasText;
   }
   .tool-studio :is(button, input, select, textarea, .file-download, [role='slider']):focus-visible,
+  .shortcuts-dialog :is(button, .btn-text):focus-visible,
   .tool-links a:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
+  }
+  .shortcuts-dialog,
+  .shortcuts-list kbd {
+    border-color: CanvasText;
   }
   .coffee-btn { border: 1px solid ButtonText; }
 }
@@ -566,7 +574,8 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   .coffee-btn,
   .skip-link,
   .save-all,
-  .tool-studio :is(.row-switches, .strip-play, .variations, .toggle-loop, .shortcuts-btn, .shortcuts-dialog, .save-zip, #model-load) {
+  .shortcuts-dialog,
+  .tool-studio :is(.row-switches, .strip-play, .variations, .toggle-loop, .shortcuts-btn, .save-zip, #model-load) {
     display: none !important;
   }
   .tool-panel,
@@ -624,7 +633,7 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
 .shortcuts-list { display: grid; gap: 0.55rem; margin: 0.9rem 0 0; }
 .shortcuts-list > div { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 0.9375rem; }
 .shortcuts-list dt { flex: none; font-size: 0.875rem; color: var(--ink-2); }
-.shortcuts-list dd { margin: 0; text-align: right; color: var(--ink); }
+.shortcuts-list dd { margin: 0; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
 .shortcuts-list kbd {
   display: inline-block;
   min-width: 1.5rem;
@@ -719,8 +728,6 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
 .save-all h3 { font-weight: 640; font-size: 1.125rem; }
 @media (max-width: 71rem) {
   .formats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 71rem) {
   .results .rows .formats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 48rem) {
