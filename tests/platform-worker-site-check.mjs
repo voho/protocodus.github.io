@@ -332,12 +332,28 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
   let fakeNow = 0;
   const rafQueue = [];
   const winListeners = new Map();
+  const docListeners = new Map();
+  let observerDisconnected = 0;
+  let ioCallback = null;
+  const badCard = {
+    matches: (s) => s === 'a' || s === '.product-card',
+    href: 'http://[invalid',
+    className: '',
+    closest: () => null,
+    querySelector: () => null,
+  };
   const win = {
     location: { href: 'https://protocodus.cz/', hostname: 'protocodus.cz', protocol: 'https:', pathname: '/', origin: 'https://protocodus.cz' },
     innerHeight: 500,
     scrollY: 0,
     dataLayer: [],
     performance: { now: () => fakeNow },
+    IntersectionObserver: class IO {
+      constructor(cb) { ioCallback = cb; }
+      observe() {}
+      unobserve() {}
+      disconnect() { observerDisconnected++; }
+    },
     requestAnimationFrame: (cb) => rafQueue.push(cb),
     setInterval: (fn) => { intervalFn = fn; return 42; },
     clearInterval: (id) => { if (id === 42) clearedIntervals++; },
@@ -364,14 +380,18 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
     documentElement: { scrollHeight: 1500 },
     createElement: () => ({ addEventListener() {}, set src(v) { this._src = v; }, async: false }),
     querySelector: () => null,
-    querySelectorAll: () => [],
-    addEventListener() {},
+    querySelectorAll: (s) => (s.includes('.product-card') ? [badCard] : []),
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
   };
   runInNewContext(src, {
     window: win,
     document: doc,
     location: win.location,
     performance: win.performance,
+    IntersectionObserver: win.IntersectionObserver,
     URL,
     CustomEvent: win.CustomEvent,
     navigator: {},
@@ -386,6 +406,32 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
   fakeNow = 601_000;
   intervalFn();
   assert.equal(clearedIntervals, 1, 'engagement interval cleared after 600s milestone');
+
+  // Malformed card href in IntersectionObserver must not throw, and observer disconnects once done.
+  assert.doesNotThrow(() => ioCallback([{ isIntersecting: true, target: badCard }]));
+  assert.equal(observerDisconnected, 1, 'IO disconnects once all observed targets are seen');
+
+  // aria-disabled button & non-Element text-node target handled cleanly.
+  const eventsBefore = win.dataLayer.length;
+  const ariaDisabledBtn = {
+    disabled: false,
+    dataset: { analyticsCta: 'demo' },
+    hasAttribute: (k) => k === 'data-analytics-cta',
+    getAttribute: (k) => (k === 'aria-disabled' ? 'true' : null),
+    closest: (s) => (s === 'button' ? ariaDisabledBtn : null),
+  };
+  for (const fn of docListeners.get('click') || []) fn({ target: ariaDisabledBtn, button: 0, type: 'click' });
+  assert.equal(win.dataLayer.length, eventsBefore, 'aria-disabled button ignored');
+  const activeBtn = {
+    disabled: false,
+    dataset: { analyticsCta: 'hero_open' },
+    classList: { contains: () => false },
+    hasAttribute: (k) => k === 'data-analytics-cta',
+    getAttribute: () => null,
+    closest: (s) => (s === 'button' ? activeBtn : null),
+  };
+  for (const fn of docListeners.get('click') || []) fn({ target: { parentElement: activeBtn }, button: 0, type: 'click' });
+  assert.ok(win.dataLayer.length > eventsBefore, 'text-node target resolves parentElement button');
 }
 
 // 6. Bloomer demos, CSS invariants, and HTML intrinsic image dimensions.
@@ -419,6 +465,7 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
     const imgs = [...html.matchAll(/<img\b[^>]*>/g)].map(m => m[0]);
     const missing = imgs.filter(t => !/\bwidth=/.test(t) || !/\bheight=/.test(t));
     assert.deepEqual(missing, [], `${htmlPath} all images declare width and height`);
+    assert.match(html, /fetchpriority="high"/, `${htmlPath} marks hero/LCP image with fetchpriority="high"`);
   }
 }
 

@@ -307,7 +307,7 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   background: #edf0ec;
   overflow: hidden;
   cursor: pointer;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   overscroll-behavior-x: contain;
   -webkit-user-select: none;
   user-select: none;

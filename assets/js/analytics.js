@@ -285,9 +285,12 @@
       })[url.pathname.split('/').filter(Boolean).at(-1)];
     return products.has(candidate) ? candidate : product;
   }
+  function targetElement(event) {
+    return event.target?.closest ? event.target : event.target?.parentElement;
+  }
   function click(event) {
     if (event.type === 'auxclick' && event.button !== 1) return;
-    const link = event.target.closest?.('a[href]');
+    const link = targetElement(event)?.closest?.('a[href]');
     if (!link || link.closest('[data-analytics-ignore]')) return;
     const href = link.getAttribute('href');
     const base = { section_id: sectionOf(link), link_id: link.id || '', ...ctaContext(link) };
@@ -328,8 +331,8 @@
   document.addEventListener('click', click);
   document.addEventListener('auxclick', click);
   document.addEventListener('click', event => {
-    const button = event.target.closest?.('button');
-    if (!button || button.disabled || button.closest('[data-analytics-ignore]')) return;
+    const button = targetElement(event)?.closest?.('button');
+    if (!button || button.disabled || button.getAttribute?.('aria-disabled') === 'true' || button.closest('[data-analytics-ignore]')) return;
     // Game boards and tactical controls can fire constantly. Only explicit HUD
     // actions are observed here; lifecycle outcomes come from the game itself.
     const action = button.dataset.analyticsAction || button.dataset.action || (button.classList.contains('menu-toggle') ? 'menu_toggle' : '');
@@ -346,8 +349,8 @@
     }
   });
   document.addEventListener('change', event => {
-    const control = event.target.closest?.('select, input[type="radio"], input[type="checkbox"]');
-    if (!control || control.disabled || control.closest('[data-analytics-ignore]')) return;
+    const control = targetElement(event)?.closest?.('select, input[type="radio"], input[type="checkbox"]');
+    if (!control || control.disabled || control.getAttribute?.('aria-disabled') === 'true' || control.closest('[data-analytics-ignore]')) return;
     const action = control.dataset.analyticsAction || (control.getAttribute('name') === 'difficulty' ? 'select_difficulty' : '');
     if (control.hasAttribute('data-analytics-cta') || action) {
       const value = control.getAttribute('type') === 'checkbox' ? (control.checked ? 'on' : 'off') : (control.value ?? control.getAttribute('value') ?? '');
@@ -369,27 +372,36 @@
   });
   if ('IntersectionObserver' in window) {
     const seen = new WeakSet();
+    let pending = 0;
     const observer = new IntersectionObserver(entries => {
       entries.forEach(entry => {
         if (!entry.isIntersecting || seen.has(entry.target) || !isEnabled()) return;
         seen.add(entry.target);
+        pending--;
         const element = entry.target;
         if (element.matches('section[id], footer[id]')) track('section_view', { section_id: element.id });
         else {
           const link = element.matches('a') ? element : element.querySelector('a[href]');
-          const url = new URL(link?.href || location.href, location.href);
-          const item = productOf(element, url);
-          if (products.has(item)) track('view_item_list', { product_id: item, item_list_id: 'products', items: [{ item_id: item }] });
-          else if (link) {
-            const name = /^\/fun\/([^/]+)\//.exec(url.pathname)?.[1];
-            if (games.has(name)) track('section_view', { section_id: 'game_card', game_name: name });
-            if (instruments.has(name)) track('section_view', { section_id: 'instrument_card', product_id: name });
+          let url;
+          try { url = new URL(link?.href || location.href, location.href); } catch { url = null; }
+          if (url) {
+            const item = productOf(element, url);
+            if (products.has(item)) track('view_item_list', { product_id: item, item_list_id: 'products', items: [{ item_id: item }] });
+            else if (link) {
+              const name = /^\/fun\/([^/]+)\//.exec(url.pathname)?.[1];
+              if (games.has(name)) track('section_view', { section_id: 'game_card', game_name: name });
+              if (instruments.has(name)) track('section_view', { section_id: 'instrument_card', product_id: name });
+            }
           }
         }
         observer.unobserve(element);
+        if (pending <= 0) observer.disconnect();
       });
     }, { threshold: 0.25 });
-    document.querySelectorAll('section[id], footer[id], .product-card, a.game, a.fun-link').forEach(element => observer.observe(element));
+    document.querySelectorAll('section[id], footer[id], .product-card, a.game, a.fun-link').forEach(element => {
+      pending++;
+      observer.observe(element);
+    });
   }
   const SCROLL_DEPTHS = [25, 50, 75, 90, 100];
   const depths = new Set();
