@@ -4,6 +4,8 @@ import { insertFlacVorbisComment } from './flac-meta.js';
 import { resamplePitch } from './sampler.js';
 import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, midiToNoteName, noteToMidi, shiftKeyName, shiftMidiNote } from './wav-meta.js';
 
+const VALID_FORMATS = new Set(['wav_16', 'wav_24', 'wav_32', 'flac_16']);
+
 export function encodeSampleBytes(channels, sr, format, meta = null) {
   if (!Array.isArray(channels) || !channels.length || !channels[0]?.length) {
     throw new Error('Sample audio is empty.');
@@ -11,7 +13,7 @@ export function encodeSampleBytes(channels, sr, format, meta = null) {
   if (!Number.isFinite(sr) || sr <= 0) {
     throw new Error('Invalid sample rate.');
   }
-  if (typeof format !== 'string' || !format) {
+  if (typeof format !== 'string' || !VALID_FORMATS.has(format)) {
     throw new Error('Invalid export format.');
   }
   const expectedLen = channels[0].length;

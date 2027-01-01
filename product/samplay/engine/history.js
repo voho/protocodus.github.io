@@ -36,18 +36,20 @@ export function compactSampleSnapshot(sample) {
 
 /** Pushes a non-empty take snapshot onto the bounded history stack, releasing derived caches for GC. */
 export function pushTake(history, samples, limit = 2) {
+  const list = Array.isArray(history) ? history : [];
   const cap = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
   if (cap <= 0) return [];
-  if (!Array.isArray(samples) || !samples.some(Boolean)) return history.slice(-cap);
+  if (!Array.isArray(samples) || !samples.some(Boolean)) return list.slice(-cap);
   const compacted = samples.map((sample) => compactSampleSnapshot(sample));
-  const next = [...history, compacted];
+  const next = [...list, compacted];
   return next.length > cap ? next.slice(next.length - cap) : next;
 }
 
 /** Pops the most recent take snapshot from history. */
 export function popTake(history) {
-  if (!history.length) return { take: null, history };
-  return { take: history[history.length - 1], history: history.slice(0, -1) };
+  const list = Array.isArray(history) ? history : [];
+  if (!list.length) return { take: null, history: list };
+  return { take: list[list.length - 1], history: list.slice(0, -1) };
 }
 
 /**

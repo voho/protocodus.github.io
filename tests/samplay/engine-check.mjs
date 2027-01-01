@@ -2575,4 +2575,83 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   }
 }
 
+// 34. Wave 7 binary container, parser, codec, ReDoS & history mutation fuzzing.
+{
+  const fuzzRng = createRng(0x5a3b1234);
+  const fTone = [Float32Array.from({ length: 256 }, (_, i) => 0.3 * Math.sin(i * 0.1))];
+  const baseWav = encodeSampleBytes(fTone, 44100, 'wav_24', null);
+  const baseFlac = encodeSampleBytes(fTone, 44100, 'flac_16', null);
+
+  // appendWavChunks ignores non-Uint8Array array-like chunks safely.
+  const onlyFakeChunk = appendWavChunks(baseWav, [{ byteLength: 10 }, null, new Uint8Array(0)]);
+  assert.equal(onlyFakeChunk, baseWav, 'appendWavChunks ignores non-Uint8Array chunks');
+
+  // Strict format allowlist rejects unknown formats including flac_99 and prototype keys.
+  for (const badFmt of ['wav_8', 'wav_0', 'wav_NaN', 'flac_99', 'mp3_320', '__proto__', 'constructor', '']) {
+    assert.throws(() => encodeSampleBytes(fTone, 44100, badFmt), /format/i, `rejects invalid format ${badFmt}`);
+  }
+
+  // pushTake / popTake handle non-array/null history gracefully.
+  assert.equal(pushTake(null, [{ seed: 1 }], 2).length, 1);
+  assert.deepEqual(popTake(null), { take: null, history: [] });
+
+  // 250 deterministic seeded bit-flip / truncation / RF64 / misaligned-view mutations on WAV & FLAC.
+  for (let i = 0; i < 250; i++) {
+    const mode = i % 4;
+    let wBuf = baseWav.slice();
+    let fBuf = baseFlac.slice();
+    if (mode === 0) {
+      wBuf = wBuf.subarray(0, Math.floor(fuzzRng() * wBuf.length));
+      fBuf = fBuf.subarray(0, Math.floor(fuzzRng() * fBuf.length));
+    } else if (mode === 1) {
+      const flips = 1 + Math.floor(fuzzRng() * 6);
+      for (let f = 0; f < flips; f++) {
+        wBuf[Math.floor(fuzzRng() * wBuf.length)] ^= Math.floor(fuzzRng() * 256);
+        fBuf[Math.floor(fuzzRng() * fBuf.length)] ^= Math.floor(fuzzRng() * 256);
+      }
+    } else if (mode === 2) {
+      wBuf[0] = 0x52; wBuf[1] = 0x46; wBuf[2] = 0x36; wBuf[3] = 0x34; // RF64
+      fBuf[5] = 0xff; fBuf[6] = 0xff; fBuf[7] = 0xff; // huge STREAMINFO
+    } else {
+      const wp = new Uint8Array(wBuf.length + 7);
+      wp.set(wBuf, 3);
+      wBuf = wp.subarray(3, 3 + wBuf.length);
+      const fp = new Uint8Array(fBuf.length + 5);
+      fp.set(fBuf, 5);
+      fBuf = fp.subarray(5, 5 + fBuf.length);
+    }
+    const wOut = appendWavChunks(wBuf, [
+      new Uint8Array([0x4a, 0x55, 0x4e, 0x4b, 1, 0, 0, 0, 0xaa]), // odd chunk
+      buildSmplChunk({ sr: 44100, frames: 256, loop: true, midiNote: 60 }),
+      buildListInfoChunk({ title: '\uD800lone\uDFFF\x00' + 'č'.repeat(90), comment: 'seed' }),
+    ]);
+    if (wOut !== wBuf) {
+      assert.equal(new DataView(wOut.buffer, wOut.byteOffset, wOut.byteLength).getUint32(4, true), wOut.byteLength - 8);
+      assert.equal(wOut.byteLength & 1, 0, 'appended WAV remains even-byte aligned');
+    }
+    const fOut = insertFlacVorbisComment(fBuf, { title: '\uD800bad\uDFFF' + '🎸'.repeat(70), bpm: 120, key: 'G minor' });
+    if (fOut !== fBuf) {
+      assert.equal(fOut[4] & 0x80, 0, 'STREAMINFO last-block flag cleared');
+      assert.equal(fOut[42] & 0x7f, 4, 'inserted block is VORBIS_COMMENT');
+    }
+  }
+
+  // cleanInfoText lone surrogate UTF-8 cap remains strictly <= maxBytes.
+  assert.ok(new TextEncoder().encode(cleanInfoText('\uD800'.repeat(150), 255)).byteLength <= 255);
+
+  // Prompt & tokenizer adversarial/Unicode/ReDoS safety (must finish fast with valid output).
+  const tokJson7 = JSON.parse(gunzipSync(await readFile(new URL('../../product/samplay/model/v2/tokenizer.json.gz', import.meta.url))).toString('utf8'));
+  const tok7 = createTokenizer(tokJson7);
+  const evil = [' '.repeat(10000), 'a,'.repeat(5000), 'in '.repeat(2500) + 'fm', 'f1 '.repeat(2500) + 'race car', '\uD800\uDFFF'.repeat(2000)];
+  for (const s of evil) {
+    const t0 = performance.now();
+    composePrompt({ prompt: s, bpm: 120, key: 'F minor', note: 'F1', seconds: 4 });
+    toggleModifier(s, 'warm analog saturation');
+    assert.ok(performance.now() - t0 < 250, 'prompt regexes stay linear (no ReDoS)');
+    const r = tok7.withTags(s.slice(0, 2000), '120 BPM, G minor', 64);
+    assert.equal(r.inputIds.length, 64);
+    assert.equal(r.attentionMask.length, 64);
+  }
+}
+
 console.log('Samplay engine checks passed.');

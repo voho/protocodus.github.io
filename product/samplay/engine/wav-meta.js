@@ -122,7 +122,7 @@ export function buildAcidChunk({ bpm = null, bars = null, seconds = 0, loop = fa
 
 /** Appends extra RIFF subchunks after `data` (even-byte padded) without shifting offsets 0..43. */
 export function appendWavChunks(wavBytes, chunks) {
-  const valid = (chunks || []).filter((c) => c && c.byteLength > 0);
+  const valid = (chunks || []).filter((c) => c instanceof Uint8Array && c.byteLength > 0);
   if (!(wavBytes instanceof Uint8Array) || !valid.length || wavBytes.byteLength < 12) return wavBytes;
   const view = new DataView(wavBytes.buffer, wavBytes.byteOffset, wavBytes.byteLength);
   // Verify 'RIFF' ... 'WAVE'
