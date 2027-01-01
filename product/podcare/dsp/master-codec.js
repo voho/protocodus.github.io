@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Podcare DSP — Mastering, Loudness Metering (ITU-R BS.1770-4 / EBU R128),
  * True-Peak Limiting, Bookend Assembly, Lossless Encoders (WAV / FLAC), and Delivery QC.
@@ -934,6 +935,11 @@ function assembleBookends(program, sr, cfg, intro, outro, logs) {
  * Full mastering stage: optional compressor, harmonic air exciter,
  * 2-pass linear EBU R128 loudness normalization, lookahead true-peak limiter,
  * and intro/outro bookend assembly.
+ */
+/**
+ * @param {any} track
+ * @param {any} cfg
+ * @param {{ intro?: any, outro?: any, onProgress?: any, checkAbort?: any }} [opts]
  */
 export function masterTrack(track, cfg, { intro = null, outro = null, onProgress, checkAbort } = {}) {
   const c = normalizeConfig(cfg);

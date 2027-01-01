@@ -5774,7 +5774,7 @@ await checkAsync('wave3f: __podcareAbort tagging, runLive mid-stage abort & stal
   assert.doesNotMatch(workerSrc, /live\.profiles\.clear\(\);\s*live\.skipProfile = false;/);
 
   const pipelineSrc = readFileSync(new URL('../../product/podcare/dsp/pipeline.js', import.meta.url), 'utf8');
-  assert.match(pipelineSrc, /const usedEngine = result\.metrics\?\.engine \|\| cfg\.denoiseEngine;/);
+  assert.match(pipelineSrc, /const usedEngine = (?:\/\*\*[\s\S]{0,60}?\*\/ \()?result\.metrics\)?\?\.engine \|\| cfg\.denoiseEngine;/);
 
   const mixSrc = readFileSync(new URL('../../product/podcare/dsp/denoise-mix.js', import.meta.url), 'utf8');
   assert.match(mixSrc, /if \(report\.secondPass\) \(\{ primary, delta \} = energies\(dry, wet\)\);/);

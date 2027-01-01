@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Podcare restoration DSP stages (zero-build ES module).
  *

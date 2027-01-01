@@ -63,6 +63,15 @@
     "worker/samplibro.mjs",
     "product/stemmer/engine/export.js",
     "product/podcare/dsp/tinyasr.js",
-    "product/podcare/transcript.js"
+    "product/podcare/transcript.js",
+    "assets/js/main.js",
+    "product/samplay/engine/worker.js",
+    "product/stemmer/engine/worker.js",
+    "product/podcare/dsp/core.js",
+    "product/podcare/dsp/pipeline.js",
+    "product/podcare/dsp/stages-restore.js",
+    "product/podcare/dsp/stages-polish.js",
+    "product/podcare/dsp/master-codec.js",
+    "product/podcare/dsp/worker.js"
   ]
 }

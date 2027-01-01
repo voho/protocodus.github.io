@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Podcare polish, mixdown, pacing, and leveling stages.
  * Zero-build ES module.
@@ -145,6 +146,7 @@ const TB_ANCHOR_HI_HZ = 1600.0;
 // band is corrected only when its level (dB against the 500–1600 Hz median) leaves
 // the range that natural close-mic voices cover: name, filter, f0, Q, band
 // edges, lowest and highest natural level, max boost dB.
+/** @type {Array<[string, string, number, number | null, number, number, number, number, number]>} */
 const TB_BANDS = [
   ['body', 'lowshelf', 250.0, null, 100.0, 320.0, -4.5, 13.5, 1.5],
   ['mud', 'peak', 420.0, 1.3, 300.0, 550.0, -Infinity, 8.0, 0.0],

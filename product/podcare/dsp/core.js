@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Podcare Web Studio — Core configuration, strength curves, and DSP primitives.
  * Zero-build ES module.
@@ -164,6 +165,7 @@ function normalizeStageOverrides(overrides) {
 
 export function normalizeConfig(raw = {}) {
   const src = isPlainObject(raw) ? raw : {};
+  /** @type {Record<string, any>} */
   const cfg = {
     ...DEFAULT_CONFIG,
     stageOrder: normalizeStageOrder(src.stageOrder),
@@ -867,6 +869,12 @@ export function crossfadeConcat(segments, xf) {
   return out;
 }
 
+/**
+ * @param {Float32Array} audio
+ * @param {number} sr
+ * @param {(chunk: Float32Array, info: any) => any} fn
+ * @param {{ chunkS?: number, overlapS?: number, onProgress?: (done: number, total: number) => void, checkAbort?: () => void }} [opts]
+ */
 export function processChunked(
   audio,
   sr,
@@ -1247,6 +1255,13 @@ export function stft(audio, { nfft, hop, sr = 48000 }) {
   return { re, im, nBins, nFrames, freqs };
 }
 
+/**
+ * @param {any} re
+ * @param {any} im
+ * @param {number} nBins
+ * @param {number} nFrames
+ * @param {{ nfft?: number, hop?: number, length?: number }} [opts]
+ */
 export function istft(re, im, nBins, nFrames, { nfft, hop, length } = {}) {
   const h = hop | 0;
   if (!(h > 0 && h <= nfft)) {

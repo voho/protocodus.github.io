@@ -1,3 +1,4 @@
+// @ts-check
 // Loads Stem Fission v2 as soon as it starts, then separates songs on the graphics card, chunk by chunk.
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART, SEP_STAGES } from './files.js';
@@ -14,7 +15,7 @@ const SPEC_DIM = 128;
 const PLANE = FRAMES * BINS;
 
 // ORT 1.31.1 maps 'float16' tensors to Float16Array when available, else Uint16Array.
-const F16Array = typeof Float16Array === 'function' ? Float16Array : Uint16Array;
+const F16Array = typeof globalThis.Float16Array === 'function' ? globalThis.Float16Array : Uint16Array;
 
 async function loadOrt(useJspi) {
   return import(useJspi ? '../vendor/ort.jspi.bundle.min.mjs' : '../vendor/ort.webgpu.bundle.min.mjs');
@@ -51,10 +52,14 @@ function abortableSleep(ms, signal) {
       resolve();
     }, ms);
     signal?.addEventListener?.('abort', onAbort, { once: true });
-    timer?.unref?.();
+    /** @type {{ unref?: () => void }} */ (/** @type {unknown} */ (timer))?.unref?.();
   });
 }
 
+/**
+ * @param {(onBytes?: (delta: number) => void) => Promise<any>} fn
+ * @param {{ onBytes?: (delta: number) => void, signal?: AbortSignal, retries?: number, delays?: number[] }} [opts]
+ */
 export async function retryDownload(fn, { onBytes, signal, retries = DOWNLOAD_RETRIES, delays = RETRY_DELAYS_MS } = {}) {
   for (let attempt = 0; ; attempt++) {
     let seen = 0;
@@ -105,7 +110,7 @@ export async function fetchAssetOnce(url, onBytes, expectedSize, signal, { stall
   }
 }
 
-export function prefetchConcurrency(nav = globalThis.navigator, workerName = globalThis.name) {
+export function prefetchConcurrency(nav = globalThis.navigator, workerName = /** @type {{ name?: string }} */ (globalThis).name) {
   if (workerName === 'low-ram') return 3;
   if (nav?.connection?.saveData) return 3;
   if (Number.isFinite(nav?.deviceMemory) && nav.deviceMemory <= 4) return 3;
@@ -799,8 +804,8 @@ if (typeof postMessage === 'function') {
         if (!silent) {
           if (scale !== 1) scaleChannels(readTargets, 1 / scale);
           if (mono) slot.chunk[1].set(slot.chunk[0]);
-          melSpectrogram(slot.chunk, slot.mel);
-          spectrogram(slot.chunk, slot.spec);
+          melSpectrogram(/** @type {[Float32Array, Float32Array]} */ (slot.chunk), slot.mel);
+          spectrogram(/** @type {[Float32Array, Float32Array]} */ (slot.chunk), slot.spec);
         } else if (mono) {
           slot.chunk[1].set(slot.chunk[0]);
         }
@@ -821,7 +826,7 @@ if (typeof postMessage === 'function') {
         const { from, stems } = joiner.add(stemsIn);
         postMessage(
           { type: 'chunk', id, done: item.index + 1, count: joiner.count, from, stems },
-          stems.flat().map((channel) => channel.buffer),
+          { transfer: stems.flat().map((channel) => channel.buffer) },
         );
       };
 

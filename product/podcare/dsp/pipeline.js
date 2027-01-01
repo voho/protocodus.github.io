@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Podcare DSP — Stage Catalog, Simple Groups, and End-to-End Pipeline Orchestrator.
  * Zero-build ES module with
@@ -133,7 +134,7 @@ async function removeNoise(track, cfg, ctx = {}) {
     ctx.onProgress?.(1);
     return result;
   }
-  const usedEngine = result.metrics?.engine || cfg.denoiseEngine;
+  const usedEngine = /** @type {{ engine?: string }} */ (result.metrics)?.engine || cfg.denoiseEngine;
   const usedCeiling = denoiseCeilingDb(usedEngine);
   const { audio, ...metrics } = restoreDetail(track.audio, result.audio, {
     sr: cfg.sr,
@@ -1158,15 +1159,19 @@ function adjusted(stage, cfg) {
  * Run the full local Podcare DSP pipeline on in-memory Float32Array tracks.
  *
  * @param {object} opts
- * @param {Array<{name: string, audio: Float32Array, sr?: number}>} opts.tracks
+ * @param {Array<{name: string, audio: Float32Array, sr?: number, lowRateMp3?: boolean, profile?: { clear?: boolean, rumble?: boolean }}>} opts.tracks
  * @param {Float32Array|{audio: Float32Array, sr?: number}|null} [opts.intro]
  * @param {Float32Array|{audio: Float32Array, sr?: number}|null} [opts.outro]
  * @param {object} [opts.config]
  * @param {function} [opts.onProgress]
+ * @param {function} [opts.onStageDone]
  * @param {function} [opts.onDelivery] final conversion and metering after the last stage
  * @param {function} [opts.onPreview] called with { stageId, audio: Int16Array, sr } for the
  *   untouched mix ('original') and after every stage but mastering, whose sound is the result
+ * @param {function} [opts.beforeStage]
+ * @param {Array<any>} [opts.cache]
  * @param {function} [opts.checkAbort]
+ * @param {boolean} [opts.releaseTracks]
  * @param {function} [opts.runStage] (stage, track, cfg, ctx) runs a stage on one track, by default here;
  *   all tracks are handed over at once, so that worker.js can clean them side by side
  */
@@ -1387,13 +1392,13 @@ export async function runPipeline({
       if (session.tracks.length !== 1) {
         throw new Error(`Expected 1 track after mixdown, got ${session.tracks.length}.`);
       }
-      const res = await stage.fn({ ...session.tracks[0], clear: clearMix }, cfg, {
+      const res = /** @type {any} */ (await (/** @type {any} */ (stage.fn))({ ...session.tracks[0], clear: clearMix }, cfg, {
         intro: introAudio,
         outro: outroAudio,
         onProgress: emitProgress,
         onStatus: (text) => emitProgress(0, text),
         checkAbort,
-      });
+      }));
       session = {
         sr: cfg.sr,
         tracks: [{ name: session.tracks[0].name, audio: toFloat32(res.audio) }],
@@ -1401,11 +1406,11 @@ export async function runPipeline({
       if (res.log) logParts.push(res.log);
       stageMetrics = res.metrics || null;
     } else if (stage.level === 'session') {
-      const res = await stage.fn(session, cfg, {
+      const res = /** @type {any} */ (await (/** @type {any} */ (stage.fn))(session, cfg, {
         onProgress: emitProgress,
         onStatus: (text) => emitProgress(0, text),
         checkAbort,
-      });
+      }));
       session = { sr: cfg.sr, tracks: res.tracks };
       if (res.log) logParts.push(res.log);
       stageMetrics = res.metrics || null;

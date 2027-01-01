@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Podcare DSP — ES Module Web Worker.
  * Runs the entire DSP pipeline and the encoders off the main thread with zero-copy
@@ -67,6 +68,9 @@ export function shouldUseHelpers(tracks, { live = false, maxSeconds = SIDE_BY_SI
   return seconds <= maxSeconds;
 }
 
+/**
+ * @param {{ createWorker?: any, maxWorkers?: number, concurrency?: number, collectTransfers?: any }} [opts]
+ */
 export function createHelperPool({
   createWorker,
   maxWorkers = 4,
@@ -152,6 +156,12 @@ export function createHelperPool({
     return Promise.all(started).then(() => alive.size);
   }
 
+  /**
+   * @param {any} stage
+   * @param {any} track
+   * @param {any} cfg
+   * @param {{ onProgress?: any, onStatus?: any }} [opts]
+   */
   async function run(stage, track, cfg, { onProgress, onStatus } = {}) {
     const helper = free.pop() || await new Promise((resolve, reject) => {
       if (!alive.size) {
@@ -240,15 +250,15 @@ async function helpWith({ stageId, track, cfg }) {
   try {
     const stage = STAGE_CATALOG.find((s) => s.id === stageId);
     if (!stage) throw new Error(`Unknown stage: ${stageId}`);
-    const result = await stage.fn(track, cfg, {
+    const result = /** @type {any} */ (await (/** @type {any} */ (stage.fn))(track, cfg, {
       onProgress: (progress) => {
         if (progress < 1 && progress - shown < 0.01) return;
         shown = progress;
         self.postMessage({ type: 'progress', progress });
       },
       onStatus: (text) => self.postMessage({ type: 'status', text }),
-    });
-    self.postMessage({ type: 'result', result }, collectTransferables([result.audio]));
+    }));
+    self.postMessage({ type: 'result', result }, { transfer: collectTransferables([result.audio]) });
   } catch (err) {
     self.postMessage({ type: 'error', message: err instanceof Error ? err.message : String(err) });
   }
@@ -282,7 +292,7 @@ async function runLive({ jobId, passage, tracks, config }) {
       checkAbort: checkLiveAbort,
       // Live previews are short 5 s snippets: run in-worker to avoid spawning nested WASM heaps.
       onPreview: ({ stageId, audio, sr }) => {
-        if (stageId === 'original') self.postMessage({ type: 'liveOriginal', jobId, audio, sr }, [audio.buffer]);
+        if (stageId === 'original') self.postMessage({ type: 'liveOriginal', jobId, audio, sr }, { transfer: [audio.buffer] });
       },
       // Lets a newer message in, so that a setting that changed again does not wait for this run.
       beforeStage: async () => {
@@ -296,7 +306,7 @@ async function runLive({ jobId, passage, tracks, config }) {
     const liveAudio = (lead > 0 || outputAudio.length > targetLen) && targetLen > 0
       ? outputAudio.slice(lead, Math.min(outputAudio.length, lead + targetLen))
       : outputAudio;
-    self.postMessage({ type: 'live', jobId, audio: liveAudio, sr: outputSr }, collectTransferables([liveAudio]));
+    self.postMessage({ type: 'live', jobId, audio: liveAudio, sr: outputSr }, { transfer: collectTransferables([liveAudio]) });
   } catch (err) {
     if (err !== superseded) self.postMessage({ type: 'liveError', jobId, message: err.message });
   }
@@ -393,7 +403,7 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
           });
         },
         onPreview: ({ stageId, audio, sr }) => {
-          self.postMessage({ type: 'preview', jobId, stageId, audio, sr }, [audio.buffer]);
+          self.postMessage({ type: 'preview', jobId, stageId, audio, sr }, { transfer: [audio.buffer] });
         },
         onDelivery: (part, text) => finishing(0.95 + 0.03 * part, text),
         onStageDone: (entry) => {
@@ -433,7 +443,7 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
           outputDurationS: result.outputDurationS,
           totalTimeMs: result.totalTimeMs,
         },
-        collectTransferables(toTransfer)
+        { transfer: collectTransferables(toTransfer) }
       );
       // Warm both small modules for a later download, even if the user goes offline.
       loadMp3WasmModule().catch(() => {});
@@ -481,7 +491,7 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
           effectiveSr,
           qc,
         },
-        transfers
+        { transfer: transfers }
       );
     } catch (err) {
       self.postMessage({

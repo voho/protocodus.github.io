@@ -1,3 +1,4 @@
+// @ts-check
 // Loads Stable Audio Open Small v2 (streaming gzip + JSPI when supported), runs conditioning once
 // on WebGPU (cached for instant re-rolls), denoises all 4 samples together with batched DiT, and
 // decodes each finished sample progressively with the high-precision FP32-compute INT8 decoder.
@@ -506,7 +507,7 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
     }
     postMessage(
       { type: 'sample', id, index: sampleIdx, seed: seeds[sampleIdx], channels, loopPatch, sr: SR, latent },
-      transfer,
+      { transfer },
     );
     await new Promise((resolve) => { setTimeout(resolve, 0); });
   }

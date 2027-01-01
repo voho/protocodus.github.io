@@ -1,3 +1,4 @@
+// @ts-check
 /* Protocodus — just enough JavaScript.
    Mobile navigation, active section links and a quiet studio background. */
 
@@ -11,7 +12,7 @@
   root.classList.add('js');
 
   const year = document.getElementById('year');
-  if (year) year.textContent = new Date().getFullYear();
+  if (year) year.textContent = String(new Date().getFullYear());
 
   // ===========================================================================
   // Direct downloads: a [data-os-download] link points at every platform's
@@ -31,7 +32,7 @@
       : platform.includes('linux') ? ['samplibro-linux.AppImage', 'Linux']
       : null;
     if (os) {
-      for (const link of downloads) {
+      for (const link of /** @type {NodeListOf<HTMLAnchorElement>} */ (downloads)) {
         link.href = link.href.replace(/\/releases\/latest\/?$/, `/releases/latest/download/${os[0]}`);
         const label = link.querySelector('span');
         if (label) label.textContent = `Download for ${os[1]}`;
@@ -42,11 +43,11 @@
   // ===========================================================================
   // Mobile menu
   // ===========================================================================
-  const toggle = document.querySelector('.menu-toggle');
+  const toggle = /** @type {HTMLElement | null} */ (document.querySelector('.menu-toggle'));
   const menu = document.getElementById('mobile-menu') || document.getElementById('spine-menu');
 
   if (toggle && menu) {
-    const links = [...menu.querySelectorAll('a[href]')];
+    const links = /** @type {HTMLAnchorElement[]} */ ([...menu.querySelectorAll('a[href]')]);
     const setMenu = (open) => {
       const hadFocus = !open && menu.contains(document.activeElement);
       menu.hidden = !open;
@@ -77,7 +78,7 @@
         toggle.focus();
       } else if (e.key === 'Tab') {
         const controls = [toggle, ...links];
-        const current = controls.indexOf(document.activeElement);
+        const current = controls.indexOf(/** @type {HTMLElement} */ (document.activeElement));
         const next = current === -1
           ? (e.shiftKey ? controls.length - 1 : 0)
           : (current + (e.shiftKey ? -1 : 1) + controls.length) % controls.length;
@@ -90,7 +91,7 @@
       if (matches || menu.hidden) return;
       const hadFocus = menu.contains(document.activeElement) || document.activeElement === toggle;
       setMenu(false);
-      if (hadFocus) document.querySelector('.nav-link')?.focus();
+      if (hadFocus) /** @type {HTMLElement | null} */ (document.querySelector('.nav-link'))?.focus();
     });
   }
 
