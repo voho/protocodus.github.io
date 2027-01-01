@@ -503,7 +503,8 @@ function showRows(list) {
     };
     const seekDuringDrag = (clientX) => {
       const target = positionFromClientX(clientX);
-      if (drag.stoppedAtEnd && target < buffer.duration - 0.05) {
+      if (mixer.playing) drag.stoppedAtEnd = false;
+      if (drag.wasPlaying && !mixer.playing && (drag.stoppedAtEnd || mixer._ended) && target < buffer.duration - 0.05) {
         drag.stoppedAtEnd = false;
         mixer.play(target);
         return;
@@ -517,7 +518,10 @@ function showRows(list) {
     paper.addEventListener('pointerdown', (event) => {
       suppressClick = false;
       if (state.job || event.button !== 0 || !event.isPrimary) return;
-      drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, captured: false, stoppedAtEnd: false };
+      drag = {
+        id: event.pointerId, startX: event.clientX, startY: event.clientY,
+        moved: false, captured: false, wasPlaying: mixer.playing, stoppedAtEnd: false,
+      };
       if (event.pointerType === 'mouse') {
         try { paper.setPointerCapture(event.pointerId); drag.captured = true; } catch {}
       }

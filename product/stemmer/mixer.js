@@ -25,6 +25,7 @@ export class Mixer {
     this.bus = null;
     this.nodes = null;
     this._awaitingResume = false;
+    this._ended = false;
     this._pendingTimers = new Set();
     this._pendingNodes = new Set();
     this._unbindRecovery = null;
@@ -162,6 +163,7 @@ export class Mixer {
     this.loop = false;
     this.loopStart = null;
     this.loopEnd = null;
+    this._ended = false;
     this.onChange();
   }
 
@@ -385,10 +387,12 @@ export class Mixer {
       this._awaitingResume = false;
       this._disconnectNodes(nodes);
       this.playing = false;
+      this._ended = true;
       this.position = 0;
       this.onChange();
     };
     this.playing = true;
+    this._ended = false;
     this._awaitingResume = context.state === 'suspended';
     try {
       const resumed = context.state !== 'running' ? unlockAudioContext(context) : context.resume?.();
@@ -430,6 +434,7 @@ export class Mixer {
     if (!this.playing) return;
     this.position = this.time();
     this.playing = false;
+    this._ended = false;
     this._stop();
     this.onChange();
   }
@@ -479,6 +484,7 @@ export class Mixer {
     this.loopStart = null;
     this.loopEnd = null;
     this.mono = false;
+    this._ended = false;
     this._awaitingResume = false;
     this._unbindRecovery?.();
     this._unbindRecovery = null;

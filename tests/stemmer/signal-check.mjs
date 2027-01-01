@@ -2258,11 +2258,11 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
         /exportRestoreFocus = document\.activeElement[\s\S]*?const cancelFocused = document\.activeElement === cancelBtn;[\s\S]*?if \(restore\?\.isConnected && !restore\.disabled && \(document\.activeElement === document\.body \|\| cancelFocused\)\)/,
         'app.js restores focus after export completes or is cancelled via keyboard in Firefox/Safari',
       );
-      // Regression (Round 6b): scrub back from right edge resumes playback; renderDownloads resets wasSaving on song switch.
+      // Regression (Round 6b): scrub back from right edge resumes playback; renderDownloads leaves hidden groups untouched.
       assert.match(
         appSrc,
-        /if \(drag\.stoppedAtEnd && target < buffer\.duration - 0\.05\)[\s\S]*?drag\.stoppedAtEnd = false;\s*mixer\.play\(target\);/,
-        'app.js waveform scrub resumes playback when dragging back left from EOF',
+        /if \(drag\.wasPlaying && !mixer\.playing && \(drag\.stoppedAtEnd \|\| mixer\._ended\) && target < buffer\.duration - 0\.05\)[\s\S]*?drag\.stoppedAtEnd = false;\s*mixer\.play\(target\);/,
+        'app.js waveform scrub resumes playback after EOF stop or natural end while honoring manual pause',
       );
       assert.match(
         appSrc,
@@ -2331,6 +2331,16 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       m4.play(3);
       m4.seek(10);
       assert.equal(m4.playing, true, 'seek while looping stays playing');
+      m4.clearLoop();
+      m4.play(8);
+      assert.equal(m4._ended, false, 'play() clears _ended');
+      m4.nodes[0].source.onended();
+      assert.equal(m4.playing, false, 'natural end stops playback');
+      assert.equal(m4._ended, true, 'natural end sets _ended so active drag can resume');
+      m4.play(4);
+      assert.equal(m4._ended, false, 'resuming clears _ended');
+      m4.pause();
+      assert.equal(m4._ended, false, 'manual pause keeps _ended false');
     }
     const origFetch = globalThis.fetch;
     const origCaches = globalThis.caches;
