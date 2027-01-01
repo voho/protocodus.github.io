@@ -682,6 +682,9 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.deepEqual(resolveShortcutAction(fakeEvent({ key: 'l' }), { samples, loopDisabled: false }), { type: 'loop' });
   assert.equal(resolveShortcutAction(fakeEvent({ key: 'L' }), { samples, loopDisabled: true }), null);
   assert.equal(resolveShortcutAction(fakeEvent({ key: '2', target: { closest: () => ({}) } }), { samples }), null, 'ignores shortcuts inside form controls');
+  const linkTarget = { closest: (sel) => (sel.split(',').some((s) => s.trim() === 'a') ? {} : null) };
+  assert.deepEqual(resolveShortcutAction(fakeEvent({ key: 'Escape', target: linkTarget }), { samples, playing: true }), { type: 'pause' }, 'Escape still pauses when focus is on a link');
+  assert.deepEqual(resolveShortcutAction(fakeEvent({ code: 'Space', target: linkTarget }), { samples, activeIndex: 1 }), { type: 'toggle', index: 1 }, 'Space still toggles when focus is on a link');
   assert.equal(resolveShortcutAction(fakeEvent({ key: '2', metaKey: true }), { samples }), null, 'ignores modified shortcuts');
   assert.deepEqual(resolveShortcutAction(fakeEvent({ key: 'Escape' }), { samples, playing: true }), { type: 'pause' }, 'Escape pauses active playback');
   assert.equal(resolveShortcutAction(fakeEvent({ key: 'Escape' }), { samples, playing: false }), null, 'Escape is no-op when paused');

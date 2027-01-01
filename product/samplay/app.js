@@ -148,36 +148,62 @@ function initControls() {
   $('undo-take').addEventListener('click', restorePreviousTake);
   $('pitch').addEventListener('input', () => setPitch(Number($('pitch').value)));
   $('pitch').addEventListener('dblclick', () => setPitch(0));
+  $('pitch').addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === '0' || event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      setPitch(0);
+    }
+  });
   $('pitch-reset').addEventListener('click', () => setPitch(0));
   $('width').addEventListener('input', () => setWidth(Number($('width').value), { commit: false }));
   $('width').addEventListener('change', () => setWidth(Number($('width').value), { commit: true }));
   $('width').addEventListener('dblclick', () => setWidth(100, { commit: true }));
+  $('width').addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === '0' || event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      setWidth(100, { commit: true });
+    }
+  });
   $('width-reset').addEventListener('click', () => setWidth(100, { commit: true }));
 
   $('shortcuts-btn').addEventListener('click', () => openShortcutsDialog($('shortcuts-btn')));
-  $('shortcuts-close').addEventListener('click', () => $('shortcuts-dialog').close());
+  $('shortcuts-close').addEventListener('click', () => closeShortcutsDialog());
   $('shortcuts-dialog').addEventListener('click', (event) => {
-    if (event.target === $('shortcuts-dialog')) $('shortcuts-dialog').close();
+    if (event.target === $('shortcuts-dialog')) closeShortcutsDialog();
   });
   let shortcutsReturnFocus = null;
+  function restoreShortcutsFocus() {
+    const target = shortcutsReturnFocus;
+    shortcutsReturnFocus = null;
+    if (target && target.isConnected && typeof target.focus === 'function') {
+      target.focus();
+    }
+  }
+  function closeShortcutsDialog() {
+    const dialog = $('shortcuts-dialog');
+    if (typeof dialog.close === 'function') {
+      if (dialog.open) dialog.close();
+    } else if (dialog.hasAttribute('open')) {
+      dialog.removeAttribute('open');
+      restoreShortcutsFocus();
+    }
+  }
   function openShortcutsDialog(trigger) {
     const dialog = $('shortcuts-dialog');
-    if (dialog.open) { dialog.close(); return; }
-    shortcutsReturnFocus = trigger || document.activeElement;
-    dialog.showModal();
+    if (dialog.open || dialog.hasAttribute('open')) { closeShortcutsDialog(); return; }
+    shortcutsReturnFocus = trigger?.isConnected ? trigger : document.activeElement;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
   }
-  $('shortcuts-dialog').addEventListener('close', () => {
-    if (shortcutsReturnFocus && typeof shortcutsReturnFocus.focus === 'function') {
-      shortcutsReturnFocus.focus();
-    }
-    shortcutsReturnFocus = null;
-  });
+  $('shortcuts-dialog').addEventListener('close', restoreShortcutsFocus);
 
   document.addEventListener('keydown', (event) => {
-    if ($('shortcuts-dialog').open) {
-      if (event.key === '?') {
+    if ($('shortcuts-dialog').open || $('shortcuts-dialog').hasAttribute('open')) {
+      if (event.key === '?' || event.key === 'Escape') {
         event.preventDefault();
-        $('shortcuts-dialog').close();
+        closeShortcutsDialog();
       }
       return;
     }
@@ -702,28 +728,41 @@ function ensureRows() {
 
     const canvas = el('canvas');
     const head = el('i', { className: 'sample-head' });
-    const paper = el('div', { className: 'sample-paper', tabIndex: 0 }, canvas, head);
+    const paper = el('div', { className: 'sample-paper', tabIndex: -1 }, canvas, head);
     paper.dataset.cta = 'seek';
     paper.setAttribute('role', 'slider');
     paper.setAttribute('aria-label', `Position in sample ${i + 1}`);
+    paper.setAttribute('aria-disabled', 'true');
     paper.setAttribute('aria-valuemin', '0');
     paper.setAttribute('aria-valuemax', '0');
     let drag = null;
+    let scrubRaf = 0;
+    let pendingScrubX = 0;
     let suppressClick = false;
-    const endDrag = (event, cancelled) => {
-      if (!drag || (event && event.pointerId !== drag.pointerId)) return;
-      if (drag.scrubbing) {
-        if (!cancelled) suppressClick = true;
-        try { paper.releasePointerCapture?.(drag.pointerId); } catch {}
-        paper.classList.remove('is-scrubbing');
-      }
-      drag = null;
+    const cancelScrub = () => {
+      if (!scrubRaf) return;
+      cancelAnimationFrame(scrubRaf);
+      scrubRaf = 0;
     };
     const seekAtClientX = (sample, clientX) => {
       const rect = paper.getBoundingClientRect();
       if (!(rect.width > 0)) return;
       const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       player.seek(i, frac * getActiveBuffer(sample).duration);
+    };
+    const endDrag = (event, cancelled) => {
+      if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+      cancelScrub();
+      if (drag.scrubbing) {
+        if (!cancelled) {
+          suppressClick = true;
+          const sample = state.samples[i];
+          if (sample && event) seekAtClientX(sample, event.clientX);
+        }
+        try { paper.releasePointerCapture?.(drag.pointerId); } catch {}
+        paper.classList.remove('is-scrubbing');
+      }
+      drag = null;
     };
     paper.addEventListener('pointerdown', (event) => {
       const sample = state.samples[i];
@@ -745,7 +784,14 @@ function ensureRows() {
         paper.classList.add('is-scrubbing');
       }
       event.preventDefault();
-      seekAtClientX(sample, event.clientX);
+      pendingScrubX = event.clientX;
+      if (!scrubRaf) {
+        scrubRaf = requestAnimationFrame(() => {
+          scrubRaf = 0;
+          const active = state.samples[i];
+          if (active && drag?.scrubbing) seekAtClientX(active, pendingScrubX);
+        });
+      }
     });
     paper.addEventListener('pointerup', (event) => endDrag(event, false));
     paper.addEventListener('pointercancel', (event) => endDrag(event, true));
@@ -801,12 +847,16 @@ function renderRow(index) {
     row.sub.textContent = `${sample.channelsMode} · #${sample.seed}`;
     row.sub.disabled = false;
     row.sub.setAttribute('aria-label', `${sample.channelsMode}, seed ${sample.seed}. Copy seed into Seed field`);
+    row.paper.tabIndex = 0;
+    row.paper.removeAttribute('aria-disabled');
     row.paper.setAttribute('aria-valuemax', activeBuf.duration.toFixed(1));
   } else {
     row.wave.setBuffer(null);
     row.sub.textContent = pending ? 'Generating…' : '';
     row.sub.disabled = true;
     row.sub.removeAttribute('aria-label');
+    row.paper.tabIndex = -1;
+    row.paper.setAttribute('aria-disabled', 'true');
     row.paper.setAttribute('aria-valuemax', '0');
   }
   updatePlayheads();
@@ -980,17 +1030,20 @@ function updatePlayheads() {
     row.node.classList.toggle('is-playing', playing);
     row.playBtn.setAttribute('aria-label', `${playing ? 'Pause' : 'Play'} sample ${i + 1}`);
     if (!sample) {
-      row.time.textContent = '—';
-      row.head.style.left = '0%';
-      row.paper.setAttribute('aria-valuenow', '0');
-      row.paper.setAttribute('aria-valuetext', 'Empty');
+      if (row.time.textContent !== '—') row.time.textContent = '—';
+      if (row.head.style.left !== '0%') row.head.style.left = '0%';
+      if (row.paper.getAttribute('aria-valuenow') !== '0') {
+        row.paper.setAttribute('aria-valuenow', '0');
+        row.paper.setAttribute('aria-valuetext', 'Empty');
+      }
       return;
     }
     const duration = getActiveBuffer(sample).duration;
     const t = active ? player.timeOf(i) : 0;
     const tText = t.toFixed(1);
     const dText = duration.toFixed(1);
-    row.time.textContent = `${tText} / ${dText} s`;
+    const label = `${tText} / ${dText} s`;
+    if (row.time.textContent !== label) row.time.textContent = label;
     row.head.style.left = `${duration ? (100 * t) / duration : 0}%`;
     if (row.paper.getAttribute('aria-valuenow') !== tText) {
       row.paper.setAttribute('aria-valuenow', tText);
@@ -1194,6 +1247,16 @@ async function saveSamples(format, onlyIndex) {
 
 countToolControls('samplay');
 initControls();
+window.addEventListener('beforeunload', (event) => {
+  if (state.job || state.saving) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
+window.addEventListener('pagehide', () => {
+  cancelAnimationFrame(updatePlayheads.frame);
+  if (player.playing) player.pause();
+});
 const crashed = await lastCrash();
 if (crashed) {
   state.light = true;
