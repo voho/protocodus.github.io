@@ -177,8 +177,10 @@ export function formatWavComment({ seed = null, bpm = null, key = '', note = '',
   const parts = [];
   if (Number.isInteger(seed) && seed > 0) parts.push(`Seed #${seed}`);
   if (Number.isFinite(bpm) && bpm > 0) parts.push(`${Math.round(bpm)} BPM`);
-  if (key) parts.push(cleanInfoText(key, 32));
-  if (note) parts.push(cleanInfoText(note, 16));
+  const cleanKey = key ? cleanInfoText(key, 32) : '';
+  if (cleanKey) parts.push(cleanKey);
+  const cleanNote = note ? cleanInfoText(note, 16) : '';
+  if (cleanNote) parts.push(cleanNote);
   const st = Number.isFinite(semitones) ? Math.round(semitones) : 0;
   if (st !== 0) parts.push(`${st > 0 ? '+' : ''}${st} st`);
   return parts.join(' · ');

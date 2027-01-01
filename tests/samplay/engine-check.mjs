@@ -3029,4 +3029,10 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.match(appSrcR2, /async function saveSamples\(format, onlyIndex\) \{[\s\S]{0,300}if \(widthRaf\) \{\s*cancelWidthRaf\(\);\s*syncStereoBuffers\(\{ activeOnly: true \}\);/, 'saveSamples flushes pending widthRaf before locking state.saving');
 }
 
+// Round 3 bug-hunt regressions: formatWavComment omits whitespace/control-only key and note fields.
+{
+  assert.equal(formatWavComment({ seed: 7, bpm: NaN, key: '   ', note: '\n\t\x00', semitones: -0 }), 'Seed #7');
+  assert.equal(formatWavComment({ seed: 7, bpm: 120, key: '\x1f\x7f', note: 'G2', semitones: 0 }), 'Seed #7 · 120 BPM · G2');
+}
+
 console.log('Samplay engine checks passed.');
