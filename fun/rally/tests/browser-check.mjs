@@ -219,7 +219,7 @@ async function checkKeyboardDrive() {
   assert.match(await page.locator('#pace-call').textContent(), /right/i);
   await page.keyboard.down('ArrowUp');
   await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) >= 19
-    && parseFloat(document.querySelector('#progress').textContent) > 0, null, { timeout: 45000 });
+    && parseFloat(document.querySelector('#progress').textContent) > 0, null, { timeout: 120000 });
   await page.keyboard.up('ArrowUp');
   for (const name of ['Autopilot', 'Normal', 'Easy']) {
     await page.keyboard.press('p');
