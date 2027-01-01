@@ -5,6 +5,15 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## New pages — 1 January 2027
+
+Furry, Streng and Perec have pages (owner, 2027-01-01), so every device on Rack main (`16c0f912`) now has one. None is in the Shop, so none has a Buy or Try button.
+
+- Furry 0.2.0d1 is built; its panels and cover come from `dist/`.
+- Streng's page shows 0.54.1d1, which is source only. Its latest build, 0.46.0d1, predates the panel, and the page says so. When a newer build lands, update the note, the history and the captions.
+- Perec 0.7.8d1 is source only; there is no build yet.
+- Streng's and Perec's covers are composed for the site from their front panels, because `dist/` has none. Replace them when it does.
+
 ## Public check — 1 January 2027
 
 Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery, cover, video or playlist change since 31 December. The site now follows Rack main at `2af587fb`; none of the builds newer than the Shop's is public yet.

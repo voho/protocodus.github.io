@@ -1,0 +1,54 @@
+{
+ "product": "Furry",
+ "availability": "in_development",
+ "development_panels": {
+  "reviewed": "2027-01-01",
+  "build_version": "0.2.0d1",
+  "source_version": "0.2.0d1",
+  "version_on_panel": "0.2.0d1",
+  "source_repository": "protocodus/reason-rack-extensions",
+  "source_branch": "main",
+  "source_commit": "16c0f91296faea6082819a21623a62999c797fb2",
+  "note": "The panels in dist/ on Rack origin/main (16c0f9129), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "assets": [
+   {
+    "file": "furry-rack-front.webp",
+    "sha256": "e6cd64eacfc3a87cb1dd0c72b47ef6297e22910f7f68abb8162afa3f753f0e86",
+    "source": "dist/Furry_Front.png",
+    "source_sha256": "f53022ae22f72bb4e640dc429a276fda9c08708f600edb7a116337d142961c19",
+    "pixels": [
+     1508,
+     276
+    ]
+   },
+   {
+    "file": "furry-rack-rear.webp",
+    "sha256": "f949994ef354a28f608674c2b35c29758a95c12b9ae79cebef91b1b2f60a9d91",
+    "source": "dist/Furry_Back.png",
+    "source_sha256": "235b51a922683462b93700c09cc9c2e177f42840a0124614750d1a1f99074ae0",
+    "pixels": [
+     1508,
+     276
+    ]
+   }
+  ]
+ },
+ "cover": {
+  "file": "Furry_Thumbnail_800.png",
+  "sha256": "91f7fef860da67e00a25a723b116e9cc2cdfda2daafa265406d7e75d678dfe12",
+  "source": "dist/Furry_Thumbnail_800.png",
+  "source_sha256": "91f7fef860da67e00a25a723b116e9cc2cdfda2daafa265406d7e75d678dfe12",
+  "note": "The Shop thumbnail in dist/ on Rack origin/main, copied unchanged.",
+  "source_commit": "16c0f91296faea6082819a21623a62999c797fb2",
+  "pixels": [
+   800,
+   800
+  ],
+  "reviewed": "2027-01-01"
+ },
+ "feature_sources": [
+  "dist/Furry-SHOP.md",
+  "Examples/Furry/README.md",
+  "Examples/Furry/CHANGELOG.md"
+ ]
+}

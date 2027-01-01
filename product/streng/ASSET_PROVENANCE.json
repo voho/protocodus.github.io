@@ -1,0 +1,134 @@
+{
+ "product": "Streng",
+ "availability": "in_development",
+ "development_panels": {
+  "reviewed": "2027-01-01",
+  "build_version": "0.46.0d1",
+  "source_version": "0.54.1d1",
+  "version_on_panel": "0.54.1d1",
+  "source_repository": "protocodus/reason-rack-extensions",
+  "source_branch": "main",
+  "source_commit": "16c0f91296faea6082819a21623a62999c797fb2",
+  "note": "The panel previews in Examples/Streng/Design/previews/ on Rack origin/main (16c0f9129), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "assets": [
+   {
+    "file": "streng-rack-front.webp",
+    "sha256": "b2fea3fad7f6d4c3a337e21cf726aaf818491e02016c72ca45d1607175b70137",
+    "source": "Examples/Streng/Design/previews/front_2x.png",
+    "source_sha256": "fc778b90c172e809079ef2720b5c7f89d6147bec7af8ffb5795eb6ed65afc3e2",
+    "pixels": [
+     1508,
+     966
+    ]
+   },
+   {
+    "file": "streng-rack-rear.webp",
+    "sha256": "ce5b432d9ac9ea20449b9940bac438b86402a7b8ec21050993195ebedee016e5",
+    "source": "Examples/Streng/Design/previews/back_2x.png",
+    "source_sha256": "5b5e001ee412d11fccfee7d66dab8c7b997a4f75974269e64538b396ecd15e52",
+    "pixels": [
+     1508,
+     966
+    ]
+   }
+  ]
+ },
+ "cover": {
+  "file": "Streng_Thumbnail_800.png",
+  "sha256": "ad850a2087594e385a291183837be536090a922f4a1b7462fa68711235eae2ec",
+  "source": "Examples/Streng/Design/previews/front_2x.png",
+  "source_sha256": "fc778b90c172e809079ef2720b5c7f89d6147bec7af8ffb5795eb6ed65afc3e2",
+  "note": "Composed for the website from the front panel preview, the Protocodus logo and a Space Grotesk wordmark, because the Rack repository has no cover yet. Replace it when dist/ has one.",
+  "source_commit": "16c0f91296faea6082819a21623a62999c797fb2",
+  "pixels": [
+   800,
+   800
+  ],
+  "reviewed": "2027-01-01"
+ },
+ "feature_sources": [
+  "Examples/Streng/README.md",
+  "Examples/Streng/CHANGELOG.md"
+ ],
+ "preset_demos": {
+  "added_on": "2027-01-01",
+  "engine_version": "0.54.1",
+  "source_repository": "protocodus/dsp-product-lib",
+  "source_commit": "5fdc24fcb79949181eb6aec6c81fd23ba16a6ec4",
+  "note": "The README demos the product library commits (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
+  "assets": [
+   {
+    "number": 1,
+    "preset": "Solo Violin",
+    "file": "product/streng/audio/01-solo-violin.mp3",
+    "length_s": 10.8,
+    "sha256": "1bf942d363a8cc4df7ae5ffc6da6a24fbeb142a44c4fe5a52825c16101196466",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Streng/Docs/audio/01-solo-violin.wav",
+    "source_sha256": "40874f28d26bf3caf286e4ac6066540f525618e34c081e616de5c7c0890f64bf"
+   },
+   {
+    "number": 2,
+    "preset": "Solo Viola Legato",
+    "file": "product/streng/audio/02-solo-viola-legato.mp3",
+    "length_s": 10.9,
+    "sha256": "bbaaa4f3dbef695caa1c391c8d77bf49c19ed7558f18980e86af60e1df70e74e",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Streng/Docs/audio/02-solo-viola-legato.wav",
+    "source_sha256": "b932c6fa15fc27f5947de04135b831c4ba8d78e6c57380103e9c2a240cde4911"
+   },
+   {
+    "number": 3,
+    "preset": "Solo Cello",
+    "file": "product/streng/audio/03-solo-cello.mp3",
+    "length_s": 10.9,
+    "sha256": "ea28c07cda38a648dd5da26855c86617c21666e3a83b60496ef62680f17cf67b",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Streng/Docs/audio/03-solo-cello.wav",
+    "source_sha256": "9e16c2a059df2101bed0fcc41c54326d75811952c8313a3b4330304d6c85c460"
+   },
+   {
+    "number": 4,
+    "preset": "Chamber Quartet",
+    "file": "product/streng/audio/04-chamber-quartet.mp3",
+    "length_s": 11.1,
+    "sha256": "20d9b4870c07a2a56090c2f1361b6d19d3d1f99d1146f44e354441c5cfe40188",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Streng/Docs/audio/04-chamber-quartet.wav",
+    "source_sha256": "cc8e5d4ff81fe6a083ff6a68c58188a014b1b870e808d0b6f8ceb0c8780f7f06"
+   },
+   {
+    "number": 5,
+    "preset": "Con Sordino Violins",
+    "file": "product/streng/audio/05-con-sordino-violins.mp3",
+    "length_s": 11.0,
+    "sha256": "bf7f0cd3265ec9aaed39b31165aaa79e84cd70b40620ce5e76e7bd46a897bcea",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Streng/Docs/audio/05-con-sordino-violins.wav",
+    "source_sha256": "9ec5435e1aab1294c021d33dca4064090777a8671e8275f6f93e906e993fe519"
+   },
+   {
+    "number": 6,
+    "preset": "Symphonic Violins",
+    "file": "product/streng/audio/06-symphonic-violins.mp3",
+    "length_s": 10.4,
+    "sha256": "c33cd7b1633a0b7013d3db0b67e655d4a965b0f82fa740ac5ed6e40038a74cf4",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Streng/Docs/audio/06-symphonic-violins.wav",
+    "source_sha256": "a59e42d04be9d846952cd8b9eab79a7cab2e3d552a73c6b81b5eb4a800c21769"
+   },
+   {
+    "number": 7,
+    "preset": "Marcato Cellos",
+    "file": "product/streng/audio/07-marcato-cellos.mp3",
+    "length_s": 9.8,
+    "sha256": "66749071624b2914bc8e3d4f644df5052f5f346670920cf254113c49a2984b6c",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Streng/Docs/audio/07-marcato-cellos.wav",
+    "source_sha256": "d09d11a9b49638f4b91d73a82c6bee89138f88f42824deff768e231455a1030a"
+   },
+   {
+    "number": 8,
+    "preset": "Pizzicato Strings",
+    "file": "product/streng/audio/08-pizzicato-strings.mp3",
+    "length_s": 8.8,
+    "sha256": "110a7dcbd7dab34c766c6dbe9b27b213ab09ece8d052b45b048803b4220f5b7d",
+    "source": "protocodus/dsp-product-lib@5fdc24fcb799:Products/Streng/Docs/audio/08-pizzicato-strings.wav",
+    "source_sha256": "e5876175c323982a52109da28493d86c24658c8be81d027b230910074ae2151b"
+   }
+  ]
+ }
+}
