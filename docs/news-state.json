@@ -1,8 +1,8 @@
 {
-  "through": "2026-12-30",
+  "through": "2026-12-31",
   "repos": {
-    "protocodus.github.io": "2b9685cfa8ef3ad247f849a932f9e3ea21d3115d",
-    "reason-rack-extensions": "0b64811017fec07261b52b812b900ac69050435a",
-    "dsp-product-lib": "e6323e78579b9827624517b242c5256fbe6dfe2c"
+    "protocodus.github.io": "1baa9145945147c495292e3e4d2c87e7a3588e56",
+    "reason-rack-extensions": "2af587fbd4e6b1df7c2fc85c5a9c43035e8fe19f",
+    "dsp-product-lib": "82184e2d2ac01bec8380123c07e4e97dcbb82114"
   }
 }

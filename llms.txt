@@ -64,6 +64,7 @@
 - [News: Audio Tools, Rack Devices and Games](https://protocodus.cz/news/)
 - [2026 in Audio Tools, Devices and Games](https://protocodus.cz/news/2026/)
 - [December 2026 News: Audio and Games](https://protocodus.cz/news/2026/12/)
+- [31 December 2026: Stemmer turns into a practice mixer](https://protocodus.cz/news/2026/12/31/)
 - [30 December 2026: New builds of YouKnow, Ceres and Press78](https://protocodus.cz/news/2026/12/30/)
 - [29 December 2026: Two new free tools: Stemmer and Samplay](https://protocodus.cz/news/2026/12/29/)
 - [28 December 2026: Snow in Rally Atlas, simpler Podcare downloads](https://protocodus.cz/news/2026/12/28/)
