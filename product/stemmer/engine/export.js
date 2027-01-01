@@ -10,20 +10,25 @@ const MP3_320_HEADROOM = 10 ** (-0.5 / 20);
 export const MIX_TRUE_PEAK_CEIL = 10 ** (-0.1 / 20); // -0.1 dBTP
 
 /** Fast 4x Catmull-Rom inter-sample true-peak estimator with per-block bound-skipping and non-finite isolation. */
-export function estimateTruePeak(channels) {
-  let peak = 0;
-  for (let c = 0; c < channels.length; c++) {
-    const ch = channels[c];
-    for (let i = 0, n = ch.length; i < n; i++) {
-      const v = ch[i];
-      const a = v < 0 ? -v : v;
-      if (a > peak && a !== Infinity) peak = a;
+export function estimateTruePeak(channels, initialPeak = -1) {
+  let peak = initialPeak;
+  if (peak < 0) {
+    peak = 0;
+    for (let c = 0; c < channels.length; c++) {
+      const ch = channels[c];
+      for (let i = 0, n = ch.length; i < n; i++) {
+        const v = ch[i];
+        const a = v < 0 ? -v : v;
+        if (a > peak && a !== Infinity) peak = a;
+      }
     }
   }
   if (!peak) return 0;
-  const thresh = peak * 0.8; // exact 1 / 1.25 Catmull-Rom bound
+  let thresh = peak * 0.8; // exact 1 / 1.25 Catmull-Rom bound
   const inv128 = 1 / 128;
   const inv16 = 1 / 16;
+  let peak128 = peak * 128;
+  let peak16 = peak * 16;
   const BLOCK = 64;
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
@@ -46,28 +51,59 @@ export function estimateTruePeak(channels) {
         }
       }
       if (!blockDirty && hi <= thresh) continue;
-      for (let i = start; i < end; i++) {
-        const p0 = ch[i - 1];
-        const p1 = ch[i];
-        const p2 = ch[i + 1];
-        const p3 = ch[i + 2];
-        if (blockDirty && (!Number.isFinite(p0) || !Number.isFinite(p1) || !Number.isFinite(p2) || !Number.isFinite(p3))) continue;
-        // Cubic Catmull-Rom cannot exceed 1.25x the local 4-sample max magnitude.
-        const a0 = p0 < 0 ? -p0 : p0;
-        const a1 = p1 < 0 ? -p1 : p1;
-        const a2 = p2 < 0 ? -p2 : p2;
-        const a3 = p3 < 0 ? -p3 : p3;
-        if (a0 <= thresh && a1 <= thresh && a2 <= thresh && a3 <= thresh) continue;
-        // Direct 4-tap Catmull-Rom FIR at t = 0.25, 0.5, 0.75.
-        let v = (-9 * p0 + 111 * p1 + 29 * p2 - 3 * p3) * inv128;
-        if (v < 0) v = -v;
-        if (v > peak) peak = v;
-        v = (-p0 + 9 * p1 + 9 * p2 - p3) * inv16;
-        if (v < 0) v = -v;
-        if (v > peak) peak = v;
-        v = (-3 * p0 + 29 * p1 + 111 * p2 - 9 * p3) * inv128;
-        if (v < 0) v = -v;
-        if (v > peak) peak = v;
+      if (!blockDirty) {
+        // Branch-free sliding window for clean blocks (exact power-of-2 inverse scaling keeps bit-exactness).
+        let p0 = ch[start - 1];
+        let p1 = ch[start];
+        let p2 = ch[start + 1];
+        let a0 = p0 < 0 ? -p0 : p0;
+        let a1 = p1 < 0 ? -p1 : p1;
+        let a2 = p2 < 0 ? -p2 : p2;
+        for (let i = start; i < end; i++) {
+          const p3 = ch[i + 2];
+          const a3 = p3 < 0 ? -p3 : p3;
+          if (a0 > thresh || a1 > thresh || a2 > thresh || a3 > thresh) {
+            let v = -9 * p0 + 111 * p1 + 29 * p2 - 3 * p3;
+            if (v < 0) v = -v;
+            if (v > peak128) {
+              peak = v * inv128; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
+            }
+            v = -p0 + 9 * p1 + 9 * p2 - p3;
+            if (v < 0) v = -v;
+            if (v > peak16) {
+              peak = v * inv16; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
+            }
+            v = -3 * p0 + 29 * p1 + 111 * p2 - 9 * p3;
+            if (v < 0) v = -v;
+            if (v > peak128) {
+              peak = v * inv128; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
+            }
+          }
+          p0 = p1; p1 = p2; p2 = p3;
+          a0 = a1; a1 = a2; a2 = a3;
+        }
+      } else {
+        for (let i = start; i < end; i++) {
+          const p0 = ch[i - 1];
+          const p1 = ch[i];
+          const p2 = ch[i + 1];
+          const p3 = ch[i + 2];
+          if (!Number.isFinite(p0) || !Number.isFinite(p1) || !Number.isFinite(p2) || !Number.isFinite(p3)) continue;
+          const a0 = p0 < 0 ? -p0 : p0;
+          const a1 = p1 < 0 ? -p1 : p1;
+          const a2 = p2 < 0 ? -p2 : p2;
+          const a3 = p3 < 0 ? -p3 : p3;
+          if (a0 <= thresh && a1 <= thresh && a2 <= thresh && a3 <= thresh) continue;
+          let v = (-9 * p0 + 111 * p1 + 29 * p2 - 3 * p3) * inv128;
+          if (v < 0) v = -v;
+          if (v > peak) { peak = v; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8; }
+          v = (-p0 + 9 * p1 + 9 * p2 - p3) * inv16;
+          if (v < 0) v = -v;
+          if (v > peak) { peak = v; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8; }
+          v = (-3 * p0 + 29 * p1 + 111 * p2 - 9 * p3) * inv128;
+          if (v < 0) v = -v;
+          if (v > peak) { peak = v; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8; }
+        }
       }
     }
   }
@@ -285,12 +321,18 @@ export function mixStems(stemList, format = 'wav_24') {
     const p = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
     accumulateStem(out, channels, gain, p, len, false);
   }
+  // Fuse non-finite check and sample-peak scan into a single pass over `out`.
   let dirty = false;
+  let samplePeak = 0;
   for (let c = 0; c < 2 && !dirty; c++) {
     const ch = out[c];
     for (let i = 0; i < len; i++) {
-      const a = Math.abs(ch[i]);
-      if (a === Infinity || a !== a) {
+      const v = ch[i];
+      const a = v < 0 ? -v : v;
+      if (a > samplePeak) {
+        if (a === Infinity) { dirty = true; break; }
+        samplePeak = a;
+      } else if (v !== v) {
         dirty = true;
         break;
       }
@@ -304,9 +346,10 @@ export function mixStems(stemList, format = 'wav_24') {
       const p = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
       accumulateStem(out, channels, gain, p, len, true);
     }
+    samplePeak = -1;
   }
   if (format !== 'wav_32') {
-    const tp = estimateTruePeak(out);
+    const tp = estimateTruePeak(out, samplePeak);
     if (Number.isFinite(tp) && tp > MIX_TRUE_PEAK_CEIL) {
       return { channels: out, gain: MIX_TRUE_PEAK_CEIL / tp };
     }

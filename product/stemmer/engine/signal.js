@@ -373,7 +373,9 @@ const stftIm = new Float64Array(NFFT);
 const olaRingL = new Float64Array(NFFT);
 const olaRingR = new Float64Array(NFFT);
 const OLA_MASK = NFFT - 1;
-const invWeightBuf = new Float32Array(CHUNK);
+// Precomputed Float32 fade curves for Joiner's fused interior pass (282 KB total; replaces 1.4 MB invWeightBuf).
+const FADE_WIN_F32 = Float32Array.from(FADE_WINDOW);
+const FADE_INV_F32 = Float32Array.from(FADE_WINDOW, (w) => 1 / (1 + w));
 
 // Lazy IEEE-754 binary16 -> float32 lookup table, only built if a browser returns Uint16Array for float16 masks.
 let f16ToF32;
@@ -721,6 +723,32 @@ const F32_SAFE_MAX = 3.4e38;
 
 function olaFrameAndDrain(head, frame, outL, outR, skipAdd) {
   const tailLen = NFFT - head;
+  const outStart = frame * STFT_HOP - HALF_NFFT;
+  if (!skipAdd && outStart >= 0 && outStart + STFT_HOP <= CHUNK && tailLen >= STFT_HOP) {
+    // Fused add + drain + zero for the first STFT_HOP samples avoids a redundant ring load/store pass.
+    for (let i = 0; i < STFT_HOP; i++) {
+      const w = STFT_WINDOW_INV_N[i];
+      const idx = outStart + i;
+      const inv = INV_ENVELOPE[idx];
+      const vL = (olaRingL[head + i] + stftRe[i] * w) * inv;
+      const vR = (olaRingR[head + i] + stftIm[i] * w) * inv;
+      outL[idx] = vL > -F32_SAFE_MAX && vL < F32_SAFE_MAX ? vL : 0;
+      outR[idx] = vR > -F32_SAFE_MAX && vR < F32_SAFE_MAX ? vR : 0;
+      olaRingL[head + i] = 0;
+      olaRingR[head + i] = 0;
+    }
+    for (let i = STFT_HOP; i < tailLen; i++) {
+      const w = STFT_WINDOW_INV_N[i];
+      olaRingL[head + i] += stftRe[i] * w;
+      olaRingR[head + i] += stftIm[i] * w;
+    }
+    for (let i = tailLen, j = 0; i < NFFT; i++, j++) {
+      const w = STFT_WINDOW_INV_N[i];
+      olaRingL[j] += stftRe[i] * w;
+      olaRingR[j] += stftIm[i] * w;
+    }
+    return (head + STFT_HOP) & OLA_MASK;
+  }
   if (!skipAdd) {
     for (let i = 0; i < tailLen; i++) {
       const w = STFT_WINDOW_INV_N[i];
@@ -733,7 +761,6 @@ function olaFrameAndDrain(head, frame, outL, outR, skipAdd) {
       olaRingR[j] += stftIm[i] * w;
     }
   }
-  const outStart = frame * STFT_HOP - HALF_NFFT;
   if (outStart >= 0 && outStart + STFT_HOP <= CHUNK) {
     const d1 = STFT_HOP < tailLen ? STFT_HOP : tailLen;
     for (let i = 0; i < d1; i++) {
@@ -929,6 +956,7 @@ export class Joiner {
     this.back = STEMS.map(() => [new Float32Array(HOP), new Float32Array(HOP)]);
     this.weightFront = new Float32Array(HOP);
     this.weightBack = new Float32Array(HOP);
+    this.prevBackStandard = false;
   }
 
   add(stems) {
@@ -939,97 +967,139 @@ export class Joiner {
     const validEnd = short ? Math.min(CHUNK, this.length - start) : CHUNK;
     const fadeStart = first ? 0 : Math.min(FADE, validEnd);
     const fadeEnd = last ? validEnd : Math.max(fadeStart, CHUNK - FADE);
-    const fadeWin = FADE_WINDOW;
+    const fadeWin = FADE_WIN_F32;
+    const fadeInv = FADE_INV_F32;
     const tailBase = CHUNK - 1;
-
-    // Split [0, CHUNK) into front half [0, HOP) (accumulated with prior overlap) and
-    // back half [HOP, CHUNK) (overwritten directly without clearing/reading zeros).
-    const wf = this.weightFront;
-    const wb = this.weightBack;
-    const fFadeStart = fadeStart < HOP ? fadeStart : HOP;
-    const fFadeEnd = fadeEnd < HOP ? fadeEnd : HOP;
-    if (!first) {
-      for (let i = 0; i < fFadeStart; i++) wf[i] += fadeWin[i];
-    }
-    for (let i = fFadeStart; i < fFadeEnd; i++) wf[i] += 1;
-    if (!last) {
-      for (let i = fFadeEnd; i < HOP; i++) wf[i] += fadeWin[tailBase - i];
-    }
-
-    const hasBack = validEnd > HOP || !last;
-    if (hasBack) {
-      const bFadeEnd = fadeEnd > HOP ? fadeEnd - HOP : 0;
-      const bValidEnd = validEnd > HOP ? validEnd - HOP : 0;
-      for (let i = 0; i < bFadeEnd; i++) wb[i] = 1;
-      if (!last) {
-        const bTailBase = HOP - 1;
-        for (let i = bFadeEnd; i < HOP; i++) wb[i] = fadeWin[bTailBase - i];
-      }
-      if (last && bValidEnd < HOP) wb.fill(0, bValidEnd);
-    }
-
-    const front = this.front;
-    const back = this.back;
     const bFadeEnd = fadeEnd > HOP ? fadeEnd - HOP : 0;
     const bTailBase = HOP - 1;
-    for (let s = 0; s < STEMS.length; s++) {
-      const fStem = front[s];
-      const bStem = back[s];
-      const stemIn = stems[s];
-      for (let c = 0; c < 2; c++) {
-        const fDst = fStem[c];
-        const src = stemIn[c];
-        if (!first) {
-          for (let i = 0; i < fFadeStart; i++) fDst[i] += fadeWin[i] * src[i];
-        }
-        for (let i = fFadeStart; i < fFadeEnd; i++) fDst[i] += src[i];
-        if (!last) {
-          for (let i = fFadeEnd; i < HOP; i++) fDst[i] += fadeWin[tailBase - i] * src[i];
-        }
-        if (hasBack) {
-          const bDst = bStem[c];
-          if (bFadeEnd > 0) bDst.set(src.subarray(HOP, HOP + bFadeEnd), 0);
-          if (!last) {
-            for (let i = bFadeEnd; i < HOP; i++) bDst[i] = fadeWin[bTailBase - i] * src[HOP + i];
-          }
-        }
-      }
-    }
-
-    // The chunk's place in the song, without the mirrored seconds around it.
-    const from = Math.max(0, start);
+    const front = this.front;
+    const back = this.back;
     const isFinalChunk = this.index === this.count - 1;
+    const from = Math.max(0, start);
     const to = Math.min(this.length, isFinalChunk ? start + CHUNK : start + HOP);
     const outLen = Math.max(0, to - from);
     const offset = from - start;
-
-    const invWeight = invWeightBuf;
-    const fromFront = Math.max(0, Math.min(outLen, HOP - offset));
-    for (let i = 0; i < fromFront; i++) invWeight[i] = 1 / wf[offset + i];
-    for (let i = fromFront; i < outLen; i++) invWeight[i] = 1 / wb[offset + i - HOP];
-
     const done = new Array(STEMS.length);
-    for (let s = 0; s < STEMS.length; s++) {
-      const fStem = front[s];
-      const bStem = back[s];
-      const outStem = new Array(2);
-      for (let c = 0; c < 2; c++) {
-        const fCh = fStem[c];
-        const bCh = bStem[c];
-        const out = new Float32Array(outLen);
-        for (let i = 0; i < fromFront; i++) out[i] = fCh[offset + i] * invWeight[i];
-        for (let i = fromFront; i < outLen; i++) out[i] = bCh[offset + i - HOP] * invWeight[i];
-        outStem[c] = out;
+
+    if (!short && first && !last) {
+      // Chunk 0 of a long song emits 0 samples; only populate back half with standard tail fade.
+      for (let s = 0; s < STEMS.length; s++) {
+        const bStem = back[s];
+        const stemIn = stems[s];
+        for (let c = 0; c < 2; c++) {
+          const src = stemIn[c];
+          const bDst = bStem[c];
+          bDst.set(src.subarray(HOP, HOP + bFadeEnd), 0);
+          for (let i = bFadeEnd; i < HOP; i++) bDst[i] = fadeWin[bTailBase - i] * src[HOP + i];
+        }
+        done[s] = [new Float32Array(0), new Float32Array(0)];
       }
-      done[s] = outStem;
+      this.prevBackStandard = true;
+    } else if (!short && !first && !last && offset === 0 && outLen === HOP && this.prevBackStandard) {
+      // Hottest path: fused single-pass emit directly to out (skips front writes, second front read, and weight arrays).
+      const midEnd = HOP - FADE;
+      for (let s = 0; s < STEMS.length; s++) {
+        const fStem = front[s];
+        const bStem = back[s];
+        const stemIn = stems[s];
+        const outStem = new Array(2);
+        for (let c = 0; c < 2; c++) {
+          const fSrc = fStem[c];
+          const src = stemIn[c];
+          const out = new Float32Array(HOP);
+          for (let i = 0; i < FADE; i++) out[i] = (fSrc[i] + fadeWin[i] * src[i]) * fadeInv[i];
+          for (let i = FADE; i < midEnd; i++) out[i] = (fSrc[i] + src[i]) * 0.5;
+          for (let i = midEnd; i < HOP; i++) out[i] = (fSrc[i] + src[i]) * fadeInv[bTailBase - i];
+          const bDst = bStem[c];
+          bDst.set(src.subarray(HOP, HOP + bFadeEnd), 0);
+          for (let i = bFadeEnd; i < HOP; i++) bDst[i] = fadeWin[bTailBase - i] * src[HOP + i];
+          outStem[c] = out;
+        }
+        done[s] = outStem;
+      }
+      this.prevBackStandard = true;
+    } else {
+      const wf = this.weightFront;
+      const wb = this.weightBack;
+      if (this.prevBackStandard) {
+        const stdEnd = HOP - FADE;
+        wf.fill(1, 0, stdEnd);
+        for (let i = stdEnd; i < HOP; i++) wf[i] = fadeWin[bTailBase - i];
+        this.prevBackStandard = false;
+      }
+      const fFadeStart = fadeStart < HOP ? fadeStart : HOP;
+      const fFadeEnd = fadeEnd < HOP ? fadeEnd : HOP;
+      if (!first) {
+        for (let i = 0; i < fFadeStart; i++) wf[i] += fadeWin[i];
+      }
+      for (let i = fFadeStart; i < fFadeEnd; i++) wf[i] += 1;
+      if (!last) {
+        for (let i = fFadeEnd; i < HOP; i++) wf[i] += fadeWin[tailBase - i];
+      }
+
+      const hasBack = validEnd > HOP || !last;
+      if (hasBack) {
+        const bValidEnd = validEnd > HOP ? validEnd - HOP : 0;
+        for (let i = 0; i < bFadeEnd; i++) wb[i] = 1;
+        if (!last) {
+          for (let i = bFadeEnd; i < HOP; i++) wb[i] = fadeWin[bTailBase - i];
+        }
+        if (last && bValidEnd < HOP) wb.fill(0, bValidEnd);
+      }
+
+      for (let s = 0; s < STEMS.length; s++) {
+        const fStem = front[s];
+        const bStem = back[s];
+        const stemIn = stems[s];
+        for (let c = 0; c < 2; c++) {
+          const fDst = fStem[c];
+          const src = stemIn[c];
+          if (!first) {
+            for (let i = 0; i < fFadeStart; i++) fDst[i] += fadeWin[i] * src[i];
+          }
+          for (let i = fFadeStart; i < fFadeEnd; i++) fDst[i] += src[i];
+          if (!last) {
+            for (let i = fFadeEnd; i < HOP; i++) fDst[i] += fadeWin[tailBase - i] * src[i];
+          }
+          if (hasBack) {
+            const bDst = bStem[c];
+            if (bFadeEnd > 0) bDst.set(src.subarray(HOP, HOP + bFadeEnd), 0);
+            if (!last) {
+              for (let i = bFadeEnd; i < HOP; i++) bDst[i] = fadeWin[bTailBase - i] * src[HOP + i];
+            }
+          }
+        }
+      }
+
+      const invWeight = new Float32Array(outLen);
+      const fromFront = Math.max(0, Math.min(outLen, HOP - offset));
+      for (let i = 0; i < fromFront; i++) invWeight[i] = 1 / wf[offset + i];
+      for (let i = fromFront; i < outLen; i++) invWeight[i] = 1 / wb[offset + i - HOP];
+
+      for (let s = 0; s < STEMS.length; s++) {
+        const fStem = front[s];
+        const bStem = back[s];
+        const outStem = new Array(2);
+        for (let c = 0; c < 2; c++) {
+          const fCh = fStem[c];
+          const bCh = bStem[c];
+          const out = new Float32Array(outLen);
+          for (let i = 0; i < fromFront; i++) out[i] = fCh[offset + i] * invWeight[i];
+          for (let i = fromFront; i < outLen; i++) out[i] = bCh[offset + i - HOP] * invWeight[i];
+          outStem[c] = out;
+        }
+        done[s] = outStem;
+      }
+      if (!isFinalChunk) {
+        this.weightFront = wb;
+        this.weightBack = wf;
+      }
     }
 
     if (!isFinalChunk) {
       // Swap halves in O(1); the new back half will be overwritten directly on the next chunk.
       this.front = back;
       this.back = front;
-      this.weightFront = wb;
-      this.weightBack = wf;
     }
     this.index++;
     return { from, stems: done };

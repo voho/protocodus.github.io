@@ -1339,5 +1339,51 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
   loopMixer.toggleLoop(); // OFF
   assert.ok(Math.abs(loopMixer.position - 3.5) < 1e-6, `toggleLoop OFF preserves wrapped playhead 3.5 (got ${loopMixer.position})`);
   loopMixer.dispose();
+
+  // Wave 2 regressions:
+  // 1. Fused Joiner matches exact naive weighted overlap-add across multi-chunk differing predictions.
+  for (const jLen of [CHUNK + 1, 3 * HOP, 4 * CHUNK + 12345]) {
+    const jFast = new Joiner(jLen);
+    const outFast = new Float32Array(jLen);
+    const refSum = new Float32Array(jLen);
+    const refW = new Float32Array(jLen);
+    const FADE_N = CHUNK / 10;
+    for (let idx = 0; idx < jFast.count; idx++) {
+      const val = Math.sin(idx * 1.7 + 0.3);
+      const chunkCh = Float32Array.from({ length: CHUNK }, (_, i) => val + 0.2 * Math.cos(i * 0.001 + idx));
+      const { from, stems } = jFast.add(STEMS.map(() => [chunkCh, chunkCh]));
+      if (stems[0][0].length) outFast.set(stems[0][0], from);
+      const start = (idx - 1) * HOP;
+      const first = idx === 0;
+      const last = idx === jFast.count - 1;
+      for (let i = 0; i < CHUNK; i++) {
+        const pos = start + i;
+        if (pos < 0 || pos >= jLen) continue;
+        let w = 1;
+        if (!first && i < FADE_N) w = FADE_WINDOW[i];
+        else if (!last && i >= CHUNK - FADE_N) w = FADE_WINDOW[CHUNK - 1 - i];
+        refSum[pos] += w * chunkCh[i];
+        refW[pos] += w;
+      }
+    }
+    let maxErr = 0;
+    for (let i = 0; i < jLen; i++) {
+      const e = Math.abs(outFast[i] - refSum[i] / refW[i]);
+      if (e > maxErr) maxErr = e;
+    }
+    assert.ok(maxErr < 2e-6, `fused Joiner matches naive WOLA for len=${jLen} (maxErr=${maxErr})`);
+  }
+
+  // 2. estimateTruePeak(channels, initialPeak) is bit-exact with full scan across clean/hot/dirty inputs.
+  const tpClean = [
+    Float32Array.from({ length: 4096 }, (_, i) => 0.45 * Math.sin(0.019 * i)),
+    Float32Array.from({ length: 4096 }, (_, i) => 0.65 * Math.cos(0.41 * i)),
+  ];
+  let tpCleanMax = 0;
+  for (const ch of tpClean) for (let i = 0; i < ch.length; i++) tpCleanMax = Math.max(tpCleanMax, Math.abs(ch[i]));
+  assert.equal(estimateTruePeak(tpClean, tpCleanMax), estimateTruePeak(tpClean), 'estimateTruePeak with precomputed peak is bit-exact');
+  assert.equal(estimateTruePeak(tpClean, 0), 0, 'estimateTruePeak with initialPeak=0 returns 0 immediately');
+  const tpDirty = [Float32Array.of(0.4, 0.5, NaN, 0.6, -Infinity, 0.3, 0.7, 0.2)];
+  assert.equal(estimateTruePeak(tpDirty, Math.fround(0.7)), estimateTruePeak(tpDirty), 'estimateTruePeak dirty block matches full scan');
 }
 console.log('Stemmer signal and model file checks passed.');
