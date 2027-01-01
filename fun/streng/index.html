@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play Streng Bowed String Engine Online | Protocodus</title>
-  <meta name="description" content="Play a cello, viola or violin with a mouse, keyboard or MIDI. Draw bow strokes, mix four mic pairs and compare Streng with recorded string players.">
+  <meta name="description" content="Play a cello, viola or violin with a mouse, keyboard or MIDI. Draw your own bow strokes and blend four stereo microphone pairs.">
   <meta name="theme-color" content="#1e1510">
   <link rel="canonical" href="https://protocodus.cz/fun/streng/">
   <link rel="icon" href="/assets/images/favicon.svg" type="image/svg+xml">
@@ -13,17 +13,17 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://protocodus.cz/fun/streng/">
   <meta property="og:title" content="Play Streng Bowed String Engine Online | Protocodus">
-  <meta property="og:description" content="Play a cello, viola or violin with a mouse, keyboard or MIDI. Draw bow strokes, mix four mic pairs and compare Streng with recorded string players.">
-  <meta property="og:image" content="https://protocodus.cz/fun/streng/streng-card.webp">
+  <meta property="og:description" content="Play a cello, viola or violin with a mouse, keyboard or MIDI. Draw your own bow strokes and blend four stereo microphone pairs.">
+  <meta property="og:image" content="https://protocodus.cz/fun/streng/streng-card.webp?v=674e996f92f5">
   <meta property="og:image:width" content="880">
   <meta property="og:image:height" content="495">
   <meta property="og:image:alt" content="Streng’s violin, bow controls, four stereo microphone faders and keyboard.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Play Streng Bowed String Engine Online | Protocodus">
-  <meta name="twitter:description" content="Play a cello, viola or violin with a mouse, keyboard or MIDI. Draw bow strokes, mix four mic pairs and compare Streng with recorded string players.">
-  <meta name="twitter:image" content="https://protocodus.cz/fun/streng/streng-card.webp">
+  <meta name="twitter:description" content="Play a cello, viola or violin with a mouse, keyboard or MIDI. Draw your own bow strokes and blend four stereo microphone pairs.">
+  <meta name="twitter:image" content="https://protocodus.cz/fun/streng/streng-card.webp?v=674e996f92f5">
   <meta name="twitter:image:alt" content="Streng’s violin, bow controls, four stereo microphone faders and keyboard.">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=live">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -32,18 +32,17 @@
     "url": "https://protocodus.cz/fun/streng/",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": "Web browser",
-    "description": "Play a cello, viola or violin with a mouse, keyboard or MIDI. Draw bow strokes, mix four mic pairs and compare Streng with recorded string players."
+    "description": "Play a cello, viola or violin with a mouse, keyboard or MIDI. Draw your own bow strokes and blend four stereo microphone pairs."
   }
   </script>
   <script defer src="/assets/js/analytics.js"></script>
   <script defer src="./metadata.js"></script>
-  <script defer src="./performances.js"></script>
   <script defer src="./panel.js"></script>
-  <script defer src="./app.js"></script>
+  <script defer src="./app.js?v=live"></script>
 </head>
 <body>
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
-<header><a class="word" href="#top" id="word">ST<span>RE</span>NG</a><h1>Playing room</h1>
+<header><a class="word" href="#top" id="word">ST<span>RE</span>NG</a><h1>Bowed String Engine</h1>
 <nav aria-label="Site navigation">
 <a href="/product/streng/" data-analytics-cta="instrument_product" data-analytics-action="select_product">About Streng</a>
 <a href="/fun/" data-analytics-cta="instrument_fun" data-analytics-action="browse_fun">Fun</a>
@@ -84,61 +83,18 @@
    <div id="lanes"></div>
   </details>
 </section>
-<aside aria-label="Recording comparisons">
-  <div class="sub"><span id="nr"></span><div class="spacer"></div>
-   <button id="prev" title="Previous performance" aria-label="Previous performance">‹</button>
-   <button id="next" title="Next performance" aria-label="Next performance">›</button>
-  </div>
-  <div class="chooser">
-    <select id="group" aria-label="Collection"></select>
-    <select id="clip" aria-label="Performance"></select>
-  </div>
-  <div class="piece">
-   <h2 id="title"></h2>
-   <div id="kicker"></div>
-   <div class="take"><button id="model" aria-pressed="true" title="Switch to the instrument">Streng</button>
-   <button id="real" aria-pressed="false" title="Switch to the recorded musicians">Recording</button></div>
-   <div id="wavebox">
-     <canvas id="wave" width="960" height="150" aria-label="Waveform of the recording"></canvas>
-     <div id="playhead"></div>
-   </div>
-   <div class="transport"><button id="play" class="primary">Play</button>
-   <button id="repeat" aria-pressed="false">Loop</button><div class="spacer"></div>
-   <output id="time">0.0 / 0.0 s</output></div>
-   <p id="story"></p>
-   <div id="now"></div>
-   <div class="note"><strong id="mode"></strong><p id="gesture"></p><button id="restore">Recall this performance</button></div>
-  </div>
-  <details id="credit"><summary>Recording &amp; levels</summary>
-    <p id="attribution"></p><div id="links"></div><p id="levels"></p>
-  </details>
-  <details id="downloads"><summary>Play this in Reason</summary>
-    <p id="use"></p><div id="files"></div>
-    <a class="zip" href="performances/all.zip" download="Streng-performances.zip" data-analytics-cta="instrument_performances" data-analytics-action="download_performances">All 51 performances · ZIP</a>
-  </details>
-</aside>
 </main>
 <footer><span><a href="/">Protocodus</a> · 0.56.0d1 · <button id="attributions">Credits</button></span><span id="engine">Browser preview · 48 kHz</span>
-<span><kbd>Space</kbd> Play or stop &nbsp; <kbd>R</kbd> Compare &nbsp; <kbd>Esc</kbd> Silence</span></footer>
+<span><kbd>Z</kbd> <kbd>X</kbd> Octave &nbsp; <kbd>Esc</kbd> Silence</span></footer>
 <div id="msg" role="status" hidden></div>
 <dialog id="credits" aria-labelledby="credits-title">
 <button id="close-credits" aria-label="Close credits">×</button>
-<h2 id="credits-title">About the playing room</h2>
-<p>Streng generates each sound from the bow, fingers, strings, bridge and body. Choosing Recording plays the musicians used for comparison. Open Recording &amp; levels beneath any take for the source, edits and matching gains.</p>
-<h3>Reference recordings</h3>
-<ul>
-<li>Huang et al., <a href="https://zenodo.org/records/11393449">MOSA</a>. Violin recordings, annotations and motion markers. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
-<li>Pàmies-Vilà, Mayer, Matusiak and Chatziioannou, mdw Vienna. <a href="https://doi.org/10.5281/zenodo.10696680">Cello performances and motion capture</a>. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
-<li>Colibrì Ensemble, García-Martínez et al., <a href="https://zenodo.org/records/17347681">The Spheres Dataset</a>. The edited excerpts and their adapted timing data carry the same <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> licence.</li>
-<li>Versilian Studios, <a href="https://github.com/sgossner/VSCO-2-CE">VSCO 2 Community Edition</a>. <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.</li>
-<li>Leonid Iogansen and Lawrence Fritts, <a href="https://theremin.music.uiowa.edu/MIS.html">University of Iowa Electronic Music Studios</a>. Musical Instrument Samples.</li>
-</ul>
-<p>We trimmed, resampled, faded and level-matched excerpts for comparison. Some mono recordings play on both channels. The supplied performances reconstruct the gestures. The musicians did not provide bow pressure for these takes. <a href="./recordings/credits.json">Recording notes and checksums</a>.</p>
-<h3>Instrument</h3>
+<h2 id="credits-title">About Streng</h2>
+<p>Streng generates each sound from the bow, fingers, strings, bridge and body.</p>
 <p>Required Notice: Copyright (c) 2026 Protocodus (<a href="https://protocodus.cz">https://protocodus.cz</a>). <a href="./dsp/LICENSE">Streng licence</a> · <a href="./dsp/PROTOCODUS-DSP-LICENSE.txt">Shared DSP licence</a> · <a href="./dsp/THIRD_PARTY_NOTICES.md">Third-party notices</a> · <a href="./dsp/SOURCE.txt">Build sources</a></p>
 </dialog>
 <dialog id="guide"><button id="close" aria-label="Close guide">×</button><h2>Playing Streng</h2>
-<p>Choose a sound above the panel. Play with the keys on screen, your computer keyboard or a connected MIDI instrument. With the pointer, tap lower on a key for a stronger attack. Use the minus and plus buttons to shift octaves. The key labels use Reason’s convention, with middle C at C3 (MIDI 60). Recording titles follow scientific pitch notation, with middle C at C4.</p>
+<p>Choose a sound above the panel. Play with the keys on screen, your computer keyboard or a connected MIDI instrument. With the pointer, tap lower on a key for a stronger attack. Use the minus and plus buttons to shift octaves. The key labels use Reason’s convention, with middle C at C3 (MIDI 60).</p>
 <h3>Player and stroke</h3>
 <p>Solo means one player. Détaché gives each note its own bow. For Legato, overlap your keys so a finger can take over during the stroke. Sustain lets the sound grow into a held note. Marcato accents the start. Staccato makes short strokes. Pizzicato plucks the strings. Con sordino puts a mute on the bridge.</p>
 <h3>Two ways to bow</h3>
@@ -148,8 +104,6 @@
 <p>With a MIDI controller, assign CC 24 to Close, 25 to Live, 26 to XY and 27 to Distant. These assignments apply to the browser player.</p>
 <h3>What each control does</h3>
 <p>Point to a control or focus it with Tab to see its purpose beneath the panel. Drag a knob vertically, hold Shift for fine adjustment or double-click to return to its starting value. Focus a knob and use the arrow keys to make small changes. Open Performance controls for the expression pedal, vibrato input and low keys.</p>
-<h3>Compare the same bar</h3>
-<p>Select a passage, then press Play. Switch between Streng and Recording while it runs. The recording uses a fixed level for the whole take. Streng plays the reconstructed notes and gestures live. Any edits you make stay audible. A redrawn bow or a controller lane can take over a knob during playback. Recall the performance to start over.</p>
 <p>The rear panel shows the physical connections available in Reason. This preview plays the model through your browser. The browser caps peaks at 0.98 for playback. It sends no audio, files or MIDI to a server.</p>
 </dialog>
 <noscript>Enable JavaScript to play this instrument.</noscript>

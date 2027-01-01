@@ -146,32 +146,6 @@ try {
     assert.equal(await page.evaluate(() => window.dataLayer.filter(row => row[0] === 'event' && row[1] === 'instrument_play').length), 1);
   }
 
-  // Hearing the recording by itself must not count as playing the synthesizer.
-  await page.goto(origin + '/fun/streng/#mic-cellos-live');
-  // A fragment change alone preserves the previous performance and its data layer.
-  await page.reload();
-  await page.waitForSelector('#rack[data-ready="true"]');
-  await page.click('#real');
-  await page.click('#play');
-  await page.waitForFunction(() => parseFloat(document.querySelector('#time').innerText) >= 0.4);
-  assert.ok(!(await events()).some(row => row.event === 'protocodus.instrument_play'));
-  await page.click('#model');
-  await page.waitForFunction(() => window.protocodusAnalytics.status().events.instrument_play);
-  await page.click('#play');
-  await page.evaluate(() => document.addEventListener('click', event => {
-    if (event.target.closest('a[download]')) event.preventDefault();
-  }));
-  await page.locator('#downloads summary').click();
-  for (const id of ['instrument_take', 'instrument_performances']) {
-    await page.locator('[data-analytics-cta="' + id + '"]').click();
-    const downloads = (await events()).filter(row => row.analytics.cta_id === id);
-    assert.equal(downloads.length, 1, id);
-    assert.equal(downloads[0].event, 'protocodus.file_download');
-    assert.equal(downloads[0].analytics.product_id, 'streng');
-    assert.equal(downloads[0].analytics.file_extension, 'zip');
-  }
-  assert.equal((await events()).filter(row => row.event === 'protocodus.instrument_play').length, 1);
-
   await page.goto(origin + '/fun/puzzles/?game=zipper#medium-analytics-private-seed');
   await page.waitForFunction(() => window.protocodusAnalytics?.isEnabled());
   // Finish this game's imports before installing the empty script routes below.

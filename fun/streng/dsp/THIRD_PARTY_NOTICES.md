@@ -31,8 +31,6 @@ in development are separate from the instrument and its demos.
 The linked studies give the original sources and describe the
 measurements and transformations made for comparison.
 
-[Sources and checksums for the playing room](../recordings/credits.json)
-
 ## Protocodus DSP
 
 [Shared DSP license](./PROTOCODUS-DSP-LICENSE.txt)

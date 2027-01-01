@@ -133,7 +133,9 @@ try {
   const page = await load(desktop, true);
   await page.waitForSelector('#rack[data-ready="true"]');
   assert.equal(await page.locator('#patch option').count(), 8);
-  assert.equal(await page.locator('#group option').count(), 5);
+  assert.equal(await page.locator('aside,#group,#clip,#real,#model,#downloads,#play').count(), 0);
+  assert.equal(await page.evaluate(() => 'StrengPerformances' in window), false);
+  assert.ok(![...servedPaths].some((path) => /recordings|performances|\.zip$/.test(path)));
   assert.equal(await page.locator('#patch').inputValue(), '0');
   assert.equal(await page.locator('[data-ctrl=player_page]').count(), 4);
   assert.ok(
@@ -218,25 +220,6 @@ try {
   await page.keyboard.up('KeyA');
   await page.evaluate(() => window.stringQA.connect('connected'));
   await page.click('#midi');
-  await page.selectOption('#group', 'Mic positions');
-  await page.selectOption('#clip', 'mic-cellos-live');
-  await fader(page, 'live').waitFor();
-  assert.equal(await page.locator('#title').innerText(), 'Cellos · Live');
-  // A truncated recording is recoverable, without reloading the instrument.
-  await page.route(
-    '**/recordings/*.wav',
-    (route) => route.fulfill({ contentType: 'audio/wav', body: 'incomplete' }),
-    { times: 1 }
-  );
-  await page.click('#play');
-  await page.waitForFunction(() => document.querySelector('#msg').textContent.includes('Press Play to retry'));
-  await page.click('#play');
-  await page.waitForFunction(() => document.querySelector('#play').textContent === 'Stop');
-  await page.click('#real');
-  await page.waitForFunction(() => parseFloat(document.querySelector('#time').innerText) > 0.1);
-  await page.click('#model');
-  await page.click('#play');
-  assert.equal([...servedPaths].filter((s) => s.endsWith('.wav')).length, 1);
   const saved = page.waitForEvent('download');
   await page.click('#save');
   const bytes = await readFile(await (await saved).path());
@@ -308,7 +291,7 @@ try {
   await mobile.close();
   assert.deepEqual(errors, []);
   console.log(
-    'Streng passed desktop and touch, SIMD and scalar audio, four mics, Manual Bow, MIDI, comparison, patch round trip and narrow screens.'
+    'Streng passed desktop and touch, SIMD and scalar audio, four mics, Manual Bow, MIDI, patch round trip and narrow screens.'
   );
 } finally {
   if (errors.length) console.error(errors);

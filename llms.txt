@@ -110,7 +110,7 @@
 - [Protocodus Fun](https://protocodus.cz/fun/): Play Streng, Oregana, Keyra and YouKnow, or try a browser game. No installation or account needed.
 - [Play Keyra](https://protocodus.cz/fun/keyra/): Play five modelled acoustic pianos with mouse, touch, computer keyboard or MIDI.
 - [Play Oregana](https://protocodus.cz/fun/oregana/): A modelled 51-stop church organ for mouse, computer keyboard or MIDI keyboard.
-- [Play Streng](https://protocodus.cz/fun/streng/) with a computer keyboard, mouse, touch or MIDI controller. Compare the live model with recordings and download the performance files.
+- [Play Streng](https://protocodus.cz/fun/streng/) with a computer keyboard, mouse, touch or MIDI controller. Choose a cello, viola or violin and blend four stereo microphone pairs.
 - [Play YouKnow](https://protocodus.cz/fun/youknow/): The circuit-modelled 1984 polysynth with its whole front panel, BBD chorus and 144 tones, for mouse, touch, computer keyboard or MIDI.
 - [Tyran](https://protocodus.cz/fun/tyran/): Arcade vertical space shooter across ten sectors with squadron formations, boss guardians, wing drones, and ship upgrades.
 - [Ashline](https://protocodus.cz/fun/ashline/): Sci-fi real-time strategy game with a ten-operation campaign and skirmish modes featuring Organics and AI Unity factions, base building, power logistics, and unit promotions.

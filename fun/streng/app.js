@@ -5,7 +5,6 @@
     el = (t) => document.createElement(t),
     clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(x, b));
   const { keys, scales, patches } = window.StrengBank,
-    clips = window.StrengPerformances,
     m = window.StrengArt;
   const by = Object.fromEntries(keys.map((k, i) => [k, i])),
     pct = (x) => Math.round(x * 100) + '%',
@@ -27,15 +26,7 @@
     back = false,
     fold = false,
     dirty = false;
-  let initialPerformance = true,
-    clip = clips[0],
-    source = 0,
-    loop = false,
-    running = false,
-    loading = false,
-    activity = null,
-    artCue = null,
-    time = 0,
+  let artCue = null,
     seq = 0,
     adjusted = false;
   let ac,
@@ -53,7 +44,6 @@
     touches = new Map(),
     notes = new Map(),
     textures = {},
-    refs = new Map(),
     gateQueue = [],
     keysDown = new Set();
   const val = (k) => values[by[k]],
@@ -63,17 +53,6 @@
     inRange = (n) => n >= range()[0] && n <= range()[1];
   const stroke = () => artCue ?? raw('articulation'),
     hand = () => (stroke() === 6 ? 3 : val('manual_bowing') >= 0.5 ? 2 : stroke() === 5 ? 1 : 0);
-  const now = (k) =>
-    running && activity
-      ? ({
-          bow: activity.pos,
-          bow_lift: activity.lift,
-          dynamics: activity.dyn,
-          mod_wheel: activity.mod,
-          wheel_fine: activity.fine,
-          expression: activity.expr
-        }[k] ?? val(k))
-      : val(k);
   const view = () => (fold ? 'folded_' : '') + (back ? 'back' : 'front');
   const flip = (b, yes) => b.setAttribute('aria-pressed', String(!!yes));
   const nameOf = (n) =>
@@ -192,7 +171,7 @@
     }
     return desc[k] || [k, ''];
   }
-  function pretty(k, v = now(k)) {
+  function pretty(k, v = val(k)) {
     if (k === 'player_page') return pages[page];
     if (choices[k]) return choices[k][raw(k)];
     if (k === 'players') return raw(k) + 1 + (raw(k) ? ' players' : ' player');
@@ -230,23 +209,6 @@
     clearTimeout(infoTimer);
     infoTimer = setTimeout(hint, 4400);
   }
-  function playingInfo() {
-    const manual = hand() === 2,
-      pizz = hand() === 3;
-    $('mode').textContent = titles[stroke()] + ' · ' + (pizz ? 'Plucked' : manual ? 'Manual bow' : 'Auto bow');
-    $('gesture').textContent = pizz
-      ? 'Use Pull for the strength of the pluck, Scatter for the timing and Knock for the release sound.'
-      : manual
-        ? 'Hold a key and move the bow. The players follow your position with momentum. Turn up Lift for a silent return.'
-        : [
-            'Give each note its own stroke. A held key turns the bow automatically near the end of the hair.',
-            'Overlap notes to change fingers. A player can shift on one string or cross to the next.',
-            'Let a held note grow after the bow catches the string. Re-bow changes direction under your fingers.',
-            'The mute changes the response of the bridge. Listen for a softer edge to each note.',
-            'The bow bites briefly and releases some pressure. Use velocity to make the accent speak.',
-            'A short stroke leaves the string. Set Length to choose its duration and Repeat to bounce again.'
-          ][stroke()];
-  }
   function visible(w) {
     const n = (+(val('manual_bowing') >= 0.5) * 7 + stroke()) * 4 + page;
     return w.mask[n] === '1' && (!w.visibility_switch || raw('keyswitches') === 1);
@@ -259,7 +221,7 @@
     if (k === 'hand_layout') return hand();
     if (k === 'playing_articulation') return stroke();
     if (['instrument', 'players', 'player_page'].includes(k)) return raw(k);
-    return Math.round(clamp(now(k)) * (w.frames - 1));
+    return Math.round(clamp(val(k)) * (w.frames - 1));
   }
   const canvas = $('rack'),
     ctx = canvas.getContext('2d', { alpha: false });
@@ -420,7 +382,6 @@
     return s > 1 || discrete(k) ? Math.round(r * s) / s : k === 'wheel_fine' ? Math.round(127 * r) / 127 : r;
   };
   function update(k, v, announce = true) {
-    if (k !== 'player_page') initialPerformance = false;
     if (k === 'sustain_pedal') pedalOwner = null;
     if (k === 'player_page') {
       page = clamp(Math.round(v), 0, 3);
@@ -447,7 +408,6 @@
     else {
       draw();
       reflect();
-      performanceText();
     }
     if (announce) show(k);
   }
@@ -616,7 +576,7 @@
       else if (b.getAttribute('role') === 'slider') {
         b.setAttribute(
           'aria-valuenow',
-          k === 'players' ? raw(k) + 1 : Math.round(now(k) * (k === 'wheel_fine' ? 127 : 100))
+          k === 'players' ? raw(k) + 1 : Math.round(val(k) * (k === 'wheel_fine' ? 127 : 100))
         );
         b.setAttribute('aria-valuetext', pretty(k));
       } else flip(b, raw(k));
@@ -633,7 +593,7 @@
     }
     for (let e of document.querySelectorAll('#lanes input')) {
       const k = e.dataset.name;
-      e.value = Math.round(now(k) * 127);
+      e.value = Math.round(val(k) * 127);
       e.nextElementSibling.textContent = e.value;
     }
     flip($('pedal'), raw('sustain_pedal'));
@@ -647,8 +607,6 @@
     overlay();
     reflect();
     draw();
-    playingInfo();
-    performanceText();
     cueKeys();
     hint();
   }
@@ -662,7 +620,7 @@
     ];
     keys.forEach((k, i) => {
       if (i >= 48 && ![49, 50, 51].includes(i)) return;
-      const n = k === 'rebow' ? 0 : +(values[i] * scales[i]).toFixed(9);
+      const n = k === 'rebow' ? 0 : scales[i] > 1 ? Math.round(values[i] * scales[i]) : +values[i].toFixed(9);
       lines.push('            <Value property="' + k + '" type="number">' + n + '</Value>');
     });
     lines.push(
@@ -726,21 +684,18 @@
     $('localFile').value = '';
   }
   function recall(vals, title, p) {
-    initialPerformance = false;
     stop(false);
     name = title;
     program = p;
     initial = vals.slice();
     values = initial.slice();
     dirty = false;
-    page = p === -2 && clip.group === 'Mic positions' ? 2 : 0;
+    page = 0;
     fold = back = false;
-    source = 0;
     artCue = null;
     autoOct = true;
     rebuildPiano();
     refresh();
-    transport();
     post({ kind: 'preset', patch: values, seq });
   }
   function loadPatch(p) {
@@ -771,9 +726,7 @@
   function soundProblems(e) {
     console.warn('Streng preview', e);
     notice('Audio could not start. Try a current browser with Web Audio enabled.', 0);
-    loading = running = false;
     gateQueue = [];
-    transport();
   }
   async function enable() {
     if (!ac) ac = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
@@ -788,7 +741,7 @@
               cpu = null;
               throw error;
             });
-          const [module] = await Promise.all([cpu, ac.audioWorklet.addModule('./processor.js')]);
+          const [module] = await Promise.all([cpu, ac.audioWorklet.addModule('./processor.js?v=live')]);
           const n = new AudioWorkletNode(ac, 'streng-instrument', {
             numberOfInputs: 0,
             numberOfOutputs: 1,
@@ -815,27 +768,6 @@
       creating = null;
     }
   }
-  async function reference(c) {
-    const k = c.ref || c.slug;
-    // Three perspectives fit in memory together. Long listening sessions
-    // should not retain decoded stereo buffers for an entire library.
-    if (refs.has(k)) return refs.get(k);
-    if (refs.size >= 3) refs.delete(refs.keys().next().value);
-    const pending = (async () => {
-      const response = await fetch('./recordings/' + k + '.wav');
-      if (!response.ok) throw Error('Recording ' + response.status);
-      const b = await ac.decodeAudioData(await response.arrayBuffer());
-      if (b.length !== c.frames || b.numberOfChannels !== 2) throw Error('unmatched reference');
-      return [b.getChannelData(0).slice(), b.getChannelData(1).slice()];
-    })();
-    refs.set(k, pending);
-    try {
-      return await pending;
-    } catch (e) {
-      if (refs.get(k) === pending) refs.delete(k);
-      throw e;
-    }
-  }
   function receive(d) {
     if (d.kind === 'played') {
       // The worklet sends this once, for the first playable note. No
@@ -857,20 +789,8 @@
       return;
     }
     if (d.seq !== seq) return;
-    if (d.kind === 'end') {
-      running = loading = false;
-      activity = null;
-      time = 0;
-      active = [];
-      highlight();
-      draw();
-      transport();
-      return;
-    }
     if (d.kind !== 'status') return;
     active = d.active;
-    activity = d;
-    if (running && d.playing) time = d.at;
     if (artCue !== null && d.art !== artCue) {
       artCue = d.art;
       refresh();
@@ -882,31 +802,6 @@
     highlight();
     draw();
     reflect();
-    progress();
-  }
-  function transport() {
-    $('play').textContent = loading ? 'Cancel' : running ? 'Stop' : 'Play';
-    flip($('model'), !source);
-    flip($('real'), source);
-    flip($('repeat'), loop);
-    $('playhead').classList.toggle('on', running);
-    progress();
-    performanceText();
-  }
-  function performanceText() {
-    const edit = !initialPerformance && (program !== -2 || dirty);
-    $('restore').hidden = !edit;
-    $('now').textContent = running
-      ? source
-        ? 'Recording · fixed gain'
-        : 'Live Streng · ' + pretty('players')
-      : edit
-        ? 'Play uses your current sound.'
-        : 'The keys play Streng. Play starts the comparison.';
-  }
-  function progress() {
-    $('time').textContent = (time / 48000).toFixed(1) + ' / ' + clip.duration.toFixed(1) + ' s';
-    $('playhead').style.left = 100 * clamp(time / clip.frames) + '%';
   }
   function stop(reset = true) {
     seq++;
@@ -915,9 +810,7 @@
     notes.clear();
     touches.clear();
     keysDown.clear();
-    running = loading = adjusted = false;
-    time = 0;
-    activity = null;
+    adjusted = false;
     active = [];
     artCue = null;
     if (reset) {
@@ -925,127 +818,8 @@
       values[48] = 0.5;
       post({ kind: 'stop', patch: values, seq });
       highlight();
-      transport();
       refresh();
     }
-  }
-  async function play() {
-    if (loading || running) {
-      stop();
-      return;
-    }
-    if (initialPerformance) {
-      const tab = page;
-      selectTake(clip);
-      page = tab;
-      refresh();
-    }
-    stop();
-    const token = seq;
-    loading = true;
-    transport();
-    try {
-      await enable();
-      if (seq !== token) return;
-      let ref;
-      try {
-        ref = await reference(clip);
-      } catch (e) {
-        if (seq !== token) return;
-        loading = false;
-        transport();
-        notice('The recording could not load. Press Play to retry. You can still play the keys.');
-        return;
-      }
-      if (seq !== token) return;
-      running = true;
-      loading = false;
-      post({
-        kind: 'play',
-        loop,
-        src: source,
-        ref,
-        mg: clip.modelGain,
-        rg: clip.refGain,
-        edge: clip.edge,
-        parts: clip.parts,
-        patch: values,
-        seq
-      });
-      transport();
-    } catch (e) {
-      if (token === seq) soundProblems(e);
-    }
-  }
-  function switchTo(s) {
-    source = s;
-    post({ kind: 'source', src: s });
-    transport();
-  }
-  function link(text, url, save = false) {
-    const a = el('a');
-    a.textContent = text;
-    a.href = url;
-    if (save) a.download = '';
-    else {
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-    }
-    return a;
-  }
-  function wave() {
-    let x = $('wave').getContext('2d'),
-      n = clip.shape.length;
-    x.clearRect(0, 0, 960, 150);
-    for (let i = 0; i < n; i++) {
-      let f = Math.max(2, (clip.shape[i] * 140) / 255);
-      x.fillStyle = '#be9764';
-      x.fillRect((i * 960) / n, 75 - f / 2, Math.max(1, 960 / n - 3), f);
-    }
-  }
-  function selectTake(c, rec = true) {
-    if (!c) return;
-    const resume = running,
-      origin = source;
-    clip = c;
-    $('group').value = c.group;
-    options(
-      $('clip'),
-      clips.filter((x) => x.group === c.group).map((x) => [x.title, x.slug])
-    );
-    $('clip').value = c.slug;
-    $('nr').textContent = 'Take ' + String(1 + clips.indexOf(c)).padStart(2, '0') + ' / ' + clips.length;
-    for (const k of ['title', 'kicker', 'story']) $(k).textContent = c[k];
-    $('attribution').textContent = c.credit;
-    $('links').replaceChildren(
-      ...c.links.filter(([, u]) => u.startsWith('https://')).map(([l, u]) => link(l, u))
-    );
-    const db = (x) => (x >= 1 ? '+' : '') + (20 * Math.log10(x)).toFixed(2) + ' dB';
-    $('levels').textContent =
-      'The whole takes are matched at ' +
-      c.rms.toFixed(1) +
-      ' dBFS RMS. Streng ' +
-      db(c.modelGain) +
-      ' · recording ' +
-      db(c.refGain) +
-      '. The gains stay fixed when you edit the patch.';
-    const bundle = link('MIDI, patch and automation · ZIP', './performances/' + c.slug + '.zip', true);
-    bundle.dataset.analyticsCta = 'instrument_take';
-    bundle.dataset.analyticsAction = 'download_performance';
-    $('files').replaceChildren(bundle);
-    $('use').textContent =
-      'Load the supplied patch on each part. Play the MIDI at 120 BPM. Use the CSV for direct automation. Timing and effort are reconstructions. Bow pressure was not measured.';
-    wave();
-    if (rec) {
-      recall(c.values, c.title, -2);
-      source = origin;
-      transport();
-      history.replaceState(null, '', '#' + c.slug);
-      if (resume) play();
-    }
-  }
-  function advance(d) {
-    selectTake(clips[(clips.indexOf(clip) + d + clips.length) % clips.length]);
   }
   const mapKeys = 'awsedftgyhujkolp;',
     mapCodes = [
@@ -1169,7 +943,6 @@
     keysDown.clear();
   }
   function strike(id, n, v) {
-    if (running || loading) stop();
     if (n >= 24 && n <= 32 && raw('keyswitches')) {
       if (n <= 30) {
         artCue = n - 24;
@@ -1300,7 +1073,7 @@
       notice('MIDI input needs browser support and permission. The on-screen keys are available.');
     }
   }
-  // Magnify the real playing surface. The keys and transport stay at their
+  // Magnify the real playing surface. The keys stay at their
   // normal size, and moving between the two sides never changes a setting.
   function bindPanelZoom() {
     const viewport = $('panelWindow'),
@@ -1376,25 +1149,8 @@
     $('patch').onchange = (e) => loadPatch(+e.target.value);
     $('save').onclick = savePatch;
     $('restart').onclick = () => recall(initial, name, program);
-    $('play').onclick = play;
-    $('prev').onclick = () => advance(-1);
-    $('next').onclick = () => advance(1);
-    $('repeat').onclick = () => {
-      loop = !loop;
-      post({ kind: 'loop', on: loop });
-      transport();
-    };
-    $('model').onclick = () => switchTo(0);
-    $('real').onclick = () => switchTo(1);
-    $('restore').onclick = () => selectTake(clip);
     $('how').onclick = () => $('guide').showModal();
     $('close').onclick = () => $('guide').close();
-    options(
-      $('group'),
-      [...new Set(clips.map((c) => c.group))].map((x) => [x, x])
-    );
-    $('group').onchange = (e) => selectTake(clips.find((c) => c.group === e.target.value));
-    $('clip').onchange = (e) => selectTake(clips.find((c) => c.slug === e.target.value));
     $('word').onclick = (e) => {
       e.preventDefault();
       scrollTo(0, 0);
@@ -1436,14 +1192,6 @@
         keysDown.add(e.code);
         strike(e.code, oct + i, +$('velocity').value);
       }
-      if (e.code === 'KeyR') {
-        e.preventDefault();
-        switchTo(1 - source);
-      }
-      if (e.code === 'Space' && !e.target.matches('button:focus-visible,summary,select')) {
-        e.preventDefault();
-        play();
-      }
       if (e.code === 'KeyZ' && !$('minus').disabled) shift(-12);
       if (e.code === 'KeyX' && !$('plus').disabled) shift(12);
     });
@@ -1453,19 +1201,9 @@
     });
     window.addEventListener('blur', () => releaseKeys());
     window.addEventListener('resize', rebuildPiano);
-    window.addEventListener('hashchange', () =>
-      selectTake(clips.find((c) => c.slug === location.hash.slice(1)))
-    );
   }
   bind();
-  const request = clips.find((c) => c.slug === location.hash.slice(1));
-  if (request) selectTake(request);
-  else {
-    selectTake(clips[0], false);
-    loadPatch(0);
-    initialPerformance = true;
-    performanceText();
-  }
+  loadPatch(0);
   $('retry').onclick = () => {
     $('retry').hidden = true;
     $('msg').hidden = true;
