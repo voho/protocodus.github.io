@@ -1,5 +1,30 @@
 // Writes one stem as a file. Podcare's encoders, off the page's thread.
 import { encodeFlac16, encodeMp3, encodeWav } from '../../podcare/dsp/master-codec.js';
+import { crc32 } from '../../../assets/js/audio-downloads.js';
+
+// Extends a precomputed IEEE 802.3 CRC-32 across a short trailer without concatenating huge WAV buffers.
+let crcTailTable = null;
+export function crc32Parts(parts) {
+  if (!Array.isArray(parts) || !parts.length) return 0;
+  let crc = crc32(parts[0]);
+  if (parts.length === 1) return crc;
+  if (!crcTailTable) {
+    crcTailTable = new Int32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      crcTailTable[i] = c | 0;
+    }
+  }
+  let c = (crc ^ -1) | 0;
+  for (let p = 1; p < parts.length; p++) {
+    const bytes = parts[p];
+    for (let i = 0, n = bytes.length; i < n; i++) {
+      c = crcTailTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    }
+  }
+  return (c ^ -1) >>> 0;
+}
 
 // Podcare's encodeMp3 divides gain by LAME's internal scale (0.95 <= 160 kbps, 0.97 <= 192 kbps)
 // assuming a -1 dBTP limiter already ran. Stemmer only normalizes stems to 0 dBFS, so undo that
@@ -694,7 +719,7 @@ if (typeof postMessage === 'function') {
       if (!data || typeof data !== 'object' || !Array.isArray(data.channels) || typeof data.format !== 'string') {
         throw new Error('Invalid export request.');
       }
-      const { channels, sr, format, gain, meta, asParts } = data;
+      const { channels, sr, format, gain, meta, asParts, withCrc } = data;
       // Zero-copy WAV path: patch RIFF size in place and transfer [wav, trailer] without duplicating hundreds of MB.
       if (asParts && format.startsWith('wav_')) {
         if (!channels.length || !Number.isFinite(sr) || sr <= 0) throw new Error('Invalid export arguments.');
@@ -707,17 +732,29 @@ if (typeof postMessage === 'function') {
           new DataView(wav.buffer, wav.byteOffset, wav.byteLength).setUint32(4, built.riffSize, true);
           const head = wav.byteOffset === 0 && wav.byteLength === wav.buffer.byteLength ? wav : wav.slice();
           const tail = built.trailer;
-          postMessage({ parts: [head, tail], byteLength: head.byteLength + tail.byteLength }, [head.buffer, tail.buffer]);
+          const parts = [head, tail];
+          const msg = { parts, byteLength: head.byteLength + tail.byteLength };
+          if (withCrc) msg.crc = crc32Parts(parts);
+          postMessage(msg, [head.buffer, tail.buffer]);
           return;
         }
         const out = wav.byteOffset === 0 && wav.byteLength === wav.buffer.byteLength ? wav : wav.slice();
-        postMessage({ parts: [out], byteLength: out.byteLength }, [out.buffer]);
+        const msg = { parts: [out], byteLength: out.byteLength };
+        if (withCrc) msg.crc = crc32(out);
+        postMessage(msg, [out.buffer]);
         return;
       }
       const bytes = await encodeStem(channels, sr, format, gain, meta);
       const out = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
-      if (asParts) postMessage({ parts: [out], byteLength: out.byteLength }, [out.buffer]);
-      else postMessage({ bytes: out }, [out.buffer]);
+      if (asParts) {
+        const msg = { parts: [out], byteLength: out.byteLength };
+        if (withCrc) msg.crc = crc32(out);
+        postMessage(msg, [out.buffer]);
+      } else {
+        const msg = { bytes: out };
+        if (withCrc) msg.crc = crc32(out);
+        postMessage(msg, [out.buffer]);
+      }
     } catch (error) {
       postMessage({ error: error?.message || String(error) });
     }

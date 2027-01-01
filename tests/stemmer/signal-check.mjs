@@ -6,13 +6,13 @@ import {
   BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, mirror, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART, buildYtDlpCommand, extractYouTubeId } from '../../product/stemmer/engine/files.js';
-import { MIX_TRUE_PEAK_CEIL, appendWavInfo, buildWavInfoTrailer, downmixToStereo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24, sliceWithFades, stemsTruePeakGain } from '../../product/stemmer/engine/export.js';
+import { MIX_TRUE_PEAK_CEIL, appendWavInfo, buildWavInfoTrailer, crc32Parts, downmixToStereo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24, sliceWithFades, stemsTruePeakGain } from '../../product/stemmer/engine/export.js';
 import {
   analyzeChunk, bindDeviceLost, checkAdapterLimits, fetchAssetOnce, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, prefetchConcurrency, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
 import { Mixer } from '../../product/stemmer/mixer.js';
 import { WAVE_COLUMNS, Wave, scanPeaksInto } from '../../product/stemmer/wave.js';
-import { sanitizeFilename } from '../../assets/js/audio-downloads.js';
+import { crc32, createZipBlob, sanitizeFilename } from '../../assets/js/audio-downloads.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
 
 // Every tensor is compared at 40 evenly spaced places with what PyTorch gives for the same signal and
@@ -2029,6 +2029,52 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       assert.deepEqual(built.trailer, full.subarray(len), `trailer bytes match appendWavInfo for len=${len}`);
     }
     assert.equal(buildWavInfoTrailer(10, { title: 'x' }), null, 'rejects short WAV length');
+  }
+
+  // Wave 12b: streaming CRC-32 across split WAV parts + suffix-safe 4-stem ZIP entries (300-char Czech/emoji).
+  {
+    const head = new Uint8Array(64);
+    for (let i = 0; i < head.length; i++) head[i] = (i * 37) & 0xff;
+    const tail = new Uint8Array(73);
+    for (let i = 0; i < tail.length; i++) tail[i] = (i * 91 + 17) & 0xff;
+    const joined = new Uint8Array(head.length + tail.length);
+    joined.set(head, 0);
+    joined.set(tail, head.length);
+    assert.equal(crc32Parts([head]), crc32(head), 'single-part crc32Parts matches crc32');
+    assert.equal(crc32Parts([head, tail]), crc32(joined), 'multi-part crc32Parts matches concatenated crc32');
+    assert.equal(crc32Parts([]), 0, 'empty crc32Parts returns 0');
+
+    // Also verify real WAV + LIST/INFO trailer CRC parity and streaming Blob ZIP entry assembly.
+    const wavHead = await encodeStem([Float32Array.of(0.1, -0.2, 0.3), Float32Array.of(-0.1, 0.2, -0.3)], 44100, 'wav_16', 1, {});
+    const built = buildWavInfoTrailer(wavHead.byteLength, { title: 'Píseň - Vocals' });
+    const fullWav = appendWavInfo(wavHead, { title: 'Píseň - Vocals' });
+    const patchedHead = wavHead.slice();
+    new DataView(patchedHead.buffer).setUint32(4, built.riffSize, true);
+    const streamCrc = crc32Parts([patchedHead, built.trailer]);
+    assert.equal(streamCrc, crc32(fullWav), 'streaming WAV [head, trailer] CRC matches appendWavInfo');
+
+    const longName = `${'Píseň🎵řžš'.repeat(40)}`;
+    const stemNames = ['Vocals', 'Drums', 'Bass', 'Other'].map((label) =>
+      sanitizeFilename(longName, 'song', { suffix: ` - ${label}.wav` }));
+    assert.equal(new Set(stemNames).size, 4, 'all 4 truncated stem ZIP names are distinct');
+    const te = new TextEncoder();
+    for (const [idx, label] of ['Vocals', 'Drums', 'Bass', 'Other'].entries()) {
+      assert.ok(stemNames[idx].endsWith(` - ${label}.wav`), `retains suffix for ${label}: ${stemNames[idx]}`);
+      assert.ok(te.encode(stemNames[idx]).byteLength <= 255, `UTF-8 byte length <= 255 for ${label}`);
+    }
+    const zipEntries = stemNames.map((n) => ({
+      name: n,
+      blob: new Blob([patchedHead, built.trailer], { type: 'audio/wav' }),
+      crc: streamCrc,
+      size: fullWav.byteLength,
+    }));
+    const streamZip = createZipBlob(zipEntries, new Date('2027-01-01T12:00:00Z'));
+    const dataZip = createZipBlob(stemNames.map((n) => ({ name: n, data: fullWav })), new Date('2027-01-01T12:00:00Z'));
+    assert.deepEqual(
+      new Uint8Array(await streamZip.arrayBuffer()),
+      new Uint8Array(await dataZip.arrayBuffer()),
+      'streaming {blob,crc,size} 4-stem ZIP is byte-exact with {data} ZIP',
+    );
   }
 }
 console.log('Stemmer signal and model file checks passed.');

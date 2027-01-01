@@ -516,6 +516,38 @@ try {
   assert.doesNotMatch(sanitizedDl.suggestedFilename(), /[:?*]/, 'exported filename strips Windows-illegal characters');
   assert.match(sanitizedDl.suggestedFilename(), /^Track- 1- -test- - Vocals\.wav$/);
   await page.waitForSelector('#save-all .file-download:enabled');
+  // Wave 12b: 300-char Czech/emoji song ZIP retains all 4 distinct stem suffixes within 255 UTF-8 bytes.
+  const longSongName = `${'Píseň🎵řžš'.repeat(35)}.wav`;
+  await page.setInputFiles('#file', { name: longSongName, mimeType: 'audio/wav', buffer: song() });
+  await page.waitForFunction(() => !document.getElementById('split').disabled);
+  await page.click('#split');
+  await page.waitForSelector('#save-all:not([hidden])');
+  await page.selectOption('#zip-format', 'wav_16');
+  const [longZipDl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#save-zip'),
+  ]);
+  assert.ok(longZipDl.suggestedFilename().endsWith(' - stems.zip'), `ZIP filename preserves suffix: ${longZipDl.suggestedFilename()}`);
+  assert.ok(Buffer.byteLength(longZipDl.suggestedFilename(), 'utf8') <= 255, 'ZIP filename fits 255 UTF-8 bytes');
+  const longZipBytes = await readFile(await longZipDl.path());
+  const longEntryNames = [];
+  for (let off = 0; off + 30 <= longZipBytes.length;) {
+    const sig = longZipBytes.readUInt32LE(off);
+    if (sig !== 0x04034b50) break;
+    const compSize = longZipBytes.readUInt32LE(off + 18);
+    const nameLen = longZipBytes.readUInt16LE(off + 26);
+    const extraLen = longZipBytes.readUInt16LE(off + 28);
+    longEntryNames.push(longZipBytes.subarray(off + 30, off + 30 + nameLen).toString('utf8'));
+    off += 30 + nameLen + extraLen + compSize;
+  }
+  assert.equal(longEntryNames.length, 4, 'long-name ZIP contains all 4 local file entries');
+  assert.equal(new Set(longEntryNames).size, 4, 'all 4 long-name ZIP entries are distinct');
+  for (const stem of ['Vocals', 'Drums', 'Bass', 'Other']) {
+    const match = longEntryNames.find((n) => n.endsWith(` - ${stem}.wav`));
+    assert.ok(match, `long-name ZIP retains suffix - ${stem}.wav`);
+    assert.ok(Buffer.byteLength(match, 'utf8') <= 255, `long-name ZIP entry <= 255 UTF-8 bytes: ${stem}`);
+  }
+  await page.waitForSelector('#save-zip:enabled');
   assert.deepEqual(problems, []);
 
   const without = await open(undefined);

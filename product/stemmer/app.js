@@ -831,7 +831,7 @@ function createExportRunner() {
     encoder = null;
     activeReject = null;
   };
-  const send = (channels, format, gain, meta = null, asParts = false) => {
+  const send = (channels, format, gain, meta = null, asParts = false, withCrc = false) => {
     if (aborted) return Promise.reject(new DOMException('Export cancelled', 'AbortError'));
     return new Promise((resolve, reject) => {
       if (!encoder) encoder = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
@@ -855,7 +855,7 @@ function createExportRunner() {
         reject(new Error('the encoder response could not be read'));
       };
       try {
-        w.postMessage({ channels, sr: SR, format, gain, meta, asParts }, channels.map((channel) => channel.buffer));
+        w.postMessage({ channels, sr: SR, format, gain, meta, asParts, withCrc }, channels.map((channel) => channel.buffer));
       } catch (err) {
         clear();
         kill();
@@ -873,13 +873,17 @@ function createExportRunner() {
       if (reject) reject(new DOMException('Export cancelled', 'AbortError'));
     },
     async encode(channels, format, gain, meta = null) {
-      const data = await send(channels, format, gain, meta, false);
+      const data = await send(channels, format, gain, meta, false, false);
       return data.bytes;
     },
-    async encodeBlob(channels, format, gain, meta = null) {
+    async encodeBlob(channels, format, gain, meta = null, withCrc = false) {
       const type = format.split('_')[0];
-      const data = await send(channels, format, gain, meta, true);
-      return { blob: new Blob(data.parts, { type: MIME_TYPES[type] }), byteLength: data.byteLength };
+      const data = await send(channels, format, gain, meta, true, withCrc);
+      const blob = new Blob(data.parts, { type: MIME_TYPES[type] });
+      data.parts = null;
+      return withCrc
+        ? { blob, byteLength: data.byteLength, crc: data.crc }
+        : { blob, byteLength: data.byteLength };
     },
     close: kill,
   };
@@ -1123,14 +1127,23 @@ async function saveZip(format) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = rows[i];
       $('mixer-note').textContent = `Packing ${row.name} (${i + 1}/${rows.length}) as ${type.toUpperCase()}…`;
-      const channels = bufferChannels(row.buffer, abRange);
-      const bytes = await runner.encode(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
-      if (!abRange) row.sizes[format] = { bytes: bytes.byteLength };
-      entries.push({ name: `${sanitizeFilename(`${name} - ${row.name}${tag}.${type}`)}`, data: bytes });
+      let channels = bufferChannels(row.buffer, abRange);
+      const encoded = runner.encodeBlob(channels, format, gain, { title: `${name} - ${row.name}${tag}` }, true);
+      channels = null;
+      const { blob, byteLength, crc } = await encoded;
+      if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
+      if (!abRange) row.sizes[format] = { bytes: byteLength };
+      entries.push({
+        name: sanitizeFilename(name, 'song', { suffix: ` - ${row.name}${tag}.${type}` }),
+        blob,
+        crc,
+        size: byteLength,
+      });
     }
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     const blob = createZipBlob(entries);
-    triggerDownload(blob, `${name} - stems${tag}.zip`, 'application/zip');
+    entries.length = 0;
+    triggerDownload(blob, sanitizeFilename(name, 'song', { suffix: ` - stems${tag}.zip` }), 'application/zip');
     track('stemmer_download', { file_extension: 'zip' });
     $('mixer-note').textContent = gain < 1
       ? `Saved ZIP. All stems are ${(-20 * Math.log10(gain)).toFixed(1)} dB quieter, so that the loudest one does not clip.` : 'Saved ZIP.';
@@ -1164,7 +1177,7 @@ async function saveMix(format) {
     const { blob, byteLength } = await runner.encodeBlob(sum.channels, format, sum.gain, { title: `${name} - ${suffix}${tag}` });
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     mixTrackMeta.sizes[format] = { bytes: byteLength };
-    triggerDownload(blob, `${name} - ${suffix}${tag}.${type}`, MIME_TYPES[type]);
+    triggerDownload(blob, sanitizeFilename(name, 'song', { suffix: ` - ${suffix}${tag}.${type}` }), MIME_TYPES[type]);
     track('stemmer_download', { file_extension: type });
     $('mixer-note').textContent = sum.gain < 1
       ? `Saved ${suffix}. Turned down ${(-20 * Math.log10(sum.gain)).toFixed(1)} dB to avoid clipping.` : `Saved ${suffix}.`;
@@ -1198,7 +1211,7 @@ async function save(list, format) {
       const channels = bufferChannels(row.buffer, abRange);
       const { blob, byteLength } = await runner.encodeBlob(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
       if (!abRange) row.sizes[format] = { bytes: byteLength };
-      triggerDownload(blob, `${name} - ${row.name}${tag}.${type}`, MIME_TYPES[type]);
+      triggerDownload(blob, sanitizeFilename(name, 'song', { suffix: ` - ${row.name}${tag}.${type}` }), MIME_TYPES[type]);
       track('stemmer_download', { file_extension: type });
       if (i + 1 < list.length) await sleep(BATCH_DOWNLOAD_DELAY_MS, () => runner.aborted);
     }
