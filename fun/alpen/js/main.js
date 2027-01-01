@@ -816,16 +816,20 @@ if (race) {
   raceLink.nextElementSibling.remove();
   hudRoot.querySelector('.ride-eyebrow span').textContent = '/ Race';
 }
-const sessionLink = curtain.querySelector('[data-session]');
-function showSessionMenu() {
-  const took = !session.over ? [] : [
+// What the run has taken so far, as a sentence for a menu, or nothing
+function tookText() {
+  const took = [
     game.lettersGot && `${game.lettersGot} ${game.lettersGot === 1 ? 'letter' : 'letters'}`,
     game.snowmenGot && `${game.snowmenGot} ${game.snowmenGot === 1 ? 'snowman' : 'snowmen'}`,
     game.trapBest && `${game.trapBest} km/h through a speed trap`,
   ].filter(Boolean);
+  return took.length ? ` ${took.join(', ')}.` : '';
+}
+const sessionLink = curtain.querySelector('[data-session]');
+function showSessionMenu() {
   for (const line of raceTagline) {
     line.textContent = `Trick session of ${dayName(session.day)}. ${session.status()}${
-      took.length ? ` ${took.join(', ')}.` : ''}${daysText()}`;
+      session.over ? tookText() : ''}${daysText()}`;
   }
   // Over, there is nothing to go back to: the button starts the next attempt
   curtain.querySelector('.drop-in .pause-only').textContent = session.over ? 'Ride again' : 'Keep riding';
@@ -1117,6 +1121,8 @@ function pause() {
   goalsPanel.refresh();
   if (race) showRaceMenu();
   if (session) showSessionMenu();
+  // Riding freely, which is where there are letters and no session
+  if (letters && !session) curtain.querySelector('.tagline.pause-only').textContent = `Paused.${tookText()}`;
 }
 
 let lastPassedGate = null;
