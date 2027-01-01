@@ -129,7 +129,7 @@ function initControls() {
     $(id).addEventListener('change', updateForm);
   }
   $('prompt').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
       if (!$('generate').disabled) generate(undefined, undefined, { fromKeyboard: true });
     }
@@ -176,7 +176,8 @@ function initControls() {
 
   document.addEventListener('keydown', (event) => {
     if (shortcuts.isOpen()) {
-      if (event.key === '?' || event.key === 'Escape') {
+      if (!event.isComposing && event.keyCode !== 229 && !event.metaKey && !event.ctrlKey && !event.altKey
+        && (event.key === '?' || event.key === 'Escape')) {
         event.preventDefault();
         shortcuts.close();
       }

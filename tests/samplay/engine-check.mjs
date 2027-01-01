@@ -3127,4 +3127,15 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(hyphenBpm.text, 'drum fill 120-bpm', 'hyphenated "120-bpm" is not duplicated');
 }
 
+// Round 4c IME (keyCode === 229) and shortcuts-dialog modifier guards.
+{
+  assert.equal(resolveShortcutAction({ key: '?', keyCode: 229 }, {}), null, 'IME keyCode 229 ignored by resolveShortcutAction');
+  assert.equal(resolveShortcutAction({ code: 'Space', key: ' ', keyCode: 229 }, { samples: [{}], activeIndex: 0 }), null);
+  assert.equal(resolveWaveformKey({ key: 'Enter', keyCode: 229 }, 0, 4), null, 'IME keyCode 229 ignored by resolveWaveformKey');
+  assert.equal(resolveWaveformKey({ key: 'ArrowRight', keyCode: 229 }, 0, 4), null);
+  const appSrcR4c = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(appSrcR4c, /event\.key === 'Enter' && !event\.shiftKey && !event\.isComposing && event\.keyCode !== 229/, '#prompt Enter guards IME keyCode 229');
+  assert.match(appSrcR4c, /if \(!event\.isComposing && event\.keyCode !== 229 && !event\.metaKey && !event\.ctrlKey && !event\.altKey/, 'shortcuts dialog close guards IME and modifier keys');
+}
+
 console.log('Samplay engine checks passed.');
