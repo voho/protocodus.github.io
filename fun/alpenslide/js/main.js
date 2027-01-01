@@ -1,4 +1,4 @@
-/* Eiskanal: the screens, the loop, and what is drawn in each. */
+/* Alpenslide: the screens, the loop, and what is drawn in each. */
 import * as THREE from 'three';
 import { loadWorld } from './world.js';
 import { createRun, readTape, showTape, medalFor, SPLITS, MEDALS } from './run.js';
@@ -15,7 +15,7 @@ import { createHud, clockText, gapText } from './hud.js';
 import { clock } from './light.js';
 
 const $ = (name) => document.querySelector(`[data-${name}]`);
-const STORE = 'eiskanal-best-2';
+const STORE = 'alpenslide-best-2';
 const body = document.body;
 
 function readBest() {
@@ -28,7 +28,7 @@ function saveBest(run) {
 }
 
 function track(event, parameters) {
-  window.protocodusAnalytics?.track(event, { game_name: 'eiskanal', game_mode: 'time_trial', level: 'st_moritz', ...parameters });
+  window.protocodusAnalytics?.track(event, { game_name: 'alpenslide', game_mode: 'time_trial', level: 'st_moritz', ...parameters });
 }
 
 async function boot() {
@@ -320,7 +320,8 @@ async function boot() {
     frame(raw);
     watchPace(raw);
   });
-  window.eiskanal = { run, act, frame, renderer, get screen() { return screen; } };   // for tests/browser-check.mjs
+  // for the checks, and for stills: view is what a picture is taken with
+  window.alpenslide = { run, act, frame, renderer, view: { scene, camera, post }, get screen() { return screen; } };
 }
 
 boot().catch((error) => {

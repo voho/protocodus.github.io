@@ -1,4 +1,4 @@
-# Eiskanal: what it is made from
+# Alpenslide: what it is made from
 
 Everything shipped here may be used commercially.
 

@@ -3,7 +3,7 @@
 export function createAudio() {
   let ctx = null, out, parts;
   const audio = { muted: false };
-  try { audio.muted = localStorage.getItem('eiskanal-muted') === '1'; } catch { /* storage can be closed off */ }
+  try { audio.muted = localStorage.getItem('alpenslide-muted') === '1'; } catch { /* storage can be closed off */ }
 
   const noise = (seconds, colour) => {
     const buffer = ctx.createBuffer(2, ctx.sampleRate * seconds, ctx.sampleRate);
@@ -70,7 +70,7 @@ export function createAudio() {
     get running() { return ctx?.state === 'running'; },
     toggle() {
       audio.muted = !audio.muted;
-      try { localStorage.setItem('eiskanal-muted', audio.muted ? '1' : '0'); } catch { /* as above */ }
+      try { localStorage.setItem('alpenslide-muted', audio.muted ? '1' : '0'); } catch { /* as above */ }
       if (ctx) ease(out.gain, audio.muted ? 0 : 0.85, 0.03);
       return audio.muted;
     },

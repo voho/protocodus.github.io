@@ -1,4 +1,4 @@
-// Run with: node fun/eiskanal/tests/physics-check.mjs
+// Run with: node fun/alpenslide/tests/physics-check.mjs
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createTrack } from '../js/track.js';

@@ -1,5 +1,5 @@
 // Writes data/line.json: the line the pilot takes, which the ice wears as a polished stripe.
-// Run it again after changing the track or the physics: node fun/eiskanal/tools/line.mjs
+// Run it again after changing the track or the physics: node fun/alpenslide/tools/line.mjs
 import { readFile, writeFile } from 'node:fs/promises';
 import { createTrack } from '../js/track.js';
 import { createSled, STEP } from '../js/physics.js';
