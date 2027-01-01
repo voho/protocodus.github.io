@@ -487,6 +487,31 @@ function showRows(list) {
       };
       row.mute = toggle('muted', 'Mute');
       row.solo = toggle('solo', 'Solo');
+      const bindTouchDoubleTap = (input, onReset) => {
+        let lastTap = 0;
+        let downX = 0;
+        let downY = 0;
+        input.addEventListener('pointerdown', (event) => {
+          if (event.pointerType === 'mouse') return;
+          downX = event.clientX;
+          downY = event.clientY;
+        });
+        input.addEventListener('pointerup', (event) => {
+          if (event.pointerType === 'mouse' || input.disabled) return;
+          // Ignore drags so quick consecutive adjustments never snap back.
+          if (Math.hypot(event.clientX - downX, event.clientY - downY) > 8) {
+            lastTap = 0;
+            return;
+          }
+          const now = performance.now();
+          if (now - lastTap < 320) {
+            lastTap = 0;
+            onReset();
+          } else {
+            lastTap = now;
+          }
+        });
+      };
       row.level = el('input', { type: 'range', min: '0', max: '150', step: '1', value: '100' });
       row.level.setAttribute('aria-label', `${name} volume`);
       row.level.setAttribute('aria-valuetext', '100%');
@@ -501,6 +526,7 @@ function showRows(list) {
         if (track) mixer.setLevel(track, 1);
       };
       row.level.addEventListener('dblclick', resetLevel);
+      bindTouchDoubleTap(row.level, resetLevel);
       row.level.addEventListener('keydown', (event) => {
         if (event.metaKey || event.ctrlKey || event.altKey) return;
         if (event.key === '0' || event.key === 'Delete' || event.key === 'Backspace') {
@@ -523,29 +549,7 @@ function showRows(list) {
         if (track) mixer.setPan(track, 0);
       };
       row.pan.addEventListener('dblclick', centerPan);
-      let lastPanTap = 0;
-      let panDownX = 0;
-      let panDownY = 0;
-      row.pan.addEventListener('pointerdown', (event) => {
-        if (event.pointerType === 'mouse') return;
-        panDownX = event.clientX;
-        panDownY = event.clientY;
-      });
-      row.pan.addEventListener('pointerup', (event) => {
-        if (event.pointerType === 'mouse' || row.pan.disabled) return;
-        // Ignore drags so quick consecutive adjustments never snap back to center.
-        if (Math.hypot(event.clientX - panDownX, event.clientY - panDownY) > 8) {
-          lastPanTap = 0;
-          return;
-        }
-        const now = performance.now();
-        if (now - lastPanTap < 320) {
-          lastPanTap = 0;
-          centerPan();
-        } else {
-          lastPanTap = now;
-        }
-      });
+      bindTouchDoubleTap(row.pan, centerPan);
       row.pan.addEventListener('keydown', (event) => {
         if (event.metaKey || event.ctrlKey || event.altKey) return;
         if (event.key === '0' || event.key === 'c' || event.key === 'C' || event.key === 'Delete' || event.key === 'Backspace') {

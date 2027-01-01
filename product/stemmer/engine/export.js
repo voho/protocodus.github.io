@@ -52,35 +52,53 @@ export function estimateTruePeak(channels, initialPeak = -1) {
       }
       if (!blockDirty && hi <= thresh) continue;
       if (!blockDirty) {
-        // Branch-free sliding window for clean blocks (exact power-of-2 inverse scaling keeps bit-exactness).
-        let p0 = ch[start - 1];
-        let p1 = ch[start];
-        let p2 = ch[start + 1];
-        let a0 = p0 < 0 ? -p0 : p0;
-        let a1 = p1 < 0 ? -p1 : p1;
-        let a2 = p2 < 0 ? -p2 : p2;
-        for (let i = start; i < end; i++) {
-          const p3 = ch[i + 2];
-          const a3 = p3 < 0 ? -p3 : p3;
-          if (a0 > thresh || a1 > thresh || a2 > thresh || a3 > thresh) {
-            let v = -9 * p0 + 111 * p1 + 29 * p2 - 3 * p3;
-            if (v < 0) v = -v;
-            if (v > peak128) {
-              peak = v * inv128; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
+        if (Number.isFinite(peak128)) {
+          // Branch-free sliding window for clean blocks (exact power-of-2 inverse scaling keeps bit-exactness).
+          let p0 = ch[start - 1];
+          let p1 = ch[start];
+          let p2 = ch[start + 1];
+          let a0 = p0 < 0 ? -p0 : p0;
+          let a1 = p1 < 0 ? -p1 : p1;
+          let a2 = p2 < 0 ? -p2 : p2;
+          for (let i = start; i < end; i++) {
+            const p3 = ch[i + 2];
+            const a3 = p3 < 0 ? -p3 : p3;
+            if (a0 > thresh || a1 > thresh || a2 > thresh || a3 > thresh) {
+              let v = -9 * p0 + 111 * p1 + 29 * p2 - 3 * p3;
+              if (v < 0) v = -v;
+              if (v > peak128) {
+                peak = v * inv128; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
+              }
+              v = -p0 + 9 * p1 + 9 * p2 - p3;
+              if (v < 0) v = -v;
+              if (v > peak16) {
+                peak = v * inv16; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
+              }
+              v = -3 * p0 + 29 * p1 + 111 * p2 - 9 * p3;
+              if (v < 0) v = -v;
+              if (v > peak128) {
+                peak = v * inv128; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
+              }
             }
-            v = -p0 + 9 * p1 + 9 * p2 - p3;
-            if (v < 0) v = -v;
-            if (v > peak16) {
-              peak = v * inv16; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
-            }
-            v = -3 * p0 + 29 * p1 + 111 * p2 - 9 * p3;
-            if (v < 0) v = -v;
-            if (v > peak128) {
-              peak = v * inv128; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
-            }
+            p0 = p1; p1 = p2; p2 = p3;
+            a0 = a1; a1 = a2; a2 = a3;
           }
-          p0 = p1; p1 = p2; p2 = p3;
-          a0 = a1; a1 = a2; a2 = a3;
+        } else {
+          // Extreme Float64 fallback (> ~1e306): pre-scale terms before summing so 111 * p1 never overflows to Infinity/NaN.
+          for (let i = start; i < end; i++) {
+            const p0 = ch[i - 1], p1 = ch[i], p2 = ch[i + 1], p3 = ch[i + 2];
+            const q0 = p0 * inv128, q1 = p1 * inv128, q2 = p2 * inv128, q3 = p3 * inv128;
+            let v = -9 * q0 + 111 * q1 + 29 * q2 - 3 * q3;
+            if (v < 0) v = -v;
+            if (Number.isFinite(v) && v > peak) { peak = v; thresh = peak * 0.8; }
+            const r0 = p0 * inv16, r1 = p1 * inv16, r2 = p2 * inv16, r3 = p3 * inv16;
+            v = -r0 + 9 * r1 + 9 * r2 - r3;
+            if (v < 0) v = -v;
+            if (Number.isFinite(v) && v > peak) { peak = v; thresh = peak * 0.8; }
+            v = -3 * q0 + 29 * q1 + 111 * q2 - 9 * q3;
+            if (v < 0) v = -v;
+            if (Number.isFinite(v) && v > peak) { peak = v; thresh = peak * 0.8; }
+          }
         }
       } else {
         for (let i = start; i < end; i++) {
@@ -345,6 +363,13 @@ export function mixStems(stemList, format = 'wav_24') {
       if (!Number.isFinite(gain) || gain === 0) continue;
       const p = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
       accumulateStem(out, channels, gain, p, len, true);
+    }
+    // Scrub sums of large finite inputs that overflow Float32Array to +/-Infinity.
+    for (let c = 0; c < 2; c++) {
+      const ch = out[c];
+      for (let i = 0; i < len; i++) {
+        if (!Number.isFinite(ch[i])) ch[i] = 0;
+      }
     }
     samplePeak = -1;
   }

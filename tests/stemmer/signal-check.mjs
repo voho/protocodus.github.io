@@ -12,6 +12,7 @@ import {
 } from '../../product/stemmer/engine/worker.js';
 import { Mixer } from '../../product/stemmer/mixer.js';
 import { WAVE_COLUMNS, Wave, scanPeaksInto } from '../../product/stemmer/wave.js';
+import { sanitizeFilename } from '../../assets/js/audio-downloads.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
 
 // Every tensor is compared at 40 evenly spaced places with what PyTorch gives for the same signal and
@@ -1617,5 +1618,73 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       Object.defineProperty(globalThis, 'navigator', { value: origNav, configurable: true });
     }
   }
+
+  // Wave 5 fuzz & boundary stress tests:
+  // 1. Extreme Float64 / subnormal / overflowing-sum inputs stay finite and never collapse to NaN.
+  {
+    const f64Huge = [Float64Array.of(1e307, 1e307, 1e307, 1e307, 1e307)];
+    const tpHuge = estimateTruePeak(f64Huge);
+    assert.ok(Number.isFinite(tpHuge) && tpHuge >= 1e307, `extreme Float64 estimateTruePeak stays finite (got ${tpHuge})`);
+    const subTp = estimateTruePeak([Float32Array.of(1e-45, -1e-45, 1e-40)]);
+    assert.ok(Number.isFinite(subTp) && subTp > 0, 'subnormal estimateTruePeak stays finite');
+    const ovSum = mixStems([
+      { channels: [Float32Array.of(3e38, 0.5), Float32Array.of(3e38, 0.5)], gain: 1 },
+      { channels: [Float32Array.of(3e38, 0.5), Float32Array.of(3e38, 0.5)], gain: 1 },
+    ], 'wav_24');
+    assert.ok(ovSum.channels[0].every(Number.isFinite) && ovSum.channels[1].every(Number.isFinite), 'overflowing finite mixStems sum scrubbed to finite');
+    assert.equal(ovSum.channels[0][0], 0, 'overflowing sample zeroed');
+    assert.equal(ovSum.channels[0][1], 1, 'adjacent finite sample preserved');
+    assert.equal(mixStems([{ channels: [new Float32Array(0), new Float32Array(0)], gain: 1 }], 'wav_24').channels[0].length, 0);
+  }
+  // 2. sliceWithFades across extreme sample rates and tiny/prime/odd lengths.
+  for (const sr of [0, -1, NaN, Infinity, 8000, 16000, 24000, 44100, 48000, 96000, 192000]) {
+    for (const len of [0, 1, 2, 3, 7, 17, 1000]) {
+      const out = sliceWithFades([new Float32Array(len).fill(0.5)], sr, 0, 1, 5);
+      assert.ok(out[0].every(Number.isFinite), `sliceWithFades finite for sr=${sr} len=${len}`);
+    }
+  }
+  // 3. Malformed/truncated WAV/FLAC/ID3 headers never throw.
+  for (const buf of [
+    new Uint8Array(0),
+    new Uint8Array(1),
+    new Uint8Array(12),
+    new Uint8Array(43),
+    new Uint8Array(44),
+    new Uint8Array(45).fill(0xff),
+    Uint8Array.from([0x66, 0x4c, 0x61, 0x43, 0x80, 0x00, 0x00, 0x22]),
+    Uint8Array.from([0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45]),
+  ]) {
+    assert.doesNotThrow(() => appendWavInfo(buf, { title: 'Test' }));
+    assert.doesNotThrow(() => insertFlacVorbisComment(buf, { title: 'Test' }));
+    assert.doesNotThrow(() => prependId3v24(buf, { title: 'Test' }));
+  }
+  // 4. Prime/tiny/denormal lengths for scanPeaksInto, readChunk, Joiner.
+  for (const len of [0, 1, 2, 3, 17, 1599, 1600, 1601, 4099]) {
+    const p = new Float32Array(WAVE_COLUMNS);
+    const mx = scanPeaksInto(p, [Float32Array.from({ length: len }, (_, i) => (i % 2 ? 1e-42 : -0.3))], len, 0);
+    assert.ok(Number.isFinite(mx) && p.every(Number.isFinite), `scanPeaksInto finite for len=${len}`);
+    if (!len) continue;
+    const song = [new Float32Array(len).fill(0.25), new Float32Array(len).fill(-0.25)];
+    const j = new Joiner(len);
+    const out = [new Float32Array(len), new Float32Array(len)];
+    for (let i = 0; i < j.count; i++) {
+      const ch = readChunk(song, i);
+      assert.ok(ch[0].every(Number.isFinite) && ch[1].every(Number.isFinite), `readChunk finite len=${len}`);
+      const { from, stems } = j.add(STEMS.map(() => ch));
+      if (stems[0][0].length) {
+        out[0].set(stems[0][0], from);
+        out[1].set(stems[0][1], from);
+      }
+    }
+    assert.ok(out[0].every(Number.isFinite) && out[1].every(Number.isFinite), `Joiner finite len=${len}`);
+  }
+  // 5. sanitizeFilename matrix for nasty Windows/POSIX/Unicode names.
+  assert.equal(sanitizeFilename('CON.wav'), '_CON.wav');
+  assert.equal(sanitizeFilename('a:b?c*.mp3'), 'a-b-c-.mp3');
+  assert.equal(sanitizeFilename('../../evil'), '..-..-evil');
+  assert.equal(sanitizeFilename('Píseň č. 1'), 'Píseň č. 1');
+  assert.equal(sanitizeFilename('nul\u0000test'), 'nultest');
+  assert.equal(sanitizeFilename('   .  '), 'download');
+  assert.ok(sanitizeFilename('x'.repeat(300)).length > 0);
 }
 console.log('Stemmer signal and model file checks passed.');

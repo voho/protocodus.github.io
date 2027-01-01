@@ -76,6 +76,11 @@ async function open(gpu, device = {}) {
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', (error) => problems.push(error.message));
+  await page.addInitScript(() => {
+    window.addEventListener('unhandledrejection', (event) => {
+      console.error('unhandledrejection:', event.reason?.message || event.reason);
+    });
+  });
   await page.goto(`${origin}/product/stemmer/`);
   return { page, problems };
 }
@@ -296,6 +301,10 @@ try {
     && document.querySelector('[data-mix-preset="full"]').getAttribute('aria-pressed') === 'true');
   await page.locator('.row-level input[type="range"]').first().fill('50');
   await page.waitForFunction(() => /Vocals 50%/.test(document.getElementById('mix-summary').textContent));
+  await page.locator('.row-level input[type="range"]').first().dblclick();
+  await page.waitForFunction(() => document.querySelector('.row-level input[type="range"]').value === '100');
+  await page.locator('.row-level input[type="range"]').first().fill('50');
+  await page.waitForFunction(() => /Vocals 50%/.test(document.getElementById('mix-summary').textContent));
   await page.locator('.row-pan input[type="range"]').first().fill('-50');
   await page.waitForFunction(() => /Vocals 50% L50/.test(document.getElementById('mix-summary').textContent));
   assert.equal(await page.locator('#reset-mix').isDisabled(), false, 'Reset mix enables after gain/pan change');
@@ -420,10 +429,18 @@ try {
   assert.ok(dlgMetrics.bottom <= dlgMetrics.vh, 'shortcuts dialog fits within landscape phone viewport');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('shortcuts-dialog').open && document.activeElement?.id === 'shortcuts-btn');
+  // Wave 4 print check: #shortcuts-dialog is hidden under @media print even when open.
+  await scBtn.click();
+  await page.waitForSelector('#shortcuts-dialog[open]');
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await page.locator('#shortcuts-dialog').evaluate((el) => getComputedStyle(el).display), 'none', 'shortcuts dialog hidden in print media');
+  await page.emulateMedia({ media: 'screen' });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('shortcuts-dialog').open);
   await page.setViewportSize({ width: 320, height: 568 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'zero horizontal overflow at 320px with Mono and Shortcuts buttons');
   await page.setViewportSize({ width: 390, height: 844 });
-  // Tiny (< 0.05 s) audio is rejected cleanly instead of hanging #work forever.
+  // Tiny (< 0.05 s) audio is rejected cleanly instead of hanging #work forever, and #error-dismiss clears it.
   const tiny = Buffer.alloc(44 + 400);
   tiny.write('RIFF', 0); tiny.writeUInt32LE(tiny.length - 8, 4); tiny.write('WAVEfmt ', 8);
   tiny.writeUInt32LE(16, 16); tiny.writeUInt16LE(1, 20); tiny.writeUInt16LE(2, 22);
@@ -432,6 +449,21 @@ try {
   await page.setInputFiles('#file', { name: 'Tiny.wav', mimeType: 'audio/wav', buffer: tiny });
   await page.waitForSelector('#error:not([hidden])');
   assert.match(await page.textContent('#error'), /too short/i, 'very short audio is rejected with a clear message');
+  assert.ok((await page.locator('#error-dismiss').boundingBox()).height >= 44, '#error-dismiss button is >=44px tall');
+  await page.click('#error-dismiss');
+  await page.waitForFunction(() => document.getElementById('error').hidden && document.getElementById('error-text').textContent === '');
+  // Wave 4/5: nasty filename is sanitized via sanitizeFilename on song switch + export.
+  await page.setInputFiles('#file', { name: 'Track: 1? *test*.wav', mimeType: 'audio/wav', buffer: song() });
+  await page.waitForFunction(() => !document.getElementById('split').disabled);
+  await page.click('#split');
+  await page.waitForSelector('#save-all:not([hidden])');
+  const [sanitizedDl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('.row [data-format="wav_16"]'),
+  ]);
+  assert.doesNotMatch(sanitizedDl.suggestedFilename(), /[:?*]/, 'exported filename strips Windows-illegal characters');
+  assert.match(sanitizedDl.suggestedFilename(), /^Track- 1- -test- - Vocals\.wav$/);
+  await page.waitForSelector('#save-all .file-download:enabled');
   assert.deepEqual(problems, []);
 
   const without = await open(undefined);
