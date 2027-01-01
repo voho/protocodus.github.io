@@ -2255,8 +2255,19 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       );
       assert.match(
         appSrc,
-        /exportRestoreFocus = document\.activeElement[\s\S]*?if \(restore\?\.isConnected && !restore\.disabled && document\.activeElement === document\.body\)/,
-        'app.js restores focus to #save-zip / export trigger after export completes or is cancelled',
+        /exportRestoreFocus = document\.activeElement[\s\S]*?const cancelFocused = document\.activeElement === cancelBtn;[\s\S]*?if \(restore\?\.isConnected && !restore\.disabled && \(document\.activeElement === document\.body \|\| cancelFocused\)\)/,
+        'app.js restores focus after export completes or is cancelled via keyboard in Firefox/Safari',
+      );
+      // Regression (Round 6b): scrub back from right edge resumes playback; renderDownloads resets wasSaving on song switch.
+      assert.match(
+        appSrc,
+        /if \(drag\.stoppedAtEnd && target < buffer\.duration - 0\.05\)[\s\S]*?drag\.stoppedAtEnd = false;\s*mixer\.play\(target\);/,
+        'app.js waveform scrub resumes playback when dragging back left from EOF',
+      );
+      assert.match(
+        appSrc,
+        /function renderDownloads\(\)\s*\{\s*if \(!state\.stems\)\s*\{\s*if \(!state\.reading\)\s*\{\s*updateDownloads\(allDownloads, \[\], false\);\s*updateDownloads\(mixDownloads, \[\], false\);/,
+        'app.js renderDownloads resets updateDownloads wasSaving state when switching to a new song',
       );
     }
     assert.equal(isRetryableDownloadError(new Error('TypeError: Load failed')), true, 'Safari Load failed is retryable');

@@ -501,10 +501,23 @@ function showRows(list) {
       cancelAnimationFrame(scrubRaf);
       scrubRaf = 0;
     };
+    const seekDuringDrag = (clientX) => {
+      const target = positionFromClientX(clientX);
+      if (drag.stoppedAtEnd && target < buffer.duration - 0.05) {
+        drag.stoppedAtEnd = false;
+        mixer.play(target);
+        return;
+      }
+      const wasPlaying = mixer.playing;
+      mixer.seek(target);
+      if (wasPlaying && !mixer.playing && !mixer.loopRange() && buffer.duration > 0 && target >= buffer.duration - 0.05) {
+        drag.stoppedAtEnd = true;
+      }
+    };
     paper.addEventListener('pointerdown', (event) => {
       suppressClick = false;
       if (state.job || event.button !== 0 || !event.isPrimary) return;
-      drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, captured: false };
+      drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, captured: false, stoppedAtEnd: false };
       if (event.pointerType === 'mouse') {
         try { paper.setPointerCapture(event.pointerId); drag.captured = true; } catch {}
       }
@@ -529,7 +542,7 @@ function showRows(list) {
       if (!scrubRaf) {
         scrubRaf = requestAnimationFrame(() => {
           scrubRaf = 0;
-          if (!state.job) mixer.seek(positionFromClientX(pendingScrubX));
+          if (drag && !state.job) seekDuringDrag(pendingScrubX);
         });
       }
     });
@@ -541,7 +554,7 @@ function showRows(list) {
       }
       if (drag.moved) {
         suppressClick = true;
-        mixer.seek(positionFromClientX(event.clientX));
+        seekDuringDrag(event.clientX);
       }
       paper.classList.remove('is-dragging');
       drag = null;
@@ -946,15 +959,17 @@ function beginExport(runner) {
 function endExport(runner) {
   const restore = exportRestoreFocus;
   exportRestoreFocus = null;
+  const cancelBtn = $('cancel-export');
+  const cancelFocused = document.activeElement === cancelBtn;
   state.exportCancel = null;
-  $('cancel-export').hidden = true;
+  cancelBtn.hidden = true;
   runner.close();
   working(activeModelStage());
   state.saving = false;
   renderDownloads();
   showSplit();
   mixerChanged();
-  if (restore?.isConnected && !restore.disabled && document.activeElement === document.body) {
+  if (restore?.isConnected && !restore.disabled && (document.activeElement === document.body || cancelFocused)) {
     restore.focus?.({ preventScroll: true });
   }
 }
@@ -1157,7 +1172,13 @@ function clearExportCaches() {
 }
 
 function renderDownloads() {
-  if (!state.stems) return;
+  if (!state.stems) {
+    if (!state.reading) {
+      updateDownloads(allDownloads, [], false);
+      updateDownloads(mixDownloads, [], false);
+    }
+    return;
+  }
   const abRange = exportAbRange();
   const abKey = abKeyFor(abRange);
   let targets;
