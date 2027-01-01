@@ -1066,6 +1066,20 @@ export function outsideAt(x, z) {
   return centre === wayScratch[0] ? -1 : centre === wayScratch[n - 1] ? 1 : null;
 }
 
+/* The grand fork z is inside: where it opens, where it has closed and how
+   many ways it has. Null anywhere else, an ordinary fork included. */
+export function grandForkAt(z, out = {}) {
+  const pair = Math.floor(-z / route.period) >> 1;
+  const n = grandWays(pair);
+  if (!n) return null;
+  const top = grandOf(pair).top;
+  if (z >= top || z <= top - route.grandSpan) return null;
+  out.top = top;
+  out.bottom = top - route.grandSpan;
+  out.ways = n;
+  return out;
+}
+
 /* Every way's centre at z, left to right: one entry where the run is whole,
    up to four through a fork. `centersAt` above is the outermost two. */
 export function waysAt(z, out = []) {

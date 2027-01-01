@@ -2181,6 +2181,7 @@ export const SCORE = {
   wordRowMax: 3,         // up to this many words
   flowLetter: 0.04,
   flowWord: 0.3,
+  ownWay: 600,           // for a way of a grand fork that is not the racing line's, times the combo
   snowman: 120,          // for riding through one, times how many in a row
   snowmanRowMax: 5,
   snowmanGold: 5,        // times as much for a gold one

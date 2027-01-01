@@ -24,7 +24,7 @@ import { createFramePacer } from './frame-pacer.js';
 import { RENDER, RIDER, SCORE, PROPS, GRADE, HARD, SOFT } from './config.js';
 import {
   createTerrain, heightAt, nearestCenter, corridorHalfAt, beyondLipAt,
-  getTerrainMaterialAt, guideAt, chapterNameAt, pipeAt, waysAt,
+  getTerrainMaterialAt, guideAt, chapterNameAt, pipeAt, waysAt, grandForkAt,
 } from './terrain.js';
 import { createProps } from './props.js';
 import { createCanopy } from './canopy.js';
@@ -734,6 +734,9 @@ let snowmanHinted = false;
    taken one without having chosen. */
 const waysAhead = [];
 let waysSaid = 1;
+const forkNow = {};
+// The top of the grand fork last paid for, so each pays once a descent
+let wayPaid = 0;
 function announceWays(playing) {
   const ways = waysAt(rider.pos.z - 90, waysAhead).length;
   if (playing && ways > 2 && waysSaid <= 2) {
@@ -742,6 +745,20 @@ function announceWays(playing) {
     });
   }
   waysSaid = ways;
+  /* And paid for, halfway down, where every way has parted: the gates, the
+     letters and the snowmen all follow the racing line, so a rider who took
+     another way has given those up and is owed something for it. */
+  if (rider.pos.z > wayPaid) wayPaid = 0;
+  const fork = grandForkAt(rider.pos.z, forkNow);
+  if (playing && fork && fork.top !== wayPaid && rider.pos.z < (fork.top + fork.bottom) / 2) {
+    wayPaid = fork.top;
+    const mine = nearestCenter(rider.pos.x, rider.pos.z);
+    if (mine !== nearestCenter(guideAt(rider.pos.z), rider.pos.z)
+      && Math.abs(rider.pos.x - mine) < corridorHalfAt(rider.pos.z)) {
+      award(SCORE.ownWay * game.combo, 'Your own way', 'near', { kicker: 'Off the racing line', hold: 2.2 });
+      audio.chime(2);
+    }
+  }
 }
 
 /* A map of the ways for the next half kilometre, shown while any of it is
