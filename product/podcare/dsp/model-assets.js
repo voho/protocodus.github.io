@@ -40,7 +40,10 @@ export async function modelAsset(url, onBytes, expectedSize, { signal } = {}) {
   checkAbort();
   const response = await fetch(url, signal ? { signal } : undefined);
   checkAbort();
-  if (!response.ok) throw new Error(`${url.pathname.split('/').pop()}: HTTP ${response.status}`);
+  if (!response.ok) {
+    await response.body?.cancel?.().catch(() => {});
+    throw new Error(`${url.pathname.split('/').pop()}: HTTP ${response.status}`);
+  }
   const hasExpectedSize = Number.isInteger(expectedSize) && expectedSize > 0;
   let bytes;
   if (response.body && typeof response.body.getReader === 'function' && hasExpectedSize) {

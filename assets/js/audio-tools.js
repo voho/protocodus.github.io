@@ -504,7 +504,7 @@ export function bindWaveformScrub(paper, {
     const ev = pendingEvent;
     pendingX = null;
     pendingEvent = null;
-    if (x !== null) onMove?.(x, ev);
+    if (x !== null && !isBlocked()) onMove?.(x, ev);
   };
   /**
    * @param {number} x
@@ -595,7 +595,7 @@ export function bindWaveformScrub(paper, {
     const isMouse = event.pointerType === 'mouse';
     if (immediateMouse && isMouse) {
       if (!session || event.pointerId !== session.id) return;
-      if (typeof paper.hasPointerCapture === 'function' && !paper.hasPointerCapture(event.pointerId)) return;
+      if (session.captured && typeof paper.hasPointerCapture === 'function' && !paper.hasPointerCapture(event.pointerId)) return;
       if (event.buttons) sawButtons = true;
       else if (sawButtons && event.buttons === 0) {
         abortSession(event, true);
@@ -643,7 +643,7 @@ export function bindWaveformScrub(paper, {
   /** @param {any} event */
   const onPointerUp = (event) => {
     if (!session || event.pointerId !== session.id) {
-      if (immediateMouse && event.pointerType === 'mouse') {
+      if (!session && immediateMouse && event.pointerType === 'mouse') {
         sawButtons = false;
         flushRaf();
         release(event.pointerId);
@@ -675,7 +675,7 @@ export function bindWaveformScrub(paper, {
   /** @param {any} event */
   const onPointerCancel = (event) => {
     if (!session || event.pointerId !== session.id) {
-      if (immediateMouse && event.pointerType === 'mouse') {
+      if (!session && immediateMouse && event.pointerType === 'mouse') {
         sawButtons = false;
         cancelRaf();
         release(event.pointerId);
@@ -689,7 +689,7 @@ export function bindWaveformScrub(paper, {
   const onLostCapture = (event) => {
     if (event.target && event.target !== paper) return;
     if (!session || event.pointerId !== session.id) {
-      if (immediateMouse && event.pointerType === 'mouse') {
+      if (!session && immediateMouse && event.pointerType === 'mouse') {
         sawButtons = false;
         cancelRaf();
       }
@@ -703,7 +703,7 @@ export function bindWaveformScrub(paper, {
   const onClickEv = (event) => {
     if (suppressClick) {
       suppressClick = false;
-      return;
+      if (event.detail !== 0) return;
     }
     if (isBlocked() || event.button) return;
     const x = at(event);

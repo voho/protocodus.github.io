@@ -12,6 +12,7 @@ export function openTinyasr(module, model, vad) {
   const bytes = () => new Uint8Array(x.memory.buffer);
   const put = data => {
     const at = x.tinyasr_alloc(data.byteLength);
+    if (!at) throw new Error('TinyASR out of memory');
     bytes().set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), at);
     return [at, data.byteLength];
   };
@@ -21,6 +22,7 @@ export function openTinyasr(module, model, vad) {
     return decoder.decode(end >= 0 ? mem.subarray(at, end) : mem.subarray(at));
   };
   const error = x.tinyasr_alloc(512);
+  if (!error) throw new Error('TinyASR out of memory');
   const checked = pointer => {
     if (!pointer) throw new Error(string(error));
     return pointer;
@@ -65,7 +67,10 @@ export function openTinyasr(module, model, vad) {
         }
       }
       // It marks a thought cut off by the end of the sound, which here is only the end of a piece.
-      if (words.length) words.at(-1).text = words.at(-1).text.replace(/\.\.\.$/, '');
+      if (words.length) {
+        words.at(-1).text = words.at(-1).text.replace(/\.\.\.$/, '');
+        if (!words.at(-1).text) words.pop();
+      }
       return words;
     } finally {
       if (file) tryFree(() => x.tinyasr_file_free(file));

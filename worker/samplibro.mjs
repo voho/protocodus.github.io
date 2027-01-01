@@ -48,7 +48,10 @@ async function get(url, ttl) {
     signal: AbortSignal.timeout(5000),
     cf: { cacheEverything: true, cacheTtl: ttl },
   });
-  if (!response.ok) throw new Error('Unavailable');
+  if (!response.ok) {
+    await response.body?.cancel?.().catch(() => {});
+    throw new Error('Unavailable');
+  }
   return response;
 }
 

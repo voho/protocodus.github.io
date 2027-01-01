@@ -1725,6 +1725,72 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   }
 }
 
+// 7b. Wave 3E regressions: crash.js cross-tab clearOwn, flac_24 rejection, bindWaveformScrub capture/detail guards.
+{
+  const { readFileSync } = await import('node:fs');
+  const { crashWatch } = await import('../assets/js/crash.js');
+
+  // flac_24 is rejected until a 24-bit encoder exists (never returns cached 16-bit byte count).
+  const flacBuf = { length: 4096, numberOfChannels: 2, sampleRate: 48000, getChannelData: () => new Float32Array(4096) };
+  assert.ok(audioSize('flac_16', flacBuf, 48000).bytes > 0);
+  assert.deepEqual(audioSize('flac_24', flacBuf, 48000), { bytes: 0, estimated: true });
+
+  // crash.js does not wipe another tab's stage on pagehide/visibilitychange/dispose.
+  const storeMap = new Map();
+  const savedLs = globalThis.localStorage;
+  try {
+    globalThis.localStorage = {
+      getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+      setItem: (k, v) => storeMap.set(k, String(v)),
+      removeItem: (k) => storeMap.delete(k),
+    };
+    const tabA = crashWatch('podcare-test');
+    const tabB = crashWatch('podcare-test');
+    tabA.working('transcode');
+    tabB.working('master'); // overwrites shared mark
+    tabA.dispose();
+    assert.equal(storeMap.get('podcare-test-working'), 'master', 'Tab A dispose must not clear Tab B mark');
+    tabB.dispose();
+    assert.equal(storeMap.has('podcare-test-working'), false, 'Tab B dispose clears its own mark');
+  } finally {
+    globalThis.localStorage = savedLs;
+  }
+
+  // bindWaveformScrub: immediateMouse move works when setPointerCapture threw; keyboard click (detail=0) not swallowed.
+  {
+    const paper = makeFakeElement('div');
+    paper.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 40 });
+    paper.setPointerCapture = () => { throw new Error('denied'); };
+    paper.hasPointerCapture = () => false;
+    const moves = [];
+    const scrub = bindWaveformScrub(paper, {
+      immediateMouse: true,
+      onMove: (x) => moves.push(x),
+    });
+    paper.dispatch('pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, clientX: 20, clientY: 10 });
+    paper.dispatch('pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 1, clientX: 100, clientY: 10 });
+    paper.dispatch('pointerup', { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 10 });
+    assert.ok(moves.length >= 1, 'immediateMouse drag works when setPointerCapture throws');
+    scrub.dispose();
+  }
+  {
+    const paper = makeFakeElement('div');
+    paper.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 40 });
+    let clicks = 0;
+    const scrub = bindWaveformScrub(paper, { onClick: () => { clicks++; } });
+    paper.dispatch('pointerdown', { pointerId: 1, pointerType: 'touch', button: 0, clientX: 20, clientY: 10 });
+    paper.dispatch('pointermove', { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 10 });
+    paper.dispatch('pointerup', { pointerId: 1, pointerType: 'touch', button: 0, clientX: 100, clientY: 10 });
+    paper.dispatch('click', { button: 0, detail: 0, clientX: 100, clientY: 10 }); // keyboard activation
+    assert.equal(clicks, 1, 'keyboard click (detail=0) is not swallowed by sticky suppressClick');
+    scrub.dispose();
+  }
+
+  // worker/samplibro.mjs cancels response.body on non-ok fetch.
+  const workerSrc = readFileSync(new URL('../worker/samplibro.mjs', import.meta.url), 'utf8');
+  assert.match(workerSrc, /if \(!response\.ok\) \{\s*await response\.body\?\.cancel\?\.\(\)\.catch\(\(\) => \{\}\);\s*throw new Error\('Unavailable'\);/);
+}
+
 // 8. Quick benchmark (slice-by-8 CRC-32 vs reference byte-at-a-time + ZIP builder).
 {
   const size = 16 * 1024 * 1024;

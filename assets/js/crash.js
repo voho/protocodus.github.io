@@ -44,10 +44,15 @@ export function crashWatch(tool) {
   let releaseLock = null;
   const doc = globalThis.document;
   // Leaving the page or having it dropped in the background is not a crash.
-  // Only touch the shared mark when this tab actually owns an active stage so
-  // an idle background tab cannot clear another tab's crash mark.
-  const onVisibility = () => { if (!disposed && stage) store(KEY, doc?.hidden ? null : stage); };
-  const onPageHide = () => { if (!disposed && stage) store(KEY, null); };
+  // Only touch the shared mark when this tab actually owns the stored stage so
+  // an idle or overwritten tab cannot clear another tab's crash mark.
+  const clearOwn = () => { if (stage && read(KEY) === stage) store(KEY, null); };
+  const onVisibility = () => {
+    if (disposed || !stage) return;
+    if (doc?.hidden) clearOwn();
+    else store(KEY, stage);
+  };
+  const onPageHide = () => { if (!disposed) clearOwn(); };
   const onPageShow = () => { if (!disposed && stage && !doc?.hidden) store(KEY, stage); };
   doc?.addEventListener?.('visibilitychange', onVisibility);
   globalThis.addEventListener?.('pagehide', onPageHide);
@@ -94,7 +99,7 @@ export function crashWatch(tool) {
     dispose() {
       disposed = true;
       if (stage) {
-        store(KEY, null);
+        clearOwn();
         stage = null;
       }
       releaseLock?.();

@@ -2231,7 +2231,7 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       );
       assert.match(
         appSrc,
-        /state\.sample = prevSample;\s*showMemoryWarning\(state\.song\?\.buffer\?\.duration \|\| 0\);/,
+        /state\.sample = prevSample;\s*showMemoryWarning\(state\.song\?\.buffer\?\.duration \|\| state\.stems\?\.\[0\]\?\.duration \|\| 0\);/,
         'app.js openSong restores previous sample and memory warning on failure',
       );
       // Regression (Round 4c Slice 3): reading export guards + rows snapshot, repeat/IME/Alt-[/] guards,
@@ -2448,6 +2448,13 @@ fuzzParser(
   const stemAppSrc = await readFile(new URL('../../product/stemmer/app.js', import.meta.url), 'utf8');
   assert.match(stemAppSrc, /const snapshot = list\.map\(\(\{ row, track \}\) => \(\{\s*row,\s*gain: track\.level \?\? 1,\s*pan: track\.pan \?\? 0,\s*\}\)\);/, 'saveMix snapshots gain/pan before yieldToPaint');
   assert.match(stemAppSrc, /const loopBusy = working \|\| state\.saving \|\| !hasTracks;/, 'loop controls disabled during state.saving');
+  assert.match(stemAppSrc, /function endJob\(\) \{\s*if \(!state\.job\) return;/, 'endJob guards null state.job');
+  assert.match(stemAppSrc, /function cancel\(\) \{\s*if \(!state\.job\) return;/, 'cancel guards null state.job');
+  assert.match(stemAppSrc, /showMemoryWarning\(state\.song\?\.buffer\?\.duration \|\| state\.stems\?\.\[0\]\?\.duration \|\| 0\);/, 'openSong catch falls back to stems duration');
+  assert.match(stemAppSrc, /function copyChannelSlice\(buffer, c, i0, i1\)/, 'copyChannelSlice avoids detached getChannelData views');
+  const stemWorkerSrc = await readFile(new URL('../../product/stemmer/engine/worker.js', import.meta.url), 'utf8');
+  assert.match(stemWorkerSrc, /p\.catch\(\(err\) => sepAbort\.abort\(err\)\);/, 'startSepLoad aborts siblings on failure');
+  assert.match(stemWorkerSrc, /deviceLost = true;\s*engine = null;\s*sepAbort\.abort\(new Error\(message\)\);/, 'deviceLost aborts in-flight sepLoad');
 }
 
 console.log('Stemmer signal and model file checks passed.');

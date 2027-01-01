@@ -357,7 +357,7 @@ async function start() {
       Promise.all(SEP_STAGES.map((name) => load(FILES[wide ? `${name}Wide` : name], onBytes, sepAbort.signal, concurrency))),
       loadWeights(FILES.separatorWeights, onBytes, sepAbort.signal, { concurrency }),
     ]);
-    p.catch(() => {});
+    p.catch((err) => sepAbort.abort(err));
     return p;
   };
   let sepLoad = concurrency > 3 ? startSepLoad() : null;
@@ -409,6 +409,7 @@ async function start() {
   bindDeviceLost(ort.env?.webgpu?.device, (message) => {
     deviceLost = true;
     engine = null;
+    sepAbort.abort(new Error(message));
     releaseSessions(encoder, ...Object.values(sep)).catch(() => {});
     if (typeof postMessage === 'function') {
       postMessage({ type: 'error', loading: !job, id: job, message });
@@ -420,6 +421,7 @@ async function start() {
   try {
     [sepGraphs, separatorWeights] = await sepLoad;
   } catch (err) {
+    sepAbort.abort(err);
     await releaseSessions(encoder);
     throw err;
   }

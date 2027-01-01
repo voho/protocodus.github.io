@@ -280,7 +280,7 @@ async function openSong(file, sampleKey = '', prevSample = state.sample) {
     track('stemmer_start');
   } catch (error) {
     state.sample = prevSample;
-    showMemoryWarning(state.song?.buffer?.duration || 0);
+    showMemoryWarning(state.song?.buffer?.duration || state.stems?.[0]?.duration || 0);
     showError(error.message);
     track('stemmer_import_error');
   } finally {
@@ -452,6 +452,7 @@ function addChunk({ done, count, from, stems }) {
 }
 
 function endJob() {
+  if (!state.job) return;
   clearInterval(state.job.timer);
   working(null);
   state.job = null;
@@ -468,8 +469,10 @@ function showSong() {
 }
 
 function cancel() {
+  if (!state.job) return;
+  const { startedAt } = state.job;
   worker?.postMessage({ type: 'cancel' });
-  track('stemmer_split', { result: 'cancelled', duration_seconds: since(state.job.startedAt) });
+  track('stemmer_split', { result: 'cancelled', duration_seconds: since(startedAt) });
   endJob();
   showSong();
   showSplit();
@@ -790,15 +793,25 @@ function abSuffix(range) {
   return ` (${tag(range.start)}-${tag(range.end)})`;
 }
 
+function copyChannelSlice(buffer, c, i0, i1) {
+  const len = Math.max(0, i1 - i0);
+  if (typeof buffer.copyFromChannel === 'function') {
+    const out = new Float32Array(len);
+    if (len > 0) buffer.copyFromChannel(out, c, i0);
+    return out;
+  }
+  return buffer.getChannelData(c).slice(i0, i1);
+}
+
 function abSubarrays(buffer, range) {
   const srcLen = buffer.length;
   const i0 = Math.max(0, Math.min(srcLen, Math.floor(range.start * SR)));
   const i1 = Math.max(i0, Math.min(srcLen, Math.ceil(range.end * SR)));
-  return [0, 1].map((c) => buffer.getChannelData(c).subarray(i0, i1));
+  return [0, 1].map((c) => copyChannelSlice(buffer, c, i0, i1));
 }
 
 function bufferChannels(buffer, range) {
-  if (!range) return [0, 1].map((c) => buffer.getChannelData(c).slice());
+  if (!range) return [0, 1].map((c) => copyChannelSlice(buffer, c, 0, buffer.length));
   const views = abSubarrays(buffer, range);
   return sliceWithFades(views, SR, 0, views[0].length / SR);
 }
@@ -1004,7 +1017,7 @@ function estimateMixFlacSize(list, abRange) {
   if (!list.length) return null;
   const getExcerpt = (row, idx) => {
     if (!abRange) {
-      if (!row.mixExcerpt) row.mixExcerpt = extractMixExcerpt([0, 1].map((c) => row.buffer.getChannelData(c)));
+      if (!row.mixExcerpt) row.mixExcerpt = extractMixExcerpt([0, 1].map((c) => copyChannelSlice(row.buffer, c, 0, row.buffer.length)));
       return row.mixExcerpt;
     }
     const abKey = abKeyFor(abRange);
@@ -1231,7 +1244,7 @@ async function saveMix(format) {
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     $('mixer-note').textContent = `Preparing ${suffix} as ${type.toUpperCase()}…`;
     const sum = mixStems(snapshot.map(({ row, gain, pan }) => ({
-      channels: abRange ? bufferChannels(row.buffer, abRange) : [0, 1].map((c) => row.buffer.getChannelData(c)),
+      channels: bufferChannels(row.buffer, abRange),
       gain,
       pan,
     })), format);

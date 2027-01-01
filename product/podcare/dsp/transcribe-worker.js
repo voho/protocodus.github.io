@@ -267,7 +267,8 @@ export function quietCut(audio, minSeconds = MIN_CUT_S, remaining = Infinity) {
   const winSize = chunksPerWin * step;
   const startAt = Math.max(0, Math.round(minSeconds * SR));
   // Avoid leaving an isolated final syllable with no language context.
-  const limit = Math.min(audio.length, Math.max(Math.round((minSeconds + 0.3) * SR), Math.round((remaining - 3) * SR)));
+  const rem = Number.isFinite(remaining) ? remaining : Infinity;
+  const limit = Math.min(audio.length, Math.max(Math.round((minSeconds + 0.3) * SR), Math.round((rem - 3) * SR)));
   const fallback = Math.floor(limit);
   if (startAt + winSize > limit) return fallback;
   const numChunks = Math.floor((limit - startAt) / step);
@@ -598,7 +599,7 @@ export function transcriptQueue(send, loadModel = start) {
       }
     } catch (err) {
       if (type === 'load') engine = null;
-      if (job === latest) send({ id, error: err.message || String(err) });
+      if (job === latest) send({ id, error: err?.message || String(err) });
     }
   }
 

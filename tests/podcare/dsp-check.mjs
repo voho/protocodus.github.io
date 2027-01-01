@@ -5730,6 +5730,25 @@ await checkAsync('wave3c: Podcare app.js/strips.js lifecycle guards, LAME CRC Xi
   assert.match(stripsSrc, /const current = this\.strips\.get\(strip\.key\);\s*if \(current\?\.loading === promise\)/, 'strip _go clears loading on current strip after relabel');
 });
 
+await checkAsync('wave3e: tinyasr OOM/ellipsis guards, quietCut NaN remaining, transcribe-worker nullish catch, model-assets body cancel', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { quietCut } = await import('../../product/podcare/dsp/transcribe-worker.js');
+  const silent = new Float32Array(16000 * 6);
+  const cut = quietCut(silent, 1, NaN);
+  assert.ok(Number.isFinite(cut) && cut > 0, `quietCut must return finite sample index when remaining is NaN (got ${cut})`);
+
+  const tinySrc = readFileSync(new URL('../../product/podcare/dsp/tinyasr.js', import.meta.url), 'utf8');
+  assert.match(tinySrc, /if \(!at\) throw new Error\('TinyASR out of memory'\);/);
+  assert.match(tinySrc, /if \(!error\) throw new Error\('TinyASR out of memory'\);/);
+  assert.match(tinySrc, /if \(!words\.at\(-1\)\.text\) words\.pop\(\);/);
+
+  const twSrc = readFileSync(new URL('../../product/podcare/dsp/transcribe-worker.js', import.meta.url), 'utf8');
+  assert.match(twSrc, /err\?\.message \|\| String\(err\)/);
+
+  const maSrc = readFileSync(new URL('../../product/podcare/dsp/model-assets.js', import.meta.url), 'utf8');
+  assert.match(maSrc, /if \(!response\.ok\) \{\s*await response\.body\?\.cancel\?\.\(\)\.catch\(\(\) => \{\}\);/);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

@@ -51,7 +51,7 @@ const FORMAT_PATTERN = /^(wav|mp3|flac)_?(\d+)$/;
 function isValidFormatDepth(type, bits) {
   if (!Number.isInteger(bits) || bits <= 0) return false;
   if (type === 'wav') return bits === 16 || bits === 24 || bits === 32;
-  if (type === 'flac') return bits === 16 || bits === 24;
+  if (type === 'flac') return bits === 16;
   if (type === 'mp3') return bits >= 8 && bits <= 640;
   return false;
 }
