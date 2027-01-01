@@ -1,0 +1,59 @@
+/* Alpenslide's own: the loading screen, menu and HUD it shares with Alpen and
+   Alpenjump are ../shared/alpine-ui.css, which the page links first. */
+
+/* The loading screen's picture, by a path from the site root because the shared sheet is what uses it. */
+.curtain { --curtain-art: url('/fun/alpenslide/alpenslide-art.webp'); }
+@media (max-width: 620px), (orientation: portrait) {
+  .curtain { --curtain-art: url('/fun/alpenslide/alpenslide-art-tall.webp'); }
+}
+
+/* Ten letters where Alpen has five. */
+.wordmark { font-size: min(calc(var(--ui-label) * 5.3), 14.5vw); letter-spacing: -0.05em; }
+
+/* A third screen, the result: the time is the headline. */
+.curtain:not([data-screen='result']) .result-only,
+.curtain[data-screen='result'] :is(.start-only, .pause-only) { display: none; }
+.curtain[data-screen='result'] .wordmark { font-size: calc(var(--ui-label) * 4.7); line-height: 1.05; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+.splits { margin-top: 24px; border-collapse: collapse; font-size: var(--ui-copy); font-variant-numeric: tabular-nums; }
+.splits:empty { display: none; }
+.splits td { padding: 0.4em 2em 0.4em 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+.splits td:nth-child(n+2) { text-align: right; color: var(--paper); }
+.splits td:last-child { padding-right: 0; }
+.splits td.up { color: #8fd0a8; }
+.splits td.down { color: var(--accent); }
+.restart-run + .restart-run { margin-left: 10px; }
+.curtain-footer span a { color: inherit; text-underline-offset: 4px; }
+.curtain-footer span a:hover { color: var(--accent); }
+
+/* The clock's split: green ahead of your best, amber behind, plain with no best yet. */
+.combo { font-variant-numeric: tabular-nums; }
+.combo[data-ahead='true'] { color: #8fd0a8; }
+.combo:not([data-ahead]) { color: var(--paper); }
+
+.ride-event.low { top: auto; bottom: calc(var(--bottom) + 5.5em); }
+
+/* How hard the ice is pressing, under the speed. */
+.ride-speed .meter { width: 7em; margin: 9px 0 0 auto; }
+.ride-speed .meter > i { background: var(--paper); transform-origin: right; }
+.ride-speed .meter > i.hard { background: var(--accent); }
+
+/* The run from above, and a slice through the ice at the sled. */
+.ride-ways { overflow: visible; filter: drop-shadow(0 1px 4px rgba(5, 14, 23, 0.8)); }
+.ride-ways path { fill: none; stroke: var(--paper); stroke-width: 9; stroke-linejoin: round; stroke-linecap: round; }
+.ride-ways .done { stroke: var(--accent); stroke-width: 11; }
+.ride-ways circle { fill: var(--paper); stroke: var(--accent); stroke-width: 9; }
+.ride-wall { position: absolute; right: var(--right); bottom: var(--bottom); width: 11em; filter: drop-shadow(0 1px 4px rgba(5, 14, 23, 0.8)); }
+body.touch .ride-wall { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 158px); width: 120px; }
+
+/* The shoulders are the whole game, so theirs are the big buttons. */
+.pad .pad-left, .pad .pad-right { min-height: calc(var(--pad-height) * 1.45); }
+
+@media (max-width: 620px) {
+  .splits { margin-top: 18px; }
+  .ride-wall { width: 104px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .splits { margin-top: 12px; }
+  .splits td { padding-block: 0.2em; }
+  body.touch .ride-wall { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 138px); width: 96px; }
+}

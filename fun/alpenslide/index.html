@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Alpenslide — Skeleton Racing Browser Game | Protocodus</title>
+  <meta name="description" content="Race a skeleton sled head first down the natural ice of the St. Moritz to Celerina bob run at up to 145 km/h. Free in your browser.">
+  <meta name="theme-color" content="#0d1420">
+  <meta property="og:title" content="Alpenslide — Skeleton Racing Browser Game | Protocodus">
+  <meta property="og:description" content="Race a skeleton sled head first down the natural ice of the St. Moritz to Celerina bob run at up to 145 km/h. Free in your browser.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Protocodus">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://protocodus.cz/fun/alpenslide/">
+  <meta property="og:image" content="https://protocodus.cz/fun/alpenslide/alpenslide-card.webp?v=92af198b9c">
+  <meta property="og:image:width" content="880">
+  <meta property="og:image:height" content="495">
+  <meta property="og:image:alt" content="An Alpenslide skeleton slider in a red helmet comes head first down the ice, past the finish gantry and the crowd.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Alpenslide — Skeleton Racing Browser Game | Protocodus">
+  <meta name="twitter:description" content="Race a skeleton sled head first down the natural ice of the St. Moritz to Celerina bob run at up to 145 km/h. Free in your browser.">
+  <meta name="twitter:image" content="https://protocodus.cz/fun/alpenslide/alpenslide-card.webp?v=92af198b9c">
+  <meta name="twitter:image:alt" content="An Alpenslide skeleton slider in a red helmet comes head first down the ice, past the finish gantry and the crowd.">
+  <link rel="canonical" href="https://protocodus.cz/fun/alpenslide/">
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20260911">
+  <link rel="stylesheet" href="../shared/alpine-ui.css">
+  <link rel="stylesheet" href="./alpenslide.css">
+  <link rel="preload" as="image" href="./alpenslide-art.webp" type="image/webp" media="(min-width: 621px) and (orientation: landscape)">
+  <link rel="preload" as="image" href="./alpenslide-art-tall.webp" type="image/webp" media="(max-width: 620px), (orientation: portrait)">
+  <script type="importmap">
+    { "imports": { "three": "/assets/vendor/three/three.module.min.js" } }
+  </script>
+  <link rel="modulepreload" href="/assets/vendor/three/three.module.min.js">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "VideoGame",
+        "name": "Alpenslide",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Web browser",
+        "playMode": "SinglePlayer",
+        "genre": ["Sports", "Racing", "Simulation"],
+        "url": "https://protocodus.cz/fun/alpenslide/",
+        "image": "https://protocodus.cz/fun/alpenslide/alpenslide-card.webp?v=92af198b9c",
+        "description": "Race a skeleton sled head first down the natural ice of the St. Moritz to Celerina bob run.",
+        "author": { "@type": "Organization", "name": "Protocodus", "url": "https://protocodus.cz/" },
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "availability": "https://schema.org/InStock" }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Protocodus", "item": "https://protocodus.cz/" },
+          { "@type": "ListItem", "position": 2, "name": "Browser Games", "item": "https://protocodus.cz/fun/" },
+          { "@type": "ListItem", "position": 3, "name": "Alpenslide", "item": "https://protocodus.cz/fun/alpenslide/" }
+        ]
+      }
+    ]
+  }
+  </script>
+  <script defer src="/assets/js/analytics.js"></script>
+</head>
+
+<body data-input-device="keyboard">
+  <!-- Google Tag Manager (noscript) -->
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
+
+  <canvas id="stage"></canvas>
+
+  <div class="hud" aria-hidden="true">
+    <div class="ride-ui" data-ride hidden>
+      <section class="ride-score">
+        <p class="ride-eyebrow">Alpenslide <span>/ St. Moritz</span></p>
+        <div class="score-line"><strong data-time>0.00</strong><span class="combo" data-delta hidden></span></div>
+        <p class="personal-best" data-best-line hidden></p>
+      </section>
+      <section class="ride-speed">
+        <div class="speed-line"><strong data-speed>0</strong><span>km/h</span></div>
+        <p class="descent"><span data-load>1.0</span> g</p>
+        <i class="meter"><i data-g></i></i>
+      </section>
+      <div class="ride-event" data-event hidden>
+        <p class="event-kicker" data-event-kicker></p>
+        <p class="event-name" data-event-name></p>
+      </div>
+      <svg class="ride-ways" data-map></svg>
+      <canvas class="ride-wall" data-section width="420" height="250"></canvas>
+      <p class="ride-hint"><span data-input-help="keyboard"><kbd>←</kbd> <kbd>→</kbd> steer <span>·</span> <kbd>↓</kbd> drag your toes</span><span data-input-help="gamepad"><kbd>Left stick</kbd> steer <span>·</span> <kbd>LT</kbd> drag your toes</span></p>
+      <p class="ride-tools"><span class="desktop-pause"><span data-input-help="keyboard"><kbd>Esc</kbd> pause</span><span data-input-help="gamepad"><kbd>Start</kbd> pause</span></span><span class="desktop-pause"><span data-input-help="keyboard"><kbd>C</kbd> camera</span><span data-input-help="gamepad"><kbd>Y</kbd> camera</span></span><span data-muted hidden>Sound off</span></p>
+    </div>
+  </div>
+
+  <div class="pad" role="group" aria-label="Touch controls">
+    <div class="pad-tools">
+      <button type="button" class="pad-btn pad-tool" data-do="pause" aria-label="Pause" data-analytics-cta="hud_pause" data-analytics-action="pause"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h3v14H5zm7 0h3v14h-3z" fill="currentColor"/></svg></button>
+      <button type="button" class="pad-btn pad-tool" data-do="mute" aria-label="Mute sound" aria-pressed="false" data-analytics-cta="hud_mute" data-analytics-action="sound">♪</button>
+      <button type="button" class="pad-btn pad-tool" data-do="camera" aria-label="Change camera" data-analytics-cta="hud_camera" data-analytics-action="camera"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h10v8H2zM12 9l6-3v8l-6-3z" fill="currentColor"/></svg></button>
+    </div>
+    <div class="pad-movement" data-analytics-ignore>
+      <button type="button" class="pad-btn" data-hold="toes">TOES</button>
+      <button type="button" class="pad-btn pad-left" data-hold="left" aria-label="Left shoulder"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m14 3-10 7 10 7z" fill="currentColor"/></svg></button>
+    </div>
+    <div class="pad-stack" data-analytics-ignore>
+      <button type="button" class="pad-btn" data-hold="toes">TOES</button>
+      <button type="button" class="pad-btn pad-right" data-hold="right" aria-label="Right shoulder"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 3 10 7-10 7z" fill="currentColor"/></svg></button>
+    </div>
+  </div>
+
+  <div class="curtain on" data-screen="start" role="dialog" aria-modal="true" aria-labelledby="alpenslide-title" tabindex="-1">
+    <div class="curtain-inner">
+      <p class="eyebrow"><svg class="alpine-mark" viewBox="0 0 40 28" fill="none" aria-hidden="true"><path d="M2 25 15 3l7 12 5-8 11 18H2Z" stroke="currentColor" stroke-width="1.6"/><path d="m10 12 5 3 4-5m4 6 4 2 4-3" stroke="currentColor" stroke-width="1.3"/></svg> <span data-eyebrow>Skeleton · St. Moritz to Celerina</span></p>
+      <h1 class="wordmark" id="alpenslide-title"><span class="start-only">ALPENSLIDE</span><span class="pause-only">Catch your breath.</span><span class="result-only" data-final></span></h1>
+      <p class="tagline start-only">Head first down the ice from St. Moritz to Celerina. <br>1,722 metres, and only your shoulders to steer with.</p>
+      <p class="tagline pause-only">Paused.</p>
+      <p class="tagline result-only" data-verdict aria-live="polite"></p>
+
+      <div class="run-stats result-only" data-facts aria-label="This run"></div>
+      <table class="splits result-only" data-splits></table>
+
+      <div class="loading start-only" data-loading>
+        <div class="loading-track" role="progressbar" aria-labelledby="alpenslide-loading-label"
+          aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-loading-bar>
+          <i class="loading-fill" data-loading-fill></i>
+        </div>
+        <p class="loading-label" id="alpenslide-loading-label" data-loading-label>Preparing the ice</p>
+      </div>
+
+      <div class="go">
+        <button class="drop-in" type="button" data-do="go" data-analytics-cta="curtain_start" data-analytics-action="start"><span class="start-only">To the start</span><span class="pause-only">Keep sliding</span><span class="result-only">Slide again</span><svg class="drop-in-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="restart-run pause-only" type="button" data-do="restart" data-analytics-cta="curtain_restart_run" data-analytics-action="restart">Back to the start</button>
+        <button class="restart-run pause-only" type="button" data-do="title" data-analytics-cta="curtain_leave_run" data-analytics-action="open_menu">Leave the run</button>
+        <button class="restart-run result-only" type="button" data-do="title" data-analytics-cta="curtain_title" data-analytics-action="open_menu">Back to the title</button>
+        <p class="go-hint"><span data-input-help="keyboard">Press Enter or click anywhere</span><span data-input-help="gamepad">A to slide · Start to pause</span><span data-input-help="touch">Tap anywhere to slide</span></p>
+      </div>
+
+      <div class="run-stats start-only" data-best aria-label="Times to beat"></div>
+
+      <div class="first-steps start-only" data-input-help="keyboard" aria-label="The essentials">
+        <p><kbd>←</kbd> <kbd>→</kbd><span>Sprint, then steer</span></p>
+        <p><kbd>↓</kbd><span>Drag your toes</span></p>
+        <p><kbd>C</kbd><span>Helmet camera</span></p>
+      </div>
+      <div class="first-steps start-only" data-input-help="gamepad" aria-label="The essentials">
+        <p><kbd>LB</kbd> <kbd>RB</kbd><span>Sprint</span></p>
+        <p><kbd>Left stick</kbd><span>Steer</span></p>
+        <p><kbd>LT</kbd><span>Drag your toes</span></p>
+      </div>
+      <p class="touch-first start-only" data-input-help="touch">Tap left and right in turn to sprint. On the sled, hold a side to press that shoulder, and Toes to slow into a bend.</p>
+
+      <details class="control-guide">
+        <summary>Controls &amp; how to slide <span aria-hidden="true">+</span></summary>
+        <div class="control-guide-content">
+          <p class="guide-note">Sprint by pressing left and right in turn: the quicker the rhythm, the faster the push. After about forty metres you dive onto the sled by yourself.</p>
+          <p class="guide-note">On the ice, less is more. Every press of a shoulder scrubs a little speed, so steer early and lightly, and let the bends carry you. Go into one too high or too fast and the wall throws you off the run: you fly, land in the snow and are put back on the ice, slower.</p>
+          <p class="guide-note">Dragging your toes turns the sled harder and costs speed. Your best run slides beside you as a pale ghost.</p>
+          <dl class="keys" data-input-help="keyboard">
+            <div><dt>← · → in turn</dt><dd>Sprint at the start.</dd></div>
+            <div><dt>A · D / ← · →</dt><dd>Press a shoulder to steer.</dd></div>
+            <div><dt>S / ↓</dt><dd>Drag your toes: turns harder, costs speed.</dd></div>
+            <div><dt>C</dt><dd>Helmet camera.</dd></div>
+            <div><dt>Esc · R</dt><dd>Pause · back to the start.</dd></div>
+            <div><dt>M</dt><dd>Sound.</dd></div>
+          </dl>
+          <dl class="keys" data-input-help="gamepad">
+            <div><dt>LB · RB in turn</dt><dd>Sprint at the start.</dd></div>
+            <div><dt>Left stick · D-pad</dt><dd>Press a shoulder to steer.</dd></div>
+            <div><dt>LT</dt><dd>Drag your toes: turns harder, costs speed.</dd></div>
+            <div><dt>Y</dt><dd>Helmet camera.</dd></div>
+            <div><dt>Start · Back</dt><dd>Pause · back to the start.</dd></div>
+          </dl>
+          <dl class="touch-guide" data-input-help="touch">
+            <div><dt>◀ · ▶ in turn</dt><dd>Sprint at the start.</dd></div>
+            <div><dt>◀ · ▶</dt><dd>Hold to press a shoulder and steer.</dd></div>
+            <div><dt>Toes</dt><dd>Turns harder, costs speed. There is one under each thumb.</dd></div>
+          </dl>
+        </div>
+      </details>
+    </div>
+    <div class="curtain-footer"><a class="exit-link" href="/fun/" data-analytics-cta="curtain_exit_games" data-analytics-action="exit_game"><span aria-hidden="true">←</span> Back to Fun</a><span>Map © <a href="https://www.openstreetmap.org/copyright" data-analytics-cta="credit_osm" data-analytics-action="view_reference">OpenStreetMap contributors</a>, <a href="https://overturemaps.org/" data-analytics-cta="credit_overture" data-analytics-action="view_reference">Overture Maps</a></span></div>
+  </div>
+
+  <noscript>
+    <div class="curtain on">
+      <div class="curtain-inner">
+        <h1 class="wordmark">ALPENSLIDE</h1>
+        <p class="tagline">Alpenslide needs JavaScript and WebGL to run.</p>
+      </div>
+    </div>
+  </noscript>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+
+</html>

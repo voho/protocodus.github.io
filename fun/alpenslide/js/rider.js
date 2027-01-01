@@ -1,0 +1,237 @@
+/* The slider and the sled. The meshes come from tools/models/slider.py; the
+   poses are set here: pushing off beside the sled, diving on, and lying on it. */
+import * as THREE from 'three';
+import { dress } from './light.js';
+
+// The bones the game moves and what each hangs from, in the order tools/models/slider.py
+// weighs the body by. Where the joints are comes with the body.
+const BONES = [
+  ['pelvis', null], ['chest', 'pelvis'], ['head', 'chest'], ['armL', 'chest'], ['foreL', 'armL'], ['armR', 'chest'], ['foreR', 'armR'],
+  ['thighL', 'pelvis'], ['shinL', 'thighL'], ['footL', 'shinL'], ['thighR', 'pelvis'], ['shinR', 'thighR'], ['footR', 'shinR'],
+];
+
+// Joint angles in radians: [x, y, z]. Left and right mirror in y and z.
+const PRONE = {
+  root: [0, 0.222, -0.045, 1.545], chest: [-0.10, 0, 0], head: [-0.96, 0, 0],
+  armL: [-0.10, 0, -0.43], foreL: [-0.20, 0, 0.02], armR: [-0.10, 0, 0.43], foreR: [-0.20, 0, -0.02],
+  thighL: [-0.035, 0, -0.045], shinL: [0.02, 0, 0], footL: [0.95, 0, 0], thighR: [-0.035, 0, 0.045], shinR: [0.02, 0, 0], footR: [0.95, 0, 0],
+};
+const PUSH = {
+  root: [0.42, 0.80, -0.42, 1.02], chest: [0.34, 0, 0.10], head: [-0.95, 0, 0],
+  armL: [-1.25, 0, -0.30], foreL: [-0.75, 0, 0.20], armR: [-1.28, 0, -0.42], foreR: [-0.10, 0, -0.30],
+  thighL: [0, 0, 0], shinL: [0, 0, 0], footL: [0.1, 0, 0], thighR: [0, 0, 0], shinR: [0, 0, 0], footR: [0.1, 0, 0],
+};
+
+const MARK = ['#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.0;'];  // see post.js
+
+function material(options, key, colour) {
+  return dress(new THREE.MeshStandardMaterial(options), (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aWorn; varying vec3 vRest, vWorn;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vWorn = aWorn;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest, vWorn; uniform sampler2D uNoise;')
+      .replace('#include <map_fragment>', colour || '')
+      // vWorn.x is how open to the sky the point was when the model was built
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        reflectedLight.indirectDiffuse *= vWorn.x; reflectedLight.indirectSpecular *= vWorn.x; reflectedLight.directDiffuse *= 0.55 + 0.45 * vWorn.x;`)
+      .replace(...MARK);
+  }, key);
+}
+
+// vWorn: x see above, y what the point is part of (0 suit, 2 shoe, 3 sole), z metres past the wrist.
+const SUIT = `
+  vec3 p = vRest; float ax = abs(p.x);
+  vec3 navy = vec3(0.013, 0.028, 0.075), red = vec3(0.60, 0.016, 0.030), white = vec3(0.80, 0.82, 0.85), black = vec3(0.014);
+  vec3 c = navy;
+  float w = fwidth(p.y) + fwidth(p.x);
+  #define EDGE(d) smoothstep(-w, w, d)
+  if (vWorn.y > 2.5) {
+    // the sole, and the brush of needles under the ball of the foot
+    vec2 pin = fract(p.xz * 210.0) - 0.5;
+    c = mix(vec3(0.03), vec3(0.42), step(0.055, p.z) * step(dot(pin, pin), 0.05));
+  } else if (vWorn.y > 1.5) {
+    float bar = sin((p.z * 0.8 + p.y) * 150.0);
+    c = mix(red, white, EDGE(bar - 0.35) * step(-0.045, p.z) * step(p.z, 0.075) * step(p.y, 0.075));
+    c = mix(c, black, EDGE(p.z - 0.145));
+  } else {
+    // a red yoke over the shoulders and down the arms, edged in white
+    float yoke = p.y - 1.300 + ax * 0.34;
+    c = mix(c, white, EDGE(yoke + 0.016)); c = mix(c, red, EDGE(yoke));
+    if (p.y < 0.90) {
+      float side = ax - 0.122 - (p.y - 0.5) * 0.072;
+      c = mix(navy, white, EDGE(side + 0.010)); c = mix(c, red, EDGE(side));
+    }
+    float back = step(p.z, -0.04) * step(ax, 0.055) * step(1.10, p.y) * step(p.y, 1.27);
+    c = mix(c, white, back);
+    c = mix(c, black, smoothstep(-0.003, 0.003, vWorn.z + 0.025));          // gloves
+    if (p.y > 1.462 && ax < 0.09) c = black;
+  }
+  diffuseColor.rgb = c;
+  // fine knit, and the creases a tight suit pulls at the joints
+  float knit = texture2D(uNoise, vRest.xy * 9.0 + vRest.z * 7.0).g;
+  diffuseColor.rgb *= 0.86 + 0.28 * knit;`;
+
+const SHELL = `
+  vec3 p = vRest;
+  vec3 c = vec3(0.60, 0.016, 0.030);
+  float band = abs(p.x) - 0.024 - max(0.0, 0.16 - p.y) * 0.10;
+  float w = fwidth(band);
+  c = mix(vec3(0.82, 0.84, 0.87), c, smoothstep(-w, w, band));
+  float low = p.y - 0.082 + p.z * 0.16;
+  c = mix(vec3(0.013, 0.028, 0.075), c, smoothstep(-w, w, low));
+  diffuseColor.rgb = c;`;
+
+const PAN = `
+  diffuseColor.rgb = vec3(0.020, 0.021, 0.024);
+  if (abs(vRest.x) > 0.150) diffuseColor.rgb = vec3(0.56, 0.016, 0.030);`;
+
+export function createRider(nodes) {
+  const geometry = (name) => {
+    const { attributes: a, index } = nodes[name].prims[0];
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(a.POSITION, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(a.NORMAL, 3));
+    const n = a.POSITION.length / 3, worn = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) worn.set([a._AO ? a._AO[i] : 1, a._PART ? a._PART[i] : 0, a._CUFF ? a._CUFF[i] : -1], i * 3);
+    g.setAttribute('aWorn', new THREE.BufferAttribute(worn, 3));
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+    return g;
+  };
+  const solid = (name, mat) => {
+    const mesh = new THREE.Mesh(geometry(name), mat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    return mesh;
+  };
+
+  const group = new THREE.Group(), sled = new THREE.Group(), figure = new THREE.Group();
+  sled.add(
+    solid('pan', material({ roughness: 0.32 }, 'pan', PAN)),
+    solid('steel', material({ color: 0xb9bec4, roughness: 0.24, metalness: 1 }, 'steel')),
+    solid('bumpers', material({ color: 0x15171a, roughness: 0.7 }, 'rubber')),
+  );
+
+  // The dark under the sled, which no shadow map is fine enough to hold.
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.9).rotateX(-Math.PI / 2).translate(0, 0.004, -0.12), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec2 vUv; void main() { float d = length(max(abs(vUv) - vec2(0.16, 0.42), 0.0) / vec2(0.84, 0.58)); gl_FragColor = vec4(0.01, 0.03, 0.06, 0.62 * pow(max(0.0, 1.0 - d), 2.0)); }',
+  }));
+  under.renderOrder = 2;
+  sled.add(under);
+
+  const bones = {}, rest = {};
+  const { joints } = nodes.body.extras;
+  for (const [name, parent] of BONES) {
+    const bone = bones[name] = new THREE.Bone();
+    rest[name] = new THREE.Vector3(...joints[name]);
+    bone.position.copy(rest[name]);
+    if (parent) { bone.position.sub(rest[parent]); bones[parent].add(bone); }
+  }
+  const body = geometry('body');
+  const { _BONE: b, _WEIGHT: w } = nodes.body.prims[0].attributes;
+  body.setAttribute('skinIndex', new THREE.BufferAttribute(b, 4));
+  body.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
+  const suit = new THREE.SkinnedMesh(body, material({ roughness: 0.46 }, 'suit', SUIT));
+  suit.add(bones.pelvis);
+  suit.updateMatrixWorld(true);
+  suit.bind(new THREE.Skeleton(BONES.map(([name]) => bones[name])));
+  suit.castShadow = suit.receiveShadow = true;
+  suit.frustumCulled = false;
+  const helmet = new THREE.Group();
+  helmet.add(
+    solid('helmet', material({ roughness: 0.16 }, 'shell', SHELL)),
+    solid('visor', material({ color: 0xff9a3c, roughness: 0.05, metalness: 1 }, 'visor')),
+    solid('trim', material({ color: 0x101114, roughness: 0.5 }, 'rubber')),
+  );
+  bones.head.add(helmet);
+  figure.add(suit);
+  group.add(sled, figure);
+
+  const basis = new THREE.Matrix4(), x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3();
+  const mixed = (name, i, on) => PUSH[name][i] + (PRONE[name][i] - PUSH[name][i]) * on;
+
+  /* An arm bent so its palm comes to a point in the sled's frame: the hands
+     hold the saddle rails whatever the rest of the body does. */
+  const span = {}, palm = new THREE.Vector3(), pole = new THREE.Vector3(), upper = new THREE.Vector3(), lower = new THREE.Vector3();
+  const turnArm = new THREE.Quaternion(), turnFore = new THREE.Quaternion();
+  for (const side of 'LR') {
+    const arm = rest['fore' + side].clone().sub(rest['arm' + side]), fore = new THREE.Vector3(...joints['hand' + side]).sub(rest['fore' + side]);
+    span[side] = { arm: arm.length(), fore: fore.length(), armWay: arm.normalize(), foreWay: fore.normalize() };
+  }
+  const hold = (side, point, weight) => {
+    if (weight <= 0) return;
+    const { arm, fore, armWay, foreWay } = span[side];
+    palm.copy(point);
+    bones.chest.worldToLocal(group.localToWorld(palm)).sub(bones['arm' + side].position);
+    const far = Math.min(arm + fore - 0.004, Math.max(Math.abs(arm - fore) + 0.004, palm.length()));
+    palm.normalize();
+    const bend = Math.acos((arm * arm + far * far - fore * fore) / (2 * arm * far));
+    pole.set(side === 'L' ? 0.7 : -0.7, 0.2, -1).addScaledVector(palm, -pole.dot(palm)).normalize();      // the elbow goes back and out
+    upper.copy(palm).multiplyScalar(Math.cos(bend)).addScaledVector(pole, Math.sin(bend));
+    turnArm.setFromUnitVectors(armWay, upper);
+    lower.copy(palm).multiplyScalar(far).addScaledVector(upper, -arm).normalize().applyQuaternion(turnFore.copy(turnArm).invert());
+    turnFore.setFromUnitVectors(foreWay, lower);
+    bones['arm' + side].quaternion.slerp(turnArm, weight);
+    bones['fore' + side].quaternion.slerp(turnFore, weight);
+  };
+  // where the hands go: the right one pushes on the near rail, then both hold the rails beside the hips
+  const PUSH_GRIP = new THREE.Vector3(0.213, 0.170, -0.10), RIDE_GRIP = new THREE.Vector3(0.214, 0.150, -0.235), grip = new THREE.Vector3();
+  const soles = [['footL', new THREE.Vector3(0, -0.068, 0.10)], ['footL', new THREE.Vector3(0, -0.068, -0.05)], ['footR', new THREE.Vector3(0, -0.068, 0.10)], ['footR', new THREE.Vector3(0, -0.068, -0.05)]];
+  const sole = new THREE.Vector3();
+
+  return {
+    group, sled, figure, helmet, eye: bones.head,
+    place(pos, dir, up) {
+      z.fromArray(dir); y.fromArray(up);
+      x.crossVectors(y, z).normalize(); z.crossVectors(x, y);
+      basis.makeBasis(x, y, z);
+      group.quaternion.setFromRotationMatrix(basis);
+      group.position.fromArray(pos);
+    },
+    /* on: 0 running beside the sled, 1 lying on it. stride: phase of the run.
+       shake: how hard the ice rattles. */
+    pose({ on = 1, stride = 0, pace = 0, steer = 0, toes = 0, load = 1, shake = 0, time = 0 }) {
+      const ease = on * on * (3 - 2 * on), hop = Math.sin(on * Math.PI);
+      for (const [name] of BONES) {
+        if (name === 'pelvis') continue;
+        bones[name].rotation.set(mixed(name, 0, ease), mixed(name, 1, ease), mixed(name, 2, ease));
+      }
+      const up = 1 - ease;
+      const leg = (side, phase) => {
+        const s = Math.sin(phase), c = Math.cos(phase);
+        bones['thigh' + side].rotation.x += (-1.02 - s * 0.92) * up;
+        bones['shin' + side].rotation.x += (0.75 - c * 0.62) * up;
+        bones['foot' + side].rotation.x += s * 0.35 * up;
+      };
+      // half a step apart even at rest, as on the start block
+      leg('L', stride + 0.75); leg('R', stride + 0.75 + Math.PI);
+      bones.armL.rotation.x += Math.sin(stride + 0.75) * 0.75 * pace * up;
+      bones.pelvis.position.set(mixed('root', 0, ease), mixed('root', 1, ease) + hop * 0.34, mixed('root', 2, ease));
+      bones.pelvis.rotation.set(mixed('root', 3, ease), 0, 0);
+
+      // Lying down: the head presses lower under load, a shoulder goes down to steer, a shoe drags.
+      const press = Math.min(1, Math.max(0, load - 1) / 4);
+      bones.head.rotation.x += ease * (0.16 * press + 0.14) + ease * Math.sin(time * 61) * 0.012 * shake;
+      bones.head.rotation.y = ease * -steer * 0.10;
+      bones.chest.rotation.y += ease * -steer * 0.13;
+      bones.pelvis.position.y += ease * (Math.sin(time * 47) * 0.0022 * shake - press * 0.008);
+      bones.shinL.rotation.x += ease * (toes * 0.05 + Math.max(0, -steer) * -0.05);
+      bones.footL.rotation.x += ease * -toes * 0.9;
+      bones.footR.rotation.x += ease * -toes * 0.9;
+      bones.thighL.rotation.z += ease * steer * 0.03;
+      bones.thighR.rotation.z += ease * steer * 0.03;
+
+      // Running, the lower foot is on the ice.
+      group.updateMatrixWorld(true);
+      if (up > 0) {
+        let low = Infinity;
+        for (const [foot, at] of soles) low = Math.min(low, group.worldToLocal(bones[foot].localToWorld(sole.copy(at))).y);
+        bones.pelvis.position.y -= low * up;
+        group.updateMatrixWorld(true);
+      }
+      hold('R', grip.lerpVectors(PUSH_GRIP, RIDE_GRIP, ease).setX(PUSH_GRIP.x + (-RIDE_GRIP.x - PUSH_GRIP.x) * ease), 1);
+      hold('L', RIDE_GRIP, ease);
+    },
+  };
+}
