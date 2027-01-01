@@ -59,7 +59,8 @@ export function createTrapRun(storage = null) {
     run.warned = false;
   }
 
-  /* Returns nothing, 'ahead' once as it comes into range, or the reading
+  /* Returns nothing, 'ahead' once as it comes into range, 'missed' for a
+     trap passed without a reading, or the reading
      `{ kmh, points, record, previous }` on the step the rider goes through.
      `counts` is false for a rider who is sliding through on their back, or
      going round the outside of the arch. */
@@ -74,7 +75,7 @@ export function createTrapRun(storage = null) {
     }
     run.slot = trapAt(run.slot.k + 1);
     run.warned = false;
-    if (!counts) return null;
+    if (!counts) return 'missed';
     const kmh = Math.round(speed * 3.6);
     const previous = best;
     const record = kmh > best;
@@ -142,6 +143,8 @@ export function createSpeedTraps(THREE, shading, storage, on) {
     const through = Math.abs(rider.pos.x - guideAt(run.slot.z)) < TRAP.opening;
     const event = playing ? run.update(rider.pos.z, rider.speed, through && rider.state !== 'fall') : null;
     if (event === 'ahead') on.ahead(run);
+    // Said for going round it: a rider sliding through on their back knows why
+    else if (event === 'missed') { if (!through) on.missed(); }
     else if (event) on.through(event);
     // A demo rider, or a paused one, that is past it: the next one
     if (!playing && rider.pos.z < run.slot.z - 60) run.reset(rider.pos.z);

@@ -42,7 +42,7 @@ run.update(second.z + 10, 20);
 assert.deepEqual(run.update(second.z - 1, 20), { kmh: 72, points: trapPoints(72), record: false, previous: 108 });
 // Sliding through on your back reads nothing, and the trap is still spent
 const third = trapAt(2);
-assert.equal(run.update(third.z - 1, 50, false), null);
+assert.equal(run.update(third.z - 1, 50, false), 'missed');
 assert.equal(run.slot.k, 3);
 assert.equal(run.best, 108);
 // The record outlives the run and the visit

@@ -737,6 +737,9 @@ const traps = race ? null : createSpeedTraps(THREE, shading, goalStore, {
     });
     audio.chime(2);
   },
+  missed() {
+    hud.banner('No reading', 0, 'warn', { kicker: 'Speed trap · through the arch next time', hold: 2 });
+  },
   through({ kmh, points, record, previous }) {
     const kicker = record && previous ? `A new fastest · was ${previous} km/h`
       : record ? 'Your first reading' : `Your fastest · ${previous} km/h`;
