@@ -26,16 +26,47 @@ export const LEVELS = [
   { id: 'works', name: 'Works', shift: 0.02 },
 ];
 
-export const LEGS = [
-  { stage: 'czech', condition: 'day', reverse: false },
-  { stage: 'bretagne', condition: 'mist', reverse: true },
-  { stage: 'ireland', condition: 'rain', reverse: false },
-  { stage: 'nevada', condition: 'dusk', reverse: true },
-  { stage: 'vietnam', condition: 'night', reverse: false },
-  { stage: 'furka', condition: 'snow', reverse: false },
+// Three rallies make a championship. Together they visit every stage.
+export const RALLIES = [
+  {
+    id: 'atlas', name: 'Atlas Rally', note: 'Six countries, six kinds of weather',
+    legs: [
+      { stage: 'czech', condition: 'day', reverse: false },
+      { stage: 'bretagne', condition: 'mist', reverse: true },
+      { stage: 'ireland', condition: 'rain', reverse: false },
+      { stage: 'nevada', condition: 'dusk', reverse: true },
+      { stage: 'vietnam', condition: 'night', reverse: false },
+      { stage: 'furka', condition: 'snow', reverse: false },
+    ],
+  },
+  {
+    id: 'midi', name: 'Rallye du Midi', note: 'Southern tarmac, from Provence to the Vosges',
+    legs: [
+      { stage: 'provence', condition: 'day', reverse: false },
+      { stage: 'andalusia', condition: 'dusk', reverse: false },
+      { stage: 'alsace', condition: 'mist', reverse: false },
+      { stage: 'andalusia', condition: 'rain', reverse: true },
+      { stage: 'provence', condition: 'night', reverse: true },
+      { stage: 'alsace', condition: 'snow', reverse: true },
+    ],
+  },
+  {
+    id: 'gravel', name: 'Gravel Trophy', note: 'Loose roads in Iowa, Tuscany and Vietnam',
+    legs: [
+      { stage: 'iowa', condition: 'dusk', reverse: false },
+      { stage: 'tuscany', condition: 'day', reverse: true },
+      { stage: 'vietnam', condition: 'rain', reverse: true },
+      { stage: 'iowa', condition: 'snow', reverse: true },
+      { stage: 'tuscany', condition: 'night', reverse: false },
+      { stage: 'vietnam', condition: 'mist', reverse: false },
+    ],
+  },
 ];
+// An event saved before there were three rallies drove the Atlas Rally.
+export const rallyOf = (event) => RALLIES.find((rally) => rally.id === event.rally) ?? RALLIES[0];
+export const legsOf = (event) => rallyOf(event).legs;
 // Tells a saved rally that was driven over other stages.
-const itinerary = LEGS.map((leg) => leg.stage).join();
+const itineraryOf = (rally) => rally.legs.map((leg) => leg.stage).join();
 
 export function paceTime(stageId, reverse, conditionId, carId, skill) {
   const times = PACE[`${stageId}.${reverse ? 'reverse' : 'forward'}.${conditionId}.${carId}`];
@@ -69,7 +100,7 @@ function form(seed, crew, leg) {
 }
 
 export function crewLegTime(event, crewIndex, legIndex) {
-  const crew = CREWS[crewIndex], leg = LEGS[legIndex];
+  const crew = CREWS[crewIndex], leg = legsOf(event)[legIndex];
   const special = { rain: crew.wet, night: crew.dark, mist: crew.fog, snow: crew.ice }[leg.condition] ?? 0;
   const shift = LEVELS.find((level) => level.id === event.level).shift;
   const skill = Math.min(0.82, crew.skill + special + shift + 0.05 * form(event.seed, crewIndex, legIndex));
@@ -78,7 +109,8 @@ export function crewLegTime(event, crewIndex, legIndex) {
 }
 
 // `damage` holds the state of the car after each leg, or null once it is repaired.
-export const newEvent = (car, level, seed) => ({ car, level, seed, itinerary, times: [], damage: [] });
+export const newEvent = (car, level, seed, rally = RALLIES[0].id) =>
+  ({ rally, car, level, seed, itinerary: itineraryOf(rallyOf({ rally })), times: [], damage: [] });
 
 // The service park repairs everything before these legs. Elsewhere the crew
 // has to do it at the roadside, against the clock.
@@ -94,13 +126,14 @@ export function repairCar(event) {
 // Saved progress from an older version or an edited store starts a new rally.
 export const validEvent = (event) =>
   Boolean(event) &&
-  event.itinerary === itinerary &&
+  (event.rally === undefined || RALLIES.some((rally) => rally.id === event.rally)) &&
+  event.itinerary === itineraryOf(rallyOf(event)) &&
   LEVELS.some((level) => level.id === event.level) &&
   typeof event.car === 'string' &&
   Number.isFinite(event.seed) &&
   Array.isArray(event.times) &&
   Array.isArray(event.damage) &&
-  event.times.length <= LEGS.length &&
+  event.times.length <= legsOf(event).length &&
   event.times.every((time) => Number.isFinite(time) && time > 0);
 
 // Overall classification after the legs driven so far.
@@ -113,4 +146,30 @@ export function standings(event, driver = 'You') {
   rows.push({ name: driver, car: event.car, you: true, times: event.times, total: event.times.reduce((a, b) => a + b, 0) });
   rows.sort((a, b) => a.total - b.total || Number(Boolean(b.you)) - Number(Boolean(a.you)));
   return rows.map((row, i) => ({ ...row, place: i + 1, gap: row.total - rows[0].total, legs }));
+}
+
+export const finished = (event) => event.times.length === legsOf(event).length;
+
+// Points for the places of a finished rally, as in the world championship.
+export const POINTS = [25, 18, 15, 12, 10, 8, 6, 4];
+
+// The championship after the finished rallies among `events`, one per rally.
+// Equal points go to whoever has the better best result.
+export function championship(events, driver = 'You') {
+  const rounds = RALLIES.map((rally) => events.find((event) => event && rallyOf(event) === rally && finished(event)));
+  const rows = [...CREWS.map((crew) => ({ name: crew.name, country: crew.country, car: crew.car })), { name: driver, you: true }]
+    .map((row) => ({ ...row, points: 0, rounds: rounds.map(() => null), best: Infinity }));
+  rounds.forEach((event, round) => {
+    if (!event) return;
+    for (const result of standings(event, driver)) {
+      const row = rows.find((candidate) => (result.you ? candidate.you : candidate.name === result.name));
+      row.rounds[round] = POINTS[result.place - 1];
+      row.points += POINTS[result.place - 1];
+      row.best = Math.min(row.best, result.place);
+      if (result.you) row.car = result.car;
+    }
+  });
+  rows.sort((a, b) => b.points - a.points || a.best - b.best || Number(Boolean(b.you)) - Number(Boolean(a.you)));
+  const driven = rounds.filter(Boolean).length;
+  return rows.map((row, i) => ({ ...row, place: i + 1, driven, final: driven === RALLIES.length }));
 }

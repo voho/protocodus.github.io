@@ -11,7 +11,8 @@ import { dailySeed } from '../shared/themes.js';
 import { createGhost, decodeTrace, encodeTrace } from './ghost.js';
 import { readDuel, writeDuel } from './duel.js';
 import {
-  CREWS, LEGS, LEVELS, SERVICE_BEFORE, crewLegTime, damageBefore, medalFor, medalTimes, newEvent, repairCar, repairSeconds, skillFor, standings, validEvent,
+  CREWS, LEVELS, POINTS, RALLIES, SERVICE_BEFORE, championship, crewLegTime, damageBefore, finished, legsOf, medalFor, medalTimes, newEvent, rallyOf, repairCar,
+  repairSeconds, skillFor, standings, validEvent,
 } from './rivals.js';
 
 const $ = (id) => document.getElementById(id);
@@ -65,19 +66,50 @@ let mode = ['daily', 'rally'].includes(savedMode) ? savedMode : 'trial';
 let lastRun = null, duel = null;
 let today = dailySeed(), daily = { streak: 0, ...read('daily', {}) };
 let level = LEVELS.find((l) => l.id === read('level', 'national')) ?? LEVELS[1];
-const startEvent = () => newEvent(choice.car.id, level.id, Math.floor(Math.random() * 1e6));
-let event = read('event', null);
-if (!validEvent(event) || !carById(event.car)) event = startEvent();
+let rally = RALLIES.find((r) => r.id === read('rally')) ?? RALLIES[0];
+// One rally in progress or finished for each rally and level, so that a change
+// of level keeps the results of the others. `trophies` holds the best places.
+let events = read('events', null), trophies = read('trophies', null);
+if (!events || typeof events !== 'object' || Array.isArray(events)) {
+  // Before the championship there was one rally.
+  const old = read('event', null);
+  events = validEvent(old) ? { ['atlas.' + old.level]: old } : {};
+}
+if (!trophies || typeof trophies !== 'object' || Array.isArray(trophies)) trophies = {};
+const slotOf = (r, l = level) => r.id + '.' + l.id;
+const storedEvent = (r, l = level) => {
+  const stored = events[slotOf(r, l)];
+  return validEvent(stored) && carById(stored.car) && rallyOf(stored) === r && stored.level === l.id ? stored : null;
+};
+const saveEvent = () => save('events', events);
+const startEvent = () => (events[slotOf(rally)] = newEvent(choice.car.id, level.id, Math.floor(Math.random() * 1e6), rally.id));
+let event = storedEvent(rally) ?? startEvent();
+const season = () => championship(RALLIES.map((r) => storedEvent(r)));
+// Remembers the best place in a finished rally, and in a finished championship.
+function noteTrophies() {
+  const keep = (key, place) => { trophies[key] = Math.min(place, trophies[key] ?? Infinity); };
+  for (const r of RALLIES) for (const l of LEVELS) {
+    const stored = storedEvent(r, l);
+    if (stored && finished(stored)) keep(slotOf(r, l), standings(stored).find((row) => row.you).place);
+  }
+  for (const l of LEVELS) {
+    const table = championship(RALLIES.map((r) => storedEvent(r, l)));
+    if (table[0].final) keep('season.' + l.id, table.find((row) => row.you).place);
+  }
+  save('trophies', trophies);
+}
 const painted = { ...read('liveries', {}) };
 let ghostChoice = read('ghost', 'target');
 let gearbox = read('gearbox', 'automatic');
 let { stage, reverse, condition, car } = choice;
-const rallyDone = () => event.times.length === LEGS.length;
-const legIndex = () => Math.min(event.times.length, LEGS.length - 1);
+const legs = () => legsOf(event);
+const rallyDone = () => finished(event);
+const legIndex = () => Math.min(event.times.length, legs().length - 1);
 function applySetup() {
   today = dailySeed();
   if (mode === 'rally') {
-    const leg = LEGS[legIndex()];
+    event = storedEvent(rally) ?? startEvent();
+    const leg = legs()[legIndex()];
     if (!event.times.length) event.car = choice.car.id;
     stage = stageById(leg.stage);
     reverse = leg.reverse;
@@ -159,16 +191,32 @@ function renderScene() {
 const stageButtons = (chosen) => STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s === chosen}">
       <i class="flag ${s.flag}" role="img" aria-label="${s.country}"></i><span>${s.name}</span>
     </button>`).join('');
+const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th');
+function rallyButtons() {
+  return RALLIES.map((r) => {
+    const stored = storedEvent(r), best = trophies[slotOf(r)];
+    const state = stored?.times.length && !finished(stored) ? `Leg ${stored.times.length + 1} of ${r.legs.length}` : best ? `Best: ${ordinal(best)}` : r.note;
+    return `<button data-rally="${r.id}" aria-pressed="${r === rally}">${best < 4 ? medal(['gold', 'silver', 'bronze'][best - 1]) : ''}<span>${r.name}<small>${state}</small></span></button>`;
+  }).join('');
+}
 function renderStages() {
-  $('stage-choice').hidden = mode !== 'trial';
-  $('stage-choice').innerHTML = stageButtons(stage);
+  $('stage-choice').hidden = mode === 'daily';
+  $('stage-choice').classList.toggle('rallies', mode === 'rally');
+  $('stage-choice').setAttribute('aria-label', mode === 'rally' ? 'Rally' : 'Stage');
+  $('stage-choice').innerHTML = mode === 'rally' ? rallyButtons() : stageButtons(stage);
 }
 $('stage-choice').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-stage]');
+  const b = e.target.closest('[data-stage], [data-rally]');
   if (!b) return;
-  choice.stage = stageById(b.dataset.stage);
-  save('stage', choice.stage.id);
+  if (b.dataset.rally) {
+    rally = RALLIES.find((r) => r.id === b.dataset.rally);
+    save('rally', rally.id);
+  } else {
+    choice.stage = stageById(b.dataset.stage);
+    save('stage', choice.stage.id);
+  }
   renderStage();
+  renderGarage();
   $('stage-choice').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
 });
 // The best medal so far for one direction and condition of a stage.
@@ -181,14 +229,14 @@ function renderWeather() {
   $('weather-shelf').hidden = mode === 'daily';
   $('weather-title').textContent = rally ? 'Rally itinerary' : 'Conditions';
   $('weather-note').textContent = rally ? '' : condition.note;
-  $('weather-cards').innerHTML = (rally ? LEGS.map((leg) => conditionById(leg.condition)) : CONDITIONS)
+  $('weather-cards').innerHTML = (rally ? legs().map((leg) => conditionById(leg.condition)) : CONDITIONS)
     .map((c, i) => {
       const driven = event.times[i];
-      const note = driven ? stageTime(driven) : LEGS[i].reverse ? 'Reverse' : 'Forward';
+      const note = driven ? stageTime(driven) : legs()[i].reverse ? 'Reverse' : 'Forward';
       const selected = rally ? i === legIndex() && !rallyDone() : c === condition;
       return `<button class="weather-card" data-condition="${c.id}" aria-pressed="${selected}" ${rally ? 'disabled' : ''}>
-        <img src="${pictureOf(rally ? stageById(LEGS[i].stage) : stage, c, '-small')}" width="480" height="270" alt="" loading="lazy">
-        <span class="weather-copy">${rally ? `<small>Leg ${i + 1} · ${stageById(LEGS[i].stage).name}</small>` : ''}<strong>${c.name}</strong>${rally ? `<span>${note}</span>` : ''}</span>
+        <img src="${pictureOf(rally ? stageById(legs()[i].stage) : stage, c, '-small')}" width="480" height="270" alt="" loading="lazy">
+        <span class="weather-copy">${rally ? `<small>Leg ${i + 1} · ${stageById(legs()[i].stage).name}</small>` : ''}<strong>${c.name}</strong>${rally ? `<span>${note}</span>` : ''}</span>
         ${driven && rally ? icon('check') : ''}${!rally ? wonMedal(reverse, c.id) : ''}
       </button>`;
     })
@@ -210,21 +258,35 @@ function standingsTable(rows) {
     )
     .join('')}</tbody></table>`;
 }
+// The championship: points for each rally driven at this level.
+function seasonTable(rows) {
+  const cell = (points) => `<td>${points ?? '—'}</td>`;
+  return `<table class="standings season"><thead><tr><th>Pos</th><th>Crew</th>${RALLIES.map((r) => `<th title="${r.name}">${r.name.replace(/^Rallye du | Rally$| Trophy$/g, '')}</th>`).join('')}<th>Points</th></tr></thead><tbody>${rows
+    .map((row) => `<tr${row.you ? ' class="you"' : ''}><td>${row.place}</td><td>${row.name}${row.country ? ` <small>${row.country}</small>` : ''}</td>${row.rounds.map(cell).join('')}<td>${row.points}</td></tr>`)
+    .join('')}</tbody></table>`;
+}
+function renderSeason() {
+  const rows = season(), { driven, final } = rows[0], place = rows.find((row) => row.you).place;
+  $('season-title').textContent = final ? (place === 1 ? `${level.name} champion` : `Championship: ${ordinal(place)} place`) : 'Championship';
+  $('season-count').textContent = `${level.name} · ${driven} of ${RALLIES.length} rallies`;
+  $('season').innerHTML = seasonTable(rows);
+}
 function renderMode() {
   const rally = mode === 'rally';
   for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
   const byDay = mode === 'daily';
-  $('stage-code').textContent = rally ? `Leg ${legIndex() + 1} of ${LEGS.length}`
+  $('stage-code').textContent = rally ? `${rallyOf(event).name} · Leg ${legIndex() + 1} of ${legs().length}`
     : byDay ? `Stage of the day · ${condition.name}${currentStreak() ? ` · ${currentStreak()} day streak` : ''}` : codeOf(stage);
   $('direction').closest('label').hidden = mode !== 'trial';
-  $('level').closest('label').hidden = !rally || event.times.length > 0;
+  $('level').closest('label').hidden = !rally;
   $('level').value = level.id;
   $('ghost').value = ghostChoice;
   $('new-rally').hidden = !rally || !event.times.length || rallyDone();
   $('start-label').textContent = !rally ? 'Start stage' : rallyDone() ? 'New rally' : `Start leg ${legIndex() + 1}`;
   $('change-car').hidden = byDay || (rally && event.times.length > 0);
-  $('standings-shelf').hidden = !rally;
+  $('standings-shelf').hidden = $('season-shelf').hidden = !rally;
   if (rally) {
+    renderSeason();
     const rows = standings(event);
     const place = rows.find((row) => row.you).place;
     $('standings-title').textContent = rallyDone() ? (place === 1 ? 'You won the rally' : `You finished in place ${place}`) : 'Classification';
@@ -258,8 +320,8 @@ for (const b of document.querySelectorAll('[data-mode]'))
 $('level').addEventListener('change', (e) => {
   level = LEVELS.find((l) => l.id === e.target.value);
   save('level', level.id);
-  event = startEvent();
   renderStage();
+  renderGarage();
 });
 $('ghost').addEventListener('change', (e) => {
   ghostChoice = e.target.value;
@@ -320,7 +382,7 @@ $('duel-end').onclick = () => {
 document.addEventListener('click', ({ target }) => {
   if (!target.closest('[data-repair]')) return;
   repairCar(event);
-  save('event', event);
+  saveEvent();
   renderStage();
   if (!$('race-menu').hidden) {
     $('finish-report').innerHTML = standingsTable(standings(event));
@@ -329,7 +391,7 @@ document.addEventListener('click', ({ target }) => {
 });
 $('new-rally').onclick = () => {
   event = startEvent();
-  save('event', event);
+  saveEvent();
   renderStage();
   renderGarage();
 };
@@ -404,6 +466,8 @@ function medalPoints() {
     const r = record(dir, id, s), won = r && medalFor(r.time, medalTimes(s.id, dir, id, r.car));
     if (won) points += { gold: 3, silver: 2, bronze: 1 }[won.id];
   }
+  // A rally win at any level is worth four, another podium two.
+  for (const r of RALLIES) for (const l of LEVELS) points += [0, 4, 2, 2][trophies[slotOf(r, l)]] ?? 0;
   return points;
 }
 let showroom, opening;
@@ -602,10 +666,18 @@ function finish(time, splits, trace, damage, { autopiloted, reweathered }) {
     const leg = session.leg;
     event.times = [...event.times.slice(0, leg), Math.round(time * 100) / 100];
     event.damage = [...event.damage.slice(0, leg), damage];
-    save('event', event);
+    saveEvent();
     const rows = standings(event), wear = carReport();
-    summary.report = (wear ? `<p class="car-report"><span>${wear.note}</span>${wear.cost ? `<button class="secondary" data-repair>Repair at the roadside (+${wear.cost} s)</button>` : ''}</p>` : '') + standingsTable(rows);
-    summary.next = rallyDone() ? 'Final classification' : `Start leg ${leg + 2}`;
+    let result = '';
+    if (rallyDone()) {
+      noteTrophies();
+      const place = rows.find((row) => row.you).place, table = season(), overall = table.find((row) => row.you).place;
+      result = `<p class="medal-line"><b>${place === 1 ? `You won the ${rally.name}` : `${ordinal(place)} in the ${rally.name}`}</b><span>${POINTS[place - 1]} points. ${
+        table[0].final ? (overall === 1 ? `You are the ${level.name} champion.` : `You finish the championship in ${ordinal(overall)} place.`)
+          : `${ordinal(overall)} in the championship after ${table[0].driven} of ${RALLIES.length} rallies.`}</span></p>`;
+    }
+    summary.report = result + (wear ? `<p class="car-report"><span>${wear.note}</span>${wear.cost ? `<button class="secondary" data-repair>Repair at the roadside (+${wear.cost} s)</button>` : ''}</p>` : '') + standingsTable(rows);
+    summary.next = rallyDone() ? 'Championship standings' : `Start leg ${leg + 2}`;
   } else {
     const list = targets(), won = medalFor(time, list), next = list.filter((t) => t.time < time).at(-1);
     summary.report = `<p class="medal-line">${won ? medal(won.id) + `<b>${won.name}</b>` : '<b>No medal yet</b>'}${
@@ -700,8 +772,8 @@ function showLoading() {
   $('load-car').textContent = car.name;
   $('load-direction').textContent = directionName();
   $('load-weather').textContent = condition.name;
-  $('load-code').textContent = mode === 'rally' ? `Leg ${legIndex() + 1} of ${LEGS.length}` : codeOf(stage);
-  $('load-mode').textContent = { rally: 'Rally', daily: 'Stage of the day', trial: 'Time trial' }[mode];
+  $('load-code').textContent = mode === 'rally' ? `Leg ${legIndex() + 1} of ${legs().length}` : codeOf(stage);
+  $('load-mode').textContent = { rally: rally.name, daily: 'Stage of the day', trial: 'Time trial' }[mode];
   $('load-scene').src = pictureOf(stage, condition);
   $('load-km').textContent = km(route.length);
   makeRouteMap($('load-map'), base)(reverse);
@@ -798,7 +870,7 @@ function start(practice = null) {
         onNext() {
           exitRace();
           if (!rallyDone()) start();
-          else $('standings-shelf').scrollIntoView();
+          else $('season-shelf').scrollIntoView();
         },
         onReady() {
           if (signal.aborted) return;
@@ -858,6 +930,7 @@ window.addEventListener('pagehide', (event) => {
   race?.dispose();
   releaseView();
 });
+noteTrophies();
 renderStage();
 renderGarage();
 setSound();
@@ -868,7 +941,7 @@ measureDisplayCadence();
 const uiSounds = [
   ['confirm', '#start, #load-retry'],
   ['back', '.back-hub, #load-exit, #map-close, #sector-close, #controls-close'],
-  ['select', '[data-mode], [data-stage], [data-condition], #new-rally, [data-panel], [data-livery], [data-car], [data-sector], #route-briefing, .controls-open, #sector-prev, #sector-next'],
+  ['select', '[data-mode], [data-stage], [data-rally], [data-condition], #new-rally, [data-panel], [data-livery], [data-car], [data-sector], #route-briefing, .controls-open, #sector-prev, #sector-next'],
 ];
 document.addEventListener('click', (e) => {
   const kind = uiSounds.find(([, selector]) => e.target.closest(selector))?.[0];

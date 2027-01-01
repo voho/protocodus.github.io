@@ -6,7 +6,7 @@ const three = new URL('../../../assets/vendor/three/three.module.min.js', import
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
 const [{ CARS }, { CONDITIONS, conditionById }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { createTiming, driveRoute }, { createRoute, loadLand, STAGES }, { readDuel, writeDuel }, { createRouteLayout }] =
   await Promise.all(['garage', 'conditions', 'crew', 'ghost', 'rivals', 'run', 'stages', 'duel', 'route'].map(name => import(`../${name}.js`)));
-const { CREWS, crewLegTime, LEGS, LEVELS, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
+const { CREWS, championship, crewLegTime, finished, legsOf, LEVELS, POINTS, RALLIES, rallyOf, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
 for (const stage of STAGES) await loadLand(createRouteLayout(stage));
 const bases = new Map(STAGES.map(stage => [stage.id, createRoute(stage)]));
 
@@ -72,16 +72,41 @@ assert.equal(createGhost({ trace: jump, time: 0.1 }).at(0.02).x, 0, 'a recovered
 assert.throws(() => decodeTrace('AAAA'));
 for (const text of ['', 'czech.f.dusk.lancia.9000', 'czech.f.dusk.lancia.9000.AAAA', 'czech.f.dusk.lancia.x.AAAA']) await assert.rejects(readDuel(text));
 
-assert.ok(LEGS.every(leg => bases.has(leg.stage)), 'every leg has a stage');
-const event = newEvent('lancia', 'national', 7);
-assert.equal(standings(event).length, CREWS.length + 1);
-event.times = LEGS.map((_, leg) => Math.min(...CREWS.map((_, crew) => crewLegTime(event, crew, leg))) - 1);
-assert.ok(standings(event)[0].you, 'winning every leg wins the rally');
-event.times = event.times.map(time => time + 100);
-assert.ok(standings(event).at(-1).you);
-const totals = LEVELS.map(({ id }) => standings({ ...event, level: id })[0].total);
-assert.ok(totals[0] > totals[1] && totals[1] > totals[2], 'each level is faster than the last');
-assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, times: ['x'] }) && !validEvent({ ...event, level: 'none' }) && !validEvent({ ...event, itinerary: undefined }));
+assert.deepEqual([...new Set(RALLIES.flatMap(rally => rally.legs.map(leg => leg.stage)))].sort(), [...bases.keys()].sort(), 'the rallies visit every stage');
+const won = [];
+for (const rally of RALLIES) {
+  const event = newEvent('lancia', 'national', 7, rally.id), LEGS = legsOf(event);
+  assert.equal(rallyOf(event), rally);
+  assert.equal(standings(event).length, CREWS.length + 1);
+  assert.ok(!finished(event));
+  event.times = LEGS.map((_, leg) => Math.min(...CREWS.map((_, crew) => crewLegTime(event, crew, leg))) - 1);
+  assert.ok(standings(event)[0].you, 'winning every leg wins the rally');
+  assert.ok(finished(event));
+  won.push(structuredClone(event));
+  event.times = event.times.map(time => time + 100);
+  assert.ok(standings(event).at(-1).you);
+  const totals = LEVELS.map(({ id }) => standings({ ...event, level: id })[0].total);
+  assert.ok(totals[0] > totals[1] && totals[1] > totals[2], 'each level is faster than the last');
+  assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, times: ['x'] }) && !validEvent({ ...event, level: 'none' }) && !validEvent({ ...event, itinerary: undefined })
+    && !validEvent({ ...event, rally: 'none' }));
+}
+// A rally saved before the championship is the Atlas Rally.
+assert.ok(validEvent({ ...won[0], rally: undefined }) && rallyOf({}) === RALLIES[0]);
+assert.ok(!validEvent({ ...won[1], rally: undefined }), 'another itinerary is not the Atlas Rally');
+{
+  const entry = championship([]);
+  assert.ok(entry.length === CREWS.length + 1 && entry.every(row => row.points === 0 && !row.final) && entry[0].driven === 0);
+  const one = championship([won[0], null, { ...won[2], times: won[2].times.slice(0, 3) }]);
+  assert.ok(one[0].you && one[0].points === POINTS[0] && one[0].driven === 1 && !one[0].final, 'an unfinished rally scores nothing');
+  assert.deepEqual(one[0].rounds, [POINTS[0], null, null]);
+  assert.equal(one.reduce((sum, row) => sum + row.points, 0), POINTS.reduce((sum, points) => sum + points, 0));
+  const all = championship(won);
+  assert.ok(all[0].you && all[0].points === 3 * POINTS[0] && all[0].final);
+  assert.deepEqual(all.map(row => row.place), [1, 2, 3, 4, 5, 6, 7, 8]);
+  const last = championship(won.map(event => ({ ...event, times: event.times.map(time => time + 100) })));
+  assert.ok(last.at(-1).you && last.at(-1).points === 3 * POINTS.at(-1));
+}
+const event = won[0];
 // The replay repeats the run from its pedals, including a recovery and a change of weather.
 {
   const { createVehicle, resetVehicle, setRoadWeather, stepVehicle } = await import('../physics.js');

@@ -579,6 +579,13 @@ async function checkFinishRecords() {
   await page.locator('[data-mode="rally"]').click();
   assert.ok(await page.locator('#direction').isHidden());
   assert.equal(await page.locator('#standings tbody tr').count(), 8);
+  assert.equal(await page.locator('#season tbody tr').count(), 8);
+  // Each rally and level keeps its own progress.
+  await page.locator('[data-rally="gravel"]').click();
+  assert.equal(await page.locator('#hero-title').textContent(), 'CedarBridge');
+  await page.locator('#level').selectOption('club');
+  await page.locator('[data-rally="atlas"]').click();
+  assert.match(await page.locator('#stage-code').textContent(), /Atlas Rally · Leg 1 of 6/);
   await openRace(page);
   assert.match(await page.locator('#hud-stage').textContent(), /Leg 1/i);
   await page.locator('#race-menu').waitFor({ timeout: 120000 });
@@ -591,6 +598,10 @@ async function checkFinishRecords() {
   await page.locator('#exit').click();
   await page.reload();
   assert.match(await page.locator('#start').textContent(), /leg 3/i);
+  assert.match(await page.locator('[data-rally="atlas"]').textContent(), /Leg 3 of 6/);
+  await page.locator('#level').selectOption('works');
+  assert.match(await page.locator('#start').textContent(), /leg 1/i, 'another level has its own rally');
+  await page.locator('#level').selectOption('club');
   await openRace(page);
   assert.match(await page.locator('#hud-stage').textContent(), /Leg 3/i);
   assert.match(await page.locator('#progress').textContent(), /5\.27 km/, 'the third leg runs on the third stage');

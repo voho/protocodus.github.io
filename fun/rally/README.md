@@ -138,7 +138,7 @@ The driving guide has three modes. The HUD shows the one in use, and P, a tap on
 
 All of them only move the wheel and the pedals, so the replays treat every run alike. The autopilot follows a planned line like the rival crews, but `autopilot-table.js` tells it how hard to push on every 60 metres. `node scripts/rally/build-autopilot-table.mjs <local site address> [stage...]` finds those numbers: it drives each stage dozens of times in the game's own page, a little clear of the walls and trees, and keeps every change that saves time without leaving the road. Rebuild the table after a change to the physics, the road or the scenery beside it.
 
-A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is six legs over six stages, from Bohemia to the Furka pass, each in its own condition, against the crews at one of three levels. Its progress is saved after every leg.
+A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. A rally is six legs, each in its own condition, against the crews at one of three levels. `RALLIES` in `rivals.js` lists three: the Atlas Rally from Bohemia to the Furka pass, the Rallye du Midi on southern tarmac and the Gravel Trophy on the loose roads. Together they visit every stage. Their places score points for a championship at each level, so a change of level keeps the rallies of the others. Progress is saved after every leg, and the best place in each rally stays on its button.
 
 A crash dents the bodywork (`cars/finishes.js` crumples the panels in the shader). In a rally it also costs power, pulls the steering to one side and stays with the car for the next leg. The crew can repair it at the roadside for a time penalty, or carry on to the service park before the third and fifth legs. In a time trial damage only shows. A badly damaged car steams.
 
@@ -148,7 +148,7 @@ The stage of the day picks a car, road and weather from the date, the same for e
 
 On open stretches listed as `birdSpots` in `sites.js`, rooks (`birds.js`) leave the verge as it comes near.
 
-Medals add up to points, three for gold and one for bronze, which unlock liveries in the garage. `garage.js` lists the liveries, and `showroom.js` draws the turntable in the light of a photo studio (`studioLight` in `cars/mesh.js`).
+Medals add up to points, three for gold and one for bronze, which unlock liveries in the garage. A rally win adds four and another podium two. `garage.js` lists the liveries, and `showroom.js` draws the turntable in the light of a photo studio (`studioLight` in `cars/mesh.js`).
 
 The replay (`replay.js`) feeds the recorded pedals back into the physics, so it repeats the run exactly. Its director places roadside cameras where the ground and the trunks leave the car in view, and cuts to moving shots in between. The film slows down while the car is in the air. *Take a picture* stops it and hands the camera to the player, who can go around the car, blur the background and save the frame. The wind, water, animals and wipers share the scene clock. It stops while the photographer moves. Each change of viewpoint starts a fresh set of samples so the previous framing leaves no trail.
 
