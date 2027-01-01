@@ -1,18 +1,12 @@
+// @ts-check
 // Job serialization and stale-error guards shared by Samplay's worker and page.
+export { createJobQueue } from '../../../assets/js/audio-tools.js';
 
-/** Serializes async jobs so two runs never touch the same ORT WebGPU sessions at once. */
-export function createJobQueue() {
-  let tail = Promise.resolve();
-  return {
-    enqueue(task) {
-      const run = tail.then(task, task);
-      tail = run.catch(() => {});
-      return run;
-    },
-  };
-}
-
-/** Returns true when a worker error belongs to a superseded or cancelled job. */
+/**
+ * Returns true when a worker error belongs to a superseded or cancelled job.
+ * @param {{ loading?: boolean, id?: number | null }} [info]
+ * @param {number} [currentJobId]
+ */
 export function isStaleJobError({ loading = false, id } = {}, currentJobId = 0) {
   return !loading && id != null && id !== currentJobId;
 }

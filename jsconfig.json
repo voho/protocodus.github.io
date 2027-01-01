@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "paths": {
+      "/assets/*": ["./assets/*"]
+    }
+  },
+  "include": [
+    "types/**/*.d.ts",
+    "assets/js/audio-tools.js",
+    "assets/js/audio-downloads.js",
+    "assets/js/crash.js",
+    "product/samplay/engine/history.js",
+    "product/samplay/engine/jobs.js",
+    "product/stemmer/engine/youtube.js",
+    "product/podcare/dsp/ort-session.js"
+  ]
+}

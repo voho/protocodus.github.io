@@ -1,3 +1,4 @@
+// @ts-check
 // iOS ends a page that uses too much memory without any event, and usually reloads it. A mark kept only while
 // a tool is working and visible tells its next page load that this happened, and at which stage.
 export function detectEnvironment(nav = safeNavigator()) {

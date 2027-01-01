@@ -1,3 +1,4 @@
+// @ts-check
 // Strict YouTube URL validator and fixed-template yt-dlp command builder.
 // Kept outside generated files.js so scripts/stemmer-model.mjs never overwrites it.
 const YOUTUBE_HOSTS = new Set([

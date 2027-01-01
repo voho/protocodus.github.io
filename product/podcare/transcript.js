@@ -1,6 +1,7 @@
 // The transcript under the finished version: writes it, plays from a word, marks the word that is
 // spoken and searches. dsp/transcribe-worker.js does the listening.
 import { fileButton } from '../../assets/js/audio-downloads.js';
+import { hasShortcutModifier, isComposingKey } from '../../assets/js/audio-tools.js';
 import { formatTime } from './player.js';
 import { language as pageLanguage, t } from './i18n.js';
 import { LANGUAGES, downloadBytes, recognizer, usesLongPieces } from './dsp/languages.js';
@@ -241,7 +242,7 @@ export class Transcript {
       this._showMatch();
     });
     $('query').addEventListener('keydown', (event) => {
-      if (event.isComposing || event.keyCode === 229) return;
+      if (isComposingKey(event)) return;
       if (event.key !== 'Enter' || !event.shiftKey) return;
       event.preventDefault();
       this._step(-1);
@@ -654,7 +655,7 @@ export class Transcript {
     };
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
-      if (event.isComposing || event.keyCode === 229) return;
+      if (isComposingKey(event)) return;
       if (event.key === 'Enter') {
         event.preventDefault();
         finish(true, true);
@@ -706,7 +707,7 @@ export class Transcript {
   _key(event) {
     const { words } = this;
     const from = Number(event.target.dataset.word);
-    if (Number.isNaN(from) || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (Number.isNaN(from) || isComposingKey(event) || hasShortcutModifier(event)) return;
     if (event.key === 'Enter') {
       if (this.editing) this._editWord(from);
       else this._play(from);

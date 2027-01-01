@@ -16,6 +16,7 @@ import { Mixer } from '../../product/stemmer/mixer.js';
 import { WAVE_COLUMNS, Wave, scanPeaksInto } from '../../product/stemmer/wave.js';
 import { crc32, createZipBlob, sanitizeFilename } from '../../assets/js/audio-downloads.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
+import { checkAudioInvariants } from '../helpers/dsp-invariants.mjs';
 
 // Every tensor is compared at 40 evenly spaced places with what PyTorch gives for the same signal and
 // masks. reference.py beside this file writes reference.json.
@@ -2220,8 +2221,8 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       );
       assert.match(
         appSrc,
-        /paper\.addEventListener\('keydown',\s*\(event\)\s*=>\s*\{\s*if \(state\.job \|\| event\.ctrlKey \|\| event\.metaKey \|\| event\.altKey\) return;/,
-        'app.js focused waveform keydown ignores Ctrl/Meta/Alt browser shortcuts',
+        /paper\.addEventListener\('keydown',\s*\(event\)\s*=>\s*\{\s*if \(state\.job \|\| isComposingKey\(event\) \|\| hasShortcutModifier\(event\)\) return;/,
+        'app.js focused waveform keydown ignores IME and Ctrl/Meta/Alt browser shortcuts',
       );
       assert.match(
         appSrc,
@@ -2240,8 +2241,9 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       assert.match(appSrc, /async function save\(list, format\)[\s\S]*?state\.reading[\s\S]*?const targetList = list\.slice\(\);/, 'save guards state.reading and snapshots list');
       assert.match(appSrc, /const busy = state\.saving \|\| state\.reading;/, 'renderDownloads disables download controls during state.reading');
       assert.match(appSrc, /function beginExport\(runner\)\s*\{\s*showError\(''\);/, 'beginExport clears stale export errors');
-      assert.match(appSrc, /event\.isComposing \|\| event\.keyCode === 229/, 'document keydown guards IME composition');
-      assert.match(appSrc, /if \(event\.altKey && event\.key !== '\[' && event\.key !== '\]'\) return;/, 'document keydown allows Option+[ / Option+] on Mac layouts');
+      assert.match(appSrc, /isComposingKey\(event\)/, 'document keydown guards IME composition');
+      assert.match(appSrc, /hasShortcutModifier\(event, \{ allowAlt: event\.key === '\[' \|\| event\.key === '\]' \}\)/, 'document keydown allows Option+[ / Option+] on Mac layouts');
+      assert.match(appSrc, /isEditableTarget\(event\.target\)/, 'document keydown ignores editable controls');
       assert.match(appSrc, /if \(event\.repeat\) return;\s*mixer\.toggleLoop\(\);/, 'L toggle ignores key repeat');
       const cssSrc = await readFile(new URL('../../product/stemmer/style.css', import.meta.url), 'utf8');
       assert.match(cssSrc, /-webkit-user-select:\s*all;\s*user-select:\s*all;/, 'style.css adds -webkit-user-select: all for Safari .youtube-cmd');
@@ -2250,8 +2252,8 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       // Regression (Round 5a): orphan mouse-drag guard on waveform pointermove + focus restoration for #save-zip / Cancel export.
       assert.match(
         appSrc,
-        /if \(event\.pointerType === 'mouse' && !event\.buttons\)\s*\{\s*abortDrag\(event\);\s*return;\s*\}/,
-        'app.js cancels orphan mouse drag when button is released outside waveform before slop',
+        /bindWaveformScrub\(paper,[\s\S]{0,400}scrubResume\.step\(/,
+        'app.js waveform scrubbing delegates to shared bindWaveformScrub with orphan mouse-drag guard',
       );
       assert.match(
         appSrc,
@@ -2261,8 +2263,8 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       // Regression (Round 6b): scrub back from right edge resumes playback; renderDownloads leaves hidden groups untouched.
       assert.match(
         appSrc,
-        /if \(drag\.wasPlaying && !mixer\.playing && \(drag\.stoppedAtEnd \|\| mixer\._ended\) && target < buffer\.duration - 0\.05\)[\s\S]*?drag\.stoppedAtEnd = false;\s*mixer\.play\(target\);/,
-        'app.js waveform scrub resumes playback after EOF stop or natural end while honoring manual pause',
+        /createScrubResumeTracker\(\{ endGuard: 0\.05 \}\)/,
+        'app.js waveform scrub uses shared createScrubResumeTracker for EOF/natural-end resume',
       );
       assert.match(
         appSrc,
@@ -2360,4 +2362,16 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
     }
   }
 }
+// Shared DSP invariant matrix across sample rates, channel layouts, and edge buffers.
+checkAudioInvariants(
+  'stemmer.downmixToStereo',
+  ({ channels }) => (channels.length ? downmixToStereo(channels) : []),
+  { sampleRates: [44100, 48000], channels: [1, 2, 6], maxAbs: 10, allowNaNInput: false },
+);
+checkAudioInvariants(
+  'stemmer.sliceWithFades',
+  ({ channels, sr, length }) => sliceWithFades(channels, sr, 0, length / sr, 5),
+  { sampleRates: [16000, 44100, 48000, 96000], channels: [1, 2], maxAbs: 10, allowNaNInput: false },
+);
+
 console.log('Stemmer signal and model file checks passed.');

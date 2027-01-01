@@ -10,7 +10,19 @@ import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
 import { BATCH_DOWNLOAD_DELAY_MS, SAMPLE_FORMATS, audioSize, createZipBlob, downloadGroup, sanitizeFilename, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
 import { BROWSER, IN_APP, crashWatch } from '/assets/js/crash.js';
-import { addIcon, bindShortcutsDialog, countToolControls, durationScale, formatClock, showModel, track } from '/assets/js/audio-tools.js';
+import {
+  addIcon,
+  bindShortcutsDialog,
+  bindWaveformScrub,
+  countToolControls,
+  createScrubResumeTracker,
+  durationScale,
+  formatClock,
+  hasShortcutModifier,
+  isComposingKey,
+  showModel,
+  track,
+} from '/assets/js/audio-tools.js';
 
 const SAMPLE_COUNT = 4;
 const showDuration = durationScale(MAX_SECONDS, 's');
@@ -129,7 +141,7 @@ function initControls() {
     $(id).addEventListener('change', updateForm);
   }
   $('prompt').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+    if (event.key === 'Enter' && !event.shiftKey && !isComposingKey(event)) {
       event.preventDefault();
       if (!$('generate').disabled) generate(undefined, undefined, { fromKeyboard: true });
     }
@@ -149,7 +161,7 @@ function initControls() {
   $('pitch').addEventListener('input', () => setPitch(Number($('pitch').value)));
   $('pitch').addEventListener('dblclick', () => setPitch(0));
   $('pitch').addEventListener('keydown', (event) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (isComposingKey(event) || hasShortcutModifier(event)) return;
     if (event.key === '0' || event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       setPitch(0);
@@ -160,7 +172,7 @@ function initControls() {
   $('width').addEventListener('change', () => setWidth(Number($('width').value), { commit: true }));
   $('width').addEventListener('dblclick', () => setWidth(100, { commit: true }));
   $('width').addEventListener('keydown', (event) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (isComposingKey(event) || hasShortcutModifier(event)) return;
     if (event.key === '0' || event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       setWidth(100, { commit: true });
@@ -176,7 +188,7 @@ function initControls() {
 
   document.addEventListener('keydown', (event) => {
     if (shortcuts.isOpen()) {
-      if (!event.isComposing && event.keyCode !== 229 && !event.metaKey && !event.ctrlKey && !event.altKey
+      if (!isComposingKey(event) && !hasShortcutModifier(event)
         && (event.key === '?' || event.key === 'Escape')) {
         event.preventDefault();
         if (!event.repeat) shortcuts.close();
@@ -828,97 +840,37 @@ function ensureRows() {
     paper.setAttribute('aria-disabled', 'true');
     paper.setAttribute('aria-valuemin', '0');
     paper.setAttribute('aria-valuemax', '0');
-    let drag = null;
-    let scrubRaf = 0;
-    let pendingScrubX = 0;
-    let suppressClick = false;
-    const cancelScrub = () => {
-      if (!scrubRaf) return;
-      cancelAnimationFrame(scrubRaf);
-      scrubRaf = 0;
-    };
-    const seekAtClientX = (sample, clientX) => {
-      const rect = paper.getBoundingClientRect();
-      if (!(rect.width > 0)) return;
-      const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      const dur = getActiveBuffer(sample).duration;
-      const pos = frac * dur;
-      const endGuard = Math.max(0, dur - 0.03);
-      if (drag?.scrubbing && !player.loop) {
-        if (player.playing && player.activeIndex === i && pos >= endGuard) {
-          drag.stoppedAtEnd = true;
-          player.seek(i, pos);
-          return;
-        }
-        if (drag.stoppedAtEnd && !player.playing && pos < endGuard) {
-          drag.stoppedAtEnd = false;
-          player.play(i, pos);
-          return;
-        }
-        if (pos < endGuard) drag.stoppedAtEnd = false;
-      }
-      player.seek(i, pos);
-    };
-    const endDrag = (event, cancelled) => {
-      if (!drag || (event && event.pointerId !== drag.pointerId)) return;
-      cancelScrub();
-      if (drag.scrubbing) {
-        if (!cancelled) {
-          suppressClick = true;
-          const sample = state.samples[i];
-          if (sample && event) seekAtClientX(sample, event.clientX);
-        }
-        try { paper.releasePointerCapture?.(drag.pointerId); } catch {}
-        paper.classList.remove('is-scrubbing');
-      }
-      drag = null;
-    };
-    paper.addEventListener('pointerdown', (event) => {
-      const sample = state.samples[i];
-      if (!sample || (event.pointerType === 'mouse' && event.button !== 0)) return;
-      suppressClick = false;
-      drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, scrubbing: false };
-    });
-    paper.addEventListener('pointermove', (event) => {
-      if (!drag || event.pointerId !== drag.pointerId) return;
-      if (event.pointerType === 'mouse' && !event.buttons) {
-        endDrag(event, true);
-        return;
-      }
-      const sample = state.samples[i];
-      if (!sample) { endDrag(event, true); return; }
-      if (!drag.scrubbing) {
-        const dx = Math.abs(event.clientX - drag.startX);
-        const dy = Math.abs(event.clientY - drag.startY);
-        if (dy > 8 && dy >= dx) { drag = null; return; }
-        if (dx <= 8) return;
-        drag.scrubbing = true;
-        drag.stoppedAtEnd = false;
-        try { paper.setPointerCapture?.(event.pointerId); } catch {}
-        paper.classList.add('is-scrubbing');
-      }
-      event.preventDefault();
-      pendingScrubX = event.clientX;
-      if (!scrubRaf) {
-        scrubRaf = requestAnimationFrame(() => {
-          scrubRaf = 0;
-          const active = state.samples[i];
-          if (active && drag?.scrubbing) seekAtClientX(active, pendingScrubX);
+    const scrubResume = createScrubResumeTracker({ endGuard: 0.03 });
+    const scrubCtrl = bindWaveformScrub(paper, {
+      slopPx: 8,
+      immediateMouse: false,
+      captureMouseOnDown: true,
+      activeClass: 'is-scrubbing',
+      canStart: () => Boolean(state.samples[i]),
+      isBlocked: () => !state.samples[i],
+      onPress: () => scrubResume.begin(player.playing && player.activeIndex === i),
+      onMove: (x) => {
+        const sample = state.samples[i];
+        if (!sample) return;
+        const dur = getActiveBuffer(sample).duration;
+        scrubResume.step({
+          playing: player.playing && player.activeIndex === i,
+          looping: player.loop,
+          ended: false,
+          pos: x * dur,
+          duration: dur,
+          seek: (p) => player.seek(i, p),
+          play: (p) => player.play(i, p),
+          isPlaying: () => player.playing && player.activeIndex === i,
         });
-      }
+      },
+      onEnd: () => scrubResume.reset(),
+      onClick: () => {
+        const sample = state.samples[i];
+        if (sample) player.play(i);
+      },
     });
-    paper.addEventListener('pointerup', (event) => endDrag(event, false));
-    paper.addEventListener('pointercancel', (event) => endDrag(event, true));
-    paper.addEventListener('lostpointercapture', (event) => endDrag(event, true));
-    paper.addEventListener('click', (event) => {
-      if (suppressClick) {
-        suppressClick = false;
-        return;
-      }
-      const sample = state.samples[i];
-      if (!sample || event.button) return;
-      player.play(i);
-    });
+    const cancelScrub = scrubCtrl.cancel;
     paper.addEventListener('keydown', (event) => {
       const sample = state.samples[i];
       if (!sample) return;

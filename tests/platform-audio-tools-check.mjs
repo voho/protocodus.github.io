@@ -23,10 +23,18 @@ import {
 import {
   bindAudioRecovery,
   bindShortcutsDialog,
+  bindWaveformScrub,
   countToolControls,
+  createDisposables,
+  createJobQueue,
+  createJobRunner,
+  createScrubResumeTracker,
   disposeAudioNode,
   durationScale,
   formatClock,
+  hasShortcutModifier,
+  isComposingKey,
+  isEditableTarget,
   resumeAudioContext,
   showModel,
   unlockAudioContext,
@@ -1375,6 +1383,345 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     w.dispose();
   } finally {
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: savedNavFuzz });
+  }
+}
+
+// 7b. Shared keyboard guards, bindWaveformScrub, createScrubResumeTracker, createJobQueue/Runner, createDisposables.
+{
+  // Keyboard guards.
+  assert.equal(isComposingKey(null), true);
+  assert.equal(isComposingKey({ isComposing: true }), true);
+  assert.equal(isComposingKey({ keyCode: 229 }), true);
+  assert.equal(isComposingKey({ isComposing: false, keyCode: 65 }), false);
+
+  assert.equal(hasShortcutModifier(null), false);
+  assert.equal(hasShortcutModifier({ ctrlKey: true }), true);
+  assert.equal(hasShortcutModifier({ metaKey: true }), true);
+  assert.equal(hasShortcutModifier({ altKey: true }), true);
+  assert.equal(hasShortcutModifier({ altKey: true }, { allowAlt: true }), false);
+  assert.equal(hasShortcutModifier({ ctrlKey: true, altKey: true }, { allowAlt: true }), true);
+
+  const mkTarget = (matches) => ({ closest: (sel) => (sel.split(',').some((s) => matches.includes(s.trim())) ? {} : null) });
+  assert.equal(isEditableTarget(mkTarget(['input'])), true);
+  assert.equal(isEditableTarget(mkTarget(['a'])), false);
+  assert.equal(isEditableTarget(mkTarget(['a']), { includeInteractive: true }), true);
+  assert.equal(isEditableTarget(mkTarget(['summary']), { includeInteractive: true }), true);
+  assert.equal(isEditableTarget({ parentElement: mkTarget(['textarea']) }), true);
+  assert.equal(isEditableTarget(mkTarget(['[contenteditable]:not([contenteditable="false"])'])), true);
+  assert.equal(isEditableTarget(mkTarget(['[contenteditable="false"]'])), false);
+
+  // bindWaveformScrub — helper mock paper.
+  const makeMockPaper = (width = 100) => {
+    const handlers = new Map();
+    const captured = new Set();
+    const classes = new Set();
+    return {
+      handlers,
+      captured,
+      classes,
+      getBoundingClientRect: () => ({ left: 0, width }),
+      addEventListener: (type, fn) => {
+        if (!handlers.has(type)) handlers.set(type, []);
+        handlers.get(type).push(fn);
+      },
+      removeEventListener: (type, fn) => {
+        const list = handlers.get(type);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      emit: (type, ev) => {
+        for (const fn of [...(handlers.get(type) || [])]) fn(ev);
+      },
+      setPointerCapture: (id) => captured.add(id),
+      releasePointerCapture: (id) => captured.delete(id),
+      hasPointerCapture: (id) => captured.has(id),
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+      },
+    };
+  };
+
+  // Immediate mouse mode (Podcare): sawButtons orphan release, synthetic buttons:0 drag, touch scroll/drag/tap, dispose.
+  const savedRaf = globalThis.requestAnimationFrame;
+  const savedCancelRaf = globalThis.cancelAnimationFrame;
+  const rafQueue = [];
+  let nextRafId = 1;
+  globalThis.requestAnimationFrame = (cb) => {
+    const id = nextRafId++;
+    rafQueue.push({ id, cb });
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    const idx = rafQueue.findIndex((item) => item.id === id);
+    if (idx >= 0) rafQueue.splice(idx, 1);
+  };
+  const flushRafQueue = () => {
+    const batch = rafQueue.splice(0, rafQueue.length);
+    for (const item of batch) item.cb();
+  };
+  try {
+    const pPaper = makeMockPaper(100);
+    const pStarts = [];
+    const pMoves = [];
+    const pCtrl = bindWaveformScrub(pPaper, {
+      slopPx: 8,
+      immediateMouse: true,
+      captureMouseOnDown: true,
+      onStart: (x) => pStarts.push(x),
+      onMove: (x) => pMoves.push(x),
+    });
+    // Real mouse drag -> orphan buttons:0 releases capture without moving.
+    pPaper.emit('pointerdown', { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 20, buttons: 1 });
+    assert.deepEqual(pStarts, [0.2]);
+    assert.equal(pPaper.captured.has(1), true);
+    pPaper.emit('pointermove', { pointerId: 1, pointerType: 'mouse', clientX: 50, buttons: 0 });
+    flushRafQueue();
+    assert.equal(pPaper.captured.has(1), false);
+    assert.deepEqual(pMoves, []);
+
+    // Synthetic mouse drag (buttons:0 from down) still scrubs.
+    pPaper.emit('pointerdown', { button: 0, pointerId: 2, pointerType: 'mouse', clientX: 10, buttons: 0 });
+    pPaper.emit('pointermove', { pointerId: 2, pointerType: 'mouse', clientX: 60, buttons: 0 });
+    pPaper.emit('pointermove', { pointerId: 2, pointerType: 'mouse', clientX: 70, buttons: 0 });
+    assert.equal(rafQueue.length, 1, 'moves coalesce into one rAF');
+    flushRafQueue();
+    assert.deepEqual(pMoves, [0.7], 'coalesced rAF uses latest coordinate');
+    pPaper.emit('pointerup', { pointerId: 2, pointerType: 'mouse', clientX: 70 });
+
+    // Touch vertical scroll passes through (no start).
+    pStarts.length = 0;
+    pPaper.emit('pointerdown', { button: 0, pointerId: 3, pointerType: 'touch', clientX: 30, clientY: 10 });
+    pPaper.emit('pointermove', { pointerId: 3, pointerType: 'touch', clientX: 31, clientY: 25 });
+    pPaper.emit('pointerup', { button: 0, pointerId: 3, pointerType: 'touch', clientX: 31, clientY: 25 });
+    assert.deepEqual(pStarts, []);
+
+    // Touch tap fires onStart on pointerup.
+    pPaper.emit('pointerdown', { button: 0, pointerId: 4, pointerType: 'touch', clientX: 40, clientY: 10 });
+    pPaper.emit('pointerup', { button: 0, pointerId: 4, pointerType: 'touch', clientX: 40, clientY: 10 });
+    assert.deepEqual(pStarts, [0.4]);
+
+    // Synthetic PointerEvent (isPrimary: false, isTrusted: false) works; real secondary touch is ignored.
+    pStarts.length = 0;
+    pMoves.length = 0;
+    pPaper.emit('pointerdown', { button: 0, pointerId: 5, pointerType: 'touch', isPrimary: false, isTrusted: true, clientX: 40, clientY: 10 });
+    pPaper.emit('pointerup', { button: 0, pointerId: 5, pointerType: 'touch', isPrimary: false, isTrusted: true, clientX: 40, clientY: 10 });
+    assert.deepEqual(pStarts, [], 'trusted secondary pointer is ignored');
+    pPaper.emit('pointerdown', { button: 0, pointerId: 6, pointerType: 'mouse', isPrimary: false, isTrusted: false, clientX: 20, buttons: 0 });
+    pPaper.emit('pointermove', { pointerId: 6, pointerType: 'mouse', isPrimary: false, isTrusted: false, clientX: 60, buttons: 0 });
+    flushRafQueue();
+    pPaper.emit('pointerup', { pointerId: 6, pointerType: 'mouse', isPrimary: false, isTrusted: false, clientX: 60 });
+    assert.deepEqual(pStarts, [0.2], 'synthetic PointerEvent with isPrimary:false starts');
+    assert.deepEqual(pMoves, [0.6], 'synthetic PointerEvent with isPrimary:false scrubs');
+    // Stray move with no active session does not schedule rAF.
+    pPaper.emit('pointermove', { pointerId: 99, pointerType: 'mouse', clientX: 80, buttons: 0 });
+    assert.equal(rafQueue.length, 0, 'stray mouse move without session queues no rAF');
+
+    // Dispose removes all listeners cleanly.
+    pCtrl.dispose();
+    for (const list of pPaper.handlers.values()) assert.equal(list.length, 0);
+
+    // Slop-gated mode (Samplay/Stemmer): slop, activeClass, suppressClick, tap click, isBlocked abort, pointercancel/lostcapture.
+    const sPaper = makeMockPaper(200);
+    let blocked = false;
+    const sEvents = [];
+    const sCtrl = bindWaveformScrub(sPaper, {
+      slopPx: 8,
+      activeClass: 'is-scrubbing',
+      isBlocked: () => blocked,
+      onStart: (x) => sEvents.push(['start', x]),
+      onMove: (x) => sEvents.push(['move', x]),
+      onEnd: (cancelled) => sEvents.push(['end', cancelled]),
+      onClick: (x) => sEvents.push(['click', x]),
+    });
+    // Tap (within slop) triggers click, not drag.
+    sPaper.emit('pointerdown', { button: 0, pointerId: 10, pointerType: 'mouse', clientX: 50, clientY: 0, buttons: 1 });
+    sPaper.emit('pointermove', { pointerId: 10, pointerType: 'mouse', clientX: 53, clientY: 0, buttons: 1 });
+    sPaper.emit('pointerup', { pointerId: 10, pointerType: 'mouse', clientX: 53, clientY: 0 });
+    sPaper.emit('click', { button: 0, clientX: 53 });
+    assert.deepEqual(sEvents, [['click', 0.265]]);
+
+    // Drag past slop activates, suppresses click, flushes final release coordinate.
+    sEvents.length = 0;
+    sPaper.emit('pointerdown', { button: 0, pointerId: 11, pointerType: 'mouse', clientX: 20, clientY: 0, buttons: 1 });
+    sPaper.emit('pointermove', { pointerId: 11, pointerType: 'mouse', clientX: 100, clientY: 0, buttons: 1 });
+    assert.equal(sPaper.classes.has('is-scrubbing'), true);
+    sPaper.emit('pointerup', { pointerId: 11, pointerType: 'mouse', clientX: 150, clientY: 0 });
+    sPaper.emit('click', { button: 0, clientX: 150 });
+    assert.equal(sPaper.classes.has('is-scrubbing'), false);
+    assert.deepEqual(sEvents, [['start', 0.5], ['move', 0.75], ['end', false]]);
+
+    // isBlocked() aborts active drag.
+    sEvents.length = 0;
+    sPaper.emit('pointerdown', { button: 0, pointerId: 12, pointerType: 'mouse', clientX: 20, clientY: 0, buttons: 1 });
+    sPaper.emit('pointermove', { pointerId: 12, pointerType: 'mouse', clientX: 100, clientY: 0, buttons: 1 });
+    blocked = true;
+    sPaper.emit('pointermove', { pointerId: 12, pointerType: 'mouse', clientX: 120, clientY: 0, buttons: 1 });
+    assert.deepEqual(sEvents, [['start', 0.5], ['end', true]]);
+    assert.equal(sPaper.classes.has('is-scrubbing'), false);
+    blocked = false;
+
+    // pointercancel and lostpointercapture cancel pending rAF cleanly.
+    sEvents.length = 0;
+    sPaper.emit('pointerdown', { button: 0, pointerId: 13, pointerType: 'mouse', clientX: 20, clientY: 0, buttons: 1 });
+    sPaper.emit('pointermove', { pointerId: 13, pointerType: 'mouse', clientX: 80, clientY: 0, buttons: 1 });
+    sPaper.emit('lostpointercapture', { pointerId: 13, pointerType: 'mouse' });
+    flushRafQueue();
+    assert.deepEqual(sEvents, [['start', 0.4], ['end', true]]);
+    // Synthetic PointerEvent (isPrimary: false, isTrusted: false) also works in slop-gated mode.
+    sEvents.length = 0;
+    sPaper.emit('pointerdown', { button: 0, pointerId: 14, pointerType: 'mouse', isPrimary: false, isTrusted: false, clientX: 20, clientY: 0, buttons: 0 });
+    sPaper.emit('pointermove', { pointerId: 14, pointerType: 'mouse', isPrimary: false, isTrusted: false, clientX: 100, clientY: 0, buttons: 0 });
+    sPaper.emit('pointerup', { pointerId: 14, pointerType: 'mouse', isPrimary: false, isTrusted: false, clientX: 140, clientY: 0 });
+    assert.deepEqual(sEvents, [['start', 0.5], ['move', 0.7], ['end', false]]);
+
+    // Second primary pointerdown after a missed pointerup replaces the stale session.
+    sEvents.length = 0;
+    sPaper.emit('pointerdown', { button: 0, pointerId: 15, pointerType: 'touch', isPrimary: true, isTrusted: true, clientX: 20, clientY: 0 });
+    sPaper.emit('pointermove', { pointerId: 15, pointerType: 'touch', isPrimary: true, isTrusted: true, clientX: 80, clientY: 0 });
+    // Missed pointerup for 15; new primary pointer 16 starts cleanly.
+    sPaper.emit('pointerdown', { button: 0, pointerId: 16, pointerType: 'touch', isPrimary: true, isTrusted: true, clientX: 20, clientY: 0 });
+    sPaper.emit('pointermove', { pointerId: 16, pointerType: 'touch', isPrimary: true, isTrusted: true, clientX: 100, clientY: 0 });
+    sPaper.emit('pointerup', { pointerId: 16, pointerType: 'touch', isPrimary: true, isTrusted: true, clientX: 120, clientY: 0 });
+    assert.deepEqual(sEvents, [['start', 0.4], ['end', true], ['start', 0.5], ['move', 0.6], ['end', false]]);
+
+    // Bubbled lostpointercapture from a child element does not abort the active drag.
+    sEvents.length = 0;
+    const childEl = {};
+    sPaper.emit('pointerdown', { button: 0, pointerId: 17, pointerType: 'touch', isPrimary: true, isTrusted: true, clientX: 20, clientY: 0 });
+    sPaper.emit('pointermove', { pointerId: 17, pointerType: 'touch', isPrimary: true, isTrusted: true, clientX: 80, clientY: 0 });
+    sPaper.emit('lostpointercapture', { pointerId: 17, pointerType: 'touch', target: childEl });
+    sPaper.emit('pointerup', { pointerId: 17, pointerType: 'touch', isPrimary: true, isTrusted: true, clientX: 140, clientY: 0 });
+    assert.deepEqual(sEvents, [['start', 0.4], ['move', 0.7], ['end', false]]);
+    sCtrl.dispose();
+
+    // onPress fires at pointerdown before slop (Stemmer natural-EOF-before-slop fix).
+    const pressEvents = [];
+    const ePaper = makeMockPaper(200);
+    const eCtrl = bindWaveformScrub(ePaper, {
+      slopPx: 6,
+      captureMouseOnDown: true,
+      onPress: (x) => pressEvents.push(['press', x]),
+      onStart: (x) => pressEvents.push(['start', x]),
+      onEnd: () => pressEvents.push(['end']),
+    });
+    ePaper.emit('pointerdown', { button: 0, pointerId: 20, pointerType: 'mouse', isPrimary: true, isTrusted: true, clientX: 40, clientY: 0, buttons: 1 });
+    assert.deepEqual(pressEvents, [['press', 0.2]]);
+    ePaper.emit('pointermove', { pointerId: 20, pointerType: 'mouse', isPrimary: true, isTrusted: true, clientX: 100, clientY: 0, buttons: 1 });
+    ePaper.emit('pointerup', { pointerId: 20, pointerType: 'mouse', isPrimary: true, isTrusted: true, clientX: 100, clientY: 0 });
+    assert.deepEqual(pressEvents, [['press', 0.2], ['start', 0.5], ['end']]);
+    eCtrl.dispose();
+  } finally {
+    globalThis.requestAnimationFrame = savedRaf;
+    globalThis.cancelAnimationFrame = savedCancelRaf;
+  }
+
+  // createScrubResumeTracker: all 4 core state transitions + looping guard.
+  {
+    let playing = true;
+    const ops = [];
+    const tracker = createScrubResumeTracker({ endGuard: 0.05 });
+    const step = (pos, extra = {}) => tracker.step({
+      playing,
+      duration: 4,
+      pos,
+      seek: (p) => { ops.push(['seek', p]); if (p >= 3.95) playing = false; },
+      play: (p) => { ops.push(['play', p]); playing = true; },
+      isPlaying: () => playing,
+      ...extra,
+    });
+    // 1. Playing -> drag to EOF stops -> drag back resumes.
+    tracker.begin(true);
+    assert.equal(step(3.98), 'seek');
+    assert.equal(playing, false);
+    assert.equal(step(2.0), 'play');
+    assert.equal(playing, true);
+
+    // 2. Manual mid-drag pause (Space) stays paused.
+    ops.length = 0;
+    tracker.begin(true);
+    playing = false;
+    assert.equal(step(1.5), 'seek');
+    assert.equal(playing, false);
+    assert.deepEqual(ops, [['seek', 1.5]]);
+
+    // 3. Natural EOF mid-drag (ended: true) resumes on drag back.
+    ops.length = 0;
+    playing = true;
+    tracker.begin(true);
+    playing = false;
+    assert.equal(step(2.5, { ended: true }), 'play');
+    assert.equal(playing, true);
+
+    // 4. Started while paused never auto-plays.
+    ops.length = 0;
+    playing = false;
+    tracker.begin(false);
+    assert.equal(step(3.98), 'seek');
+    assert.equal(step(1.0, { ended: true }), 'seek');
+    assert.equal(playing, false);
+
+    // 5. Looping mode never marks stoppedAtEnd.
+    ops.length = 0;
+    playing = true;
+    tracker.begin(true);
+    step(3.98, { looping: true });
+    playing = false;
+    assert.equal(step(1.0, { looping: true }), 'seek');
+    assert.equal(playing, false);
+  }
+
+  // createJobQueue: FIFO serialization + recovers from rejection.
+  {
+    const queue = createJobQueue();
+    const order = [];
+    const p1 = queue.enqueue(async () => { order.push('a1'); await Promise.resolve(); order.push('a2'); return 1; });
+    const p2 = queue.enqueue(async () => { order.push('b'); throw new Error('boom'); });
+    const p3 = queue.enqueue(async () => { order.push('c'); return 3; });
+    assert.equal(await p1, 1);
+    await assert.rejects(p2, /boom/);
+    assert.equal(await p3, 3);
+    assert.deepEqual(order, ['a1', 'a2', 'b', 'c']);
+  }
+
+  // createJobRunner: monotonic IDs and aborting previous signal.
+  {
+    const runner = createJobRunner();
+    const r1 = runner.begin();
+    assert.equal(runner.isCurrent(r1.id), true);
+    assert.equal(r1.signal.aborted, false);
+    const r2 = runner.begin();
+    assert.ok(r2.id > r1.id);
+    assert.equal(runner.isCurrent(r1.id), false);
+    assert.equal(r1.signal.aborted, true);
+    assert.equal(runner.isCurrent(r2.id), true);
+    runner.cancel();
+    assert.equal(runner.isCurrent(r2.id), false);
+    assert.equal(r2.signal.aborted, true);
+    assert.equal(runner.currentId, 0);
+  }
+
+  // createDisposables: LIFO order, dedup+keep(), WebAudio nodes, async close(), fault isolation, idempotency.
+  {
+    const log = [];
+    const stack = createDisposables();
+    stack.add(() => log.push('fn1'));
+    const kept = stack.track({ dispose: () => log.push('kept') });
+    stack.track(kept); // duplicate ignored
+    stack.track({ close: () => { log.push('async-close'); return Promise.reject(new Error('close err')); } });
+    stack.add(() => { log.push('throws'); throw new Error('cleanup failure'); });
+    stack.track({ disconnect: () => log.push('node-disc'), stop: () => log.push('node-stop') });
+    stack.track({ terminate: () => log.push('term') });
+    stack.track({ abort: () => log.push('abort') });
+    stack.keep(kept);
+    assert.equal(stack.size, 6);
+    stack.dispose();
+    await Promise.resolve();
+    assert.equal(stack.size, 0);
+    assert.deepEqual(log, ['abort', 'term', 'node-stop', 'node-disc', 'throws', 'async-close', 'fn1']);
+    stack.dispose();
+    assert.deepEqual(log, ['abort', 'term', 'node-stop', 'node-disc', 'throws', 'async-close', 'fn1']);
   }
 }
 

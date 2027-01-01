@@ -1,5 +1,6 @@
 // A strip is one playable sound: a play button, a name and a print that shows the
 // position and takes you anywhere you click.
+import { bindWaveformScrub, hasShortcutModifier, isComposingKey } from '../../assets/js/audio-tools.js';
 import { analyse, drawPrint } from './print.js';
 import { formatTime } from './player.js';
 import { t } from './i18n.js';
@@ -10,131 +11,16 @@ const DRAG_SLOP_PX = 8;
 
 /** Calls `start` where the paper is pressed and `move` while a mouse or horizontal touch drags, with 0..1 across it. */
 export function scrub(paper, start, move) {
-  const at = (event) => {
-    const box = paper.getBoundingClientRect();
-    if (!box.width) return 0;
-    return Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
-  };
-  const release = (id) => {
-    if (paper.hasPointerCapture?.(id)) paper.releasePointerCapture?.(id);
-  };
-  const capture = (id) => {
-    try { paper.setPointerCapture?.(id); } catch { /* synthetic or already-ended pointer */ }
-  };
-  let touch = null;
-  let sawButtons = false;
-  let rafId = null;
-  let pendingX = null;
-  const cancelRaf = () => {
-    if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
-    rafId = null;
-    pendingX = null;
-  };
-  const flushRaf = () => {
-    if (rafId === null) return;
-    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
-    rafId = null;
-    const next = pendingX;
-    pendingX = null;
-    if (next !== null) move(next);
-  };
-  const scheduleMove = (x) => {
-    if (typeof requestAnimationFrame !== 'function') {
-      move(x);
-      return;
-    }
-    pendingX = x;
-    if (rafId !== null) return;
-    rafId = requestAnimationFrame(() => {
-      rafId = null;
-      const next = pendingX;
-      pendingX = null;
-      if (next !== null) move(next);
-    });
-  };
-  paper.addEventListener('pointerdown', (event) => {
-    if (event.button) return;
-    if (event.pointerType === 'mouse') {
-      sawButtons = Boolean(event.buttons);
-      capture(event.pointerId);
-      cancelRaf();
-      start(at(event));
-      return;
-    }
-    // Wait for a horizontal slop threshold before engaging so vertical scrolling passes through.
-    if (touch) return;
-    touch = { id: event.pointerId, startX: event.clientX, startY: event.clientY, active: false, cancelled: false };
+  const ctrl = bindWaveformScrub(paper, {
+    slopPx: DRAG_SLOP_PX,
+    immediateMouse: true,
+    captureMouseOnDown: true,
+    onStart: (x) => start(x),
+    onMove: (x) => move(x),
   });
-  paper.addEventListener('pointermove', (event) => {
-    if (event.pointerType === 'mouse') {
-      if (paper.hasPointerCapture?.(event.pointerId)) {
-        if (event.buttons) sawButtons = true;
-        else if (sawButtons && event.buttons === 0) {
-          sawButtons = false;
-          cancelRaf();
-          release(event.pointerId);
-          return;
-        }
-        scheduleMove(at(event));
-      }
-      return;
-    }
-    if (!touch || event.pointerId !== touch.id || touch.cancelled) return;
-    if (!touch.active) {
-      const dx = Math.abs(event.clientX - touch.startX);
-      const dy = Math.abs(event.clientY - touch.startY);
-      if (dy >= DRAG_SLOP_PX && dy > dx) {
-        touch.cancelled = true;
-        return;
-      }
-      if (dx < DRAG_SLOP_PX) return;
-      touch.active = true;
-      capture(event.pointerId);
-      cancelRaf();
-      start(at(event));
-      return;
-    }
-    scheduleMove(at(event));
-  });
-  paper.addEventListener('pointerup', (event) => {
-    if (event.pointerType === 'mouse') {
-      sawButtons = false;
-      flushRaf();
-      release(event.pointerId);
-      return;
-    }
-    if (!touch || event.pointerId !== touch.id) return;
-    const done = touch;
-    touch = null;
-    flushRaf();
-    release(event.pointerId);
-    if (!done.cancelled && !done.active && !event.button) start(at(event));
-  });
-  paper.addEventListener('pointercancel', (event) => {
-    if (event.pointerType === 'mouse') {
-      sawButtons = false;
-      cancelRaf();
-      release(event.pointerId);
-      return;
-    }
-    if (touch && event.pointerId === touch.id) {
-      touch = null;
-      cancelRaf();
-      release(event.pointerId);
-    }
-  });
-  paper.addEventListener('lostpointercapture', (event) => {
-    if (event.pointerType === 'mouse') {
-      sawButtons = false;
-      cancelRaf();
-      return;
-    }
-    if (touch && event.pointerId === touch.id && touch.active) {
-      touch = null;
-      cancelRaf();
-    }
-  });
-  return cancelRaf;
+  const cancel = () => ctrl.cancel();
+  cancel.dispose = () => ctrl.dispose();
+  return cancel;
 }
 
 export class Strips {
@@ -228,7 +114,7 @@ export class Strips {
       );
     strip.cancelScrub = cancelScrub;
     paper.addEventListener('keydown', (event) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isComposingKey(event) || hasShortcutModifier(event)) return;
       const delta = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[event.key];
       if (!delta && event.key !== 'Home' && event.key !== 'End') return;
       event.preventDefault();
@@ -258,6 +144,7 @@ export class Strips {
   unmount(key) {
     const strip = this.strips.get(key);
     if (!strip) return;
+    strip.cancelScrub?.dispose?.();
     strip.cancelScrub?.();
     strip.cancelScrub = null;
     this.resize.unobserve(strip.canvas);
@@ -269,6 +156,7 @@ export class Strips {
   dispose() {
     this.resize.disconnect();
     for (const strip of this.strips.values()) {
+      strip.cancelScrub?.dispose?.();
       strip.cancelScrub?.();
       strip.cancelScrub = null;
       strip.print = null;

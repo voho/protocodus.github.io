@@ -1,3 +1,4 @@
+// @ts-check
 import { encodeFlac16 } from '../../product/podcare/dsp/master-codec.js';
 
 // Sample a few FLAC blocks instead of encoding a whole recording for a label.
@@ -64,7 +65,9 @@ function toUint8Array(data, label) {
   } else {
     throw new TypeError(`${label} must be an ArrayBuffer or ArrayBufferView`);
   }
-  if (bytes.buffer?.detached) throw new TypeError(`${label} uses a detached ArrayBuffer`);
+  if (/** @type {{ detached?: boolean } | null | undefined} */ (bytes.buffer)?.detached) {
+    throw new TypeError(`${label} uses a detached ArrayBuffer`);
+  }
   return bytes;
 }
 
@@ -96,6 +99,7 @@ function totalSize(sizes) {
   return { bytes: sizes.reduce((n, size) => n + size.bytes, 0), estimated: sizes.some(size => size.estimated) };
 }
 
+/** @param {{ bytes?: number, estimated?: boolean }} [size] */
 function fileSize({ bytes, estimated } = {}) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '—';
   const rounded = Math.round(bytes);
@@ -281,7 +285,7 @@ export function triggerDownload(data, filename, type = 'application/octet-stream
     if (clicked) {
       const delay = revokeDelayForBytes(blob.size);
       const timer = setTimeout(() => URL.revokeObjectURL(url), delay);
-      timer?.unref?.();
+      /** @type {{ unref?: () => void }} */ (/** @type {unknown} */ (timer))?.unref?.();
     } else {
       URL.revokeObjectURL(url);
     }

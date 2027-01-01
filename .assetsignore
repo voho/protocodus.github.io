@@ -38,3 +38,5 @@ scripts/streng/**
 product/SCREENSHOTS.md
 wrangler.jsonc
 worker/**
+jsconfig.json
+types/**

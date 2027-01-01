@@ -1,8 +1,13 @@
+// @ts-check
 // Capped take history and keyboard auditioning shortcut helpers for Samplay.
+import { hasShortcutModifier, isComposingKey, isEditableTarget } from '../../../assets/js/audio-tools.js';
 
 const MOBILE_RE = /iPhone|iPad|iPod|Android|Mobile/i;
 
-/** Keeps 1 previous take on mobile/iPadOS/low-RAM devices and 2 on desktop to bound AudioBuffer RAM. */
+/**
+ * Keeps 1 previous take on mobile/iPadOS/low-RAM devices and 2 on desktop to bound AudioBuffer RAM.
+ * @param {{ deviceMemory?: number, userAgent?: string, maxTouchPoints?: number }} [env]
+ */
 export function maxHistoryLimit({ deviceMemory, userAgent = '', maxTouchPoints = 0 } = {}) {
   if (Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 4) return 1;
   const ua = String(userAgent);
@@ -75,8 +80,8 @@ export function swapTake(history, currentSamples, limit = 2) {
  * - ?: toggle keyboard shortcuts dialog
  */
 export function resolveShortcutAction(event, { samples = [], activeIndex = -1, playing = false, loopDisabled = false } = {}) {
-  if (!event || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.keyCode === 229) return null;
-  if (event.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return null;
+  if (isComposingKey(event) || hasShortcutModifier(event)) return null;
+  if (isEditableTarget(event.target)) return null;
   if (event.code === 'Space' && event.target?.closest?.('button')) return null;
 
   if (event.key === '?') {
@@ -130,7 +135,7 @@ export function formatWidthText(percent) {
  * - Enter: toggle play/pause
  */
 export function resolveWaveformKey(event, currentTime = 0, duration = 0) {
-  if (!event || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.keyCode === 229) return null;
+  if (isComposingKey(event) || hasShortcutModifier(event)) return null;
   const dur = Number.isFinite(duration) && duration > 0 ? duration : 0;
   const cur = Number.isFinite(currentTime) ? Math.max(0, Math.min(dur, currentTime)) : 0;
   if (event.key === 'Enter') return { type: 'toggle' };

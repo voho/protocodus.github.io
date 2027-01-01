@@ -5,7 +5,20 @@ import { downmixToStereo, mixStems, sliceWithFades, stemsTruePeakGainAsync } fro
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
 import { BATCH_DOWNLOAD_DELAY_MS, STEM_FORMATS, audioSize, createZipBlob, downloadGroup, sanitizeFilename, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
-import { addIcon, bindShortcutsDialog, countToolControls, durationScale, formatClock, showModel, track } from '/assets/js/audio-tools.js';
+import {
+  addIcon,
+  bindShortcutsDialog,
+  bindWaveformScrub,
+  countToolControls,
+  createScrubResumeTracker,
+  durationScale,
+  formatClock,
+  hasShortcutModifier,
+  isComposingKey,
+  isEditableTarget,
+  showModel,
+  track,
+} from '/assets/js/audio-tools.js';
 import { BROWSER, IN_APP, IOS, crashWatch } from '/assets/js/crash.js';
 
 const SR = 44100;
@@ -486,105 +499,35 @@ function showRows(list) {
     paper.setAttribute('aria-label', `Position in ${name}`);
     paper.setAttribute('aria-valuemin', '0');
     paper.setAttribute('aria-valuemax', Math.max(1, Math.round(buffer.duration)));
-    const positionFromClientX = (clientX) => {
-      const box = paper.getBoundingClientRect();
-      if (!box.width) return 0;
-      const ratio = Math.max(0, Math.min(1, (clientX - box.left) / box.width));
-      return ratio * buffer.duration;
-    };
-    let drag = null;
-    let scrubRaf = 0;
-    let pendingScrubX = 0;
-    let suppressClick = false;
-    const cancelScrub = () => {
-      if (!scrubRaf) return;
-      cancelAnimationFrame(scrubRaf);
-      scrubRaf = 0;
-    };
-    const seekDuringDrag = (clientX) => {
-      const target = positionFromClientX(clientX);
-      if (mixer.playing) drag.stoppedAtEnd = false;
-      if (drag.wasPlaying && !mixer.playing && (drag.stoppedAtEnd || mixer._ended) && target < buffer.duration - 0.05) {
-        drag.stoppedAtEnd = false;
-        mixer.play(target);
-        return;
-      }
-      const wasPlaying = mixer.playing;
-      mixer.seek(target);
-      if (wasPlaying && !mixer.playing && !mixer.loopRange() && buffer.duration > 0 && target >= buffer.duration - 0.05) {
-        drag.stoppedAtEnd = true;
-      }
-    };
-    paper.addEventListener('pointerdown', (event) => {
-      suppressClick = false;
-      if (state.job || event.button !== 0 || !event.isPrimary) return;
-      drag = {
-        id: event.pointerId, startX: event.clientX, startY: event.clientY,
-        moved: false, captured: false, wasPlaying: mixer.playing, stoppedAtEnd: false,
-      };
-      if (event.pointerType === 'mouse') {
-        try { paper.setPointerCapture(event.pointerId); drag.captured = true; } catch {}
-      }
-    });
-    paper.addEventListener('pointermove', (event) => {
-      if (!drag || event.pointerId !== drag.id || state.job) return;
-      if (event.pointerType === 'mouse' && !event.buttons) {
-        abortDrag(event);
-        return;
-      }
-      const dx = Math.abs(event.clientX - drag.startX);
-      const dy = Math.abs(event.clientY - drag.startY);
-      if (!drag.moved) {
-        if (dx < 6 || (event.pointerType !== 'mouse' && dy > dx)) return;
-        drag.moved = true;
-        paper.classList.add('is-dragging');
-        if (!drag.captured) {
-          try { paper.setPointerCapture(event.pointerId); drag.captured = true; } catch {}
-        }
-      }
-      pendingScrubX = event.clientX;
-      if (!scrubRaf) {
-        scrubRaf = requestAnimationFrame(() => {
-          scrubRaf = 0;
-          if (drag && !state.job) seekDuringDrag(pendingScrubX);
+    const scrubResume = createScrubResumeTracker({ endGuard: 0.05 });
+    const scrubCtrl = bindWaveformScrub(paper, {
+      slopPx: 6,
+      immediateMouse: false,
+      captureMouseOnDown: true,
+      activeClass: 'is-dragging',
+      canStart: () => !state.job,
+      isBlocked: () => Boolean(state.job),
+      onPress: () => scrubResume.begin(mixer.playing),
+      onMove: (x) => {
+        scrubResume.step({
+          playing: mixer.playing,
+          looping: Boolean(mixer.loopRange()),
+          ended: Boolean(mixer._ended),
+          pos: x * buffer.duration,
+          duration: buffer.duration,
+          seek: (p) => mixer.seek(p),
+          play: (p) => mixer.play(p),
+          isPlaying: () => mixer.playing,
         });
-      }
+      },
+      onEnd: () => scrubResume.reset(),
+      onClick: (x) => {
+        if (!state.job) mixer.play(x * buffer.duration);
+      },
     });
-    const endDrag = (event) => {
-      if (!drag || event.pointerId !== drag.id) return;
-      cancelScrub();
-      if (drag.captured) {
-        try { paper.releasePointerCapture(event.pointerId); } catch {}
-      }
-      if (drag.moved) {
-        suppressClick = true;
-        seekDuringDrag(event.clientX);
-      }
-      paper.classList.remove('is-dragging');
-      drag = null;
-    };
-    paper.addEventListener('pointerup', endDrag);
-    const abortDrag = (event) => {
-      if (!drag || (event.pointerId !== undefined && event.pointerId !== drag.id)) return;
-      cancelScrub();
-      if (drag.captured) {
-        try { paper.releasePointerCapture(drag.id); } catch {}
-      }
-      paper.classList.remove('is-dragging');
-      drag = null;
-    };
-    paper.addEventListener('pointercancel', abortDrag);
-    paper.addEventListener('lostpointercapture', abortDrag);
-    paper.addEventListener('click', (event) => {
-      if (suppressClick) {
-        suppressClick = false;
-        return;
-      }
-      if (state.job || event.button) return;
-      mixer.play(positionFromClientX(event.clientX));
-    });
+    const cancelScrub = scrubCtrl.cancel;
     paper.addEventListener('keydown', (event) => {
-      if (state.job || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (state.job || isComposingKey(event) || hasShortcutModifier(event)) return;
       const delta = event.shiftKey ? 1 : 5;
       const step = { ArrowLeft: -delta, ArrowDown: -delta, ArrowRight: delta, ArrowUp: delta }[event.key];
       if (step) {
@@ -1463,9 +1406,8 @@ for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {
   button.addEventListener('click', () => applyMixPreset(button.dataset.mixPreset));
 }
 document.addEventListener('keydown', (event) => {
-  if ($('mixer').hidden || state.job || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey) return;
-  if (event.altKey && event.key !== '[' && event.key !== ']') return;
-  if (event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+  if ($('mixer').hidden || state.job || event.defaultPrevented || isComposingKey(event) || hasShortcutModifier(event, { allowAlt: event.key === '[' || event.key === ']' })) return;
+  if (isEditableTarget(event.target)) return;
   if (event.key === '?') {
     event.preventDefault();
     if (event.repeat) return;

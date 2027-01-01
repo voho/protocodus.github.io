@@ -25,6 +25,7 @@ import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail
 import { mp3Info, readMp3 } from '../../product/podcare/dsp/mp3-input.js';
 import { appendWavInfo, encodeFormat, insertFlacVorbisComment, loadMp3Decoder, prependId3v2 } from '../../product/podcare/dsp/delivery.js';
 import { compactPlaybackAudio, createHelperPool, shouldUseHelpers } from '../../product/podcare/dsp/worker.js';
+import { checkAudioInvariants, fuzzParser } from '../helpers/dsp-invariants.mjs';
 
 const SR = 48000;
 const EPS = 1e-9;
@@ -5418,18 +5419,18 @@ await checkAsync('bh-r4-s2: i18n File.name interpolation, runLive leadS trim, pr
 await checkAsync('bh-r4c: IME isComposing/keyCode 229 and modifier/contenteditable keyboard guards', async () => {
   const { readFileSync } = await import('node:fs');
   const transcriptSrc = readFileSync(new URL('../../product/podcare/transcript.js', import.meta.url), 'utf8');
-  assert.match(transcriptSrc, /\$\('query'\)\.addEventListener\('keydown', \(event\) => \{\s*if \(event\.isComposing \|\| event\.keyCode === 229\) return;/);
-  assert.match(transcriptSrc, /input\.addEventListener\('keydown', \(event\) => \{\s*event\.stopPropagation\(\);\s*if \(event\.isComposing \|\| event\.keyCode === 229\) return;/);
-  assert.match(transcriptSrc, /_key\(event\) \{[\s\S]*?event\.isComposing \|\| event\.keyCode === 229 \|\| event\.ctrlKey \|\| event\.metaKey \|\| event\.altKey/);
+  assert.match(transcriptSrc, /\$\('query'\)\.addEventListener\('keydown', \(event\) => \{\s*if \(isComposingKey\(event\)\) return;/);
+  assert.match(transcriptSrc, /input\.addEventListener\('keydown', \(event\) => \{\s*event\.stopPropagation\(\);\s*if \(isComposingKey\(event\)\) return;/);
+  assert.match(transcriptSrc, /_key\(event\) \{[\s\S]*?isComposingKey\(event\) \|\| hasShortcutModifier\(event\)/);
 
   const stripsSrc = readFileSync(new URL('../../product/podcare/strips.js', import.meta.url), 'utf8');
-  assert.match(stripsSrc, /paper\.addEventListener\('keydown', \(event\) => \{\s*if \(event\.ctrlKey \|\| event\.metaKey \|\| event\.altKey\) return;/);
+  assert.match(stripsSrc, /paper\.addEventListener\('keydown', \(event\) => \{\s*if \(isComposingKey\(event\) \|\| hasShortcutModifier\(event\)\) return;/);
 
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
-  assert.match(appSrc, /\$\('preset-dialog'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.isComposing \|\| e\.keyCode === 229\) return;/);
+  assert.match(appSrc, /\$\('preset-dialog'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(isComposingKey\(e\)\) return;/);
   assert.match(appSrc, /document\.querySelector\('\.mode-switch'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey\) return;/);
-  assert.match(appSrc, /document\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.isComposing \|\| e\.keyCode === 229 \|\| e\.metaKey \|\| e\.ctrlKey \|\| e\.altKey \|\| !player\.active\) return;/);
-  assert.match(appSrc, /summary, \[contenteditable\]/);
+  assert.match(appSrc, /document\.addEventListener\('keydown', \(e\) => \{\s*if \(isComposingKey\(e\) \|\| hasShortcutModifier\(e\) \|\| !player\.active\) return;/);
+  assert.match(appSrc, /isEditableTarget\(e\.target, \{ includeInteractive: true \}\)/);
 });
 
 await checkAsync('bh-r4c-s1: pipeline cache preserves align leadS, NFC baseName, Space repeat, half-dB LUFS & 0 dBTP i18n', async () => {
@@ -5506,7 +5507,7 @@ await checkAsync('bh-r5a: button-focused KeyB, download restoreFocus, strength a
 
   // 2. Button-focused KeyB allowed (Space stays native on buttons) & downloadResult restores focus
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
-  assert.match(appSrc, /if \(e\.target\.closest\('input, textarea, select, a, summary, \[contenteditable\]'\)\) return;/);
+  assert.match(appSrc, /if \(isEditableTarget\(e\.target, \{ includeInteractive: true \}\)\) return;/);
   assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*if \(e\.target\.closest\('button'\)\) return;\s*e\.preventDefault\(\);/);
   assert.match(appSrc, /const restoreFocus = document\.activeElement;/);
   assert.match(appSrc, /if \(restoreFocus\?\.isConnected && !restoreFocus\.disabled && document\.activeElement === document\.body\)/);
@@ -5527,6 +5528,27 @@ await checkAsync('bh-r6b: finishJob renderTracks, usePreset focus, reading mark 
 
   const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
   assert.match(workerSrc, /const liveAudio = \(lead > 0 \|\| outputAudio\.length > targetLen\) && targetLen > 0/);
+});
+
+await checkAsync('shared dsp-invariants: deessTrack matrix + decodeWavFallback fuzzing', async () => {
+  checkAudioInvariants(
+    'podcare.deessTrack',
+    ({ channels, sr }) => polish.deessTrack(
+      { audio: channels[0], sr, channels: 1 },
+      core.normalizeConfig({ deess: true, strength: 0.7 }),
+    )?.audio ?? channels[0],
+    {
+      sampleRates: [16000, 44100, 48000, 96000],
+      channels: [1],
+      allowNaNInput: false,
+      checkBypass: ({ channels, sr }) => polish.deessTrack(
+        { audio: channels[0], sr, channels: 1 },
+        core.normalizeConfig({ deess: true, strength: 0 }),
+      )?.audio ?? channels[0],
+    },
+  );
+  const sampleWav = new Uint8Array(masterCodec.encodeWav([new Float32Array(256)], 48000, 16));
+  fuzzParser('podcare.decodeWavFallback', (bytes) => core.decodeWavFallback(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), [sampleWav, new Uint8Array(0)], { iterations: 128 });
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

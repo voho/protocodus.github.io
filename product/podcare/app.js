@@ -24,6 +24,7 @@ import { Transcript } from './transcript.js';
 import { mp3Info, readMp3 } from './dsp/mp3-input.js';
 import { localNumber, preferredLanguage, setLanguage, startLanguage, t } from './i18n.js';
 import { audioButton, audioSize, fileButton, sanitizeFilename, triggerDownload } from '../../assets/js/audio-downloads.js';
+import { hasShortcutModifier, isComposingKey, isEditableTarget } from '../../assets/js/audio-tools.js';
 import { BROWSER, IN_APP, IOS, crashWatch } from '../../assets/js/crash.js';
 
 startLanguage();
@@ -1729,7 +1730,7 @@ $('preset-save').addEventListener('click', (e) => openPresetDialog('save', '', e
 $('preset-rename').addEventListener('click', (e) => openPresetDialog('rename', activePreset().name, e.currentTarget, state.presetId));
 $('preset-dialog-cancel').addEventListener('click', () => closePresetDialog());
 $('preset-dialog').addEventListener('keydown', (e) => {
-  if (e.isComposing || e.keyCode === 229) return;
+  if (isComposingKey(e)) return;
   if (e.key !== 'Escape') return;
   e.preventDefault();
   closePresetDialog();
@@ -1907,8 +1908,8 @@ const AB_PAIRS = {
 
 $('transcript-play').addEventListener('click', () => player.toggle('final'));
 document.addEventListener('keydown', (e) => {
-  if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || !player.active) return;
-  if (e.target.closest('input, textarea, select, a, summary, [contenteditable]')) return;
+  if (isComposingKey(e) || hasShortcutModifier(e) || !player.active) return;
+  if (isEditableTarget(e.target, { includeInteractive: true })) return;
   if (e.code === 'Space') {
     if (e.target.closest('button')) return;
     e.preventDefault();

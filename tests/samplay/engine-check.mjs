@@ -13,6 +13,7 @@ import { encodeFlac16, encodeWav } from '../../product/podcare/dsp/master-codec.
 import { encodeSampleBytes } from '../../product/samplay/engine/export.js';
 import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, prefetchConcurrency, releaseSessions, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit, streamOrderedParts } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
+import { checkAudioInvariants, fuzzParser } from '../helpers/dsp-invariants.mjs';
 import {
   LATENT_CHANNELS,
   LATENT_STEPS,
@@ -3105,7 +3106,7 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   //    locked-seed dedupe against pinned samples, and sequential diffusion progress/ETA via calcDoneUnits.
   const appSrcR4 = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
   assert.match(appSrcR4, /NETWORK_ERROR_RE\s*=\s*\/.*Load failed.*\/i/, 'NETWORK_ERROR_RE classifies Safari Load failed as network');
-  assert.match(appSrcR4, /if \(event\.pointerType === 'mouse' && !event\.buttons\) \{\s*endDrag\(event, true\);\s*return;\s*\}/, 'pointermove cancels orphan mouse drag when no button is held');
+  assert.match(appSrcR4, /bindWaveformScrub\(paper,/, 'waveform delegates drag/orphan-mouse-release guard to shared bindWaveformScrub');
   assert.match(appSrcR4, /const usedSeeds = new Set\([\s\S]{0,320}\.map\(\(s\) => s\.seed\)/, 'generate() excludes kept/pinned seeds');
   assert.match(appSrcR4, /function calcDoneUnits\(job\)/, 'showWork uses unified calcDoneUnits for batched and sequential diffusion');
   assert.match(appSrcR4, /state\.job\.steadyUnits = calcDoneUnits\(state\.job\);/, 'ETA anchors steadyUnits from calcDoneUnits');
@@ -3134,8 +3135,8 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(resolveWaveformKey({ key: 'Enter', keyCode: 229 }, 0, 4), null, 'IME keyCode 229 ignored by resolveWaveformKey');
   assert.equal(resolveWaveformKey({ key: 'ArrowRight', keyCode: 229 }, 0, 4), null);
   const appSrcR4c = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
-  assert.match(appSrcR4c, /event\.key === 'Enter' && !event\.shiftKey && !event\.isComposing && event\.keyCode !== 229/, '#prompt Enter guards IME keyCode 229');
-  assert.match(appSrcR4c, /if \(!event\.isComposing && event\.keyCode !== 229 && !event\.metaKey && !event\.ctrlKey && !event\.altKey/, 'shortcuts dialog close guards IME and modifier keys');
+  assert.match(appSrcR4c, /event\.key === 'Enter' && !event\.shiftKey && !isComposingKey\(event\)/, '#prompt Enter guards IME via isComposingKey');
+  assert.match(appSrcR4c, /if \(!isComposingKey\(event\) && !hasShortcutModifier\(event\)/, 'shortcuts dialog close guards IME and modifier keys');
 }
 
 // Round 4c Slice 2 (#278): all 8 verified Samplay bugs.
@@ -3299,10 +3300,29 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   // 3. app.js invariants: pinLabel guarded write, drag.resume scrub recovery, spec-scoped usedSeeds.
   const appSrcR6b = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
   assert.match(appSrcR6b, /if \(row\.pinLabel\.textContent !== nextPinText\) row\.pinLabel\.textContent = nextPinText;/, 'pinLabel writes only when changed (Safari blur/click fix)');
-  assert.match(appSrcR6b, /drag\.stoppedAtEnd = false;/, 'scrub drag tracks stoppedAtEnd instead of unconditional resume');
-  assert.match(appSrcR6b, /if \(drag\.stoppedAtEnd && !player\.playing && pos < endGuard\) \{\s*drag\.stoppedAtEnd = false;\s*player\.play\(i, pos\);/, 'dragging back from EOF resumes only when scrub stopped playback at EOF');
+  assert.match(appSrcR6b, /createScrubResumeTracker\(\{ endGuard: 0\.03 \}\)/, 'scrub drag uses shared createScrubResumeTracker');
+  assert.match(appSrcR6b, /bindWaveformScrub\(paper,[\s\S]{0,600}scrubResume\.step\(/, 'waveform uses shared bindWaveformScrub + scrubResume.step');
   assert.doesNotMatch(appSrcR6b, /drag\.resume/, 'no unconditional drag.resume that overrides mid-drag Space pause');
   assert.match(appSrcR6b, /s\.prompt === spec\.baseText && s\.seconds === spec\.seconds[\s\S]{0,120}s\.channelsMode === spec\.channelsMode/, 'usedSeeds only skips kept samples with matching spec');
 }
+
+// Shared DSP invariant matrix + parser mutation fuzzing.
+checkAudioInvariants(
+  'samplay.applyStereoWidth',
+  ({ channels }) => applyStereoWidth(channels, 1.35),
+  {
+    sampleRates: [16000, 44100, 48000, 96000],
+    channels: [1, 2],
+    maxAbs: 10,
+    allowNaNInput: false,
+    checkBypass: ({ channels }) => applyStereoWidth(channels, 1),
+  },
+);
+fuzzParser(
+  'samplay.parseSeedInput',
+  (input) => parseSeedInput(input),
+  ['', '0', '42', '4294967295', '-1', '99999999999999', 'abc'],
+  { iterations: 128, allowThrow: false },
+);
 
 console.log('Samplay engine checks passed.');
