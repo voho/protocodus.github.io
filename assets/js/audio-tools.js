@@ -162,6 +162,7 @@ export function bindAudioRecovery(ctx, { onStateChange, onInterrupted, shouldRes
     if (disposed) return;
     const { state } = ctx;
     onStateChange?.(state);
+    if (disposed) return;
     if (state === 'interrupted') onInterrupted?.(state);
     else if (state === 'closed') dispose();
   };

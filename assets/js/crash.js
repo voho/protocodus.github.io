@@ -82,8 +82,9 @@ export function crashWatch(tool) {
           ))).catch(() => {});
         } catch { /* Restricted WebView or sandboxed iframe without Web Locks. */ }
       }
-      if (disposed || !crashed || others) return null;
-      store(KEY, null);
+      if (disposed || !crashed || others || stage !== null) return null;
+      // Only clear if the mark still matches what we observed (avoid wiping a newer tab's stage).
+      if (read(KEY) === crashed) store(KEY, null);
       return crashed;
     },
     /** Light mode stays on for the device once it was needed. */

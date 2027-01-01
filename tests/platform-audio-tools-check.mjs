@@ -475,6 +475,15 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     updateDownloads(dynGroup, [dynamicTrack], false);
     assert.equal(dynamicTrack.sizes.wav_16.bytes, 44 + 2000 * 2 * 2, 'populates size once buffer arrives');
 
+    // Rapid track swap with identical byte size updates aria-label when group action changes,
+    // and tolerates tracks missing a `sizes` object.
+    const reuseGroup = downloadGroup(['wav_16'], 'Vocals', 'dl', () => {});
+    updateDownloads(reuseGroup, [{ buffer: buf, sizes: {} }], false);
+    assert.match(reuseGroup.children[0].getAttribute('aria-label'), /^Download Vocals as WAV/);
+    reuseGroup.setAttribute('aria-label', 'Download Drums');
+    updateDownloads(reuseGroup, [{ buffer: buf }], false);
+    assert.match(reuseGroup.children[0].getAttribute('aria-label'), /^Download Drums as WAV/);
+
     // updateDownloads handles missing aria-label and preserves untouched buttons.
     const group = downloadGroup(['wav_16', 'mp3_320'], 'mix', 'dl', () => {});
     group.removeAttribute('aria-label');
@@ -646,6 +655,21 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     assert.equal(ids['model-note'].textContent, '');
     assert.equal(ids.model.getAttribute('aria-busy'), 'false');
 
+    // Rapid showModel state transitions settle cleanly with exact attributes and aria-busy.
+    for (const [st, title, note, pct, busy] of [
+      ['waiting', 'Load', '10 MB', 0, 'false'],
+      ['downloading', 'Downloading', '5 MB / 10 MB', 50, 'true'],
+      ['preparing', 'Preparing', 'GPU', 100, 'true'],
+      ['failed', 'Failed', 'Retry', 0, 'false'],
+      ['downloading', 'Downloading', '8 MB / 10 MB', 80, 'true'],
+      ['ready', 'Ready', '', 100, 'false'],
+    ]) {
+      showModel(st, title, note, pct);
+      assert.equal(ids.model.dataset.state, st);
+      assert.equal(ids.model.getAttribute('aria-busy'), busy);
+      assert.equal(ids['model-title'].textContent, title);
+    }
+
     // Missing #model must not throw.
     globalThis.document = makeFakeDocument({});
     assert.doesNotThrow(() => showModel('ready', 'Ready', '', 100));
@@ -751,6 +775,23 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     shortcuts.open(trig);
     shortcuts.open(trig); // toggle closes
     assert.equal(shortcuts.isOpen(), false);
+    // Rapid open/close/re-open/dispose stress on bindShortcutsDialog leaves clean state.
+    const rapidDlg = makeFakeElement('dialog');
+    const rapidTrig = makeFakeElement('button');
+    rapidTrig.isConnected = true;
+    rapidTrig.focused = 0;
+    rapidTrig.focus = () => { rapidTrig.focused++; };
+    const rapid = bindShortcutsDialog(rapidDlg, { trigger: rapidTrig });
+    for (let i = 0; i < 10; i++) {
+      rapid.open(rapidTrig);
+      rapid.close();
+    }
+    assert.equal(rapid.isOpen(), false);
+    assert.equal(rapidTrig.focused, 10);
+    rapid.dispose();
+    rapid.dispose();
+    assert.equal(rapidTrig.listenerCount('click'), 0);
+
     // If opener became hidden/disabled while dialog was open, fall back to trigger.
     const hiddenOpener = makeFakeElement('button');
     hiddenOpener.isConnected = true;
@@ -803,6 +844,25 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     assert.equal(recCtx.listeners.get('statechange').length, 0);
     assert.equal(doc.listenerCount('visibilitychange'), 0);
     assert.equal((winListeners.get('pageshow') || []).length, 0);
+
+    // Re-entrancy: disposing inside onStateChange must suppress subsequent onInterrupted callback.
+    let reentrantInterrupted = 0;
+    let disposeReentrant;
+    const reentrantCtx = {
+      state: 'running',
+      listeners: new Map(),
+      addEventListener: ctx.addEventListener,
+      removeEventListener: ctx.removeEventListener,
+      dispatch: ctx.dispatch,
+      resume: () => Promise.resolve(),
+    };
+    disposeReentrant = bindAudioRecovery(reentrantCtx, {
+      onStateChange: (st) => { if (st === 'interrupted') disposeReentrant(); },
+      onInterrupted: () => { reentrantInterrupted++; },
+    });
+    reentrantCtx.state = 'interrupted';
+    reentrantCtx.dispatch('statechange');
+    assert.equal(reentrantInterrupted, 0, 'onInterrupted suppressed if onStateChange disposed recovery');
 
     // Already-closed context attaches zero listeners; closing later auto-disposes.
     const closedCtx = { state: 'closed', addEventListener() { throw new Error('must not attach'); } };
@@ -971,6 +1031,36 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     resolveQuery({ held: [] });
     assert.equal(await pendingCrash, null, 'disposed watch returns null from pending lastCrash');
     assert.equal(storage.get('testtool-working'), 'split', 'disposed watch leaves crash mark intact');
+
+    // Race: if working() starts while lastCrash()'s locks.query() is pending, do NOT clear the new mark.
+    let resolveRaceQuery;
+    globalThis.navigator.locks.query = () => new Promise(r => { resolveRaceQuery = r; });
+    storage.set('race-working', 'old-crash');
+    const tabRace = crashWatch('race');
+    const racePending = tabRace.lastCrash();
+    doc.hidden = false;
+    tabRace.working('new-stage');
+    resolveRaceQuery({ held: [] });
+    assert.equal(await racePending, null, 'lastCrash returns null once tab started working');
+    assert.equal(storage.get('race-working'), 'new-stage', 'new active mark is preserved');
+    // Persisted pagehide clears mark, pageshow restores it.
+    for (const fn of [...(winListeners.get('pagehide') || [])]) fn();
+    assert.equal(storage.has('race-working'), false, 'pagehide clears active mark');
+    for (const fn of [...(winListeners.get('pageshow') || [])]) fn();
+    assert.equal(storage.get('race-working'), 'new-stage', 'pageshow restores active mark');
+    tabRace.dispose();
+
+    // Race: if another tab overwrote the mark while locks.query() was pending, do NOT clobber it.
+    let resolveOverwrite;
+    globalThis.navigator.locks.query = () => new Promise(r => { resolveOverwrite = r; });
+    storage.set('ow-working', 'old-crash');
+    const tabOw = crashWatch('ow');
+    const owPending = tabOw.lastCrash();
+    storage.set('ow-working', 'other-tab-stage');
+    resolveOverwrite({ held: [] });
+    assert.equal(await owPending, 'old-crash');
+    assert.equal(storage.get('ow-working'), 'other-tab-stage', 'does not clobber newer mark written by another tab');
+    tabOw.dispose();
 
     // Synchronous throws from locks.query() / locks.request() must never reject lastCrash().
     globalThis.navigator.locks.query = () => { throw new Error('SecurityError'); };

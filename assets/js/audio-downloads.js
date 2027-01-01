@@ -483,14 +483,15 @@ export function updateDownloads(group, tracks, saving) {
   for (const button of group.children) {
     const { format } = button.dataset;
     const sizes = tracks.map(track => (
-      track.buffer?.length
+      track?.sizes && track.buffer?.length
         ? (track.sizes[format] ??= audioSize(format, track.buffer))
-        : audioSize(format, track.buffer)
+        : audioSize(format, track?.buffer)
     ));
     const size = totalSize(sizes);
     const text = fileSize(size);
-    if (button.dataset.size !== text) {
+    if (button.dataset.size !== text || button.dataset.action !== action) {
       button.dataset.size = text;
+      button.dataset.action = action;
       audioButton(button, format, size, action);
     }
     button.disabled = saving;
