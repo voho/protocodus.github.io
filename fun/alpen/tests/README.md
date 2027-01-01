@@ -25,6 +25,7 @@ node tests/rivals-check.mjs
 node tests/letters-check.mjs
 node tests/snowmen-check.mjs
 node tests/session-check.mjs
+node tests/days-check.mjs
 node tests/speedtrap-check.mjs
 node tests/music-check.mjs
 node tests/terrain-shadow-check.mjs
@@ -60,6 +61,8 @@ built features, and knocked down once by a rider who rides through one.
 The session check runs the trick session's clock: two minutes counted down,
 the score at the end as the result, its medal, a best kept for the day, the
 next medal to ride for and the pace against the best attempt second by second.
+The days check counts days in a row: once a day, over the turn of a year,
+standing the day after and gone after a day missed.
 The music check plays the band against a counting clock: more notes with more
 flow, none while muted or parked, and never one in the past.
 The pause-charge check runs the production pause and graphics-context recovery

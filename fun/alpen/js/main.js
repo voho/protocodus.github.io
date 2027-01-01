@@ -47,6 +47,7 @@ import { createBigAir } from './bigair.js';
 import { clockText, createRace, createRaceClock, dayName, gapText, medalFor, raceDay, today } from './race.js';
 import { createRivals } from './rivals.js';
 import { createLetters, letterCue, LETTERS } from './letters.js';
+import { createDays } from './days.js';
 import { createSnowmen } from './snowmen.js';
 import { createSpeedTraps } from './speedtrap.js';
 import { countdownText, createSession, SESSION, sessionMedal, sessionTarget } from './session.js';
@@ -613,6 +614,18 @@ function showRace() {
 
 const session = sessionDay ? createSession(goalStore, sessionDay) : null;
 
+/* A race or a session of today finished: the day counts towards the days in
+   a row. An older day's, opened from a link, does not. */
+const days = createDays(goalStore);
+// For the menu of either, after what it says of the day
+const daysText = () => (days.streak(today()) > 1 ? ` ${days.streak(today())} days in a row.` : '');
+function dailyDone(day) {
+  if (day !== today()) return;
+  const row = days.mark(day);
+  if (row > 1) hud.banner(`${row} days in a row`, 0, 'near', { kicker: 'Back every day', hold: 3 });
+  if (row) goal('days', row);
+}
+
 // Not in the daily race, which is against the clock, nor in a session
 const rivals = race || session ? null : createRivals(THREE, shading, world, spray, {
   start({ slot, togo }) {
@@ -759,6 +772,7 @@ function onSession(result) {
     { kicker: result.medal ? `Time · ${result.medal}` : 'Time', hold: 4 });
   audio.cheer(1);
   goal('session');
+  dailyDone(session.day);
   if (result.medal) goal('sessionMedal');
   window.protocodusAnalytics?.track('game_end', {
     game_name: 'alpen', game_mode: 'freeride', result: result.medal ? 'win' : 'complete',
@@ -782,7 +796,7 @@ const raceTagline = curtain.querySelectorAll('.tagline');
 const raceLink = curtain.querySelector('[data-race]');
 const raceCopy = curtain.querySelector('[data-race-copy]');
 function showRaceMenu() {
-  for (const line of raceTagline) line.textContent = `Race of ${dayName(race.day)}. ${race.status()}`;
+  for (const line of raceTagline) line.textContent = `Race of ${dayName(race.day)}. ${race.status()}${daysText()}`;
   raceCopy.hidden = !race.clock.best;
 }
 if (race) {
@@ -794,7 +808,7 @@ if (race) {
 }
 const sessionLink = curtain.querySelector('[data-session]');
 function showSessionMenu() {
-  for (const line of raceTagline) line.textContent = `Trick session of ${dayName(session.day)}. ${session.status()}`;
+  for (const line of raceTagline) line.textContent = `Trick session of ${dayName(session.day)}. ${session.status()}${daysText()}`;
   // Over, there is nothing to go back to: the button starts the next attempt
   curtain.querySelector('.drop-in .pause-only').textContent = session.over ? 'Ride again' : 'Keep riding';
   const title = curtain.querySelector('.wordmark .pause-only');
@@ -822,6 +836,13 @@ if (!race && !session) {
   if (raced) raceLink.nextElementSibling.textContent = `Your best today · ${clockText(raced.time)}${medal(medalFor(raced.time))}`;
   const scored = createSession(goalStore, today()).best;
   if (scored) sessionLink.nextElementSibling.textContent = `Your best today · ${scoreText.format(scored)}${medal(sessionMedal(scored))}`;
+  const row = days.streak(today());
+  if (row > 1) {
+    const line = document.createElement('p');
+    line.className = 'race-today start-only';
+    line.textContent = `${row} days in a row${days.counted(today()) ? '' : '. Finish either today to keep it'}`;
+    sessionLink.parentElement.after(line);
+  }
 }
 sessionLink.href = session ? './' : `./?session=${today()}`;
 sessionLink.addEventListener('click', (e) => e.stopPropagation());
@@ -858,6 +879,7 @@ function onRace(event) {
   }
   audio.cheer(1);
   goal('race');
+  dailyDone(race.day);
   if (event.medal) goal('medal');
   if (event.medal === 'Gold') goal('gold');
   window.protocodusAnalytics?.track('game_end', {

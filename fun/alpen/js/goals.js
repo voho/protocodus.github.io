@@ -46,6 +46,7 @@ export const GOALS = [
   { id: 'spin-540', text: 'Land a 540', on: 'spin', need: 540, once: true },
   { id: 'speed-150', text: 'Reach 150 km/h', on: 'speed', need: 150, unit: 'km/h' },
   { id: 'trap-150', text: 'Go through a speed trap at 150 km/h', on: 'trap', need: 150, unit: 'km/h' },
+  { id: 'days-3', text: 'Finish a daily race or trick session 3 days in a row', on: 'days', need: 3 },
   { id: 'kinds-4', text: 'Land 4 different grabs in one run', on: 'grabKinds', need: 4 },
   { id: 'rails-10', text: 'Slide 10 rails from end to end', on: 'wholeRail', need: 10, sum: true },
   { id: 'walls-3', text: 'Hit 3 walls in one halfpipe', on: 'wall', need: 3 },
