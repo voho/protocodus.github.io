@@ -35,80 +35,15 @@ async function loadOrt(useJspi) {
     : '../../stemmer/vendor/ort.webgpu.bundle.min.mjs');
 }
 
-/** Streams an asset with AbortSignal support so abandoned downloads cancel immediately. */
-async function fetchAssetWithSignal(url, onBytes, expectedSize, signal) {
-  if (!signal) return modelAsset(url, onBytes, expectedSize);
-  const checkAbort = () => {
-    if (signal.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
-  };
-  checkAbort();
-  const valid = (bytes) => bytes.length > 0 && (!expectedSize || bytes.length === expectedSize);
-  let cache;
-  try {
-    cache = await globalThis.caches?.open('podcare-models-v1');
-    const hit = await cache?.match(url.href);
-    if (hit?.ok) {
-      const bytes = new Uint8Array(await hit.arrayBuffer());
-      checkAbort();
-      if (valid(bytes)) {
-        onBytes?.(bytes.length);
-        return bytes;
-      }
-    }
-  } catch (err) {
-    if (signal.aborted) throw signal.reason ?? err;
-    cache = null;
-  }
-  checkAbort();
-  const response = await fetch(url, { signal });
-  if (!response.ok) throw new Error(`${url.pathname.split('/').pop()}: HTTP ${response.status}`);
-  const hasExpectedSize = Number.isInteger(expectedSize) && expectedSize > 0;
-  let bytes;
-  if (response.body && typeof response.body.getReader === 'function' && hasExpectedSize) {
-    const out = new Uint8Array(expectedSize);
-    const reader = response.body.getReader();
-    let offset = 0;
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        checkAbort();
-        const len = value.byteLength;
-        if (!len) continue;
-        if (offset + len > expectedSize) throw new Error('Incomplete model file');
-        out.set(value, offset);
-        offset += len;
-        onBytes?.(len);
-      }
-    } catch (err) {
-      reader.cancel(err).catch(() => {});
-      throw err;
-    } finally {
-      reader.releaseLock?.();
-    }
-    if (offset !== expectedSize) throw new Error('Incomplete model file');
-    bytes = out;
-  } else {
-    bytes = new Uint8Array(await response.arrayBuffer());
-    checkAbort();
-    if (!valid(bytes)) throw new Error('Incomplete model file');
-    onBytes?.(bytes.length);
-  }
-  if (!signal.aborted) {
-    try { cache?.put(url.href, new Response(bytes))?.catch?.(() => {}); } catch {}
-  }
-  return bytes;
-}
-
-/** Wraps fetchAssetWithSignal with retry backoff, rolling back reported byte deltas on failed attempts. */
+/** Wraps modelAsset with retry backoff and AbortSignal, rolling back reported byte deltas on failed attempts. */
 function fetchAsset(url, onBytes, expectedSize, signal) {
   return loadWithRetry(async () => {
     let attemptBytes = 0;
     try {
-      return await fetchAssetWithSignal(url, (n) => {
+      return await modelAsset(url, (n) => {
         attemptBytes += n;
         onBytes?.(n);
-      }, expectedSize, signal);
+      }, expectedSize, signal ? { signal } : undefined);
     } catch (err) {
       if (attemptBytes > 0) onBytes?.(-attemptBytes);
       throw err;

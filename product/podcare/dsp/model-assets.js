@@ -10,7 +10,7 @@ export async function modelAsset(url, onBytes, expectedSize, { signal } = {}) {
   const checkAbort = () => { if (signal?.aborted) throw abortError(signal); };
   checkAbort();
   const valid = (bytes) => bytes.length > 0 && (!expectedSize || bytes.length === expectedSize);
-  if (url.protocol === 'file:' && globalThis.process?.versions?.node) {
+  if (url.protocol === 'file:' && globalThis.process?.versions?.node && !signal) {
     const { readFile } = await import('node:fs/promises');
     const bytes = new Uint8Array(await readFile(url));
     checkAbort();
@@ -43,7 +43,7 @@ export async function modelAsset(url, onBytes, expectedSize, { signal } = {}) {
   if (!response.ok) throw new Error(`${url.pathname.split('/').pop()}: HTTP ${response.status}`);
   const hasExpectedSize = Number.isInteger(expectedSize) && expectedSize > 0;
   let bytes;
-  if (response.body && hasExpectedSize) {
+  if (response.body && typeof response.body.getReader === 'function' && hasExpectedSize) {
     // Stream directly into the final buffer to avoid TransformStream + 20 MB double-copy.
     const out = new Uint8Array(expectedSize);
     const reader = response.body.getReader();
@@ -70,7 +70,7 @@ export async function modelAsset(url, onBytes, expectedSize, { signal } = {}) {
     }
     if (offset !== expectedSize) throw new Error('Incomplete model file');
     bytes = out;
-  } else if (response.body && onBytes) {
+  } else if (response.body && typeof response.body.getReader === 'function' && onBytes) {
     const reader = response.body.getReader();
     const chunks = [];
     let total = 0;
@@ -105,10 +105,12 @@ export async function modelAsset(url, onBytes, expectedSize, { signal } = {}) {
     onBytes?.(bytes.length);
   }
   // Persist to Cache API off the critical return path.
-  try {
-    cache?.put(url.href, new Response(bytes))?.catch?.(() => {});
-  } catch {
-    // Ignore sync storage failures (quota/private mode).
+  if (!signal?.aborted) {
+    try {
+      cache?.put(url.href, new Response(bytes))?.catch?.(() => {});
+    } catch {
+      // Ignore sync storage failures (quota/private mode).
+    }
   }
   return bytes;
 }
