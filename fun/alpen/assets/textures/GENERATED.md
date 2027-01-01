@@ -43,3 +43,6 @@ Generated with built-in image-generation tools for real-time WebGL use.
 The photographed sky panoramas that used to be here are gone: the horizon is a model now (`assets/models/backdrop/alps.glb`, see `assets/models/MODELS.md`), and the sky over it is drawn by `js/sky.js`.
 - **`backdrop/alps-shape.webp`**: Not generated — baked by `tools/blender/backdrop.py` from the same landscape the model is cut from. Data, not colour: the ground's normal (x and z) and its cavity, on the model's own frame (u the bearing, v the log of the distance).
 - **`backdrop/alps-cover.webp`**: Not generated — the same, for the snow, forest and glacier cover.
+
+### Loading screen (`assets/ui/`)
+- **`ui/loading.webp`**: Not generated — a still of the game itself (seed `1EE9566`, midday, 1440×810), the picture the loading screen shows until the first frame is drawn. Set as `--curtain-art` in `alpen.css` for `fun/shared/alpine-ui.css`.

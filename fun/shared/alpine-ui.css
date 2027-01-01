@@ -1,0 +1,413 @@
+/* The loading screen, menu and HUD that Alpen, Alpenslide and Alpenjump share:
+   quiet alpine typography around a full-window mountain. Native text and
+   simple gradients: no live blur, pixel font, or UI canvas.
+
+   A game links this file, then its own small sheet, which sets the picture
+   its loading screen shows, by a path from the site root:
+   `.curtain { --curtain-art: url('/fun/<game>/...'); }`. The
+   loading screen is that picture with the game's name, description and
+   controls; once the game has loaded, the same screen shows the live scene
+   instead and gains its buttons. */
+:root {
+  color-scheme: dark;
+  --ink: #0b1824;
+  --paper: #f7f5ef;
+  --accent: #f6a16d;
+  --ice: #b5e0e7;
+  --muted: rgba(247, 245, 239, 0.78);
+  --faint: rgba(247, 245, 239, 0.42);
+  --line: rgba(247, 245, 239, 0.2);
+  --gutter: clamp(20px, 3vw, 64px);
+  /* Scale text and its containers together; world resolution never sizes UI. */
+  --ui-label: clamp(14px, calc(8px + 0.45vw), 25px);
+  --ui-copy: calc(var(--ui-label) * 1.05);
+  --ui-control: var(--ui-copy);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  position: fixed;
+  inset: 0;
+  color: var(--paper);
+  background: var(--ink);
+  font-family: "Avenir Next", Avenir, "Segoe UI", Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+button, summary { font: inherit; }
+button:focus-visible, summary:focus-visible, a:focus-visible,
+[data-controller-focus='true']:focus { outline: 2px solid var(--accent); outline-offset: 5px; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+body:not(.ready) #stage { visibility: hidden; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+kbd {
+  font: inherit;
+  display: inline-block;
+  min-width: 18px;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  text-align: center;
+}
+
+/* The score and speed occupy the corners. The rider keeps the lower middle. */
+.hud { position: absolute; inset: 0; pointer-events: none; }
+.ride-ui {
+  position: absolute;
+  inset: 0;
+  --top: max(var(--gutter), var(--hud-inset-top, env(safe-area-inset-top)));
+  --left: max(var(--gutter), var(--hud-inset-left, env(safe-area-inset-left)));
+  --right: max(var(--gutter), var(--hud-inset-right, env(safe-area-inset-right)));
+  --bottom: max(var(--gutter), var(--hud-inset-bottom, env(safe-area-inset-bottom)));
+  font-size: var(--ui-label);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 5px rgba(5, 14, 23, 0.9);
+}
+.ride-ui::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: max(190px, 14em);
+  background: linear-gradient(rgba(6, 18, 29, 0.46), rgba(6, 18, 29, 0.12) 65%, transparent);
+}
+.ride-score { position: absolute; top: var(--top); left: var(--left); }
+.ride-eyebrow { font-size: var(--ui-label); font-weight: 700; text-transform: uppercase; letter-spacing: 0.22em; }
+.ride-eyebrow span { margin-left: 5px; font-weight: 500; color: var(--muted); letter-spacing: 0.13em; }
+.score-line { display: flex; align-items: baseline; gap: 12px; margin-top: 5px; }
+.score-line strong { min-width: 1ch; flex-shrink: 0; font-size: calc(var(--ui-label) * 2.8); font-weight: 600; line-height: 1.1; letter-spacing: -0.035em; }
+.combo { color: var(--accent); font-size: calc(var(--ui-label) * 1.5); font-weight: 600; }
+.flow-line { display: flex; align-items: center; gap: 7px; margin-top: 11px; font-size: var(--ui-label); color: var(--muted); }
+.flow-line > span:first-child { text-transform: uppercase; letter-spacing: 0.15em; }
+.meter { display: block; height: 3px; background: rgba(247, 245, 239, 0.24); overflow: hidden; }
+.meter > i { display: block; width: 100%; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+.flow-line .meter { width: 5em; }
+.flow-level { color: var(--paper); }
+.personal-best { margin-top: 8px; color: var(--muted); font-size: var(--ui-label); letter-spacing: 0.045em; }
+.personal-best[data-passed='true'] { color: var(--accent); }
+.gate-run { margin-top: 7px; color: var(--ice); font-size: var(--ui-label); letter-spacing: 0.05em; }
+.ride-cue { margin-top: 7px; color: var(--ice); font-size: var(--ui-label); letter-spacing: 0.045em; }
+.ride-speed { position: absolute; top: var(--top); right: var(--right); text-align: right; }
+.speed-line { display: flex; align-items: baseline; justify-content: flex-end; gap: 7px; }
+.speed-line strong { font-size: calc(var(--ui-label) * 3.25); font-weight: 500; line-height: 1; letter-spacing: -0.045em; }
+.speed-line span { font-size: var(--ui-label); color: var(--muted); }
+.descent { margin-top: 9px; font-size: var(--ui-copy); letter-spacing: 0.025em; }
+.conditions { max-width: 22em; margin-top: 6px; color: var(--muted); font-size: var(--ui-label); line-height: 1.5; text-transform: uppercase; letter-spacing: 0.08em; }
+.ride-event {
+  position: absolute;
+  top: max(125px, 15vh);
+  left: 50%;
+  width: min(40em, calc(100% - 48px));
+  transform: translateX(-50%);
+  text-align: center;
+  animation: event-in 0.28s var(--ease) both;
+}
+.event-kicker { color: var(--ice); font-size: var(--ui-label); font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
+.event-name { margin-top: 7px; font-size: calc(var(--ui-label) * 1.75); font-weight: 600; line-height: 1.3; letter-spacing: 0.04em; }
+.event-points { margin-top: 5px; color: var(--accent); font-size: calc(var(--ui-label) * 1.8); font-weight: 600; }
+.ride-event[data-tone='bad'] .event-name { color: #ffc0a6; }
+.ride-event[data-tone='warn'] .event-name { color: #ffdaac; }
+.ride-event[data-tone='warn'] .event-kicker { color: #ffdaac; }
+.ride-event[data-tone='near'] .event-name { color: var(--ice); }
+.ride-charge { position: absolute; right: var(--right); bottom: calc(var(--bottom) + 3em); width: 11em; }
+.ride-charge p { margin-bottom: 9px; font-size: var(--ui-label); font-weight: 600; letter-spacing: 0.06em; text-align: right; }
+.ride-charge .meter { height: 4px; background: rgba(9, 22, 33, 0.55); }
+/* The lip: letting go now is the perfect pop. Colour only, no motion — the
+   bar already moves, and a flash on top of it would be read as a warning. */
+.ride-charge[data-lip='ahead'] p { color: var(--ice); opacity: 0.8; }
+.ride-charge[data-lip='ready'] p { color: var(--ice); }
+.ride-charge[data-lip='ready'] .meter > i { background: var(--ice); }
+.ride-alert { position: absolute; left: 50%; bottom: calc(var(--bottom) + 2em); width: min(24em, 60vw); transform: translateX(-50%); text-align: center; font-size: var(--ui-copy); animation: event-in 0.28s var(--ease) both; }
+.ride-alert p { margin-bottom: 8px; }
+.ride-alert span { color: #ffc0a6; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
+.ride-alert strong { font-weight: 600; }
+.ride-alert .meter { height: 4px; background: rgba(9, 22, 33, 0.55); }
+.ride-alert .meter > i { background: #ffc0a6; }
+.ride-alert[data-near='true'] span, .ride-alert[data-near='true'] strong { color: #ff8f66; }
+.ride-alert[data-near='true'] .meter > i { background: #ff6b3d; }
+.ride-goals { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 5.4em); display: grid; gap: 9px; width: min(21em, 44vw); font-size: var(--ui-label); animation: event-in 0.28s var(--ease) both; }
+.ride-goals p { display: flex; justify-content: space-between; gap: 14px; }
+.ride-goals p > span + span { color: var(--muted); white-space: nowrap; }
+.ride-goals .meter { height: 2px; margin-top: 5px; }
+.race-clock { position: absolute; top: var(--top); left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.race-clock strong { font-size: calc(var(--ui-label) * 2.2); font-weight: 600; }
+.race-clock span { font-size: var(--ui-copy); color: var(--accent); }
+.race-clock .ahead { color: #8fd0a8; }
+.race-clock.last strong { color: var(--accent); }
+.ride-guide { position: absolute; right: var(--right); top: calc(var(--top) + 9.5em); font-size: var(--ui-copy); color: var(--accent); }
+/* The map of the ways ahead. Smaller and higher on touch, above the trick pad. */
+.ride-ways { position: absolute; right: var(--right); top: 50%; width: 112px; height: 160px; transform: translateY(-50%); opacity: 0.9; }
+body.touch .ride-ways { top: 47%; width: 70px; height: 100px; }
+.ride-hint { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 2.2em); font-size: var(--ui-copy); color: var(--paper); }
+.ride-hint > span > span { margin: 0 9px; color: var(--muted); }
+.ride-tools { position: absolute; bottom: var(--bottom); left: var(--left); display: flex; gap: 18px; font-size: var(--ui-label); color: var(--muted); }
+.ride-tools kbd { border: 0; padding: 0; }
+.ride-tools [data-hud='muted'], .ride-tools [data-hud='audio-unlock'] { color: var(--accent); }
+@keyframes event-in { from { opacity: 0; translate: 0 7px; } to { opacity: 1; translate: 0 0; } }
+
+/* The mountain is the title-screen artwork. Help is a native disclosure. */
+.curtain {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  font-size: var(--ui-label);
+  padding: max(42px, env(safe-area-inset-top)) max(7vw, env(safe-area-inset-right)) max(76px, env(safe-area-inset-bottom)) max(7vw, env(safe-area-inset-left));
+  --curtain-scrim: linear-gradient(90deg, rgba(7, 18, 29, 0.88), rgba(7, 18, 29, 0.6) 39%, rgba(7, 18, 29, 0.06) 82%);
+  background: var(--curtain-scrim);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.28s var(--ease), visibility 0.28s;
+  cursor: pointer;
+}
+/* Opening must be focusable immediately, including before the first fade
+   frame. Only closing defers visibility until its opacity transition ends. */
+.curtain.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 0.28s var(--ease); }
+/* Until the first frame is drawn the curtain shows the game's own picture */
+body:not(.ready) .curtain { background: var(--curtain-scrim), var(--curtain-art, none) center / cover no-repeat; }
+.curtain:focus { outline: none; }
+.curtain-inner { width: min(100%, 34.5em); max-height: 100%; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; touch-action: pan-y; padding: 6px; margin: -6px; }
+.eyebrow { display: flex; align-items: center; gap: 13px; color: var(--accent); font-size: var(--ui-label); font-weight: 600; line-height: 1.5; letter-spacing: 0.22em; text-transform: uppercase; }
+.alpine-mark { flex-shrink: 0; width: 35px; height: 25px; }
+.wordmark { margin-top: 21px; font-size: clamp(92px, 9.5vw, calc(var(--ui-label) * 9.2)); font-weight: 600; line-height: 0.94; letter-spacing: -0.065em; }
+.curtain[data-screen='paused'] .wordmark { font-size: calc(var(--ui-label) * 4.7); line-height: 1.05; letter-spacing: -0.045em; }
+.tagline { margin-top: 23px; color: rgba(247, 245, 239, 0.75); font-size: calc(var(--ui-copy) * 1.1); line-height: 1.7; text-wrap: pretty; }
+.go { margin-top: max(30px, 2em); }
+.drop-in { display: flex; align-items: center; justify-content: space-between; gap: max(60px, 4em); min-width: max(210px, 14.5em); padding: max(16px, 1em) max(21px, 1.35em); border: 1px solid var(--paper); background: var(--paper); color: var(--ink); font-size: var(--ui-control); font-weight: 600; cursor: pointer; transition: background-color 0.2s, border-color 0.2s; }
+.drop-in-arrow { width: 1.5em; height: 1.5em; flex: 0 0 auto; }
+.drop-in:hover { background: var(--accent); border-color: var(--accent); }
+/* The pause screen's second choice, quieter than the first: an outline, so
+   "keep riding" stays the obvious answer and restarting stays reachable by
+   touch, which had no R key to press. */
+.restart-run { margin-top: 12px; padding: max(11px, 0.7em) max(21px, 1.35em); border: 1px solid var(--line); background: transparent; color: var(--paper); font-size: var(--ui-label); font-weight: 600; letter-spacing: 0.04em; cursor: pointer; transition: border-color 0.2s, color 0.2s; }
+.restart-run:hover, .restart-run:focus-visible { border-color: var(--accent); color: var(--accent); }
+.curtain.photo { background: none; cursor: grab; touch-action: none; }
+.curtain.photo:active { cursor: grabbing; }
+.curtain.photo > * { visibility: hidden; }
+.photo-bar { position: absolute; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; width: max-content; max-width: 92vw; font-size: var(--ui-label); }
+.photo-bar p { flex-basis: 100%; text-align: center; text-shadow: 0 1px 5px rgba(5, 14, 23, 0.9); }
+.photo-bar button { min-height: 44px; padding: 0 1.35em; border: 1px solid var(--paper); background: rgba(7, 18, 29, 0.6); color: var(--paper); font-weight: 600; cursor: pointer; }
+.photo-bar button:first-of-type { background: var(--paper); color: var(--ink); }
+.photo-bar button:hover { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+.race-copy { margin: 12px 0 0 10px; padding: max(11px, 0.7em) max(16px, 1em); border: 0; background: none; color: var(--paper); font-size: var(--ui-label); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.race-copy:hover { color: var(--accent); }
+.race-today { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 14px; color: var(--muted); font-size: var(--ui-label); }
+.race-today a { color: var(--accent); font-weight: 600; text-underline-offset: 4px; }
+.race-today a:hover { color: var(--paper); }
+.race-today + .race-today { margin-top: 6px; }
+.go-hint { margin-top: 11px; color: var(--muted); font-size: var(--ui-label); letter-spacing: 0.04em; }
+.menu-notice { margin-top: 14px; color: var(--accent); font-size: var(--ui-copy); }
+.controller-menu-hint { line-height: 1.6; }
+.touch-first { margin-top: 24px; color: var(--muted); font-size: var(--ui-copy); line-height: 1.6; }
+.first-steps { display: flex; flex-wrap: wrap; gap: 16px 23px; margin-top: 29px; font-size: var(--ui-label); color: var(--paper); }
+.first-steps p > span { display: block; margin-top: 8px; color: var(--muted); }
+.first-steps kbd { font-size: inherit; }
+.control-guide { max-width: 100%; margin-top: 26px; border-top: 1px solid var(--line); cursor: default; }
+.control-guide summary { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 16px 0 7px; color: var(--paper); font-size: var(--ui-copy); letter-spacing: 0.05em; list-style: none; cursor: pointer; }
+.control-guide summary::-webkit-details-marker { display: none; }
+/* Reserve the rotated square's corners so opening help cannot widen its scroller. */
+.control-guide summary > span { display: inline-grid; place-items: center; flex: none; width: 1em; height: 1em; margin-inline: 0.25em; color: var(--accent); font-size: calc(var(--ui-label) * 1.5); font-weight: 400; line-height: 1; }
+.control-guide[open] summary > span { transform: rotate(45deg); }
+.control-guide-content { padding-top: 13px; }
+.guide-note { margin-bottom: 16px; color: var(--accent); font-size: var(--ui-copy); line-height: 1.5; }
+.keys, .touch-guide { display: grid; gap: max(12px, 0.85em); }
+.keys > div, .touch-guide > div { display: grid; grid-template-columns: 10em 1fr; gap: 1em; align-items: baseline; }
+.keys dt, .touch-guide dt { color: var(--paper); font-size: var(--ui-label); font-weight: 600; }
+.keys dd, .touch-guide dd { color: var(--muted); font-size: var(--ui-copy); line-height: 1.55; }
+/* Help follows deliberate input, independently of touch-control availability. */
+body[data-input-device='gamepad'] [data-input-help='keyboard'],
+body[data-input-device='touch'] [data-input-help='keyboard'],
+body:not([data-input-device='gamepad']) [data-input-help='gamepad'],
+body:not([data-input-device='touch']) [data-input-help='touch'] { display: none; }
+.run-stats { display: flex; flex-wrap: wrap; gap: 12px 26px; margin-top: 27px; font-variant-numeric: tabular-nums; }
+.run-stats p > span { display: block; color: var(--muted); font-size: var(--ui-label); text-transform: uppercase; letter-spacing: 0.12em; }
+.run-stats strong { display: block; margin-top: 6px; font-size: calc(var(--ui-label) * 2); font-weight: 500; white-space: nowrap; }
+.run-stats small { font-size: 0.55em; }
+.goals { max-width: 30em; margin-top: 27px; font-size: var(--ui-label); }
+.goals-head { display: flex; justify-content: space-between; color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
+.goals ul { display: grid; gap: 11px; margin-top: 12px; list-style: none; }
+.goals li { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; font-size: var(--ui-copy); }
+.goals li > span + span { color: var(--muted); font-size: var(--ui-label); font-variant-numeric: tabular-nums; }
+.goals li .meter { grid-column: 1 / -1; }
+.kits { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.kits button { position: relative; width: max(28px, 1.9em); height: max(28px, 1.9em); border: 2px solid transparent; border-radius: 50%; background: linear-gradient(135deg, var(--shell) 62%, var(--trim) 62%); background-clip: padding-box; outline-offset: 2px; cursor: pointer; }
+.kits button[aria-pressed='true'] { border-color: var(--paper); }
+.kits button:disabled { opacity: 0.28; cursor: default; }
+.boards { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.boards:empty, .boards:empty + .board-says { display: none; }
+.boards button { min-height: 30px; padding: 4px 10px; border: 1px solid rgba(247, 245, 239, 0.35); border-radius: 15px; color: var(--paper); background: transparent; font: inherit; cursor: pointer; }
+.boards button[aria-pressed='true'] { color: #0d1b28; border-color: var(--paper); background: var(--paper); }
+.boards button:disabled { opacity: 0.35; cursor: default; }
+.board-says { margin-top: 8px; color: var(--muted); }
+/* Beside the menu where there is room, so neither scrolls */
+@media (min-width: 1000px) {
+  .goals { position: absolute; right: max(7vw, env(safe-area-inset-right)); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 4em); width: 25em; margin: 0; padding: 1.5em 1.6em; background: rgba(7, 18, 29, 0.62); cursor: default; }
+}
+/* A first visit has a title, a button and three keys to read. */
+.curtain[data-screen='start'] .goals[data-started='false'] { display: none; }
+.curtain-footer { position: absolute; bottom: max(26px, env(safe-area-inset-bottom)); left: max(7vw, env(safe-area-inset-left)); right: max(7vw, env(safe-area-inset-right)); display: flex; justify-content: space-between; gap: 20px; color: var(--muted); font-size: var(--ui-label); line-height: 1.5; text-transform: uppercase; letter-spacing: 0.14em; }
+.curtain-footer b { font-weight: 500; color: var(--paper); }
+.curtain-footer .exit-link { display: inline-flex; align-items: center; gap: 0.4em; min-height: 24px; color: inherit; font-size: var(--ui-label); letter-spacing: 0.06em; text-underline-offset: 4px; }
+.music-toggle { min-height: 24px; border: 0; background: none; color: inherit; font-size: var(--ui-label); letter-spacing: 0.06em; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.music-toggle[aria-pressed='false'] { color: var(--faint); }
+.music-toggle:hover { color: var(--accent); }
+.curtain-footer .exit-link:hover { color: var(--accent); }
+.curtain[data-screen='paused'] .start-only, .curtain[data-screen='start'] .pause-only { display: none; }
+.loading { margin-top: 32px; }
+.loading-track { width: min(280px, 100%); height: 2px; background: var(--line); overflow: hidden; }
+.loading-fill { display: block; width: 0; height: 100%; background: var(--accent); transition: width 0.3s var(--ease); }
+.loading-label { margin-top: 12px; color: var(--muted); font-size: var(--ui-label); letter-spacing: 0.08em; }
+.loading.failed .loading-label { color: var(--accent); }
+/* Loading shows the name, the description and the controls; the rest is the menu's */
+body:not(.loaded) .curtain[data-screen='start'] .go, body:not(.loaded) .control-guide { display: none; }
+body.no-webgl .goals, body.no-webgl .first-steps, body.no-webgl .touch-first, body.no-webgl .control-guide { display: none; }
+
+/* Two thumb-sized clusters stay at the edges in either orientation. The
+   empty middle belongs to the board; button spacing never grows with it. */
+.pad { position: absolute; inset: 0; display: none; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 12px max(16px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); pointer-events: none; touch-action: none; --pad-width: 144px; --pad-gap: 8px; --pad-height: 58px; }
+body.touch .pad { display: flex; }
+body.touch:has(.curtain.on) .pad { visibility: hidden; }
+.pad-tools { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; display: flex; gap: 8px; transform: translateX(-50%); }
+.pad-stack, .pad-movement { display: flex; flex: 0 0 var(--pad-width); flex-direction: column; gap: var(--pad-gap); }
+.pad-row { display: flex; gap: var(--pad-gap); }
+.pad-row > .pad-btn { flex: 1; min-width: 0; }
+.pad-btn { min-width: 44px; min-height: var(--pad-height); padding: 0 8px; border: 1px solid rgba(247, 245, 239, 0.5); border-radius: 12px; color: var(--paper); background: rgba(9, 22, 34, 0.6); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pad-btn.on { color: var(--ink); background: var(--ice); border-color: var(--ice); }
+.pad-btn svg { display: block; width: 18px; height: 18px; margin: auto; pointer-events: none; }
+.pad-tool { width: 44px; min-height: 44px; padding: 0 8px; font-size: 18px; }
+.pad-tool[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); }
+.pad-jump { color: var(--ink); background: rgba(246, 161, 109, 0.96); border-color: var(--accent); }
+.pad-left, .pad-right { font-size: 18px; }
+body.touch .ride-goals, body.touch .ride-hint, body.touch .desktop-pause { display: none; }
+body.touch .restart-run, body.touch .control-guide summary, body.touch .curtain-footer .exit-link, body.touch .music-toggle { min-height: 44px; }
+/* Pause and sound have the top middle, so the clock goes under the score. */
+body.touch .race-clock { top: calc(var(--top) + 11em); left: var(--left); transform: none; justify-items: start; }
+body.touch .ride-charge { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); width: 144px; }
+body.touch .ride-tools { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); }
+/* The sound hint shares this row with the 144px charge meter. */
+body.touch .ride-tools [data-hud='audio-unlock'] { max-width: min(160px, calc(100vw - var(--left) - var(--right) - 156px)); }
+
+@media (max-width: 620px) {
+  :root { --gutter: 20px; --ui-label: 10px; --ui-copy: 11px; --ui-control: 13px; }
+  body.touch .curtain { --ui-label: 12px; --ui-copy: 13px; --ui-control: 14px; }
+  .curtain { padding: max(35px, env(safe-area-inset-top)) 26px max(75px, env(safe-area-inset-bottom)); --curtain-scrim: linear-gradient(90deg, rgba(7, 18, 29, 0.84), rgba(7, 18, 29, 0.36)); }
+  .curtain-inner { width: 100%; max-width: 430px; }
+  .eyebrow { font-size: 8px; letter-spacing: 0.18em; gap: 10px; }
+  .wordmark { font-size: clamp(68px, 20vw, 98px); }
+  .tagline { font-size: 13px; }
+  .curtain-footer { left: 26px; right: 26px; font-size: 8px; letter-spacing: 0.09em; }
+  .curtain-footer > span:first-child { max-width: 105px; }
+  .curtain-footer > span:last-child { text-align: right; }
+  .control-guide { margin-top: 22px; }
+  .first-steps { gap: 18px; }
+  .keys > div, .touch-guide > div { grid-template-columns: 105px 1fr; gap: 10px; }
+  .run-stats { gap: 25px; }
+  .run-stats strong { font-size: 20px; }
+  .ride-eyebrow { font-size: 9px; }
+  .ride-eyebrow span { display: none; }
+  .score-line strong { font-size: 28px; }
+  .combo { font-size: 16px; }
+  .speed-line strong { font-size: 34px; }
+  .flow-line { gap: 5px; font-size: 9px; }
+  .flow-line .meter { width: 48px; }
+  .flow-level { display: none; }
+  .descent { font-size: 9px; }
+  .conditions { max-width: 150px; font-size: 8px; }
+  .ride-charge { width: 150px; }
+  .ride-event { top: 147px; width: calc(100% - 40px); }
+  .event-kicker { font-size: 9px; }
+  .event-name { font-size: 16px; }
+  .event-points { font-size: 20px; }
+  .ride-hint { max-width: calc(100% - 40px); font-size: 10px; }
+  .ride-guide { top: 124px; font-size: 10px; }
+  .pad { --pad-width: clamp(128px, 36vw, 152px); }
+}
+@media (max-width: 360px) {
+  .pad { --pad-width: 128px; --pad-gap: 6px; padding-right: max(12px, env(safe-area-inset-right)); padding-left: max(12px, env(safe-area-inset-left)); }
+  .ride-speed .conditions { max-width: 130px; }
+  .first-steps { gap: 12px; }
+}
+@media (max-height: 630px) {
+  .curtain { padding-top: max(24px, env(safe-area-inset-top)); padding-bottom: max(60px, env(safe-area-inset-bottom)); }
+  .wordmark { margin-top: 14px; font-size: 78px; }
+  .curtain[data-screen='paused'] .wordmark { font-size: 42px; }
+  .tagline { margin-top: 15px; font-size: 13px; }
+  .go { margin-top: 20px; }
+  .first-steps { margin-top: 20px; }
+  .control-guide { margin-top: 18px; }
+  .drop-in { padding: 12px 19px; }
+  .run-stats { margin-top: 18px; }
+  .curtain-footer { bottom: max(18px, env(safe-area-inset-bottom)); }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  :root { --ui-label: 10px; --ui-copy: 11px; --ui-control: 13px; }
+  .curtain { align-items: flex-start; padding: max(20px, env(safe-area-inset-top)) max(6vw, env(safe-area-inset-right)) 40px max(6vw, env(safe-area-inset-left)); }
+  .curtain-inner { width: min(100%, 530px); }
+  .eyebrow { font-size: 8px; }
+  .alpine-mark { width: 27px; height: 19px; }
+  .wordmark { margin-top: 10px; font-size: 62px; }
+  .curtain[data-screen='paused'] .wordmark { font-size: 34px; }
+  .curtain[data-screen='paused'] .wordmark br { display: none; }
+  .tagline { margin-top: 12px; font-size: 11px; }
+  .tagline br { display: none; }
+  .go { margin-top: 17px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+  .go-hint { margin-top: 0; font-size: 9px; }
+  .drop-in { min-width: 170px; }
+  .restart-run { margin-top: 0; }
+  .first-steps, body.touch .touch-first { margin-top: 15px; font-size: 9px; }
+  .first-steps p > span { display: inline; margin-left: 6px; }
+  .control-guide { margin-top: 13px; }
+  .control-guide summary { padding-top: 10px; font-size: 10px; }
+  .curtain-footer { left: 6vw; right: 6vw; bottom: max(13px, env(safe-area-inset-bottom)); font-size: 8px; }
+  .run-stats { margin-top: 13px; }
+  .run-stats strong { font-size: 18px; }
+  .goals { margin-top: 13px; }
+  .goals ul { gap: 7px; margin-top: 8px; }
+  .kits { margin-top: 10px; }
+  .boards { margin-top: 8px; }
+  .ride-event { top: 102px; width: min(430px, 58vw); }
+  .event-name { font-size: 15px; }
+  .ride-guide { top: 112px; }
+  .pad { --pad-width: 144px; --pad-height: 48px; --pad-gap: 6px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  body.touch .ride-charge, body.touch .ride-tools { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 114px); }
+}
+/* Keep tools away from the two corner readouts on narrow upright phones. */
+@media (orientation: portrait) and (max-width: 620px) {
+  .pad-tools { top: calc(max(20px, env(safe-area-inset-top)) + 94px); }
+  body.touch .ride-event { top: calc(max(20px, env(safe-area-inset-top)) + 154px); }
+  body.touch .ride-score, body.touch .ride-speed { max-width: 44%; }
+  body.touch .ride-guide { top: calc(max(20px, env(safe-area-inset-top)) + 100px); max-width: 28%; text-align: right; }
+  body.touch .curtain { padding-left: max(26px, env(safe-area-inset-left)); padding-right: max(26px, env(safe-area-inset-right)); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  body.touch .curtain { --ui-label: 12px; --ui-copy: 13px; --ui-control: 14px; }
+  body.touch .ride-ui { --top: max(12px, env(safe-area-inset-top)); }
+  body.touch .ride-score, body.touch .ride-speed { max-width: 28%; }
+  body.touch .ride-eyebrow span, body.touch .flow-level, body.touch .conditions { display: none; }
+  body.touch .score-line strong { font-size: 28px; }
+  body.touch .speed-line strong { font-size: 32px; }
+  body.touch .flow-line { margin-top: 5px; }
+  body.touch .personal-best { margin-top: 4px; }
+  body.touch .ride-event { top: max(66px, calc(env(safe-area-inset-top) + 54px)); width: min(420px, 48vw); }
+  body.touch .event-kicker { font-size: 9px; letter-spacing: 0.1em; }
+  body.touch .event-name { margin-top: 4px; font-size: 15px; }
+  body.touch .event-points { margin-top: 3px; font-size: 18px; }
+  body.touch .ride-guide { top: calc(max(12px, env(safe-area-inset-top)) + 76px); }
+  body.touch .curtain { padding-bottom: max(60px, calc(env(safe-area-inset-bottom) + 48px)); }
+  body.touch .curtain-footer { bottom: max(6px, env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
