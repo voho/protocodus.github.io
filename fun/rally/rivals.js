@@ -2,6 +2,7 @@
 // pace-table.js, where the rivals drove the stage in the game's own physics.
 import { PACE } from './pace-table.js';
 import { SKILLS } from './skills.js';
+import { createRng } from '../shared/rng.js';
 
 export const MEDALS = [
   { id: 'gold', name: 'Gold', skill: 0.78 },
@@ -62,8 +63,28 @@ export const RALLIES = [
     ],
   },
 ];
+// The rally of the week: six stages drawn by the number of the week, one in
+// each kind of weather. It is the same for everyone and is no part of the championship.
+const STAGE_IDS = [...new Set(Object.keys(PACE).map((key) => key.split('.')[0]))];
+const CONDITION_IDS = [...new Set(Object.keys(PACE).map((key) => key.split('.')[2]))];
+// Weeks since Monday, 5 January 1970, by the local calendar.
+export const weekOf = (date = new Date()) => Math.floor((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 864e5 - 4) / 7);
+const weeks = new Map();
+export function weeklyRally(week = weekOf()) {
+  if (!weeks.has(week)) {
+    const { next } = createRng('week' + week);
+    const shuffled = (list) => list.map((item) => [next(), item]).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
+    const stages = shuffled(STAGE_IDS), conditions = shuffled(CONDITION_IDS);
+    weeks.set(week, {
+      id: 'weekly', week, weekly: true, name: 'Rally of the week', note: 'Six new legs every Monday',
+      legs: conditions.map((condition, i) => ({ stage: stages[i], condition, reverse: next() < 0.5 })),
+    });
+  }
+  return weeks.get(week);
+}
 // An event saved before there were three rallies drove the Atlas Rally.
-export const rallyOf = (event) => RALLIES.find((rally) => rally.id === event.rally) ?? RALLIES[0];
+export const rallyOf = (event) =>
+  (event.rally === 'weekly' ? weeklyRally(event.week) : RALLIES.find((rally) => rally.id === event.rally) ?? RALLIES[0]);
 export const legsOf = (event) => rallyOf(event).legs;
 // Tells a saved rally that was driven over other stages.
 const itineraryOf = (rally) => rally.legs.map((leg) => leg.stage).join();
@@ -99,18 +120,29 @@ function form(seed, crew, leg) {
   return x - Math.floor(x) - 0.5;
 }
 
-export function crewLegTime(event, crewIndex, legIndex) {
-  const crew = CREWS[crewIndex], leg = legsOf(event)[legIndex];
+// A crew's time on one road at one level. `seed` and `legIndex` pick its form of the day.
+function crewTime(leg, levelId, seed, crewIndex, legIndex) {
+  const crew = CREWS[crewIndex];
   const special = { rain: crew.wet, night: crew.dark, mist: crew.fog, snow: crew.ice }[leg.condition] ?? 0;
-  const shift = LEVELS.find((level) => level.id === event.level).shift;
-  const skill = Math.min(0.82, crew.skill + special + shift + 0.05 * form(event.seed, crewIndex, legIndex));
+  const shift = LEVELS.find((level) => level.id === levelId).shift;
+  const skill = Math.min(0.82, crew.skill + special + shift + 0.05 * form(seed, crewIndex, legIndex));
   const time = paceTime(leg.stage, leg.reverse, leg.condition, crew.car, skill);
-  return Math.round((time + 0.9 * form(event.seed + 5, crewIndex, legIndex)) * 100) / 100;
+  return Math.round((time + 0.9 * form(seed + 5, crewIndex, legIndex)) * 100) / 100;
+}
+export const crewLegTime = (event, crewIndex, legIndex) => crewTime(legsOf(event)[legIndex], event.level, event.seed, crewIndex, legIndex);
+
+// The stage of the day as a one-leg rally: the crews' times on it and the
+// driver's best, if there is one. `day` is the number of the date.
+export function dayStandings(leg, levelId, day, best, driver = 'You') {
+  const rows = CREWS.map((crew, i) => ({ name: crew.name, country: crew.country, car: crew.car, total: crewTime(leg, levelId, day % 1e6, i, 0) }));
+  if (best) rows.push({ name: driver, car: best.car, you: true, total: best.time });
+  rows.sort((a, b) => a.total - b.total || Number(Boolean(b.you)) - Number(Boolean(a.you)));
+  return rows.map((row, i) => ({ ...row, place: i + 1, gap: row.total - rows[0].total, legs: 1 }));
 }
 
 // `damage` holds the state of the car after each leg, or null once it is repaired.
-export const newEvent = (car, level, seed, rally = RALLIES[0].id) =>
-  ({ rally, car, level, seed, itinerary: itineraryOf(rallyOf({ rally })), times: [], damage: [] });
+export const newEvent = (car, level, seed, rally = RALLIES[0]) =>
+  ({ rally: rally.id, ...(rally.weekly ? { week: rally.week } : {}), car, level, seed, itinerary: itineraryOf(rally), times: [], damage: [] });
 
 // The service park repairs everything before these legs. Elsewhere the crew
 // has to do it at the roadside, against the clock.
@@ -126,7 +158,7 @@ export function repairCar(event) {
 // Saved progress from an older version or an edited store starts a new rally.
 export const validEvent = (event) =>
   Boolean(event) &&
-  (event.rally === undefined || RALLIES.some((rally) => rally.id === event.rally)) &&
+  (event.rally === undefined || RALLIES.some((rally) => rally.id === event.rally) || (event.rally === 'weekly' && Number.isInteger(event.week))) &&
   event.itinerary === itineraryOf(rallyOf(event)) &&
   LEVELS.some((level) => level.id === event.level) &&
   typeof event.car === 'string' &&

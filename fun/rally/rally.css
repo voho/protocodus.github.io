@@ -918,8 +918,8 @@ svg:not(.symbols) {
   box-shadow: 0 0 0 1px #00000040;
 }
 .stage-choice.rallies {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  max-width: 780px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 1040px;
 }
 .stage-choice.rallies button {
   min-height: 54px;
@@ -1908,7 +1908,7 @@ kbd {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .stage-choice.rallies {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .stage-choice button {
     gap: 7px;

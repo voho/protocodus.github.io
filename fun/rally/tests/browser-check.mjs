@@ -580,6 +580,13 @@ async function checkFinishRecords() {
   assert.ok(await page.locator('#direction').isHidden());
   assert.equal(await page.locator('#standings tbody tr').count(), 8);
   assert.equal(await page.locator('#season tbody tr').count(), 8);
+  assert.equal(await page.locator('[data-rally]').count(), 4);
+  await page.locator('[data-rally="weekly"]').click();
+  assert.match(await page.locator('#stage-code').textContent(), /Rally of the week · Leg 1 of 6/);
+  assert.ok(await page.locator('#season-shelf').isHidden(), 'the rally of the week is outside the championship');
+  await page.locator('[data-mode="daily"]').click();
+  assert.equal(await page.locator('#standings tbody tr').count(), 7, 'the crews of the day');
+  await page.locator('[data-mode="rally"]').click();
   // Each rally and level keeps its own progress.
   await page.locator('[data-rally="gravel"]').click();
   assert.equal(await page.locator('#hero-title').textContent(), 'CedarBridge');

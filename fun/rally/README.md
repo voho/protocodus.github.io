@@ -142,7 +142,9 @@ A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is drive
 
 A crash dents the bodywork (`cars/finishes.js` crumples the panels in the shader). In a rally it also costs power, pulls the steering to one side and stays with the car for the next leg. The crew can repair it at the roadside for a time penalty, or carry on to the service park before the third and fifth legs. In a time trial damage only shows. A badly damaged car steams.
 
-The stage of the day picks a car, road and weather from the date, the same for everyone. It keeps its own best time, ghost and streak.
+The stage of the day picks a car, road and weather from the date, the same for everyone. It keeps its own best time, ghost and streak. The seven crews drive it too, at the chosen level and with the form of that date (`dayStandings` in `rivals.js`), so the day has a classification and the HUD a live place.
+
+The rally of the week (`weeklyRally`) draws six stages from the number of the week, one in each kind of weather, the same for everyone. It starts afresh every Monday and scores no championship points.
 
 *Challenge a friend* packs the last run into the end of a link (`duel.js`, about 2.5 KB). Whoever opens it drives the same stage against that ghost.
 

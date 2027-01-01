@@ -6,7 +6,7 @@ const three = new URL('../../../assets/vendor/three/three.module.min.js', import
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
 const [{ CARS }, { CONDITIONS, conditionById }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { createTiming, driveRoute }, { createRoute, loadLand, STAGES }, { readDuel, writeDuel }, { createRouteLayout }] =
   await Promise.all(['garage', 'conditions', 'crew', 'ghost', 'rivals', 'run', 'stages', 'duel', 'route'].map(name => import(`../${name}.js`)));
-const { CREWS, championship, legField, placesIn, crewLegTime, finished, legsOf, LEVELS, POINTS, RALLIES, rallyOf, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
+const { CREWS, championship, dayStandings, legField, placesIn, weeklyRally, weekOf, crewLegTime, finished, legsOf, LEVELS, POINTS, RALLIES, rallyOf, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
 for (const stage of STAGES) await loadLand(createRouteLayout(stage));
 const bases = new Map(STAGES.map(stage => [stage.id, createRoute(stage)]));
 
@@ -75,7 +75,7 @@ for (const text of ['', 'czech.f.dusk.lancia.9000', 'czech.f.dusk.lancia.9000.AA
 assert.deepEqual([...new Set(RALLIES.flatMap(rally => rally.legs.map(leg => leg.stage)))].sort(), [...bases.keys()].sort(), 'the rallies visit every stage');
 const won = [];
 for (const rally of RALLIES) {
-  const event = newEvent('lancia', 'national', 7, rally.id), LEGS = legsOf(event);
+  const event = newEvent('lancia', 'national', 7, rally), LEGS = legsOf(event);
   assert.equal(rallyOf(event), rally);
   assert.equal(standings(event).length, CREWS.length + 1);
   assert.ok(!finished(event));
@@ -107,6 +107,35 @@ assert.ok(!validEvent({ ...won[1], rally: undefined }), 'another itinerary is no
   assert.ok(last.at(-1).you && last.at(-1).points === 3 * POINTS.at(-1));
 }
 const event = won[0];
+{
+  // The rally of the week is the same all week and changes on Monday.
+  const monday = new Date(2027, 0, 4), week = weekOf(monday);
+  assert.equal(weekOf(new Date(2027, 0, 10, 23)), week);
+  assert.equal(weekOf(new Date(2027, 0, 3)), week - 1);
+  assert.equal(weekOf(new Date(2027, 0, 11)), week + 1);
+  const rally = weeklyRally(week);
+  assert.equal(weeklyRally(week), rally);
+  assert.equal(new Set(rally.legs.map(leg => leg.stage)).size, 6);
+  assert.equal(new Set(rally.legs.map(leg => leg.condition)).size, 6);
+  assert.ok(rally.legs.every(leg => bases.has(leg.stage)));
+  assert.notDeepEqual(weeklyRally(week + 1).legs, rally.legs);
+  const ways = new Set(Array.from({ length: 40 }, (_, i) => weeklyRally(week + i).legs[0].stage));
+  assert.ok(ways.size > 6, 'the weeks start on different stages');
+  const weekly = newEvent('audi', 'club', 3, rally);
+  assert.ok(validEvent(weekly) && rallyOf(weekly) === rally && !validEvent({ ...weekly, week: week + 1 }) && !validEvent({ ...weekly, week: undefined }));
+  weekly.times = rally.legs.map((_, leg) => crewLegTime(weekly, 0, leg) + 50);
+  assert.equal(standings(weekly).length, CREWS.length + 1);
+  assert.ok(championship([weekly]).every(row => row.points === 0), 'the rally of the week scores no championship points');
+
+  const leg = { stage: 'czech', condition: 'rain', reverse: true };
+  const entry = dayStandings(leg, 'national', 20270101, null);
+  assert.equal(entry.length, CREWS.length);
+  assert.deepEqual(dayStandings(leg, 'national', 20270101, null), entry);
+  assert.notDeepEqual(dayStandings(leg, 'national', 20270102, null).map(row => row.total), entry.map(row => row.total));
+  const day = dayStandings(leg, 'national', 20270101, { time: entry[0].total - 1, car: 'audi' });
+  assert.ok(day[0].you && day.length === CREWS.length + 1 && day[1].gap === 1);
+  assert.ok(dayStandings(leg, 'works', 20270101, null)[0].total < dayStandings(leg, 'club', 20270101, null)[0].total);
+}
 {
   const field = legField(won[1], 2);
   assert.equal(field.crews.length, CREWS.length);
