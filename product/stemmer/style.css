@@ -99,9 +99,6 @@
   font-weight: 560;
   text-align: center;
 }
-@media print {
-  #shortcuts-btn, #shortcuts-dialog { display: none !important; }
-}
 .mixer .transport {
   position: sticky;
   top: 0;

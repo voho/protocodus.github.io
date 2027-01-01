@@ -421,13 +421,12 @@ export function readChunk(channels, index, out) {
   const result = out || channels.map(() => new Float32Array(CHUNK));
   if (length <= CHUNK) {
     const start = index * HOP;
-    const validLen = Math.max(0, Math.min(CHUNK, length - start));
-    const reflect = validLen > HOP;
     for (let c = 0; c < channels.length; c++) {
       const channel = channels[c];
       const chunk = result[c];
+      const validLen = Math.max(0, Math.min(CHUNK, channel.length - start));
       if (validLen > 0) chunk.set(channel.subarray(start, start + validLen), 0);
-      if (reflect) {
+      if (validLen > HOP) {
         // Match F.pad(chunk, (0, CHUNK - samples), mode='reflect') in pipeline.py.
         for (let i = validLen; i < CHUNK; i++) chunk[i] = channel[start + mirror(i, validLen)];
       } else if (validLen < CHUNK) {
@@ -442,9 +441,23 @@ export function readChunk(channels, index, out) {
   const validLen = validEnd - start;
   for (let c = 0; c < channels.length; c++) {
     const channel = channels[c];
+    const chLen = channel.length;
     const chunk = result[c];
-    if (validLen <= 0) {
+    if (validLen <= 0 || chLen <= 0) {
       chunk.fill(0);
+      continue;
+    }
+    if (chLen < length) {
+      // Shorter secondary channel: mirror leading pad against chLen, copy available samples, zero-pad deficit.
+      const innerStart = Math.max(0, start);
+      const innerEnd = Math.min(chLen, validEnd);
+      const headEnd = Math.max(0, innerStart - start);
+      for (let i = 0; i < headEnd; i++) chunk[i] = channel[mirror(start + i, chLen)];
+      if (innerEnd > innerStart) {
+        chunk.set(channel.subarray(innerStart, innerEnd), headEnd);
+      }
+      const copiedEnd = headEnd + Math.max(0, innerEnd - innerStart);
+      if (copiedEnd < CHUNK) chunk.fill(0, copiedEnd);
       continue;
     }
     // Fast copy for the interior region [0, length) that needs no mirroring.
@@ -505,16 +518,20 @@ const MONO_WIN_LEN = 2 * WIDTH + FROM;
 const monoWin = new Float64Array(MONO_WIN_LEN);
 
 function toEarRateMono(left, right) {
-  const inLen = left.length;
+  const lenL = left.length;
+  const lenR = right.length;
+  const minLen = lenL < lenR ? lenL : lenR;
   let outIdx = 0;
   for (let base = -WIDTH; outIdx < EAR_LENGTH; base += FROM) {
     // Sum L+R once per 171-sample block instead of 12.5x per sample inside the tap loop.
-    if (base >= 0 && base + MONO_WIN_LEN <= inLen) {
+    if (base >= 0 && base + MONO_WIN_LEN <= minLen) {
       for (let j = 0; j < MONO_WIN_LEN; j++) monoWin[j] = left[base + j] + right[base + j];
     } else {
       for (let j = 0; j < MONO_WIN_LEN; j++) {
         const idx = base + j;
-        monoWin[j] = idx >= 0 && idx < inLen ? left[idx] + right[idx] : 0;
+        const l = idx >= 0 && idx < lenL ? left[idx] : 0;
+        const r = idx >= 0 && idx < lenR ? right[idx] : 0;
+        monoWin[j] = l + r;
       }
     }
     const endPhase = Math.min(TO, EAR_LENGTH - outIdx);

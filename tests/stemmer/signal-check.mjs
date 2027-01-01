@@ -1250,5 +1250,94 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
   assert.equal(failMixer.playing, false, 'Mixer.play resets playing=false when a track fails to start');
   assert.equal(stops, 2, 'Mixer.play stops both tracks on partial start failure');
   assert.equal(disconnects, 4, 'Mixer.play disconnects both sources and fade gains on partial start failure');
+
+  // Wave 1 regressions:
+  // 1. readChunk() uneven stereo (short and long songs) never leaks stale scratch bytes or NaN.
+  const staleOut = [new Float32Array(CHUNK).fill(99), new Float32Array(CHUNK).fill(99)];
+  const unevenShort = [new Float32Array(HOP + 100).fill(0.25), new Float32Array(100).fill(0.5)];
+  const gotShort = readChunk(unevenShort, 0, staleOut);
+  assert.ok(gotShort[1].every(Number.isFinite), 'short uneven readChunk emits only finite values on R');
+  assert.equal(gotShort[1][99], 0.5, 'short uneven readChunk preserves valid R samples');
+  assert.equal(gotShort[1][100], 0, 'short uneven readChunk zeroes past shorter R (no stale scratch)');
+  assert.equal(gotShort[1][CHUNK - 1], 0, 'short uneven readChunk zeroes reflect region past shorter R');
+
+  const staleLong = [new Float32Array(CHUNK).fill(99), new Float32Array(CHUNK).fill(99)];
+  const unevenLong = [new Float32Array(CHUNK + 1000).fill(0.25), new Float32Array(1000).fill(0.5)];
+  const gotLong = readChunk(unevenLong, 0, staleLong);
+  assert.ok(gotLong[1].every(Number.isFinite), 'long uneven readChunk emits only finite values on R');
+  assert.equal(gotLong[1][HOP + 999], 0.5, 'long uneven readChunk preserves valid R samples');
+  assert.equal(gotLong[1][HOP + 1000], 0, 'long uneven readChunk zeroes past shorter R (no stale scratch)');
+  const gotLongTail = readChunk(unevenLong, 2, staleLong);
+  assert.ok(gotLongTail[1].every(Number.isFinite), 'long uneven readChunk tail emits only finite values on R');
+  assert.equal(gotLongTail[1][0], 0, 'long uneven readChunk tail zeroes past shorter R');
+
+  // 2. melSpectrogram() uneven stereo (R shorter than L) stays finite.
+  const unevenMel = melSpectrogram([new Float32Array(CHUNK).fill(0.1), new Float32Array(1000).fill(0.1)]);
+  assert.ok(unevenMel.every(Number.isFinite), 'melSpectrogram handles shorter R channel without NaN');
+
+  // 3. mixStems() preserves full length when a later stem is longer than stemList[0].
+  const longerLater = mixStems([
+    { channels: [new Float32Array(3).fill(0.1), new Float32Array(3).fill(0.1)], gain: 1 },
+    { channels: [new Float32Array(6).fill(0.2), new Float32Array(6).fill(0.2)], gain: 1 },
+  ], 'wav_32');
+  assert.equal(longerLater.channels[0].length, 6, 'mixStems sizes output to longest stem');
+  assert.ok(Math.abs(longerLater.channels[0][5] - 0.2) < 1e-6, 'mixStems keeps tail of longer later stem');
+
+  // 4. sliceWithFades() preserves and fades longer secondary channel when channel 0 is shorter.
+  const longerRSlice = sliceWithFades([new Float32Array(200).fill(0.5), new Float32Array(1000).fill(0.5)], 44100, 0, 1, 5);
+  assert.equal(longerRSlice[0].length, 200, 'shorter primary channel keeps its length');
+  assert.equal(longerRSlice[1].length, 1000, 'longer secondary channel is not truncated');
+  assert.equal(longerRSlice[0][199], 0, 'shorter primary channel fades to 0 at end');
+  assert.equal(longerRSlice[1][999], 0, 'longer secondary channel fades to 0 at end');
+
+  // 5. Mixer.duration guards NaN/negative durations and clearLoop/toggleLoop preserve wrapped playhead.
+  let loopCtxTime = 1.0;
+  const loopCtx = {
+    state: 'running',
+    get currentTime() { return loopCtxTime; },
+    destination: {},
+    addEventListener() {},
+    removeEventListener() {},
+    resume: () => Promise.resolve(),
+    createGain() {
+      return {
+        gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+        connect() {},
+        disconnect() {},
+      };
+    },
+    createBufferSource() {
+      return {
+        buffer: null,
+        playbackRate: { value: 1, setValueAtTime() {} },
+        connect() {},
+        start() {},
+        stop() {},
+        disconnect() {},
+        onended: null,
+      };
+    },
+  };
+  const loopMixer = new Mixer(() => {}, function LoopCtx() { return loopCtx; });
+  loopMixer.load([{ duration: NaN }]);
+  assert.equal(loopMixer.duration, 0, 'Mixer.duration returns 0 for NaN');
+  loopMixer.load([{ duration: -3 }]);
+  assert.equal(loopMixer.duration, 0, 'Mixer.duration returns 0 for negative duration');
+  loopMixer.load([{ duration: 10 }, { duration: 10 }]);
+  loopMixer.setLoopIn(2.0);
+  loopMixer.setLoopOut(6.0);
+  loopMixer.play(2.0);
+  loopMixer.startedAt = 1.03;
+  loopCtxTime = 6.53; // raw = 7.5, wrapped inside [2, 6) = 3.5
+  loopMixer.clearLoop();
+  assert.ok(Math.abs(loopMixer.position - 3.5) < 1e-6, `clearLoop preserves wrapped playhead 3.5 (got ${loopMixer.position})`);
+  loopMixer.setLoopIn(2.0);
+  loopMixer.setLoopOut(6.0);
+  loopMixer.play(2.0);
+  loopMixer.startedAt = 1.03;
+  loopCtxTime = 6.53; // raw = 7.5, wrapped = 3.5
+  loopMixer.toggleLoop(); // OFF
+  assert.ok(Math.abs(loopMixer.position - 3.5) < 1e-6, `toggleLoop OFF preserves wrapped playhead 3.5 (got ${loopMixer.position})`);
+  loopMixer.dispose();
 }
 console.log('Stemmer signal and model file checks passed.');

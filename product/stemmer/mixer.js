@@ -110,7 +110,8 @@ export class Mixer {
   }
 
   get duration() {
-    return this.tracks[0]?.buffer.duration || 0;
+    const d = this.tracks[0]?.buffer.duration;
+    return Number.isFinite(d) && d > 0 ? d : 0;
   }
 
   loopRange() {
@@ -153,36 +154,40 @@ export class Mixer {
   }
 
   toggleLoop() {
+    const resumeAt = this.playing ? this.time() : 0;
     this.loop = !this.loop;
-    if (this.playing) this.play(this.time());
+    if (this.playing) this.play(resumeAt);
     else this.onChange();
   }
 
   setLoopIn(at = this.time()) {
     if (!Number.isFinite(at) || !this.duration) return;
+    const resumeAt = this.playing ? this.time() : 0;
     this.loopStart = clampTime(at, this.duration);
     if (this.loopEnd !== null && this.loopEnd <= this.loopStart + 0.25) this.loopEnd = null;
     this.loop = true;
-    if (this.playing) this.play(this.time());
+    if (this.playing) this.play(resumeAt);
     else this.onChange();
   }
 
   setLoopOut(at = this.time()) {
     if (!Number.isFinite(at) || !this.duration) return;
+    const resumeAt = this.playing ? this.time() : 0;
     const end = clampTime(at, this.duration);
     this.loopEnd = Math.max(Math.min(0.25, this.duration), end);
     if (this.loopStart === null) this.loopStart = 0;
     else if (this.loopEnd <= this.loopStart + 0.25) this.loopStart = Math.max(0, this.loopEnd - 0.25);
     this.loop = true;
-    if (this.playing) this.play(this.time());
+    if (this.playing) this.play(resumeAt);
     else this.onChange();
   }
 
   clearLoop() {
+    const resumeAt = this.playing ? this.time() : 0;
     this.loop = false;
     this.loopStart = null;
     this.loopEnd = null;
-    if (this.playing) this.play(this.time());
+    if (this.playing) this.play(resumeAt);
     else this.onChange();
   }
 

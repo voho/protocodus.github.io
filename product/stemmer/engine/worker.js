@@ -407,10 +407,10 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
   let heard;
   const toDispose = [];
   const track = (t) => { if (t) toDispose.push(t); return t; };
+  track(mel);
 
   try {
     heard = await encoder.run({ mel });
-    mel.dispose();
 
     // 1. spec_enc: 13 segments of 64 frames with ±1 zero halo -> bandsAll [1, 128, 801, 128]
     const segFrameStride = SEG * BANDS;
@@ -714,7 +714,7 @@ if (typeof postMessage === 'function') {
       await inFlight;
       if (job !== id) return;
 
-      const length = channels[0].length;
+      const length = channels?.[0]?.length || 0;
       if (!length) {
         if (!isStaleJobError(job, id)) {
           postMessage({ type: 'error', id, message: 'Audio is empty.' });

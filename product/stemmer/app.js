@@ -90,7 +90,7 @@ function loadModel() {
   setModel('downloading', 'Loading the model', '', 0);
   // Pass low-ram via Worker.name so iPadOS 13+ (desktop UA) is capped at concurrency 3 before worker start.
   worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: isLowRamDevice() ? 'low-ram' : '' });
-  worker.onmessage = ({ data }) => receive[data.type](data);
+  worker.onmessage = ({ data }) => receive[data?.type]?.(data);
   worker.onerror = (event) => {
     event.preventDefault();
     receive.error({ loading: !state.job, message: event.message || 'the model could not start' });
@@ -125,7 +125,8 @@ const receive = {
       showSong();
     }
     // A card that failed once has to be set up again. The download is kept.
-    worker.terminate();
+    worker?.terminate();
+    worker = null;
     setModel('failed', message === 'no-gpu' ? 'This browser cannot run the model' : 'The model is not loaded', '', 0);
     showError(explain(message));
   },
@@ -321,7 +322,7 @@ function showSong() {
 }
 
 function cancel() {
-  worker.postMessage({ type: 'cancel' });
+  worker?.postMessage({ type: 'cancel' });
   track('stemmer_split', { result: 'cancelled', duration_seconds: since(state.job.startedAt) });
   endJob();
   showSong();
@@ -347,7 +348,7 @@ function showRows(list) {
     paper.setAttribute('role', 'slider');
     paper.setAttribute('aria-label', `Position in ${name}`);
     paper.setAttribute('aria-valuemin', '0');
-    paper.setAttribute('aria-valuemax', Math.round(buffer.duration));
+    paper.setAttribute('aria-valuemax', Math.max(1, Math.round(buffer.duration)));
     const positionFromClientX = (clientX) => {
       const box = paper.getBoundingClientRect();
       if (!box.width) return 0;
@@ -364,6 +365,7 @@ function showRows(list) {
       scrubRaf = 0;
     };
     paper.addEventListener('pointerdown', (event) => {
+      suppressClick = false;
       if (state.job || event.button !== 0 || !event.isPrimary) return;
       drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, captured: false };
       if (event.pointerType === 'mouse') {
@@ -404,15 +406,17 @@ function showRows(list) {
       drag = null;
     };
     paper.addEventListener('pointerup', endDrag);
-    paper.addEventListener('pointercancel', (event) => {
-      if (!drag || event.pointerId !== drag.id) return;
+    const abortDrag = (event) => {
+      if (!drag || (event.pointerId !== undefined && event.pointerId !== drag.id)) return;
       cancelScrub();
       if (drag.captured) {
-        try { paper.releasePointerCapture(event.pointerId); } catch {}
+        try { paper.releasePointerCapture(drag.id); } catch {}
       }
       paper.classList.remove('is-dragging');
       drag = null;
-    });
+    };
+    paper.addEventListener('pointercancel', abortDrag);
+    paper.addEventListener('lostpointercapture', abortDrag);
     paper.addEventListener('click', (event) => {
       if (suppressClick) {
         suppressClick = false;
@@ -593,7 +597,7 @@ function mixerChanged() {
     row.node.classList.toggle('is-quiet', Boolean(track) && (!mixer.audible(track) || pct === 0));
   });
   if (state.stems) {
-    const abExportKey = abRange && $('ab-export').checked ? `${abRange.start.toFixed(2)}-${abRange.end.toFixed(2)}` : '';
+    const abExportKey = abKeyFor(abRange && $('ab-export').checked ? abRange : null);
     if (abExportKey !== lastAbKey) {
       lastAbKey = abExportKey;
       renderDownloads();
@@ -656,6 +660,15 @@ function activeAbRange() {
 
 function exportAbRange() {
   return $('ab-export')?.checked ? activeAbRange() : null;
+}
+
+function abKeyFor(range) {
+  if (!range) return '';
+  return `${Math.floor(range.start * SR)}-${Math.ceil(range.end * SR)}`;
+}
+
+function zipSafePart(text) {
+  return String(text ?? '').replace(/[\\/\0]+/g, '-').trim() || 'song';
 }
 
 function abSuffix(range) {
@@ -831,7 +844,7 @@ function renderMixDownloads() {
   const list = audibleRows();
   const { summary } = mixInfo(list);
   const abRange = exportAbRange();
-  const abKey = abRange ? `${abRange.start.toFixed(2)}-${abRange.end.toFixed(2)}` : '';
+  const abKey = abKeyFor(abRange);
   const key = `${list.map(({ row, track }) => `${row.name}:${track.level ?? 1}:${track.pan ?? 0}`).join('|')}|${abKey}`;
   if (mixTrackMeta.source !== rows[0].buffer || key !== lastMixKey) {
     lastMixKey = key;
@@ -871,10 +884,23 @@ function applyMixPreset(preset) {
   mixer.onChange();
 }
 
+const abTargetsCache = { source: null, key: '', targets: null };
+
 function renderDownloads() {
   if (!state.stems) return;
   const abRange = exportAbRange();
-  const targets = abRange ? rows.map((row) => ({ buffer: abSizeTarget(row.buffer, abRange), sizes: {} })) : rows;
+  const abKey = abKeyFor(abRange);
+  let targets;
+  if (abRange) {
+    if (abTargetsCache.source !== rows[0]?.buffer || abTargetsCache.key !== abKey) {
+      abTargetsCache.source = rows[0]?.buffer || null;
+      abTargetsCache.key = abKey;
+      abTargetsCache.targets = rows.map((row) => ({ buffer: abSizeTarget(row.buffer, abRange), sizes: {} }));
+    }
+    targets = abTargetsCache.targets;
+  } else {
+    targets = rows;
+  }
   rows.forEach((row, i) => updateDownloads(row.downloads, [targets[i]], state.saving));
   updateDownloads(allDownloads, targets, state.saving);
   $('zip-format').disabled = state.saving;
@@ -903,7 +929,7 @@ async function saveZip(format) {
       const channels = bufferChannels(row.buffer, abRange);
       const bytes = await runner.encode(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
       if (!abRange) row.sizes[format] = { bytes: bytes.byteLength };
-      entries.push({ name: `${name} - ${row.name}${tag}.${type}`, data: bytes });
+      entries.push({ name: `${zipSafePart(name)} - ${row.name}${tag}.${type}`, data: bytes });
     }
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     const blob = createZipBlob(entries);
@@ -1062,7 +1088,10 @@ shortcutsDialog.addEventListener('click', (event) => {
   if (event.target === shortcutsDialog) closeShortcuts();
 });
 shortcutsDialog.addEventListener('close', restoreShortcutsFocus);
-$('ab-export').addEventListener('change', () => renderDownloads());
+$('ab-export').addEventListener('change', () => {
+  lastAbKey = abKeyFor(exportAbRange());
+  renderDownloads();
+});
 $('cancel-export').addEventListener('click', () => state.exportCancel?.());
 $('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
 for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {

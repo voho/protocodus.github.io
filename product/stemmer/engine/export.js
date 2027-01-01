@@ -87,7 +87,11 @@ export function stemsTruePeakGain(stemChannelsList, format = 'wav_24') {
 
 /** Slices [startS, endS] into fresh buffers with click-free raised-cosine (Hann) micro-fades at both edges. */
 export function sliceWithFades(channels, sr, startS, endS, fadeMs = 5) {
-  const srcLen = channels[0]?.length || 0;
+  let srcLen = 0;
+  for (let c = 0; c < channels.length; c++) {
+    const l = channels[c]?.length || 0;
+    if (l > srcLen) srcLen = l;
+  }
   if (!srcLen || !(sr > 0)) return channels.map(() => new Float32Array(0));
   const i0 = Number.isFinite(startS) ? Math.max(0, Math.min(srcLen, Math.floor(startS * sr))) : 0;
   const i1 = Number.isFinite(endS) ? Math.max(i0, Math.min(srcLen, Math.ceil(endS * sr))) : srcLen;
@@ -266,8 +270,14 @@ function accumulateStem(out, channels, gain, p, maxLen, sanitize) {
 /** Sums audible stem buffers with optional per-stem linear gains and WebAudio constant-power pan. */
 export function mixStems(stemList, format = 'wav_24') {
   if (!stemList.length) throw new Error('No audible stems to mix.');
-  const firstCh = stemList[0].channels;
-  const len = Math.max(firstCh[0]?.length || 0, firstCh[1]?.length || 0);
+  let len = 0;
+  for (let i = 0; i < stemList.length; i++) {
+    const ch = stemList[i].channels;
+    const l0 = ch[0]?.length || 0;
+    const l1 = ch[1]?.length || 0;
+    if (l0 > len) len = l0;
+    if (l1 > len) len = l1;
+  }
   const out = [new Float32Array(len), new Float32Array(len)];
   // Optimistic branch-free pass; falls back to per-sample finite sanitization only if non-finite data appears.
   for (const { channels, gain = 1, pan = 0 } of stemList) {
@@ -474,7 +484,8 @@ if (typeof postMessage === 'function') {
   onmessage = async ({ data: { channels, sr, format, gain, meta } }) => {
     try {
       const bytes = await encodeStem(channels, sr, format, gain, meta);
-      postMessage({ bytes }, [bytes.buffer]);
+      const out = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
+      postMessage({ bytes: out }, [out.buffer]);
     } catch (error) {
       postMessage({ error: error?.message || String(error) });
     }
