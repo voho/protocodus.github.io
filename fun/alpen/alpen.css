@@ -144,6 +144,9 @@ kbd {
 .race-clock .ahead { color: #8fd0a8; }
 .race-clock.last strong { color: var(--accent); }
 .ride-guide { position: absolute; right: var(--right); top: calc(var(--top) + 9.5em); font-size: var(--ui-copy); color: var(--accent); }
+/* The map of the ways ahead. Smaller and higher on touch, above the trick pad. */
+.ride-ways { position: absolute; right: var(--right); top: 50%; width: 112px; height: 160px; transform: translateY(-50%); opacity: 0.9; }
+body.touch .ride-ways { top: 47%; width: 70px; height: 100px; }
 .ride-hint { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 2.2em); font-size: var(--ui-copy); color: var(--paper); }
 .ride-hint > span > span { margin: 0 9px; color: var(--muted); }
 .ride-tools { position: absolute; bottom: var(--bottom); left: var(--left); display: flex; gap: 18px; font-size: var(--ui-label); color: var(--muted); }

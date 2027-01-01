@@ -350,23 +350,161 @@ export function wanderAt(z) {
   return x;
 }
 
+/* A grand fork: three or four ways over two fork windows' worth of hill.
+   Answers 3 or 4 for the pair of windows that holds one, and 0 for a pair
+   that keeps its ordinary forks of two. The first pair always does, so the
+   top of every run is the piste it has always been. */
+function grandWays(pair) {
+  return pair < 1 ? 0 : grandOf(pair).n;
+}
+
+/* Everything about a pair's grand fork that its hashes decide, remembered:
+   the rider's row, the mesh's rows and every prop and rider that asks where
+   the ways are all ask about the same one or two pairs, many times a frame. */
+const GRAND_CACHE = [0, 1].map(() => ({
+  seed: NaN, pair: -1, n: 0, top: 0, twice: 1, sidePhase: [0, 0], ownPhase: [0, 0, 0, 0],
+}));
+function grandOf(pair) {
+  const seed = getWorldSeed();
+  const e = GRAND_CACHE[pair & 1];
+  if (e.pair === pair && e.seed === seed) return e;
+  e.pair = pair;
+  e.seed = seed;
+  const r = hash2(pair, 6143, 44);
+  e.n = r < route.grand[0] ? 3 : r < route.grand[1] ? 4 : 0;
+  const window = route.period * 2;
+  e.top = -(pair * window) - (window - route.grandSpan) * hash2(pair, 991, 46);
+  // Which side parts a second time, when only one does
+  e.twice = hash2(pair, 3307, 45) < 0.5 ? -1 : 1;
+  e.sidePhase[0] = TAU * hash2(pair, 7, 45);
+  e.sidePhase[1] = TAU * hash2(pair, 9, 45);
+  for (let i = 0; i < 4; i++) e.ownPhase[i] = TAU * hash2(pair, i, 45);
+  return e;
+}
+
+/* How far through its grand fork z is, 0 at the top to 1 where it has closed. */
+function grandT(pair, z) {
+  return (grandOf(pair).top - z) / route.grandSpan;
+}
+
 /* Half the separation between the two branches, and zero wherever the run is
    whole. A fork gets one window per `period` metres of hill, takes it four
    times in five, and opens and closes over the first and last two fifths
    of the window it occupies — so from inside, a fork is a piste that widens,
-   grows an island, and closes again. */
+   grows an island, and closes again. A grand fork answers with its first
+   parting on the same scale: `route.split` when that is fully open. */
 function forkSplit(z) {
   const b = Math.floor(-z / route.period);
   if (b < 0) return 0;
-  if (hash2(b, 7717, 41) > route.chance) return 0;
-  const top = -(b * route.period) - (route.period - route.span) * hash2(b, 991, 42);
-  const t = (top - z) / route.span;
-  if (t <= 0 || t >= 1) return 0;
   // Wider than the 0.32 the cubic used, because the quintic is steeper in
   // the middle: at 0.4 the branches part no faster than they did.
-  const edge = 0.4;
+  let edge = 0.4;
+  let t;
+  if (grandWays(b >> 1)) {
+    t = grandT(b >> 1, z);
+    edge = route.second[0];
+  } else {
+    if (hash2(b, 7717, 41) > route.chance) return 0;
+    const top = -(b * route.period) - (route.period - route.span) * hash2(b, 991, 42);
+    t = (top - z) / route.span;
+  }
+  if (t <= 0 || t >= 1) return 0;
   const k = t < edge ? t / edge : t > 1 - edge ? (1 - t) / edge : 1;
   return route.split * smoother01(k);
+}
+
+/* One number per fork for its hashes: an ordinary fork keeps its window's,
+   and a grand fork takes a negative one, which no window has. */
+function forkId(z) {
+  const b = Math.floor(-z / route.period);
+  return grandWays(b >> 1) ? -(b >> 1) : b;
+}
+
+/* Which of a fork's ways the course takes — one decision per fork, so the
+   racing line never hops ways inside one. */
+function courseWay(id, n) {
+  return Math.min(n - 1, Math.floor(hash2(id, 5501, 53) * n));
+}
+
+/* The centre of every way at z, left to right, and how many there are: one
+   wherever the run is whole. `s` is `forkSplit(z)`.
+
+   An ordinary fork parts in two, symmetrically, as it always has. A grand
+   fork parts in two as well, further, and then one of those ways (for three)
+   or both (for four) parts again lower down and closes again sooner, so a
+   rider chooses twice and no way leaves the fall line faster than a rider
+   can turn. Each way also sways on its own phase, so they go off in
+   different directions instead of as parallel lanes; the sway rides the
+   square of the opening, so the ways still meet on one line and one heading,
+   and it is far smaller than their spacing, so they never cross. */
+function waysFrom(z, mid, s, out) {
+  if (s <= 0) {
+    out[0] = mid;
+    return 1;
+  }
+  const pair = Math.floor(-z / route.period) >> 1;
+  const n = grandWays(pair);
+  if (!n) {
+    out[0] = mid - s;
+    out[1] = mid + s;
+    return 2;
+  }
+  const open = s / route.split;
+  const t = grandT(pair, z);
+  const second = smoother01(clamp01((Math.min(t, 1 - t) - route.second[0])
+    / (route.second[1] - route.second[0]))) * route.grandSecond;
+  const first = open * route.grandFirst;
+  waySecond = second / route.grandSecond;
+  if (n === 4) {
+    out[0] = -first - second;
+    out[1] = -first + second;
+    out[2] = first - second;
+    out[3] = first + second;
+    waySide[0] = waySide[1] = -1;
+    waySide[2] = waySide[3] = 1;
+    wayTwin[0] = wayTwin[2] = -1;
+    wayTwin[1] = wayTwin[3] = 1;
+  } else {
+    // The lone way stands a little closer in than the side that parts twice
+    const side = grandOf(pair).twice;
+    const lone = -side * first * route.grandLone;
+    const pairA = side * first - second;
+    const pairB = side * first + second;
+    const l = side > 0 ? 0 : 2;
+    const a = side > 0 ? 1 : 0;
+    out[l] = lone;
+    out[a] = pairA;
+    out[a + 1] = pairB;
+    waySide[l] = -side;
+    waySide[a] = waySide[a + 1] = side;
+    wayTwin[l] = 0;
+    wayTwin[a] = -1;
+    wayTwin[a + 1] = 1;
+  }
+  /* Two ways that have not parted yet sway as one: each way's own sway
+     arrives with its second parting, and until then it rides its side's. */
+  const grand = grandOf(pair);
+  for (let i = 0; i < n; i++) {
+    out[i] += mid + route.sway * (
+      open * open * Math.sin(z * route.swayFreq + grand.sidePhase[waySide[i] > 0 ? 1 : 0])
+      + waySecond * Math.sin(z * route.swayFreq * 1.3 + grand.ownPhase[i]));
+  }
+  return n;
+}
+const wayScratch = [0, 0, 0, 0];
+/* What `waysFrom` last worked out about a grand fork's ways: which side of
+   the first parting each is on, which of a pair that parts a second time
+   (0 for a lone way), and how far open the second parting is, 0 to 1. */
+const waySide = [0, 0, 0, 0];
+const wayTwin = [0, 0, 0, 0];
+let waySecond = 0;
+
+function nearestWay(x, ways, n) {
+  let best = ways[0];
+  for (let i = 1; i < n; i++) {
+    if (Math.abs(x - ways[i]) < Math.abs(x - best)) best = ways[i];
+  }
+  return best;
 }
 
 /* ==========================================================================
@@ -572,8 +710,8 @@ function courseCentreAt(z) {
 // The same, from a mid-line and split the caller has already worked out.
 function courseCentreFrom(z, mid, s) {
   if (s <= 0) return mid;
-  const b = Math.floor(-z / route.period);
-  return mid + (hash2(b, 5501, 53) < 0.5 ? -s : s);
+  const n = waysFrom(z, mid, s, wayScratch);
+  return wayScratch[courseWay(forkId(z), n)];
 }
 
 /* Remembered per slot, as the side hits are: every row asks for the gates
@@ -904,18 +1042,48 @@ export function sideHitsIn(zLo, zHi, out = []) {
   return out;
 }
 
-/* Where the middle of the piste is. When the run has forked there are two of
-   them, and this is the line between — which is the island, not the piste.
+/* Where the middle of the piste is. When the run has forked there are several,
+   and this is the line between them — an island, or the middle way of three.
    Anything placing itself on rideable ground wants `nearestCenter`. */
 export function pisteCenter(z) {
   return wanderAt(z);
 }
 
 export function centersAt(z, out = []) {
-  const mid = wanderAt(z);
-  const s = forkSplit(z);
-  out[0] = mid - s;
-  out[1] = mid + s;
+  const n = waysFrom(z, wanderAt(z), forkSplit(z), wayScratch);
+  out[0] = wayScratch[0];
+  out[1] = wayScratch[n - 1];
+  return out;
+}
+
+/* Which edge of the way nearest x has open mountain beyond it rather than
+   another way or an island: -1 its left, 1 its right, 0 either (the run is
+   whole), and null for a middle way of three or four, which has neither. */
+export function outsideAt(x, z) {
+  const n = waysFrom(z, wanderAt(z), forkSplit(z), wayScratch);
+  if (n === 1) return 0;
+  const centre = nearestWay(x, wayScratch, n);
+  return centre === wayScratch[0] ? -1 : centre === wayScratch[n - 1] ? 1 : null;
+}
+
+/* The grand fork z is inside: where it opens, where it has closed and how
+   many ways it has. Null anywhere else, an ordinary fork included. */
+export function grandForkAt(z, out = {}) {
+  const pair = Math.floor(-z / route.period) >> 1;
+  const n = grandWays(pair);
+  if (!n) return null;
+  const top = grandOf(pair).top;
+  if (z >= top || z <= top - route.grandSpan) return null;
+  out.top = top;
+  out.bottom = top - route.grandSpan;
+  out.ways = n;
+  return out;
+}
+
+/* Every way's centre at z, left to right: one entry where the run is whole,
+   up to four through a fork. `centersAt` above is the outermost two. */
+export function waysAt(z, out = []) {
+  out.length = waysFrom(z, wanderAt(z), forkSplit(z), out);
   return out;
 }
 
@@ -941,21 +1109,16 @@ const lipEdgeScratch = [0, 0];
 export function beyondLipAt(x, z) {
   const ctx = findRowContext(z);
   if (ctx) {
-    const centre = nearestCenterFrom(x, ctx.mid, ctx.split);
+    const centre = nearestWay(x, ctx.ways, ctx.wayN);
     return Math.abs(x - centre) - (ctx.half + ctx.powderW + ctx.rockW + ctx.lipW);
   }
   return Math.abs(x - nearestCenter(x, z)) - lipEdgeAt(z);
 }
 
-function nearestCenterFrom(x, mid, s) {
-  if (s <= 0) return mid;
-  return Math.abs(x - (mid - s)) < Math.abs(x - (mid + s)) ? mid - s : mid + s;
-}
-
 export function nearestCenter(x, z) {
   const ctx = findRowContext(z);
-  if (ctx) return nearestCenterFrom(x, ctx.mid, ctx.split);
-  return nearestCenterFrom(x, wanderAt(z), forkSplit(z));
+  if (ctx) return nearestWay(x, ctx.ways, ctx.wayN);
+  return nearestWay(x, wayScratch, waysFrom(z, wanderAt(z), forkSplit(z), wayScratch));
 }
 
 /* What the board is standing on, as the four weights the physics and the
@@ -982,7 +1145,7 @@ export function getTerrainMaterialAt(x, z) {
   let icy;
   if (ctx) {
     half = ctx.half;
-    d = Math.abs(x - nearestCenterFrom(x, ctx.mid, ctx.split));
+    d = Math.abs(x - nearestWay(x, ctx.ways, ctx.wayN));
     w0 = ctx.powderW;
     w1 = ctx.rockW;
     guideX = ctx.guideX;
@@ -1040,6 +1203,10 @@ function groomFrameOriginAt(z, side) {
   const mid = wanderAt(z);
   const split = forkSplit(z);
   if (split <= 0) return mid;
+  /* With three or four ways the course may take a middle one, which a frame
+     keyed on the side of the mid-line would cut in half. Only the course's
+     way is groomed, so both sides follow that. */
+  if (grandWays(Math.floor(-z / route.period) >> 1)) return courseCentreFrom(z, mid, split);
   const half = corridorHalfAt(z);
   const excess = Math.max(0, split - (half + 3.2));
   const branchPhase = excess * smoothstep(0, 2, excess);
@@ -1064,6 +1231,12 @@ function makeContext() {
     base: 0,
     mid: 0,
     split: 0,
+    ways: [0, 0, 0, 0],   // every way's centre, left to right
+    wayN: 1,
+    lift: [0, 0, 0, 0],   // how far each way stands above or below the mean
+    isleH: [0, 0, 0],     // a grand fork's island ridges: height, middle, half-width
+    isleX: [0, 0, 0],
+    isleW: [1, 1, 1],
     half: 0,
     powderW: 30,   // ungroomed snow band width — see TERRAIN.zones
     rockW: 50,     // rocky band width
@@ -1254,30 +1427,65 @@ function rowContext(z, ctx) {
   }
   ctx.mid = mid;
   ctx.split = forkSplit(z);
+  ctx.wayN = waysFrom(z, mid, ctx.split, ctx.ways);
+  // Straight after `waysFrom`, whose side facts about the ways this reads
+  /* Which of the ways are the high ones, and by how much. Hashed off
+     the fork's own block so a given crossroads always leans the same way,
+     and faded in with the split so the offset arrives as the branches part
+     and is gone again by the time they rejoin — otherwise the run would step
+     vertically at the moment the fork opened. */
+  if (ctx.split > 0) {
+    const b = forkId(z);
+    const drop = route.drop * (ctx.split / route.split);
+    if (ctx.wayN === 2) {
+      const side = hash2(b, 2287, 43) < 0.5 ? -1 : 1;
+      ctx.lift[0] = -side * drop;
+      ctx.lift[1] = side * drop;
+    } else {
+      /* A grand fork's heights part as its ways do: one side of the first
+         parting stands above the other, and within a pair one way rises over
+         its twin only as far as the two have parted. A height that did not
+         wait for the parting would be a cliff between two ways still ten
+         metres apart. */
+      const high = hash2(b, 2287, 43) < 0.5 ? -1 : 1;
+      const twin = route.drop * route.grandDrop * waySecond;
+      for (let i = 0; i < ctx.wayN; i++) {
+        ctx.lift[i] = high * waySide[i] * drop
+          + (hash2(b, 2290 + waySide[i], 43) < 0.5 ? -1 : 1) * wayTwin[i] * twin;
+      }
+    }
+  }
   ctx.half = corridorHalfAt(z);
+  /* The islands of a grand fork stand up as ridges, which is what makes its
+     ways separate ways rather than lanes of one wide piste: a rider sees
+     ground between them and has to mean it to cross. A ridge grows with the
+     room its island has, so it rises out of nothing where two ways part and
+     sinks back where they meet, and it keeps `isle.clear` metres off both
+     corridors. It is entirely lateral relief, as the corridor's dish is, and
+     costs the fall line nothing. */
+  if (ctx.wayN > 2) {
+    const isle = route.isle;
+    for (let i = 0; i < ctx.wayN - 1; i++) {
+      const w = (ctx.ways[i + 1] - ctx.ways[i]) * 0.5 - ctx.half - isle.clear;
+      ctx.isleH[i] = w <= 0 ? 0 : isle.height * smoothstep(isle.room[0], isle.room[1], w)
+        * (0.55 + 0.45 * noise1(z * isle.freq, 6400 + i));
+      ctx.isleX[i] = (ctx.ways[i + 1] + ctx.ways[i]) * 0.5;
+      ctx.isleW[i] = Math.max(1, w);
+    }
+  }
   const zw = bandWidthsAt(z, ctxBandScratch);
   ctx.powderW = zw[0];
   ctx.rockW = zw[1];
   ctx.bandW = zw[0] + zw[1];
   // `guideAt(z)`, from the centre this context already holds.
-  ctx.guideX = guideFrom(z, courseCentreFrom(z, ctx.mid, ctx.split));
+  ctx.guideX = guideFrom(z, ctx.wayN === 1 ? mid
+    : ctx.ways[courseWay(forkId(z), ctx.wayN)]);
   // Broad, low rollers stay comfortably below the downhill grade. Banking
   // follows actual route curvature and vanishes gently through a fork.
   ctx.groomRoll = (noise1(z * 0.018, 211) * 2 - 1)
     * (0.35 + 0.75 * ctx.swells + 0.25 * ctx.bumps);
   ctx.turnBank = Math.max(-0.045, Math.min(0.045, -curvature * 180))
     * (1 - smoothstep(0, ctx.half, ctx.split));
-  /* Which of the two branches is the high one, and by how much. Hashed off
-     the fork's own block so a given crossroads always leans the same way,
-     and faded in with the split so the offset arrives as the branches part
-     and is gone again by the time they rejoin — otherwise the run would step
-     vertically at the moment the fork opened. */
-  ctx.tilt = 0;
-  if (ctx.split > 0) {
-    const b = Math.floor(-z / route.period);
-    const side = hash2(b, 2287, 43) < 0.5 ? -1 : 1;
-    ctx.tilt = side * route.drop * (ctx.split / route.split);
-  }
   // Some stretches get a wall worth aiming at and some get a mellow bank
   const v = 1 + wall.lipVary * snoise2(z * wall.lipFreq, 0, 23);
   ctx.lipW = wall.lipWidth * v;
@@ -1538,22 +1746,8 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
   let h = ctx.base;
   runnelCut = 0;
 
-  let d;
-  let branchCentre;
-  if (ctx.split > 0) {
-    const d0 = Math.abs(x - (ctx.mid - ctx.split));
-    const d1 = Math.abs(x - (ctx.mid + ctx.split));
-    if (d0 < d1) {
-      d = d0;
-      branchCentre = ctx.mid - ctx.split;
-    } else {
-      d = d1;
-      branchCentre = ctx.mid + ctx.split;
-    }
-  } else {
-    d = Math.abs(x - ctx.mid);
-    branchCentre = ctx.mid;
-  }
+  const branchCentre = nearestWay(x, ctx.ways, ctx.wayN);
+  const d = Math.abs(x - branchCentre);
 
   /* Three surfaces, two masks. The groomer drives the guide line, so glass
      corduroy exists only within `guide.tol` of it; the rest of the corridor
@@ -1635,7 +1829,7 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
   // …and level, so both walls ask the same of a rider
   h += corridorF * (ctx.groomRoll + ctx.turnBank * (1 - ctx.pipe) * ctx.half * lane);
 
-  if (ctx.split > 0 && ctx.tilt !== 0) {
+  if (ctx.split > 0) {
     /* The two ways sit at different heights, blended by inverse-square
        proximity rather than switched at the midpoint. Switching would put a
        vertical step down the middle of the island; weighting means each
@@ -1643,11 +1837,21 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
        mean, and the surface is smooth everywhere — which it has to be,
        because the rider's normals are central differences of this and a step
        would fling them sideways for a frame. */
-    const d0 = Math.abs(x - (ctx.mid - ctx.split));
-    const d1 = Math.abs(x - (ctx.mid + ctx.split));
-    const w0 = 1 / (d0 * d0 + 25);
-    const w1 = 1 / (d1 * d1 + 25);
-    h += ctx.tilt * (w1 - w0) / (w0 + w1);
+    let lifted = 0;
+    let weights = 0;
+    for (let i = 0; i < ctx.wayN; i++) {
+      const di = x - ctx.ways[i];
+      const w = 1 / (di * di + 25);
+      lifted += ctx.lift[i] * w;
+      weights += w;
+    }
+    h += lifted / weights;
+    for (let i = 0; ctx.wayN > 2 && i < ctx.wayN - 1; i++) {
+      if (ctx.isleH[i] <= 0) continue;
+      const u = (x - ctx.isleX[i]) / ctx.isleW[i];
+      const in1 = 1 - u * u;
+      if (in1 > 0) h += ctx.isleH[i] * in1 * in1;
+    }
   }
   const past = d - ctx.half;
   // Inside the groomed part, a shallow dish that gathers a drifting rider
@@ -1916,10 +2120,7 @@ export function heightAt(x, z) {
 // How far past its corridor x lies: the nearest-branch distance `heightIn`
 // measures, less the half-width.
 function pastCorridor(ctx, x) {
-  const d = ctx.split > 0
-    ? Math.min(Math.abs(x - (ctx.mid - ctx.split)), Math.abs(x - (ctx.mid + ctx.split)))
-    : Math.abs(x - ctx.mid);
-  return d - ctx.half;
+  return Math.abs(x - nearestWay(x, ctx.ways, ctx.wayN)) - ctx.half;
 }
 
 export function torHeightAt(x, z) {
@@ -2877,11 +3078,7 @@ export function createLattice(layout, palette) {
              measuring the side off the raw midline instead handed geometry
              built from one flank's noise the other flank's palette across
              up to a full split width of ground. */
-          const farCentre = ctx.split > 0
-            ? (Math.abs(wx - (ctx.mid - ctx.split))
-              <= Math.abs(wx - (ctx.mid + ctx.split))
-              ? ctx.mid - ctx.split : ctx.mid + ctx.split)
-            : ctx.mid;
+          const farCentre = nearestWay(wx, ctx.ways, ctx.wayN);
           const farToCentre = Math.abs(wx - farCentre);
           const farSide = wx < farCentre;
           const farBroad = farSide ? ctx.wallBroadLeft : ctx.wallBroadRight;
@@ -3017,11 +3214,7 @@ export function createLattice(layout, palette) {
              measuring the side off the raw midline instead handed geometry
              built from one flank's noise the other flank's palette across
              up to a full split width of ground. */
-          const farCentre = ctx.split > 0
-            ? (Math.abs(wx - (ctx.mid - ctx.split))
-              <= Math.abs(wx - (ctx.mid + ctx.split))
-              ? ctx.mid - ctx.split : ctx.mid + ctx.split)
-            : ctx.mid;
+          const farCentre = nearestWay(wx, ctx.ways, ctx.wayN);
           const farToCentre = Math.abs(wx - farCentre);
           const farSide = wx < farCentre;
           const farBroad = farSide ? ctx.wallBroadLeft : ctx.wallBroadRight;
@@ -3143,11 +3336,7 @@ export function createLattice(layout, palette) {
         // branch centre itself is kept: every side-keyed field below must
         // agree with `heightIn`, which keys its walls off the nearest
         // branch, not the raw midline.
-        const nearCentre = ctx.split > 0
-          ? (Math.abs(wx - (ctx.mid - ctx.split))
-            <= Math.abs(wx - (ctx.mid + ctx.split))
-            ? ctx.mid - ctx.split : ctx.mid + ctx.split)
-          : ctx.mid;
+        const nearCentre = nearestWay(wx, ctx.ways, ctx.wayN);
         const toCentre = Math.abs(wx - nearCentre);
         /* Corduroy exists only on the ribbon the groomer actually drove —
            the guide line through the gates — while the corridor around it

@@ -13,7 +13,7 @@
 import { kickersIn } from './bigair.js';
 import { onHutGround } from './huts.js';
 import {
-  bandWidthsAt, centersAt, corridorHalfAt, guideAt, heightAt, nearestCenter, pipeAt, sideHitsIn,
+  bandWidthsAt, outsideAt, corridorHalfAt, guideAt, heightAt, nearestCenter, pipeAt, sideHitsIn,
 } from './terrain.js';
 import { hash2 } from './noise.js';
 
@@ -42,7 +42,6 @@ const HASH = 5171;
 const hits = [];
 const kickers = [];
 const bands = [0, 0];
-const centres = [0, 0];
 
 const firstZ = (k) => -(LETTERS.first + k * LETTERS.every);
 
@@ -68,6 +67,8 @@ export function wordAt(k) {
     z = clearOfBuilt(z - hash2(k * 8 + i, HASH, 1) * LETTERS.jitter);
     let kind = i === 0 ? 'line' : i % 2 === 0 ? 'hop' : (i === 1) === swap ? 'powder' : 'wide';
     let x = guideAt(z);
+    // A middle way of three or four has no edge to hang a letter off
+    if (kind !== 'hop' && outsideAt(x, z) === null) kind = 'line';
     if (kind === 'hop') {
       // On a side hit if one is near: ridden over its crest, no jump needed
       const hit = sideHitsIn(z - LETTERS.hitBelow, z + LETTERS.hitAbove, hits)
@@ -84,8 +85,8 @@ export function wordAt(k) {
       const lean = x - centre;
       let side = Math.abs(lean) > 2 ? -Math.sign(lean) : hash2(k * 8 + i, HASH, 3) < 0.5 ? -1 : 1;
       // Where the run has forked, the outside: the island between is the other piste's
-      const [left, right] = centersAt(z, centres);
-      if (right - left > 1) side = centre < (left + right) / 2 ? -1 : 1;
+      const outside = outsideAt(x, z);
+      if (outside) side = outside;
       // A couloir has hardly any powder beside it
       if (kind === 'powder' && bandWidthsAt(z, bands)[0] < LETTERS.powderOut + 4) kind = 'wide';
       const out = kind === 'wide' ? half - LETTERS.edgeIn : half + LETTERS.powderOut;

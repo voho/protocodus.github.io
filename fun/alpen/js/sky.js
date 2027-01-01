@@ -917,6 +917,25 @@ const DOME_FRAG = `
         + uGlow * (pow(lobe, 6.0) * 0.55 + 0.05);
       c = mix(c, cirrusShade, cirrus * 0.45);
     }
+#ifndef SKY_PROBE
+    /* The ice halo. The same high ice that combs out into cirrus bends the
+       light twenty-two degrees on its way through, and on a cold mountain
+       the ring that makes round the sun is an ordinary sight: red and sharp
+       on its inner edge, pale and spread on its outer, and brightest in the
+       two sundogs level with the sun. It rides the cirrus strength, so a
+       bare settled sky has none and a storm's deck, drawn after it, covers
+       it. Under the moon it is the same ring in the moon's colour. Not in
+       the probe: the fog has no use for a line a degree wide. */
+    if (uCirrus > 0.01 && lobe > 0.86) {
+      float ang = acos(min(lobe, 1.0));
+      float inner = smoothstep(0.366, 0.384, ang);
+      float ring = inner * exp(-(ang - 0.384) * 38.0);
+      float dog = ring * exp(-pow((up - uSunDir.y) / 0.035, 2.0));
+      vec3 tint = mix(vec3(1.0, 0.72, 0.55), vec3(0.88, 0.94, 1.0), smoothstep(0.384, 0.41, ang));
+      c += uGlow * tint * (ring * 0.09 + dog * 0.34)
+        * uCirrus * uGlowStrength * smoothstep(0.02, 0.16, uSunDir.y);
+    }
+#endif
     /* The deck, from SKY_GLSL, which shading.js includes as well.
 
        Up here — above the band a fogged ridge stands in front of — its edge

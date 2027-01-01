@@ -24,7 +24,7 @@ import { createFramePacer } from './frame-pacer.js';
 import { RENDER, RIDER, SCORE, PROPS, GRADE, HARD, SOFT } from './config.js';
 import {
   createTerrain, heightAt, nearestCenter, corridorHalfAt, beyondLipAt,
-  getTerrainMaterialAt, guideAt, chapterNameAt, pipeAt,
+  getTerrainMaterialAt, guideAt, chapterNameAt, pipeAt, waysAt, grandForkAt,
 } from './terrain.js';
 import { createProps } from './props.js';
 import { createCanopy } from './canopy.js';
@@ -728,6 +728,114 @@ const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) 
 });
 if (snowmen) scene.add(snowmen.mesh);
 let snowmanHinted = false;
+
+/* A grand fork, said as it opens: nothing on the snow tells three or four
+   ways from a wide piste until the islands rise, and by then a rider has
+   taken one without having chosen. */
+const waysAhead = [];
+let waysSaid = 1;
+const forkNow = {};
+// The halfway line of the grand fork last paid for, so each pays once a descent
+let wayPaid = 0;
+function announceWays(playing) {
+  const ways = waysAt(rider.pos.z - 90, waysAhead).length;
+  if (ways > 2 && waysSaid <= 2) {
+    // Held while paused or tumbling, so it never cuts a wipeout's banner short
+    if (!playing || rider.state === 'fall') return;
+    hud.banner(ways === 3 ? 'Three ways down' : 'Four ways down', 0, 'near', {
+      kicker: 'The piste parts · take any, they meet again below', hold: 2.6,
+    });
+  }
+  waysSaid = ways;
+  /* And paid for, halfway down, where every way has parted: the gates, the
+     letters and the snowmen all follow the racing line, so a rider who took
+     another way has given those up and is owed something for it. Not in the
+     daily race, which is against the clock. A restart above the halfway
+     line makes it payable again. */
+  if (race) return;
+  if (rider.pos.z > wayPaid) wayPaid = 0;
+  const fork = grandForkAt(rider.pos.z, forkNow);
+  if (!playing || !fork) return;
+  const halfway = (fork.top + fork.bottom) / 2;
+  if (halfway === wayPaid || rider.pos.z >= halfway) return;
+  wayPaid = halfway;
+  const mine = nearestCenter(rider.pos.x, rider.pos.z);
+  // Ridden or flown across, not tumbled: a fall over the line spends the fork
+  if ((rider.state === 'ride' || rider.state === 'air')
+    && mine !== nearestCenter(guideAt(rider.pos.z), rider.pos.z)
+    && Math.abs(rider.pos.x - mine) < corridorHalfAt(rider.pos.z)) {
+    award(SCORE.ownWay * game.combo, 'Your own way', 'near', { kicker: 'Off the racing line', hold: 2.2 });
+    audio.chime(2);
+  }
+}
+
+/* A map of the ways for the next half kilometre, shown while any of it is
+   forked: the choice a fork offers is made two hundred metres before the
+   islands show which way is which. Every way in white, the racing line over
+   its own in the accent, the rider at the foot. It is as wide as the ways
+   it shows, so the far side of a grand fork is on it from an outer way. Redrawn a few times a
+   second; nothing on it moves faster than that can show. */
+const WAYS_MAP = { ahead: 520, step: 20, across: 560, margin: 80, every: 0.2 };
+const waysMap = hudRoot.querySelector('[data-hud="ways"]');
+const waysPen = waysMap.getContext('2d');
+const mapRows = Array.from({ length: WAYS_MAP.ahead / WAYS_MAP.step + 1 }, () => []);
+let waysMapDue = 0;
+function drawWaysMap(playing, dt) {
+  waysMapDue -= dt;
+  if (waysMapDue > 0) return;
+  waysMapDue = WAYS_MAP.every;
+  let forked = false;
+  for (let i = 0; i < mapRows.length; i++) {
+    if (waysAt(rider.pos.z - i * WAYS_MAP.step, mapRows[i]).length > 1) forked = true;
+  }
+  let lo = rider.pos.x;
+  let hi = lo;
+  for (const row of mapRows) {
+    lo = Math.min(lo, row[0]);
+    hi = Math.max(hi, row[row.length - 1]);
+  }
+  const show = playing && forked;
+  if (waysMap.hidden === show) waysMap.hidden = !show;
+  if (!show) return;
+  const { width, height } = waysMap;
+  const sx = width / Math.max(WAYS_MAP.across, hi - lo + WAYS_MAP.margin);
+  const sy = (height - 16) / WAYS_MAP.ahead;
+  const px = (x) => width / 2 + (x - (lo + hi) / 2) * sx;
+  const py = (i) => height - 10 - i * WAYS_MAP.step * sy;
+  waysPen.clearRect(0, 0, width, height);
+  waysPen.lineCap = 'round';
+  waysPen.lineWidth = 5;
+  waysPen.strokeStyle = 'rgba(247, 245, 239, 0.62)';
+  waysPen.beginPath();
+  for (let i = 1; i < mapRows.length; i++) {
+    const a = mapRows[i - 1];
+    const b = mapRows[i];
+    // Where the count changes the ways are meeting: each joins the nearest
+    const [many, few, iMany, iFew] = a.length >= b.length ? [a, b, i - 1, i] : [b, a, i, i - 1];
+    for (let k = 0; k < many.length; k++) {
+      let to = few[Math.min(k, few.length - 1)];
+      if (few.length !== many.length) {
+        for (const x of few) if (Math.abs(x - many[k]) < Math.abs(to - many[k])) to = x;
+      }
+      waysPen.moveTo(px(many[k]), py(iMany));
+      waysPen.lineTo(px(to), py(iFew));
+    }
+  }
+  waysPen.stroke();
+  waysPen.lineWidth = 3;
+  waysPen.strokeStyle = '#f6a16d';
+  waysPen.beginPath();
+  for (let i = 0; i < mapRows.length; i++) {
+    const x = px(guideAt(rider.pos.z - i * WAYS_MAP.step));
+    if (i) waysPen.lineTo(x, py(i));
+    else waysPen.moveTo(x, py(i));
+  }
+  waysPen.stroke();
+  waysPen.fillStyle = '#ffffff';
+  waysPen.beginPath();
+  waysPen.arc(px(rider.pos.x), py(0), 6, 0, Math.PI * 2);
+  waysPen.fill();
+}
 
 // Not in the daily race, where an arch is the finish
 const traps = race ? null : createSpeedTraps(THREE, shading, goalStore, {
@@ -2670,6 +2778,9 @@ function frame(now) {
       yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals?.run.phase !== 'racing',
         camera.aspect);
     }
+    // In the daily race too: its gates take one way, and the map shows which
+    announceWays(game.mode === 'playing');
+    drawWaysMap(game.mode === 'playing', dt);
 
     const center = nearestCenter(rider.pos.x, rider.pos.z);
     const half = corridorHalfAt(rider.pos.z);

@@ -218,9 +218,11 @@ for (const key of wildlifeNames) {
     pools[0].getMatrixAt(0, hareMatrix);
     return drawn.setFromMatrixPosition(hareMatrix);
   };
-  const setupPass = (lift = 0, x = 101.25, z = -1100, hop = 0) => {
+  // A spot at the top of the run, above the first grand fork, where the hill
+  // falls two metres between the rider and a hare two metres away.
+  const setupPass = (lift = 0, x = 154.25, z = -106, hop = 0) => {
     reset();
-    player.pos.set(100, heightAt(100, -1100) + lift, -1100);
+    player.pos.set(153, heightAt(153, -106) + lift, -106);
     player.state = lift > 0 ? 'air' : 'ride';
     player.grounded = lift === 0;
     Object.assign(target, { x, z, seen: false, flee: 1, yaw: Math.PI / 2, hop });
@@ -250,21 +252,21 @@ for (const key of wildlifeNames) {
   update(1 / 60, awarded);
   assert.equal(awards, 1, 'the same hare can award a later genuinely close pass');
 
-  setupPass(0, 99, -1101.8); awards = 0;
+  setupPass(0, 152, -107.8); awards = 0;
   update(0, awarded);
   assert(Math.hypot(target.x - player.pos.x, target.z - player.pos.z) < 2.6);
   assert(player.pos.distanceTo(drawnHare()) > 2.6, 'sloping ground separates this XZ-close pair');
   assert.equal(awards, 0, 'ground elevation counts toward proximity');
   assert.equal(target.seen, false);
   for (const hop of [0, Math.PI / 2]) {
-    setupPass(0, 101.25, -1100, hop); awards = 0;
+    setupPass(0, 154.25, -106, hop); awards = 0;
     player.pos.y = heightAt(target.x, target.z) + 2.4;
     player.state = 'air'; player.grounded = false;
     update(0, awarded);
     assert.equal(awards, hop ? 1 : 0, 'the crest of the drawn hop brings a low flight within reach');
     assert.equal(target.seen, hop !== 0);
   }
-  setupPass(0, 100, -1097.9); awards = 0;
+  setupPass(0, 153, -103.9); awards = 0;
   player.pos.y = heightAt(target.x, target.z);
   player.state = 'air'; player.grounded = false;
   update(0, awarded);
