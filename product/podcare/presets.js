@@ -1,3 +1,4 @@
+// @ts-check
 // Factory and user preset management for Podcare Browser Studio.
 import { DEFAULT_CONFIG, DEFAULT_STAGE_ORDER, normalizeConfig } from './dsp/core.js';
 

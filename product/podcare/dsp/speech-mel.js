@@ -1,3 +1,4 @@
+// @ts-check
 const SR = 16000;
 const BANDS = 80;
 

@@ -1,3 +1,4 @@
+// @ts-check
 // Standard RIFF/WAVE metadata chunk builders (smpl loop points, acid tempo/beat, LIST/INFO text).
 
 const NOTE_SEMITONES = {

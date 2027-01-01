@@ -1,3 +1,4 @@
+// @ts-check
 // Join punctuation to its word and preserve the original spacing. There
 // need not be a space (or even a whole Unicode character) per model token.
 const UNSEGMENTED = /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
@@ -25,7 +26,7 @@ export function timedWords(pieces, language) {
     segments = text.matchAll(/\P{M}\p{M}*/gu);
   }
   for (const match of segments || text.matchAll(/\S+/gu)) {
-    const part = match.segment ?? match[0];
+    const part = /** @type {any} */ (match).segment ?? match[0];
     if (!part.trim()) continue;
     const prev = spans.at(-1);
     const end = match.index + part.length;

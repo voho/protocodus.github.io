@@ -1,3 +1,4 @@
+// @ts-check
 // Minimal FLAC VORBIS_COMMENT (metadata block type 4) inserter.
 import { cleanInfoText } from './wav-meta.js';
 

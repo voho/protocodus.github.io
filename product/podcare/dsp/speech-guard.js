@@ -1,3 +1,4 @@
+// @ts-check
 // FireRedVAD non-streaming model. Guides the Studio expander and can
 // veto a proposed pause cut. A missed word cannot create a new cut.
 import { resampleAudio } from './core.js';

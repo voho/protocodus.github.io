@@ -609,7 +609,7 @@ function renderStrengthHint() {
   const c = normalizeConfig(state.config);
   const on = (id) => STAGES.get(id).isEnabled(c);
   const notes = [];
-  if (!c.s) {
+  if (!c.strength) {
     notes.push('Cleanup and pause cuts off');
     if (on('align') && state.tracks.length > 1) notes.push('Mic alignment on');
     if (c.master) notes.push(`${decimal(c.lufs, Number.isInteger(c.lufs) ? 0 : 1)} LUFS target`);
@@ -975,8 +975,8 @@ function moveLive(seconds) {
 
 function showLivePlace() {
   const total = recordingS();
-  $('pair-live').style.setProperty('--from', state.live.start / total);
-  $('pair-live').style.setProperty('--part', Math.min(1, LIVE_S / total));
+  $('pair-live').style.setProperty('--from', total > 0 ? String(state.live.start / total) : '0');
+  $('pair-live').style.setProperty('--part', total > 0 ? String(Math.min(1, LIVE_S / total)) : '1');
   showLiveUpdating($('live-after').classList.contains('is-updating'));
   strips.sync();
 }

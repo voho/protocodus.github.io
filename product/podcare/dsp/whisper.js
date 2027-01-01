@@ -1,3 +1,4 @@
+// @ts-check
 // Multilingual Whisper base. One 30 s encoder window per piece and a
 // cached greedy decoder. Everything, including word alignment, runs here.
 import { melBands } from './speech-mel.js';

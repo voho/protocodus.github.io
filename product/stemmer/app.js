@@ -404,7 +404,7 @@ function showWork() {
   const part = each ? Math.min(0.95, (now - state.job.lastAt) / each) : 0;
   const percent = count ? (100 * Math.min(count, done + part)) / count : 0;
   $('work-bar').firstElementChild.style.width = `${percent}%`;
-  $('work-bar').setAttribute('aria-valuenow', Math.floor(percent));
+  $('work-bar').setAttribute('aria-valuenow', String(Math.floor(percent)));
   $('work-stage').textContent = count ? `Splitting part ${Math.min(count, done + 1)} of ${count}` : 'Listening to the first seconds';
   // Announce stage transitions only (not every chunk) so screen readers stay calm.
   const stageKey = count ? `splitting:${count}` : 'listening';

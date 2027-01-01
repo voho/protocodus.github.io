@@ -1,3 +1,4 @@
+// @ts-check
 // Decide whether automatic voice processing has anything to fix. Inspect
 // the unprocessed PCM, before filters can remove the evidence. Keep only
 // block energies so the working set does not include another whole track.

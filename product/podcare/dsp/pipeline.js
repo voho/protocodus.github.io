@@ -1232,7 +1232,7 @@ export async function runPipeline({
   });
 
   const profiles = new Map();
-  if (cfg.protectClear && cfg.s > 0) {
+  if (cfg.protectClear && cfg.strength > 0) {
     for (const { name, audio } of workingTracks) {
       checkAbort?.();
       profiles.set(name, providedProfiles.get(name) || inspectRecording(audio, cfg.sr));

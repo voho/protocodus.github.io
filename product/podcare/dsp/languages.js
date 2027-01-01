@@ -1,3 +1,4 @@
+// @ts-check
 // Ordered by Whisper language token. These are transcription languages,
 // independent of the language used by the rest of the site.
 export const LANGUAGES = (

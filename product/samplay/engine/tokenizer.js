@@ -1,3 +1,4 @@
+// @ts-check
 // Pure-JS SentencePiece Unigram tokenizer matching google-t5/t5-base tokenizer.json.
 // Builds a compact Trie once and runs exact Viterbi DP per prompt.
 const MAX_LENGTH = 64;

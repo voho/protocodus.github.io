@@ -1,3 +1,4 @@
+// @ts-check
 // WebGPU adapter selection, adaptive batching, and FP16->FP32 DiT fallback helpers.
 
 const OOM_RE = /memory|allocat|oom|buffer|device.*lost|lost.*device|instance reference/i;
@@ -26,7 +27,10 @@ function isMobileOrIpad(userAgent = '', maxTouchPoints = 0) {
   return MOBILE_RE.test(ua) || (Number(maxTouchPoints) > 1 && /Macintosh/i.test(ua));
 }
 
-/** Chooses sequential batch=1 DiT on low-RAM/mobile/iPadOS GPUs to avoid multiplying activations 4x. */
+/**
+ * Chooses sequential batch=1 DiT on low-RAM/mobile/iPadOS GPUs to avoid multiplying activations 4x.
+ * @param {{ deviceMemory?: number, maxBufferSize?: number, userAgent?: string, maxTouchPoints?: number }} [env]
+ */
 export function shouldBatchDit({ deviceMemory, maxBufferSize, userAgent = '', maxTouchPoints = 0 } = {}) {
   if (Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 4) return false;
   if (Number.isFinite(maxBufferSize) && maxBufferSize > 0 && maxBufferSize < MIN_BATCH_BUFFER_BYTES) return false;
@@ -97,6 +101,10 @@ function abortableDelay(ms, signal) {
 /**
  * Retries transient model asset download failures with backoff without skipping 4xx or AbortError.
  * `fn` receives `(attempt)` where attempt is 0..delays.length.
+ * @template T
+ * @param {(attempt: number) => Promise<T>} fn
+ * @param {{ delays?: number[], sleep?: (ms: number) => Promise<void>, signal?: AbortSignal | null }} [options]
+ * @returns {Promise<T>}
  */
 export async function loadWithRetry(fn, { delays = DEFAULT_RETRY_DELAYS, sleep, signal } = {}) {
   const wait = sleep || ((ms) => abortableDelay(ms, signal));

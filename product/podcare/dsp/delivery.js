@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Verify the actual delivered samples. MP3 may change the peaks after the
  * last limiter. Lossless formats are metered after bit-depth conversion.

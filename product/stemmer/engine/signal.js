@@ -1,3 +1,4 @@
+// @ts-check
 // Stem Fission's own signal steps around the two networks. They follow encoder.py, separator.py and
 // pipeline.py of https://github.com/facebookresearch/stem-fission, and tests/stemmer/signal-check.mjs
 // holds them to numbers from that code.

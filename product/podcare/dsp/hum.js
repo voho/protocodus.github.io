@@ -1,3 +1,4 @@
+// @ts-check
 // Mains interference is a family of sinusoids. Estimate its complex amplitude and remove
 // only the coherent part. A fixed-Q notch gets wider on each overtone and removes speech.
 import {

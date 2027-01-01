@@ -1,3 +1,4 @@
+// @ts-check
 // Restore recorded detail where suppression has removed part of a word.
 // At a confirmed low-rate MP3 cutoff, a separate, much smaller correction
 // can extend noisy consonants. Neither process runs on a clear full-band take.

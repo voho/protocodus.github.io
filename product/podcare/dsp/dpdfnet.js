@@ -1,3 +1,4 @@
+// @ts-check
 // Ceva DPDFNet8 HR. This module (including ONNX Runtime) loads only for
 // Studio on a track where the first pass found both speech and interference.
 import { disposeOutputs, disposeTensor, ort, runSerialized, speechSession } from './ort-session.js';

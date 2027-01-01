@@ -1,3 +1,4 @@
+// @ts-check
 // Encodes one generated sample as WAV or FLAC off the main thread using Podcare's encoders.
 import { encodeFlac16, encodeWav } from '../../podcare/dsp/master-codec.js';
 import { insertFlacVorbisComment } from './flac-meta.js';
@@ -86,7 +87,7 @@ if (typeof postMessage === 'function') {
     try {
       const bytes = encodeSampleBytes(channels, sr, format, meta);
       const out = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
-      postMessage({ id, bytes: out }, [out.buffer]);
+      /** @type {any} */ (postMessage)({ id, bytes: out }, [out.buffer]);
     } catch (error) {
       postMessage({ id, error: error?.message || String(error) });
     }

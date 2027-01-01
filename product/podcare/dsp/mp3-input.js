@@ -1,3 +1,4 @@
+// @ts-check
 import { monoMix } from './core.js';
 
 // Layer III frame sizes depend on MPEG version, sample rate, padding and

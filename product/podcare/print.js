@@ -1,3 +1,4 @@
+// @ts-check
 // Spectrogram prints: time runs across, pitch runs up, and a louder sound is denser and
 // moves from the first ink to the second. Hum shows as
 // lines along the bottom, noise as a haze and echo as smears, none of which a waveform shows.

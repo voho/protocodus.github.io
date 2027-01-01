@@ -3,14 +3,20 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "allowJs": true,
     "checkJs": false,
     "noEmit": true,
     "strict": false,
     "skipLibCheck": true,
     "paths": {
-      "/assets/*": ["./assets/*"]
+      "/assets/*": [
+        "./assets/*"
+      ]
     }
   },
   "include": [
@@ -21,6 +27,26 @@
     "product/samplay/engine/history.js",
     "product/samplay/engine/jobs.js",
     "product/stemmer/engine/youtube.js",
-    "product/podcare/dsp/ort-session.js"
+    "product/podcare/dsp/ort-session.js",
+    "product/podcare/presets.js",
+    "product/podcare/print.js",
+    "product/podcare/dsp/delivery.js",
+    "product/podcare/dsp/hum.js",
+    "product/podcare/dsp/mp3-input.js",
+    "product/podcare/dsp/recording.js",
+    "product/podcare/dsp/timed-text.js",
+    "product/podcare/dsp/voice-detail.js",
+    "product/podcare/dsp/speech-mel.js",
+    "product/podcare/dsp/languages.js",
+    "product/podcare/dsp/dpdfnet.js",
+    "product/podcare/dsp/speech-guard.js",
+    "product/podcare/dsp/whisper.js",
+    "product/samplay/engine/prompt.js",
+    "product/samplay/engine/tokenizer.js",
+    "product/samplay/engine/wav-meta.js",
+    "product/samplay/engine/flac-meta.js",
+    "product/samplay/engine/runtime.js",
+    "product/samplay/engine/export.js",
+    "product/stemmer/engine/signal.js"
   ]
 }

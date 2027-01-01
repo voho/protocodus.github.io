@@ -1,3 +1,4 @@
+// @ts-check
 // Musical controls and prompt composition for Samplay.
 export const SR = 44100;
 export const MAX_SECONDS = 11;
