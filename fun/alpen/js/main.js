@@ -648,7 +648,8 @@ const letters = race ? null : createLetters(THREE, shading, (x, z, r) => world.b
     goal('letter');
   },
   word(run) {
-    award(SCORE.word * Math.min(run.row, SCORE.wordRowMax) * game.combo, LETTERS.word.split('').join(' '), 'near', {
+    const row = 1 + SCORE.wordRowStep * (Math.min(run.row, SCORE.wordRowMax) - 1);
+    award(SCORE.word * row * game.combo, LETTERS.word.split('').join(' '), 'near', {
       kicker: run.row > 1 ? `Whole word · ${run.row} in a row` : 'Whole word', hold: 3,
     });
     feedFlow(game, SCORE.flowWord);
