@@ -5,7 +5,7 @@ short viewing distance and its painted timber and leaf materials.
 """
 import math
 
-from kit import Model
+from kit import Model, UP, Vector, rgb, shade
 
 PAINT = 'paintedWood@near:enamel'
 OAK = 'paintedWood@near'
@@ -40,6 +40,16 @@ def handcart():
     return m
 
 
+def blade(m, p, heading, length, width, color):
+    """A leaf folded along its rib, pale at the tip."""
+    d = heading.normalized()
+    side = d.cross(UP)
+    side = (side.normalized() if side.length > .1 else Vector((1, 0, 0))) * width / 2
+    middle, fold = p + d * length * .5, d.cross(side).normalized() * width * .2
+    m.mesh(WARE, [p, middle + side + fold, p + d * length, middle - side + fold], [(0, 1, 2), (0, 2, 3)],
+           [shade(rgb(color), .6), color, shade(rgb(color), 1.25), color])
+
+
 def orchard():
     """Earthenware tub with a trained citrus or a flowering standard rose."""
     m = Model('orchard', seed=57, ao=.6, reach=.44)
@@ -55,21 +65,21 @@ def orchard():
         z = (1.23 if i < 7 else 1.484 if i < 12 else 1.652) + rand(-.075, .095)
         if i < 7:
             m.tube(OAK, [(.032, 0, .884), (x, y, z)], [.029, .012], 0x594731, 4, caps=False)
-        tone = m.random.choice((0x698241, 0x78984a, 0x6a8637, 0x5c772c, 0x758749))
-        with m.at(x, y, z, turn=theta, tilt=rand(-.76, .93), scale=rand(.77, 1.1)):
-            m.lathe(WARE, [(0, -.207), (.188, -.081), (.21, .067), (0, .213)],
-                    [0x345022, 0x496325, tone, 0x98a75d], 5)
-            if i < 12:
-                with m.at(.209, -.068, -.009):
-                    m.lathe('leaf@near:petal', [(0, -.081), (.067, -.023), (.061, .041), (0, .082)],
-                            [0xdb9d78, 0xffe6c6, 0xfff0d7, 0xffffff], 6)
-            # Paired leaves extend past the fruit, alternating above and below
-            # the branch. Their folded midribs catch the low evening light.
-            for j in range(9):
-                with m.at(turn=j * 2.4, roll=rand(-.74, .66)):
-                    with m.at(.086, 0, rand(-.047, .092)):
-                        m.mesh(WARE, [(0, 0, 0), (rand(.192, .262), .036, .081), (.117, -.056, .087), (.096, .071, .072)],
-                               [(0, 2, 1), (0, 1, 3)], [tone, 0x9dae63, 0x8eaa52, tone])
+        centre = Vector((x, y, z))
+        # Dark blades fill the heart of every bough, small glossy leaves cover it.
+        for j in range(46):
+            a, up = j * 2.4, rand(-.75, 1)
+            out = Vector((math.cos(a) * math.sqrt(1 - up * up), math.sin(a) * math.sqrt(1 - up * up), up))
+            inner = j < 10
+            base = centre + out * (0 if inner else rand(.1, .2))
+            tone = m.random.choice((0x698241, 0x78984a, 0x6a8637, 0x5c772c, 0x86a055))
+            heading = out if inner else out + Vector((rand(-.7, .7), rand(-.7, .7), rand(-.3, .7)))
+            blade(m, base, heading, .17 if inner else rand(.085, .125), .1 if inner else .05, 0x2f451d if inner else tone)
+        for j in range(2 if i < 12 else 0):
+            a = theta + (j - .5) * 1.5
+            with m.at(x + math.cos(a) * .2, y + math.sin(a) * .2, z - .07 + .1 * j, scale=.62):
+                m.lathe('leaf@near:petal', [(0, -.078), (.04, -.066), (.07, -.026), (.072, .018), (.046, .06), (0, .076)],
+                        [0xdb9d78, 0xefc3a0, 0xffe6c6, 0xfff0d7, 0xffffff, 0xffffff], 8)
     return m
 
 
@@ -131,22 +141,25 @@ def espalier():
         x, y = i * .215, rand(-.312, -.196)
         z = 2.361 + .186 * math.sin(i * 2.496) + rand(-.019, .125)
         m.tube(OAK, [(x * .9, -.171, 2.302), (x, y, z + .119)], [.021, .01], 0x7d8238, 5, caps=False)
-        with m.at(x, y, z, turn=rand(-1.14, 1.14), roll=rand(-.45, .461)):
-            # Full centres and individual folded, lobed leaves at the edges.
-            greens = [0x395523, 0x51702e, 0x6a8b33, 0x759639]
-            c = m.random.choice(greens)
-            m.lathe(WARE, [(0, -.229), (.282, -.112), (.23, .159), (0, .265)], c, 5)
-            for k in range(6):
-                with m.at(turn=k * 2.39, roll=rand(-1.2, 1.13), scale=rand(.76, 1.114)):
-                    m.mesh(WARE, [(.121, 0, -.032), (.217, -.136, .072), (.279, -.076, .063), (.43, 0, .037),
-                                  (.312, .059, .028), (.228, .128, .036), (.238, 0, .121)],
-                           [(0, 1, 6), (1, 2, 6), (2, 3, 6), (3, 4, 6), (4, 5, 6), (5, 0, 6)],
-                           m.random.choice(greens))
+        # Lobed leaves lie over one another like tiles, darker ones behind.
+        greens = [0x395523, 0x51702e, 0x6a8b33, 0x759639]
+        for k in range(24):
+            back = k < 8
+            tone = shade(rgb(m.random.choice(greens)), .45 if back else rand(.85, 1.2))
+            rim = shade(tone, 1.3)
+            with m.at(x + rand(-.17, .17), y + (.09 if back else rand(-.1, .05)), z + rand(-.27, .25),
+                      turn=rand(-.7, .7), tilt=rand(-.9, .1), roll=rand(-.8, .8), scale=rand(.42, .62)):
+                m.mesh(WARE, [(0, -.03, .1), (-.08, 0, .15), (-.2, .03, .03), (-.11, 0, -.03), (-.13, .03, -.16), (0, .01, -.25),
+                              (.13, .03, -.16), (.11, 0, -.03), (.2, .03, .03), (.08, 0, .15)],
+                       [(0, j, j + 1) for j in range(1, 9)], [tone, tone, rim, tone, rim, rim, rim, tone, rim, tone])
         if i % 3 == 1:
             with m.at(x - .041, y - .137, z - .209, roll=rand(-.37, .268)):
                 m.tube(OAK, [(0, 0, 0), (0, .066, .118)], .017, 0x798339, 4)
-                for k in range(4):
-                    with m.at((-.045, .052, -.012, -.018)[k], -.036 if k == 2 else 0, -.072 * k):
-                        m.lathe('leaf@near:grape', [(0, -.073), (.067, 0), (0, .094)],
-                                [0x6f6170, 0xd7d8c6, 0xfff9f9], 5)
+                # A bunch that tapers to its tip.
+                for k in range(15):
+                    low, a = k / 14, k * 2.4
+                    r = .058 * (1 - low) ** .7 + .004
+                    with m.at(r * math.cos(a), r * math.sin(a), -.25 * low, scale=.3):
+                        m.lathe('leaf@near:grape', [(0, -.085), (.08, -.02), (.06, .06), (0, .085)],
+                                [0x6f6170, 0xb9b8b0, 0xfff9f9, 0xfff9f9], 5)
     return m

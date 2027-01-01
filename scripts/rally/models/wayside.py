@@ -67,19 +67,19 @@ def fern():
 
 def flowers(name, height, petal, heart, petals):
     m = Model(name, seed=59, crease=112, ao=0.45, reach=0.32)
-    for i in range(6):
+    for i in range(9):
         d = radial(i * 2.4)
         root = d * 0.12 - UP * 0.05
-        head = root + d * m.random.uniform(0.05, 0.27) + UP * height * m.random.uniform(0.73, 1.1)
+        head = root + d * m.random.uniform(0.05, 0.32) + UP * height * m.random.uniform(0.73, 1.1)
         ribbon(m, [root, head], [0.009, 0.004], d.cross(UP), 0x7d9238)
-        for j in range(4):
-            leaf(m, root.lerp(head, 0.19 + j * 0.13), radial(j * 2.4) + UP * 0.38, 0.18, 0.067, 0x66833c)
+        for j in range(3):
+            leaf(m, root.lerp(head, 0.15 + j * 0.16), radial(j * 2.4) + UP * 0.6, 0.15, 0.036, 0x66833c)
         # Tilt the corolla towards the light, with a dark raised centre.
         with m.at(*head, turn=i * 2.4, tilt=0.4 + m.random.random() * 0.68):
             for j in range(petals):
                 leaf(m, (0, 0, 0), radial(j * math.tau / petals) + UP * (0.44 if petals < 6 else -0.22),
-                     0.071, 0.105 if petals < 6 else 0.05, petal)
-            m.mesh('leaf', [radial(k * math.pi / 2) * 0.024 for k in range(4)] + [UP * 0.026],
+                     0.055, 0.075 if petals < 6 else 0.032, petal)
+            m.mesh('leaf', [radial(k * math.pi / 2) * 0.017 for k in range(4)] + [UP * 0.016],
                    [(k, (k + 1) % 4, 4) for k in range(4)], heart)
     return m
 
@@ -93,12 +93,12 @@ def spray(name, height, width, greens, bloom, frequency):
         root = d * width * 0.3 * f - UP * 0.09
         tip = root + d * width * f * 0.7 + UP * height * (1.18 - f ** 2 * 0.46) * r.uniform(0.87, 1.1)
         ribbon(m, [root, tip], [0.022, 0.008], d.cross(UP), greens[0])
-        for j in range(6):
-            direction = radial(i + j * 2.4) + UP * r.uniform(0.2, 1.1)
-            leaf(m, root.lerp(tip, 0.3 + j * 0.13), direction, width * 0.39, width * 0.21, r.choice(greens))
+        for j in range(11):
+            direction = radial(i + j * 2.4) + UP * r.uniform(0.4, 1.6)
+            leaf(m, root.lerp(tip, 0.25 + j * 0.073), direction, width * (0.36 - 0.014 * j), width * 0.1, r.choice(greens))
         if r.random() < frequency:
-            for j in range(3):
-                leaf(m, tip, radial(j * 2.094) + UP * 1.5, 0.095, 0.073, bloom)
+            for j in range(8):
+                leaf(m, root.lerp(tip, 1.05 - j * 0.04) + radial(j * 2.4) * 0.022, radial(j * 2.4) + UP * 0.9, 0.06, 0.05, bloom)
     return m
 
 

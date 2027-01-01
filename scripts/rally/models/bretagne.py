@@ -216,7 +216,7 @@ def hydrangea():
     """Each head is a loose dome of little four-sepal flowers. Start among
     the leaves so that lower clusters still meet the body of the bush."""
     lobes = [(0, 0, 0.05, 0.75, 0.95), (0.6, 0, 0, 0.6, 0.8), (-0.6, 0.05, 0, 0.6, 0.85)]
-    m = shrub('hydrangea', 8, lobes, 261, 0.24, [0x407138, 0x598343, 0x375733])
+    m = shrub('hydrangea', 8, lobes, 261, 0.24, [0x407138, 0x598343, 0x375733], slim=0.62)
     rng = m.random
     heads = []
     for i in range(90):
