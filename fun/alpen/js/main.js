@@ -692,8 +692,8 @@ function showLetters(playing) {
 
 const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) => {
   const row = Math.min(inRow, SCORE.snowmanRowMax);
-  award(SCORE.snowman * row * game.combo, 'SNOWMAN', 'near', {
-    kicker: inRow > 1 ? `${inRow} in a row` : 'Ridden through', hold: 1.2,
+  award(SCORE.snowman * row * (man.gold ? SCORE.snowmanGold : 1) * game.combo, man.gold ? 'GOLDEN SNOWMAN' : 'SNOWMAN', 'near', {
+    kicker: inRow > 1 ? `${inRow} in a row` : 'Ridden through', hold: man.gold ? 2 : 1.2,
   });
   feedFlow(game, SCORE.flowGate * 2, false);
   syncCombo();
@@ -701,6 +701,7 @@ const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) 
   audio.chime(row);
   input.rumble(0.45, 0.2, 140);
   goal('snowman');
+  if (man.gold) goal('goldSnowman');
   goal('snowmenRow', inRow);
 });
 if (snowmen) scene.add(snowmen.mesh);

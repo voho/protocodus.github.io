@@ -4,7 +4,8 @@
    One, or a family of two or three, stands just inside the groomed edge every
    few hundred metres: off the racing line, so going through one is a choice.
    A rider who does goes through a cloud of powder and is paid for it, a little
-   more for each in a row. They cost no speed and put nobody down.
+   more for each in a row. They cost no speed and put nobody down. Now and
+   then one that stands alone is gold, and worth several.
 
    `snowmenIn` says where they stand, as a pure function of the seed;
    `createSnowmen` draws them and knocks them over. */
@@ -21,6 +22,7 @@ export const SNOWMEN = {
   chance: 0.62,          // …this often
   edgeIn: 4,             // metres inside the groomed edge
   lineClear: 6,          // and never nearer the racing line than this
+  gold: 0.3,             // of those standing alone, how many are gold
   family: [1, 0.78, 0.55],   // sizes, the tallest 1.9 m
   apart: 1.5,            // metres between two of a family
   reach: 0.55,           // metres, added to a snowman's own radius
@@ -62,12 +64,13 @@ export function snowmenIn(zLo, zHi, out = []) {
     // Not on the face of a side hit, where a rider is looking at the lip
     if (sideHitsIn(z - 30, z + 30, hits).some((h) => Math.abs(h.x - x) < h.halfWidth + 3)) continue;
     const count = 1 + Math.floor(hash2(cell, HASH, 4) * 3);
+    const gold = count === 1 && hash2(cell, HASH, 6) < S.gold;
     for (let n = 0; n < count; n++) {
       out.push({
         cell, n, z: z - n * 0.5,
         // The family stands in towards the piste, the smallest nearest it
         x: x - side * n * S.apart,
-        size: S.family[n],
+        size: S.family[n], gold,
         turn: (hash2(cell * 4 + n, HASH, 5) - 0.5) * 1.2,
       });
     }
@@ -128,6 +131,9 @@ export function createSnowmen(THREE, shading, spray, on) {
   const q = new THREE.Quaternion();
   const scale = new THREE.Vector3();
   const upAxis = new THREE.Vector3(0, 1, 0);
+  // Multiplied into the paint: the snow turns gold and the coal stays coal
+  const snow = new THREE.Color('#ffffff');
+  const gold = new THREE.Color('#ffc21f');
   let builtAt = Infinity;
   let inRow = 0;
   let rowCell = -1;
@@ -146,10 +152,12 @@ export function createSnowmen(THREE, shading, spray, on) {
       if (man.gone || count >= MOST) continue;
       at.set(man.x, heightAt(man.x, man.z) - 0.06 * man.size, man.z);
       q.setFromAxisAngle(upAxis, man.turn);
+      mesh.setColorAt(count, man.gold ? gold : snow);
       mesh.setMatrixAt(count++, m.compose(at, q, scale.setScalar(man.size)));
     }
     mesh.count = count;
     mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   function reset(z) {

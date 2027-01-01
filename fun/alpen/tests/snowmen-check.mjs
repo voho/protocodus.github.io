@@ -7,6 +7,7 @@ import { setWorldSeed } from '../js/noise.js';
 import { SNOWMEN, snowmenIn, strikes } from '../js/snowmen.js';
 
 let families = 0;
+let golden = 0;
 let total = 0;
 for (const seed of [0x1EE9566, 0xA11CE, 0x5EED5]) {
   setWorldSeed(seed);
@@ -31,6 +32,10 @@ for (const seed of [0x1EE9566, 0xA11CE, 0x5EED5]) {
     assert.ok(!sideHitsIn(head.z - 30, head.z + 30).some((h) => Math.abs(h.x - head.x) < h.halfWidth + 3),
       'and of a side hit');
     assert.equal(man.size, SNOWMEN.family[man.n]);
+    if (man.gold) {
+      golden++;
+      assert.ok(!all.some((m) => m.cell === man.cell && m !== man), 'a gold one stands alone');
+    }
   }
 }
 assert.ok(families / 3 > 20 && families / 3 < 55, `a family every few hundred metres (${families / 3} in 12 km)`);
@@ -46,4 +51,5 @@ assert.ok(total > families * 1.5, 'some of them families of two or three');
   assert.ok(strikes(man, 10, -497, 10, -503, 0), 'a slow frame does not step over it');
   assert.ok(!strikes({ ...man, size: 0.55 }, 10, -499, 10, -501, 1.2), 'the small one is easier to clear');
 }
-console.log(`snowmen ok: ${total} in ${families} families on three seeds`);
+assert.ok(golden >= 3 && golden < total / 6, 'a few are gold, and only a few');
+console.log(`snowmen ok: ${total} in ${families} families on three seeds, ${golden} gold`);

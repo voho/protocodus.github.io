@@ -2154,6 +2154,7 @@ export const SCORE = {
   flowWord: 0.3,
   snowman: 120,          // for riding through one, times how many in a row
   snowmanRowMax: 5,
+  snowmanGold: 5,        // times as much for a gold one
   groomer: 1200,         // for clearing the piste groomer's cab in the air
   avalanche: 1400,
   avalancheNerve: 1000,
