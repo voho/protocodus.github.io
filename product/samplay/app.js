@@ -135,7 +135,7 @@ function initControls() {
   });
   $('generate').addEventListener('click', (event) => generate(undefined, undefined, { fromKeyboard: event.detail === 0 }));
   $('cancel').addEventListener('click', cancel);
-  $('model-load').addEventListener('click', loadModel);
+  $('model-load').addEventListener('click', () => loadModel());
   $('seed-clear').addEventListener('click', () => {
     $('seed').value = '';
     $('seed').focus();
@@ -599,14 +599,14 @@ function showError(text) {
   $('error').hidden = !text;
 }
 
-function loadModel() {
+function loadModel({ keepError = false } = {}) {
   if (state.job) {
     endJob();
     for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
   }
   worker?.terminate();
   worker = null;
-  showError('');
+  if (!keepError) showError('');
   state.modelStartedAt = performance.now();
   setModel('downloading', 'Loading the model', '', 0);
   const isIpad = (navigator.maxTouchPoints || 0) > 1 && /Macintosh/i.test(navigator.userAgent);
@@ -1446,5 +1446,5 @@ if (IN_APP && !crashed) {
 const isMobileTouch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (hover: none)').matches;
 const gateUnknownMobile = isMobileTouch && !navigator.connection;
 if (state.light || IN_APP) setModel('waiting', 'The model is not loaded', `${mb(DOWNLOAD)} MB · Saved for next time`);
-else if (!gateUnknownMobile && shouldAutoLoadModel(navigator.connection)) loadModel();
+else if (!gateUnknownMobile && shouldAutoLoadModel(navigator.connection)) loadModel({ keepError: Boolean(crashed) });
 else setModel('waiting', 'Model ready to download', `${gateUnknownMobile ? 'Tap to download' : 'Data Saver is on'} · ${mb(DOWNLOAD)} MB, saved for next time`, 0);

@@ -527,6 +527,32 @@ try {
   await left.page.reload();
   await left.page.waitForFunction(() => document.getElementById('model').dataset.state === 'downloading');
   assert.ok(await left.page.locator('#error').isHidden());
+
+  // An export crash keeps its recovery banner visible while auto-loading the model (does not lock light mode).
+  const expCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const expWorker = worker.replace('if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter()))', 'if (false)');
+  await expCtx.addInitScript(() => {
+    window.protocodusAnalyticsConfig = { debug: true };
+    if (!sessionStorage.getItem('seeded-export-crash')) {
+      sessionStorage.setItem('seeded-export-crash', '1');
+      localStorage.setItem('samplay-working', 'export');
+    }
+  });
+  await expCtx.route((url) => url.origin !== origin, (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  await expCtx.route('**/product/samplay/engine/worker.js', (route) => route.fulfill({ body: expWorker, contentType: 'text/javascript' }));
+  const expPage = await expCtx.newPage();
+  const expProblems = [];
+  expPage.on('pageerror', (error) => expProblems.push(error.message));
+  await expPage.goto(`${origin}/product/samplay/`);
+  await expPage.waitForSelector('#model[data-state="ready"]');
+  assert.ok(await expPage.locator('#error').isVisible(), 'export crash banner stays visible after auto-load');
+  assert.match(await expPage.textContent('#error'), /stopped while exporting/i, 'shows dedicated export crash copy');
+  assert.equal(await expPage.evaluate(() => localStorage.getItem('samplay-light')), null, 'export crash does not persist light mode');
+  const [, expReport] = (await toolEvents(expPage, 'samplay')).find(([name]) => name === 'samplay_export_error');
+  assert.deepEqual([expReport.result, expReport.error_code, expReport.action], ['error', 'crash', 'export']);
+  assert.deepEqual(expProblems, [], 'no uncaught pageerror on export crash recovery');
+  await expCtx.close();
+
   console.log('Samplay browser checks passed.');
 } finally {
   await browser.close();

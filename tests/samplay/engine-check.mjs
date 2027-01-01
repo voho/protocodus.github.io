@@ -2878,6 +2878,9 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.match(appSrc13, /if \(hadJob\) restoreGenFocus\(\);/, 'error path calls restoreGenFocus() after updateActions()');
   assert.match(appSrc13, /const insideWork = Boolean\(active && \$\('work'\)\.contains\(active\)\);/, 'cancel treats focus inside #work as lost');
   assert.match(appSrc13, /function syncWorkingStage\(\)/, 'export finally restores active model/job stage via syncWorkingStage()');
+  assert.match(appSrc13, /function loadModel\(\{ keepError = false \} = \{\}\)/, 'loadModel accepts keepError option');
+  assert.match(appSrc13, /if \(!keepError\) showError\(''\);/, 'loadModel preserves visible error when keepError is true');
+  assert.match(appSrc13, /loadModel\(\{ keepError: Boolean\(crashed\) \}\)/, 'startup auto-load preserves export crash message');
   assert.doesNotMatch(appSrc13, /finally\s*\{[\s\S]{0,120}working\(null\);/, 'saveZip/saveSamples finally blocks do not blindly clear working(null)');
 }
 
