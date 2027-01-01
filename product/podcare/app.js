@@ -1817,12 +1817,14 @@ window.addEventListener('beforeunload', (e) => {
     e.returnValue = '';
   }
 });
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', (event) => {
   clearTimeout(toastTimer);
   clearTimeout(copyTimer);
   clearTimeout(dragTimer);
   clearTimeout(state.live.timer);
   state.live.timer = null;
+  player.pause();
+  if (event.persisted) return;
   if (state.job) {
     clearInterval(state.job.timer);
     state.job.timer = null;
@@ -1832,7 +1834,7 @@ window.addEventListener('pagehide', () => {
   for (const { reject } of state.encodeWaiting.values()) reject(new Error(t('Cancelled')));
   state.encodeWaiting.clear();
   transcript.dispose();
-  player.pause();
+  strips.dispose();
 });
 
 // ---------------------------------------------------------------------------

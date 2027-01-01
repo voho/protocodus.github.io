@@ -10,7 +10,7 @@ import * as polish from '../../product/podcare/dsp/stages-polish.js';
 import * as masterCodec from '../../product/podcare/dsp/master-codec.js';
 import * as pipeline from '../../product/podcare/dsp/pipeline.js';
 import { dehumTrack } from '../../product/podcare/dsp/hum.js';
-import { StudioPlayer } from '../../product/podcare/player.js';
+import { StudioPlayer, formatTime } from '../../product/podcare/player.js';
 import { scrub } from '../../product/podcare/strips.js';
 import { analyse as analysePrint } from '../../product/podcare/print.js';
 import { modelAsset } from '../../product/podcare/dsp/model-assets.js';
@@ -4600,6 +4600,66 @@ await checkAsync('wave3: player node/listener teardown & closed-ctx recovery, he
   dv.setUint32(76, 0xffffffff, true);
   const decGiant = core.decodeWavFallback(giant.buffer);
   assert.equal(decGiant.samples.length, (128 - 80) / 2, 'must clamp claimed 1 PB WAV to actual bytes');
+});
+
+await checkAsync('wave4: shared formatTime, scrub rAF coalescing/flush/cancel, and bfcache pagehide parity', async () => {
+  // 1. formatTime delegates cleanly to shared formatClock(showHours: true)
+  assert.equal(formatTime(0), '0:00');
+  assert.equal(formatTime(-5), '0:00');
+  assert.equal(formatTime(NaN), '0:00');
+  assert.equal(formatTime(65.9), '1:05');
+  assert.equal(formatTime(3600), '1:00:00');
+  assert.equal(formatTime(3661), '1:01:01');
+
+  // 2. scrub() rAF coalescing, pointerup flush, pointercancel & manual cancel()
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCaf = globalThis.cancelAnimationFrame;
+  let nextId = 1;
+  const q = new Map();
+  globalThis.requestAnimationFrame = (cb) => { const id = nextId++; q.set(id, cb); return id; };
+  globalThis.cancelAnimationFrame = (id) => { q.delete(id); };
+  const makePaper = () => {
+    const ls = new Map();
+    const captured = new Set();
+    return {
+      getBoundingClientRect: () => ({ left: 0, width: 100 }),
+      setPointerCapture: (id) => captured.add(id),
+      releasePointerCapture: (id) => captured.delete(id),
+      hasPointerCapture: (id) => captured.has(id),
+      addEventListener: (t, fn) => { if (!ls.has(t)) ls.set(t, []); ls.get(t).push(fn); },
+      fire: (t, ev) => { for (const fn of ls.get(t) || []) fn(ev); },
+    };
+  };
+  try {
+    const paper = makePaper();
+    const moves = [];
+    const cancel = scrub(paper, () => {}, (x) => moves.push(x));
+    paper.fire('pointerdown', { pointerType: 'mouse', pointerId: 1, button: 0, clientX: 10 });
+    paper.fire('pointermove', { pointerType: 'mouse', pointerId: 1, clientX: 20 });
+    paper.fire('pointermove', { pointerType: 'mouse', pointerId: 1, clientX: 40 });
+    paper.fire('pointermove', { pointerType: 'mouse', pointerId: 1, clientX: 60 });
+    assert.equal(moves.length, 0, 'pointermove must coalesce into rAF');
+    assert.equal(q.size, 1);
+    for (const [id, cb] of [...q]) { q.delete(id); cb(); }
+    assert.deepEqual(moves, [0.6], 'rAF must emit only latest position');
+    paper.fire('pointermove', { pointerType: 'mouse', pointerId: 1, clientX: 80 });
+    paper.fire('pointerup', { pointerType: 'mouse', pointerId: 1, clientX: 80 });
+    assert.deepEqual(moves, [0.6, 0.8], 'pointerup must flush pending rAF');
+    assert.equal(q.size, 0);
+    paper.fire('pointerdown', { pointerType: 'mouse', pointerId: 2, button: 0, clientX: 10 });
+    paper.fire('pointermove', { pointerType: 'mouse', pointerId: 2, clientX: 90 });
+    cancel();
+    assert.equal(q.size, 0, 'cancel() must drop pending scrub rAF');
+    assert.deepEqual(moves, [0.6, 0.8]);
+  } finally {
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCaf;
+  }
+
+  // 3. app.js gates worker/transcript/strips termination on !event.persisted in pagehide
+  const { readFileSync } = await import('node:fs');
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /addEventListener\('pagehide',\s*\(event\)\s*=>[\s\S]*if\s*\(event\.persisted\)\s*return;/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

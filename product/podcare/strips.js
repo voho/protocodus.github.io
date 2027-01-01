@@ -22,10 +22,40 @@ export function scrub(paper, start, move) {
     try { paper.setPointerCapture?.(id); } catch { /* synthetic or already-ended pointer */ }
   };
   let touch = null;
+  let rafId = null;
+  let pendingX = null;
+  const cancelRaf = () => {
+    if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+    rafId = null;
+    pendingX = null;
+  };
+  const flushRaf = () => {
+    if (rafId === null) return;
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+    rafId = null;
+    const next = pendingX;
+    pendingX = null;
+    if (next !== null) move(next);
+  };
+  const scheduleMove = (x) => {
+    if (typeof requestAnimationFrame !== 'function') {
+      move(x);
+      return;
+    }
+    pendingX = x;
+    if (rafId !== null) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      const next = pendingX;
+      pendingX = null;
+      if (next !== null) move(next);
+    });
+  };
   paper.addEventListener('pointerdown', (event) => {
     if (event.button) return;
     if (event.pointerType === 'mouse') {
       capture(event.pointerId);
+      cancelRaf();
       start(at(event));
       return;
     }
@@ -35,7 +65,7 @@ export function scrub(paper, start, move) {
   });
   paper.addEventListener('pointermove', (event) => {
     if (event.pointerType === 'mouse') {
-      if (paper.hasPointerCapture?.(event.pointerId)) move(at(event));
+      if (paper.hasPointerCapture?.(event.pointerId)) scheduleMove(at(event));
       return;
     }
     if (!touch || event.pointerId !== touch.id || touch.cancelled) return;
@@ -49,35 +79,48 @@ export function scrub(paper, start, move) {
       if (dx < DRAG_SLOP_PX) return;
       touch.active = true;
       capture(event.pointerId);
+      cancelRaf();
       start(at(event));
       return;
     }
-    move(at(event));
+    scheduleMove(at(event));
   });
   paper.addEventListener('pointerup', (event) => {
     if (event.pointerType === 'mouse') {
+      flushRaf();
       release(event.pointerId);
       return;
     }
     if (!touch || event.pointerId !== touch.id) return;
     const done = touch;
     touch = null;
+    flushRaf();
     release(event.pointerId);
     if (!done.cancelled && !done.active && !event.button) start(at(event));
   });
   paper.addEventListener('pointercancel', (event) => {
     if (event.pointerType === 'mouse') {
+      cancelRaf();
       release(event.pointerId);
       return;
     }
     if (touch && event.pointerId === touch.id) {
       touch = null;
+      cancelRaf();
       release(event.pointerId);
     }
   });
   paper.addEventListener('lostpointercapture', (event) => {
-    if (touch && event.pointerId === touch.id && touch.active) touch = null;
+    if (event.pointerType === 'mouse') {
+      cancelRaf();
+      return;
+    }
+    if (touch && event.pointerId === touch.id && touch.active) {
+      touch = null;
+      cancelRaf();
+    }
   });
+  return cancelRaf;
 }
 
 export class Strips {
@@ -163,12 +206,13 @@ export class Strips {
       const t = x * this._span(strip);
       return shared ? this.player.fromShared(key, t) : Math.min(t, this.player.duration(key));
     };
-    if (pick) scrub(paper, (x) => pick.move(x * pick.total()), (x) => pick.move(x * pick.total()));
-    else scrub(
-      paper,
-      (x) => this._go(strip, () => timeAt(x)),
-      (x) => { if (this.player.active === key) this.player.seek(timeAt(x)); },
-    );
+    const cancelScrub = pick ? scrub(paper, (x) => pick.move(x * pick.total()), (x) => pick.move(x * pick.total()))
+      : scrub(
+        paper,
+        (x) => this._go(strip, () => timeAt(x)),
+        (x) => { if (this.player.active === key) this.player.seek(timeAt(x)); },
+      );
+    strip.cancelScrub = cancelScrub;
     paper.addEventListener('keydown', (event) => {
       const delta = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[event.key];
       if (!delta && event.key !== 'Home' && event.key !== 'End') return;
@@ -199,6 +243,8 @@ export class Strips {
   unmount(key) {
     const strip = this.strips.get(key);
     if (!strip) return;
+    strip.cancelScrub?.();
+    strip.cancelScrub = null;
     this.resize.unobserve(strip.canvas);
     strip.print = null;
     strip.loading = null;
@@ -208,6 +254,8 @@ export class Strips {
   dispose() {
     this.resize.disconnect();
     for (const strip of this.strips.values()) {
+      strip.cancelScrub?.();
+      strip.cancelScrub = null;
       strip.print = null;
       strip.loading = null;
     }

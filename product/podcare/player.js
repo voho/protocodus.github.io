@@ -5,6 +5,9 @@
 // shortened) or 'final' (an intro was added too), and the time map converts between them.
 
 import { measureLoudness, verifyChunks } from './dsp/master-codec.js';
+import {
+  bindAudioRecovery, createAudioContext, disposeAudioNode, formatClock, resumeAudioContext, unlockAudioContext,
+} from '../../assets/js/audio-tools.js';
 
 const FADE_S = 0.012;
 const MATCH_LIMIT = 10;
@@ -21,11 +24,7 @@ function* int16Chunks(pcm, scale = 1 / 32767) {
 }
 
 export function formatTime(seconds) {
-  const s = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
-  const h = Math.floor(s / 3600);
-  const mm = Math.floor((s % 3600) / 60);
-  const ss = String(s % 60).padStart(2, '0');
-  return h ? `${h}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
+  return formatClock(seconds, { showHours: true });
 }
 
 function levelOfMeter({ lufsDualMono, truePeakDb }) {
@@ -49,8 +48,7 @@ export class StudioPlayer {
     this._longWinBufs = new Map();
     this._fadeTimers = new Set();
     this.frame = null;
-    this._onVisibility = null;
-    this._onState = null;
+    this._unbindRecovery = null;
     this._disposed = false;
   }
 
@@ -270,14 +268,6 @@ export class StudioPlayer {
     return source.level;
   }
 
-  _setPlaybackSession() {
-    try {
-      if (typeof navigator !== 'undefined' && navigator.audioSession && navigator.audioSession.type !== 'playback') {
-        navigator.audioSession.type = 'playback';
-      }
-    } catch { /* Unavailable or locked by OS policy. */ }
-  }
-
   _pauseFromInterruption() {
     if (this._disposed || !this.playing) return;
     this.position = this.time();
@@ -287,76 +277,54 @@ export class StudioPlayer {
     this.onChange();
   }
 
-  _handleStateChange() {
+  _handleStateChange(state = this.ctx?.state) {
     if (this._disposed) return;
-    const state = this.ctx?.state;
     if (this.playing && (state === 'interrupted' || state === 'suspended')) {
       this._pauseFromInterruption();
     }
   }
 
-  _resumeSafely() {
-    if (this._disposed || !this.ctx || this.ctx.state === 'running') return;
-    try {
-      const result = this.ctx.resume?.();
-      if (result && typeof result.catch === 'function') {
-        result.catch(() => this._pauseFromInterruption());
-      }
-    } catch {
-      this._pauseFromInterruption();
-    }
-  }
-
   _bindContext(ctx) {
-    this._onState = () => this._handleStateChange();
-    if (typeof ctx.addEventListener === 'function') ctx.addEventListener('statechange', this._onState);
-    else ctx.onstatechange = this._onState;
-    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !this._onVisibility) {
-      this._onVisibility = () => {
-        if (!this._disposed && document.visibilityState === 'visible' && this.playing && this.ctx && this.ctx.state !== 'running') {
-          this._resumeSafely();
-        }
-      };
-      document.addEventListener('visibilitychange', this._onVisibility);
-    }
+    this._unbindContext();
+    this._unbindRecovery = bindAudioRecovery(ctx, {
+      onStateChange: (state) => this._handleStateChange(state),
+      shouldResume: () => !this._disposed && this.playing,
+    });
   }
 
-  _unbindContext(ctx) {
-    if (!ctx) return;
-    if (this._onState) {
-      if (typeof ctx.removeEventListener === 'function') ctx.removeEventListener('statechange', this._onState);
-      else if (ctx.onstatechange === this._onState) ctx.onstatechange = null;
-      this._onState = null;
-    }
+  _unbindContext() {
+    this._unbindRecovery?.();
+    this._unbindRecovery = null;
   }
 
   _detachNodes(voice) {
     if (!voice) return;
-    for (const node of voice.nodes) {
-      node.onended = null;
-      try { node.disconnect?.(); } catch { /* ignore */ }
-      try { node.buffer = null; } catch { /* ignore */ }
-    }
+    for (const node of voice.nodes) disposeAudioNode(node);
     voice.nodes.clear();
-    try { voice.gain.disconnect?.(); } catch { /* ignore */ }
+    disposeAudioNode(voice.gain);
   }
 
   /** Browsers allow sound only from a click, so call this before waiting for anything. */
   unlock() {
     if (this._disposed) return;
-    this._setPlaybackSession();
     if (this.ctx && this.ctx.state === 'closed') {
-      this._unbindContext(this.ctx);
+      this._unbindContext();
       this.ctx = null;
       this.buffers.clear();
       this._clearLongWins();
     }
     if (!this.ctx) {
-      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const Ctor = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+      this.ctx = Ctor ? new Ctor() : createAudioContext();
+      if (!this.ctx) return;
       this._bindContext(this.ctx);
     }
     // Resumes after a phone call or a locked screen too, not only the first time.
-    if (this.ctx.state !== 'running') this._resumeSafely();
+    // Always routes through shared helpers so audioSession.type stays 'playback'.
+    const run = this.ctx.state === 'interrupted' ? resumeAudioContext(this.ctx) : unlockAudioContext(this.ctx);
+    run.then((ok) => {
+      if (!ok && this.playing) this._pauseFromInterruption();
+    });
   }
 
   dispose() {
@@ -366,10 +334,6 @@ export class StudioPlayer {
     this._silence();
     this._detachNodes(pendingVoice);
     this.playing = false;
-    if (this._onVisibility && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-      document.removeEventListener('visibilitychange', this._onVisibility);
-      this._onVisibility = null;
-    }
     this.buffers.clear();
     this._clearLongWins();
     for (const { timer, voice } of this._fadeTimers) {
@@ -382,7 +346,7 @@ export class StudioPlayer {
     this.position = 0;
     const ctx = this.ctx;
     this.ctx = null;
-    this._unbindContext(ctx);
+    this._unbindContext();
     try { ctx?.close?.(); } catch { /* ignore */ }
   }
 
@@ -470,13 +434,11 @@ export class StudioPlayer {
       pos = bufEnd === audio.length && loops ? 0 : bufEnd;
       node.onended = () => {
         nodes.delete(node);
-        node.onended = null;
-        try { node.disconnect?.(); } catch { /* ignore */ }
-        try { node.buffer = null; } catch { /* ignore */ }
+        disposeAudioNode(node);
         if (this.voice !== voice) return;
         queueNext();
         if (nodes.size) return;
-        try { voice.gain.disconnect?.(); } catch { /* ignore */ }
+        disposeAudioNode(voice.gain);
         this.playing = false;
         this.position = 0;
         this.voice = null;
