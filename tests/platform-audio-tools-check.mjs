@@ -202,7 +202,7 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   }
 
   for (const offset of [0, 1, 2, 3, 5, 7, 13]) {
-    for (const len of [0, 1, 3, 4, 7, 8, 15, 16, 17, 23, 24, 25, 100, 1024, 2049]) {
+    for (const len of [0, 1, 3, 4, 7, 8, 15, 16, 17, 23, 24, 25, 31, 32, 33, 47, 48, 63, 64, 100, 1024, 2049]) {
       const slice = raw.subarray(offset, offset + len);
       assert.equal(crc32(slice), refCrc32(slice), `crc32 mismatch offset=${offset} len=${len}`);
     }
@@ -283,6 +283,30 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   const clampedFuture = new Uint8Array(await createZipBlob([{ name: 'a', data: new Uint8Array(1) }], new Date(2200, 5, 15)).arrayBuffer());
   const futureDate = new DataView(clampedFuture.buffer).getUint16(12, true);
   assert.equal(((futureDate >>> 9) & 0x7f) + 1980, 2107);
+
+  // Mixed ASCII + UTF-8 entries verify zero-alloc ASCII fast path and exact offsets.
+  const mixedZip = new Uint8Array(await createZipBlob([
+    { name: 'drums-120bpm.wav', data: enc.encode('WAVE-ascii') },
+    { name: 'zpěv-♪.flac', data: enc.encode('fLaC-utf8') },
+    { name: 'bass.wav', data: new Uint8Array(0) },
+  ], new Date(2026, 11, 30, 12, 0, 0)).arrayBuffer());
+  const mv = new DataView(mixedZip.buffer, mixedZip.byteOffset, mixedZip.byteLength);
+  const mEocd = mixedZip.length - 22;
+  assert.equal(mv.getUint16(mEocd + 10, true), 3);
+  let mCd = mv.getUint32(mEocd + 16, true);
+  for (const exp of [
+    { name: 'drums-120bpm.wav', data: enc.encode('WAVE-ascii') },
+    { name: 'zpěv-♪.flac', data: enc.encode('fLaC-utf8') },
+    { name: 'bass.wav', data: new Uint8Array(0) },
+  ]) {
+    const nLen = mv.getUint16(mCd + 28, true);
+    const lOff = mv.getUint32(mCd + 42, true);
+    assert.equal(dec.decode(mixedZip.subarray(mCd + 46, mCd + 46 + nLen)), exp.name);
+    const lnLen = mv.getUint16(lOff + 26, true);
+    assert.equal(dec.decode(mixedZip.subarray(lOff + 30, lOff + 30 + lnLen)), exp.name);
+    assert.deepEqual(mixedZip.subarray(lOff + 30 + lnLen, lOff + 30 + lnLen + exp.data.length), exp.data);
+    mCd += 46 + nLen;
+  }
 
   // Validation errors.
   assert.throws(() => createZipBlob('nope'), TypeError);
@@ -840,6 +864,10 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   assert.match(css, /@media \(prefers-contrast: more\)[\s\S]*?\.variations button/, 'prefers-contrast covers .variations button');
   assert.match(css, /@media \(forced-colors: active\)[\s\S]*?\[aria-pressed='true'\]:focus-visible[\s\S]*?outline-color:\s*CanvasText/, 'forced-colors pressed buttons keep visible focus ring');
   assert.match(css, /@media print[\s\S]*?\.variations/, 'print hides .variations');
+  assert.match(css, /@media print[\s\S]*?\.shortcuts-dialog/, 'print hides .shortcuts-dialog');
+  assert.match(css, /@media print[\s\S]*?\.save-zip/, 'print hides .save-zip');
+  assert.match(css, /\.shortcuts-dialog\s*\{/, 'shared shortcuts-dialog rule present');
+  assert.match(css, /\.save-zip\s*\{/, 'shared save-zip rule present');
 }
 
 // 7. Quick benchmark (slice-by-8 CRC-32 vs reference byte-at-a-time + ZIP builder).
