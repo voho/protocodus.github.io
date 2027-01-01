@@ -283,6 +283,38 @@ export function stemsTruePeakGain(stemChannelsList, format = 'wav_24') {
   return maxTp > MIX_TRUE_PEAK_CEIL ? MIX_TRUE_PEAK_CEIL / maxTp : 1;
 }
 
+/** Yielding, abortable 4x polyphase true-peak scan (bit-exact with stemsTruePeakGain, zero extra buffer copy). */
+export async function stemsTruePeakGainAsync(stemChannelsList, format = 'wav_24', {
+  isAborted = () => false,
+  sliceSamples = 44100 * 4,
+  yieldFn = () => new Promise((resolve) => setTimeout(resolve, 0)),
+} = {}) {
+  if (format === 'wav_32' || !stemChannelsList?.length) return 1;
+  const pad = TP_HALF;
+  const step = Math.max(256, Math.floor(sliceSamples) || 44100 * 4);
+  let maxTp = 0;
+  for (const channels of stemChannelsList) {
+    for (let c = 0; c < channels.length; c++) {
+      const ch = channels[c];
+      const n = ch?.length || 0;
+      if (!n) continue;
+      for (let start = 0; start < n; start += step) {
+        if (isAborted()) throw new DOMException('Export cancelled', 'AbortError');
+        const end = Math.min(n, start + step);
+        const view = start === 0 && end === n
+          ? ch
+          : ch.subarray(Math.max(0, start - pad), Math.min(n, end + pad));
+        const tp = estimateTruePeak([view], maxTp > 0 ? maxTp : -1);
+        if (Number.isFinite(tp) && tp > maxTp) maxTp = tp;
+        if (end < n) await yieldFn();
+      }
+      if (isAborted()) throw new DOMException('Export cancelled', 'AbortError');
+      await yieldFn();
+    }
+  }
+  return maxTp > MIX_TRUE_PEAK_CEIL ? MIX_TRUE_PEAK_CEIL / maxTp : 1;
+}
+
 /** Slices [startS, endS] into fresh buffers with click-free raised-cosine (Hann) micro-fades at both edges. */
 export function sliceWithFades(channels, sr, startS, endS, fadeMs = 5) {
   let srcLen = 0;

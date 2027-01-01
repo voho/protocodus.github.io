@@ -107,6 +107,7 @@ try {
   assert.match(await page.textContent('#song-note'), /MP4 or WebM/);
   assert.equal(await page.evaluate(() => document.getElementById('youtube-helper').open), false, 'YouTube helper collapsed by default');
   assert.equal(await page.getAttribute('#youtube-url', 'aria-describedby'), 'youtube-status', '#youtube-url links to status');
+  assert.ok(parseFloat(await page.locator('#youtube-url').evaluate((el) => getComputedStyle(el).fontSize)) >= 16, '#youtube-url font-size >= 16px to prevent iOS zoom');
   assert.equal(await page.getAttribute('#youtube-status', 'role'), 'status', '#youtube-status is role=status');
   assert.equal(await page.getAttribute('#youtube-status', 'aria-live'), 'polite', '#youtube-status is aria-live=polite');
   await page.setViewportSize({ width: 375, height: 812 });

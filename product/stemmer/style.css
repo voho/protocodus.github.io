@@ -182,7 +182,7 @@
   background: #fff;
   color: var(--ink);
   font: inherit;
-  font-size: 0.9375rem;
+  font-size: max(1rem, 16px);
 }
 .youtube-row .btn { min-height: 2.75rem; flex: none; }
 .youtube-cmd {

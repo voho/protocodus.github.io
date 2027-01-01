@@ -22,6 +22,7 @@ async function loadOrt(useJspi) {
 
 const DOWNLOAD_RETRIES = 2;
 const RETRY_DELAYS_MS = [500, 1500];
+export const STALL_TIMEOUT_MS = 30_000;
 
 export function isRetryableDownloadError(error) {
   if (!error || error.name === 'AbortError') return false;
@@ -31,7 +32,7 @@ export function isRetryableDownloadError(error) {
     const code = Number(http[1]);
     return code >= 500 || code === 408 || code === 429;
   }
-  return /fetch|network|incomplete|timeout|reset|econn/i.test(msg);
+  return /fetch|network|incomplete|timeout|stalled|reset|econn/i.test(msg);
 }
 
 function abortableSleep(ms, signal) {
@@ -69,8 +70,39 @@ export async function retryDownload(fn, { onBytes, signal, retries = DOWNLOAD_RE
   }
 }
 
-export async function fetchAssetOnce(url, onBytes, expectedSize, signal) {
-  return modelAsset(url, onBytes, expectedSize, signal ? { signal } : undefined);
+export async function fetchAssetOnce(url, onBytes, expectedSize, signal, { stallMs = STALL_TIMEOUT_MS } = {}) {
+  const localAbort = new AbortController();
+  const onExternalAbort = () => localAbort.abort(signal.reason || new DOMException('Aborted', 'AbortError'));
+  if (signal?.aborted) onExternalAbort();
+  else signal?.addEventListener?.('abort', onExternalAbort, { once: true });
+  let stallTimer = null;
+  const armStall = () => {
+    if (stallTimer) clearTimeout(stallTimer);
+    if (!(stallMs > 0)) return;
+    stallTimer = setTimeout(() => {
+      stallTimer = null;
+      localAbort.abort(new Error(`Download stalled — no progress for ${Math.round(stallMs / 1000)} s.`));
+    }, stallMs);
+  };
+  const wrappedOnBytes = onBytes || stallMs > 0
+    ? (delta) => {
+      if (delta > 0) armStall();
+      onBytes?.(delta);
+    }
+    : undefined;
+  armStall();
+  try {
+    return await modelAsset(url, wrappedOnBytes, expectedSize, { signal: localAbort.signal });
+  } catch (error) {
+    // Re-throw stall errors as retryable Errors (not AbortError) unless the caller aborted.
+    if (!signal?.aborted && localAbort.signal.aborted && /stalled/i.test(String(localAbort.signal.reason?.message || localAbort.signal.reason || ''))) {
+      throw localAbort.signal.reason instanceof Error ? localAbort.signal.reason : new Error(String(localAbort.signal.reason));
+    }
+    throw error;
+  } finally {
+    if (stallTimer) clearTimeout(stallTimer);
+    signal?.removeEventListener?.('abort', onExternalAbort);
+  }
 }
 
 export function prefetchConcurrency(nav = globalThis.navigator, workerName = globalThis.name) {

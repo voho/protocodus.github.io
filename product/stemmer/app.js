@@ -1,6 +1,7 @@
 // Stemmer's page. The networks load while a song is being chosen; Split waits for both.
-import { DOWNLOAD, buildYtDlpCommand } from './engine/files.js';
-import { downmixToStereo, mixStems, sliceWithFades, stemsTruePeakGain } from './engine/export.js';
+import { DOWNLOAD } from './engine/files.js';
+import { buildYtDlpCommand } from './engine/youtube.js';
+import { downmixToStereo, mixStems, sliceWithFades, stemsTruePeakGainAsync } from './engine/export.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
 import { BATCH_DOWNLOAD_DELAY_MS, STEM_FORMATS, audioSize, createZipBlob, downloadGroup, sanitizeFilename, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
@@ -12,6 +13,7 @@ const MIN_SECONDS = 0.05;
 // Four stereo stems of 15 minutes take 1.3 GB of memory. iOS ends a page at about 2 GB, and there the networks
 // and the page itself already need about 1.3 GB (estimate).
 const MAX_MINUTES = IOS ? 5 : 15;
+const MAX_FILE_BYTES = (IOS ? 200 : 600) * 1024 * 1024;
 const LOW_RAM_WARN_MINUTES = 6; // warn mobile / <=4 GB devices before hitting browser tab watchdogs
 const { lastCrash, working } = crashWatch('stemmer');
 const showDuration = durationScale(MAX_MINUTES, 'min');
@@ -66,7 +68,7 @@ function setModel(name, title, note = '', percent = state.percent) {
 const FAILURES = [
   ['no_webgpu', /no-gpu/, 'Stemmer needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer. An iPhone needs iOS 26 or later.'],
   ['graphics', /memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics card ran out of memory or stopped. Close other tabs and apps, then try again.'],
-  ['network', /fetch|network|HTTP|Incomplete/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
+  ['network', /fetch|network|HTTP|Incomplete|stalled/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
 ];
 const failure = (message) => FAILURES.find(([, pattern]) => pattern.test(message)) || ['other', null, 'Something went wrong. Try again, or reload the page.'];
 // The first line is enough to report a problem from a screenshot.
@@ -213,13 +215,23 @@ async function openSong(file, sampleKey = '') {
   showSplit();
   try {
     const isVideo = /^video\//i.test(file.type || '') || /\.(mp4|webm|mov|mkv|m4v|avi)$/i.test(file.name || '');
-    // Probe duration via media metadata before reading the whole file into RAM / decodeAudioData.
-    const probedDuration = await probeMediaDuration(file, isVideo);
-    if (probedDuration !== null && probedDuration > MAX_MINUTES * 60) {
-      throw new Error(`“${file.name}” is ${clock(probedDuration)} long. Stemmer takes up to ${MAX_MINUTES} minutes${IOS ? ' on this device. Use a computer for longer songs' : ''}.`);
+    // VBR MP3 without Xing header (and raw ADTS AAC) can probe wildly wrong media.duration in Chromium.
+    const isVbrProne = /^audio\/(mpeg|mp3|aac|x-aac)$/i.test(file.type || '') || /\.(mp3|aac)$/i.test(file.name || '');
+    if (Number.isFinite(file.size) && file.size > MAX_FILE_BYTES) {
+      throw new Error(`“${file.name}” is ${mb(file.size)} MB. Stemmer takes files up to ${mb(MAX_FILE_BYTES)} MB${IOS ? ' on this device' : ''}. Extract the audio or try a compressed format (MP3 or FLAC).`);
     }
-    // Decodes at the model's rate, whatever the sound card runs at.
-    const decoded = await new OfflineAudioContext(2, 1, SR).decodeAudioData(await file.arrayBuffer())
+    // Probe duration via media metadata before reading the whole file into RAM / decodeAudioData.
+    if (!isVbrProne) {
+      const probedDuration = await probeMediaDuration(file, isVideo);
+      if (probedDuration !== null && probedDuration > MAX_MINUTES * 60) {
+        throw new Error(`“${file.name}” is ${clock(probedDuration)} long. Stemmer takes up to ${MAX_MINUTES} minutes${IOS ? ' on this device. Use a computer for longer songs' : ''}.`);
+      }
+    }
+    // Read and decode at the model's rate, whatever the sound card runs at.
+    const decoded = await (async () => {
+      const rawBytes = await file.arrayBuffer();
+      return new OfflineAudioContext(2, 1, SR).decodeAudioData(rawBytes);
+    })()
       .catch((err) => {
         if (/memory|allocat|out of memory|rangeerror/i.test(`${err?.name || ''} ${err?.message || err || ''}`)) {
           throw new Error(`Not enough memory to open “${file.name}”. Close other tabs and apps, or try a shorter or compressed file (MP3 or FLAC).`);
@@ -399,7 +411,12 @@ function addChunk({ done, count, from, stems }) {
   job.buffers = null;
   endJob();
   state.stems = rows.map((row) => row.buffer);
-  // Compute exact 4x Catmull-Rom true-peak gain lazily on first non-wav_32 export.
+  // Pre-cache 3 short excerpts per stem before playback so mix FLAC estimates never re-read full AudioBuffers (Firefox detach).
+  for (const row of rows) {
+    const views = [0, 1].map((c) => row.buffer.getChannelData(c));
+    row.mixExcerpt = extractMixExcerpt(views);
+  }
+  // Compute exact 4x polyphase Kaiser-sinc true-peak gain lazily on first non-wav_32 export.
   state.gain = null;
   // Release the original decoded AudioBuffer once splitting completes (up to 317 MB for 15 min).
   state.song.buffer = null;
@@ -760,10 +777,14 @@ function showTime() {
 // ---------------------------------------------------------------------------
 // Saving
 // ---------------------------------------------------------------------------
-/** True-peak gain (-0.1 dBTP) shared across all four stems so they stay sum-coherent without inter-sample clipping. */
-function headroom() {
+/** True-peak gain (-0.1 dBTP) shared across all four stems (yielding & abortable so Cancel stays responsive). */
+async function headroomAsync(format, isAborted) {
   if (!state.stems?.length) return 1;
-  return stemsTruePeakGain(state.stems.map((buffer) => [0, 1].map((c) => buffer.getChannelData(c))));
+  return stemsTruePeakGainAsync(
+    state.stems.map((buffer) => [0, 1].map((c) => buffer.getChannelData(c))),
+    format,
+    { isAborted },
+  );
 }
 
 function activeAbRange() {
@@ -970,34 +991,60 @@ function abSizeTarget(buffer, abRange) {
 const MIX_FLAC_BLOCK = 4096;
 const MIX_FLAC_WINDOWS = 3;
 
+function extractMixExcerpt(views) {
+  const totalLen = views[0]?.length || 0;
+  if (!totalLen) return { channels: [new Float32Array(0), new Float32Array(0)], totalLen: 0, sampled: false };
+  const sampleLen = MIX_FLAC_BLOCK * MIX_FLAC_WINDOWS;
+  if (totalLen <= sampleLen) {
+    return { channels: [views[0].slice(), views[1].slice()], totalLen, sampled: false };
+  }
+  const outL = new Float32Array(sampleLen);
+  const outR = new Float32Array(sampleLen);
+  for (let i = 0; i < MIX_FLAC_WINDOWS; i++) {
+    const start = Math.floor((totalLen - MIX_FLAC_BLOCK) * (i + 0.5) / MIX_FLAC_WINDOWS);
+    const end = start + MIX_FLAC_BLOCK;
+    outL.set(views[0].subarray(start, end), i * MIX_FLAC_BLOCK);
+    outR.set(views[1].subarray(start, end), i * MIX_FLAC_BLOCK);
+  }
+  return { channels: [outL, outR], totalLen, sampled: true };
+}
+
 function estimateMixFlacSize(list, abRange) {
   if (!list.length) return null;
-  if (list.length === 1 && (list[0].track.level ?? 1) === 1 && (list[0].track.pan ?? 0) === 0) {
-    const src = abRange ? abSizeTarget(list[0].row.buffer, abRange) : list[0].row.buffer;
-    return audioSize('flac_16', src, SR);
-  }
-  const ref = abRange ? abSubarrays(list[0].row.buffer, abRange)[0] : list[0].row.buffer.getChannelData(0);
-  const totalLen = ref.length;
-  if (!totalLen) return { bytes: 0, estimated: true };
-  const sampleLen = MIX_FLAC_BLOCK * MIX_FLAC_WINDOWS;
-  const sampled = totalLen > sampleLen;
-  const stemInputs = list.map(({ row, track }) => {
-    const views = abRange ? abSubarrays(row.buffer, abRange) : [0, 1].map((c) => row.buffer.getChannelData(c));
-    let channels;
-    if (!sampled) {
-      channels = views;
-    } else {
-      channels = [new Float32Array(sampleLen), new Float32Array(sampleLen)];
-      for (let i = 0; i < MIX_FLAC_WINDOWS; i++) {
-        const start = Math.floor((totalLen - MIX_FLAC_BLOCK) * (i + 0.5) / MIX_FLAC_WINDOWS);
-        const end = start + MIX_FLAC_BLOCK;
-        channels[0].set(views[0].subarray(start, end), i * MIX_FLAC_BLOCK);
-        channels[1].set(views[1].subarray(start, end), i * MIX_FLAC_BLOCK);
-      }
+  const getExcerpt = (row, idx) => {
+    if (!abRange) {
+      if (!row.mixExcerpt) row.mixExcerpt = extractMixExcerpt([0, 1].map((c) => row.buffer.getChannelData(c)));
+      return row.mixExcerpt;
     }
-    return { channels, gain: track.level ?? 1, pan: track.pan ?? 0 };
+    const abKey = abKeyFor(abRange);
+    if (abTargetsCache.excerptKey !== abKey || abTargetsCache.source !== rows[0]?.buffer) {
+      abTargetsCache.excerptKey = abKey;
+      abTargetsCache.excerpts = rows.map((r) => extractMixExcerpt(abSubarrays(r.buffer, abRange)));
+    }
+    return abTargetsCache.excerpts[idx];
+  };
+  const stemInputs = list.map(({ row, track }) => {
+    const idx = rows.indexOf(row);
+    const ex = getExcerpt(row, idx);
+    return { ex, gain: track.level ?? 1, pan: track.pan ?? 0 };
   });
-  const sum = mixStems(stemInputs, 'flac_16');
+  const first = stemInputs[0].ex;
+  if (!first.totalLen) return { bytes: 0, estimated: true };
+  if (stemInputs.length === 1 && stemInputs[0].gain === 1 && stemInputs[0].pan === 0) {
+    const res = audioSize('flac_16', {
+      length: first.channels[0].length,
+      numberOfChannels: 2,
+      sampleRate: SR,
+      getChannelData: (c) => first.channels[c],
+    }, SR);
+    if (!first.sampled) return res;
+    if (!res.bytes) return { bytes: 0, estimated: true };
+    return {
+      bytes: Math.max(42, Math.round(42 + (res.bytes - 42) * first.totalLen / first.channels[0].length)),
+      estimated: true,
+    };
+  }
+  const sum = mixStems(stemInputs.map(({ ex, gain, pan }) => ({ channels: ex.channels, gain, pan })), 'flac_16');
   if (sum.gain !== 1) {
     for (const ch of sum.channels) for (let i = 0; i < ch.length; i++) ch[i] *= sum.gain;
   }
@@ -1008,10 +1055,10 @@ function estimateMixFlacSize(list, abRange) {
     sampleRate: SR,
     getChannelData: (c) => sum.channels[c],
   }, SR);
-  if (!sampled) return res;
+  if (!first.sampled) return res;
   if (!res.bytes) return { bytes: 0, estimated: true };
   return {
-    bytes: Math.max(42, Math.round(42 + (res.bytes - 42) * totalLen / excerptLen)),
+    bytes: Math.max(42, Math.round(42 + (res.bytes - 42) * first.totalLen / excerptLen)),
     estimated: true,
   };
 }
@@ -1064,12 +1111,15 @@ function applyMixPreset(preset) {
   mixer.onChange();
 }
 
-const abTargetsCache = { source: null, key: '', targets: null };
+const abTargetsCache = { source: null, key: '', targets: null, excerptKey: '', excerpts: null };
 
 function clearExportCaches() {
   abTargetsCache.source = null;
   abTargetsCache.key = '';
   abTargetsCache.targets = null;
+  abTargetsCache.excerptKey = '';
+  abTargetsCache.excerpts = null;
+  for (const row of rows) row.mixExcerpt = null;
   mixTrackMeta.source = null;
   mixTrackMeta.buffer = null;
   mixTrackMeta.sizes = {};
@@ -1115,10 +1165,10 @@ async function saveZip(format) {
     // Let Cancel export paint before scanning peaks across all stems.
     await yieldToPaint();
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
-    // Zero-copy subarray scan keeps all stems sum-coherent without holding 4 sliced copies in RAM.
+    // Zero-copy yielding scan keeps all stems sum-coherent without holding 4 sliced copies or freezing Cancel.
     const gain = format === 'wav_32' ? 1
-      : abRange ? stemsTruePeakGain(rows.map((row) => abSubarrays(row.buffer, abRange)), format)
-      : (state.gain ??= headroom());
+      : abRange ? await stemsTruePeakGainAsync(rows.map((row) => abSubarrays(row.buffer, abRange)), format, { isAborted: () => runner.aborted })
+      : (state.gain ??= await headroomAsync(format, () => runner.aborted));
     for (let i = 0; i < rows.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = rows[i];
@@ -1195,10 +1245,10 @@ async function save(list, format) {
   try {
     await yieldToPaint();
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
-    // Always compute A-B headroom across all 4 stems (zero-copy) so single-stem A-B exports stay sum-coherent.
+    // Always compute A-B headroom across all 4 stems (zero-copy, yielding) so single-stem A-B exports stay sum-coherent.
     const gain = format === 'wav_32' ? 1
-      : abRange ? stemsTruePeakGain(rows.map((row) => abSubarrays(row.buffer, abRange)), format)
-      : (state.gain ??= headroom());
+      : abRange ? await stemsTruePeakGainAsync(rows.map((row) => abSubarrays(row.buffer, abRange)), format, { isAborted: () => runner.aborted })
+      : (state.gain ??= await headroomAsync(format, () => runner.aborted));
     for (let i = 0; i < list.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       const row = list[i];

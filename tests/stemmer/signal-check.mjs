@@ -5,8 +5,10 @@ import { stat, readFile } from 'node:fs/promises';
 import {
   BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, mirror, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
-import { DOWNLOAD, FILES, PART, buildYtDlpCommand, extractYouTubeId } from '../../product/stemmer/engine/files.js';
-import { MIX_TRUE_PEAK_CEIL, appendWavInfo, buildWavInfoTrailer, crc32Parts, downmixToStereo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24, sliceWithFades, stemsTruePeakGain } from '../../product/stemmer/engine/export.js';
+import * as filesMod from '../../product/stemmer/engine/files.js';
+import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
+import { buildYtDlpCommand, extractYouTubeId } from '../../product/stemmer/engine/youtube.js';
+import { MIX_TRUE_PEAK_CEIL, appendWavInfo, buildWavInfoTrailer, crc32Parts, downmixToStereo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24, sliceWithFades, stemsTruePeakGain, stemsTruePeakGainAsync } from '../../product/stemmer/engine/export.js';
 import {
   analyzeChunk, bindDeviceLost, checkAdapterLimits, fetchAssetOnce, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, prefetchConcurrency, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
@@ -2075,6 +2077,58 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       new Uint8Array(await dataZip.arrayBuffer()),
       'streaming {blob,crc,size} 4-stem ZIP is byte-exact with {data} ZIP',
     );
+  }
+
+  // Wave 13c: YouTube helper moved out of generated files.js, yielding true-peak parity & abort, stalled download timeout/retry.
+  {
+    assert.equal('extractYouTubeId' in filesMod, false, 'generated files.js stays free of extractYouTubeId');
+    assert.equal('buildYtDlpCommand' in filesMod, false, 'generated files.js stays free of buildYtDlpCommand');
+
+    const stemA = [
+      Float32Array.from({ length: 4000 }, (_, i) => 0.4 * Math.sin(i * 0.13)),
+      Float32Array.from({ length: 4000 }, (_, i) => 0.5 * Math.cos(i * 0.09)),
+    ];
+    const stemB = [
+      Float32Array.from({ length: 4000 }, (_, i) => ((i >> 1) & 1) ? -0.9 : 0.9),
+      Float32Array.from({ length: 4000 }, (_, i) => 0.2 * Math.sin(i * 0.21)),
+    ];
+    const syncGain = stemsTruePeakGain([stemA, stemB], 'wav_24');
+    let yields = 0;
+    const asyncGain = await stemsTruePeakGainAsync([stemA, stemB], 'wav_24', {
+      sliceSamples: 512,
+      yieldFn: async () => { yields++; },
+    });
+    assert.equal(asyncGain, syncGain, 'stemsTruePeakGainAsync matches stemsTruePeakGain bit-for-bit');
+    assert.ok(yields > 4, 'stemsTruePeakGainAsync yields between slices');
+    let abortFlag = false;
+    await assert.rejects(
+      () => stemsTruePeakGainAsync([stemA, stemB], 'wav_24', {
+        sliceSamples: 512,
+        isAborted: () => abortFlag,
+        yieldFn: async () => { abortFlag = true; },
+      }),
+      (err) => err?.name === 'AbortError',
+      'stemsTruePeakGainAsync aborts cleanly mid-scan',
+    );
+    assert.equal(await stemsTruePeakGainAsync([stemA], 'wav_32'), 1, 'wav_32 skips scan and returns 1');
+
+    assert.equal(isRetryableDownloadError(new Error('Download stalled — no progress for 30 s.')), true, 'stalled error is retryable');
+    const origFetch = globalThis.fetch;
+    const origCaches = globalThis.caches;
+    globalThis.caches = undefined;
+    globalThis.fetch = (_url, opts) => new Promise((_resolve, reject) => {
+      opts.signal.addEventListener('abort', () => reject(opts.signal.reason || new DOMException('Aborted', 'AbortError')), { once: true });
+    });
+    try {
+      await assert.rejects(
+        () => fetchAssetOnce('https://example.com/hung.onnx', undefined, 100, undefined, { stallMs: 40 }),
+        /stalled/i,
+        'fetchAssetOnce aborts hung stream with retryable stalled error',
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+      globalThis.caches = origCaches;
+    }
   }
 }
 console.log('Stemmer signal and model file checks passed.');
