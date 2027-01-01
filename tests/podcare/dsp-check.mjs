@@ -5560,6 +5560,127 @@ await checkAsync('shared dsp-invariants: deessTrack matrix + decodeWavFallback f
   fuzzParser('podcare.decodeWavFallback', (bytes) => core.decodeWavFallback(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)), [sampleWav, new Uint8Array(0)], { iterations: 128 });
 });
 
+await checkAsync('wave3a: i18n prototype guard, player EOF/stale-unlock/null-ctx, transcript cues/surrogate/editor, recording T60, mp3 CRC Xing', async () => {
+  const { t, preferredLanguage } = await import('../../product/podcare/i18n.js');
+  const { subtitleCues } = await import('../../product/podcare/transcript.js');
+  const { estimateT60 } = await import('../../product/podcare/dsp/recording.js');
+  const { readFileSync } = await import('node:fs');
+
+  // 1. i18n prototype-property guard
+  assert.equal(t('toString', { a: 1 }), 'toString');
+  assert.equal(t('constructor', { a: 1 }), 'constructor');
+  const savedLS = globalThis.localStorage;
+  globalThis.localStorage = { getItem: () => 'toString', setItem() {}, removeItem() {} };
+  try {
+    assert.equal(preferredLanguage(), null);
+  } finally {
+    globalThis.localStorage = savedLS;
+  }
+
+  // 2. StudioPlayer null-ctx safety, EOF seek stop (non-looping), and play(activeKey) using live time()
+  {
+    const savedWin = globalThis.window;
+    const savedAC = globalThis.AudioContext;
+    const savedWAC = globalThis.webkitAudioContext;
+    globalThis.window = undefined;
+    globalThis.AudioContext = undefined;
+    globalThis.webkitAudioContext = undefined;
+    try {
+      const pNull = new StudioPlayer({ onChange() {}, onTime() {} });
+      pNull.add('demo', { audio: new Float32Array(4800), sr: 48000 });
+      pNull.play('demo', 0);
+      assert.equal(pNull.playing, false, 'play() bails cleanly when AudioContext is unavailable');
+      pNull.dispose();
+    } finally {
+      globalThis.window = savedWin;
+      globalThis.AudioContext = savedAC;
+      globalThis.webkitAudioContext = savedWAC;
+    }
+
+    let now = 0;
+    const fakeCtx = {
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      addEventListener() {},
+      removeEventListener() {},
+      createGain: () => ({ gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {}, disconnect() {} }),
+      createBuffer: (ch, len, sr) => ({ length: len, sampleRate: sr, getChannelData: () => new Float32Array(len) }),
+      createBufferSource: () => ({ buffer: null, loop: false, onended: null, connect() {}, disconnect() {}, start() {}, stop() {} }),
+    };
+    const p = new StudioPlayer({ onChange() {}, onTime() {} });
+    p.ctx = fakeCtx;
+    p.add('a', { audio: new Float32Array(96000), sr: 48000 }); // 2s
+    p.play('a', 0);
+    fakeCtx.currentTime = 1.0;
+    p.seek(2.0);
+    assert.equal(p.playing, false, 'non-looping seek to exact EOF stops playback instead of wrapping to 0');
+    assert.equal(p.position, 2.0);
+    p.play('a', 0.5);
+    fakeCtx.currentTime = 1.5; // time() = 0.5 + (1.5 - 1.0) = 1.0
+    p.play('a');
+    assert.ok(Math.abs(p.position - 1.0) < 0.05, `play(activeKey) without at preserves live time() (got ${p.position})`);
+    p.dispose();
+    void now;
+  }
+
+  // 3. subtitleCues ignores blank entries for language continuity & reading-tail limit
+  {
+    const cues1 = subtitleCues([
+      { text: 'Hello', start: 0, end: 0.4, language: 'en' },
+      { text: '   ', start: 0.4, end: 0.45 },
+      { text: 'world.', start: 0.45, end: 0.9, language: 'en' },
+    ], 2);
+    assert.equal(cues1.length, 1, 'blank word does not split same-language cue');
+    const cues2 = subtitleCues([
+      { text: 'Hello.', start: 0, end: 0.2 },
+      { text: ' ', start: 0.21, end: 0.22 },
+    ], 5);
+    assert.ok(cues2[0].endMs >= 790, `blank trailing word does not truncate reading tail (got ${cues2[0].endMs}ms)`);
+  }
+
+  // 4. estimateT60 falls back to broadband when speech-band returns 0 (unknown sentinel)
+  {
+    const sr = 48000;
+    const len = sr * 10;
+    const x = new Float32Array(len);
+    // Repeated decaying 100 Hz bursts + steady 1 kHz tone masking speech-band slopes
+    for (let b = 0; b < 10; b++) {
+      const start = b * sr;
+      for (let i = 0; i < sr; i++) {
+        const t = i / sr;
+        x[start + i] = 0.5 * Math.exp(-t * 10) * Math.sin(2 * Math.PI * 100 * t)
+          + 0.05 * Math.sin(2 * Math.PI * 1000 * t);
+      }
+    }
+    const t60 = estimateT60(x, sr);
+    assert.ok(t60 > 0.25, `estimateT60 must not collapse to 0 when speech-band is unknown (got ${t60})`);
+  }
+
+  // 5. mp3Info handles 2-byte CRC offset before Xing header
+  {
+    const frameSize = 104; // MPEG-1 L3 44.1kHz mono 32kbps
+    const f128 = 417; // 128kbps
+    const out = new Uint8Array(frameSize + f128 * 2);
+    // CRC-protected Xing frame (protection_bit = 0 -> byte 1 = 0xfa)
+    out[0] = 0xff; out[1] = 0xfa; out[2] = 0x10; out[3] = 0xc0; // 32kbps, 44.1kHz, mono
+    // With CRC, Xing sits at offset 4 + 2 + 17 = 23
+    out.set([88, 105, 110, 103], 23); // "Xing"
+    for (const off of [frameSize, frameSize + f128]) {
+      out[off] = 0xff; out[off + 1] = 0xfb; out[off + 2] = 0x90; out[off + 3] = 0xc0; // 128kbps
+    }
+    const info = mp3Info(out);
+    assert.equal(info?.kbps, 128, `CRC-protected Xing header skipped (got kbps=${info?.kbps})`);
+  }
+
+  // 6. worker profile sanitizes NaN/Inf and transcript.js guards surrogate pairs + activeEditor.cancel()
+  const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
+  assert.match(workerSrc, /if \(!Number\.isFinite\(audio\[i\]\)\)[\s\S]{0,200}inspectRecording\(clean, sr\)/);
+  const transcriptSrc = readFileSync(new URL('../../product/podcare/transcript.js', import.meta.url), 'utf8');
+  assert.match(transcriptSrc, /text\.match\(\/\^\.\/u\)\?\.\[0\] \?\? ''/);
+  assert.match(transcriptSrc, /this\.activeEditor\?\.cancel\?\.\(\)/);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

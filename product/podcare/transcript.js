@@ -86,6 +86,8 @@ export function subtitleCues(words, duration) {
     const lines = [''];
     const cueWords = [];
     let hasJoined = false;
+    let lastLang = undefined;
+    let hasWord = false;
     let end = firstStart;
     do {
       const { text, joined } = words[i];
@@ -97,8 +99,7 @@ export function subtitleCues(words, duration) {
       const until = Number.isFinite(words[i].end) ? Math.max(at, words[i].end) : at;
       // Start a new cue when automatic detection switches languages.
       // Mixed left-to-right and right-to-left passages need separate cues.
-      const prev = i > 0 ? words[i - 1] : null;
-      if (lines[0] && ((prev && words[i].language !== prev.language) || at - end > 0.65 || until * 1000 - start > 6000)) break;
+      if (lines[0] && ((hasWord && words[i].language !== lastLang) || at - end > 0.65 || until * 1000 - start > 6000)) break;
       if (lines.at(-1) && columns(lines.at(-1)) + (joined ? 0 : 1) + columns(text) > 42) {
         if (lines.length === 2) break;
         lines.push('');
@@ -106,13 +107,17 @@ export function subtitleCues(words, duration) {
       lines[lines.length - 1] += (lines.at(-1) && !joined ? ' ' : '') + text;
       cueWords.push(text);
       if (joined) hasJoined = true;
+      lastLang = words[i].language;
+      hasWord = true;
       end = until;
       i++;
       if (SENTENCE.test(text)) break;
     } while (i < words.length);
     if (!lines[0]) continue;
     // Leave a short reading tail without overlapping the next cue or running past the file.
-    const nextWord = words[i];
+    let nextIdx = i;
+    while (nextIdx < words.length && (!words[nextIdx]?.text || !words[nextIdx].text.trim())) nextIdx++;
+    const nextWord = words[nextIdx];
     const nextStart = Number.isFinite(nextWord?.start) ? Math.max(0, nextWord.start) : (hasDur ? durS : Infinity);
     const nextLimit = Number.isFinite(nextStart)
       ? Math.round((hasDur ? Math.min(nextStart, durS) : nextStart) * 1000)
@@ -302,6 +307,7 @@ export class Transcript {
     }
     this.previous = this.completed = null;
     this.editing = false;
+    this.activeEditor?.cancel?.();
     this.activeEditor = null;
     this.words = []; // { text, start, end, joined, language, node }
     this.paragraph = null; // { node, words } of the last one
@@ -381,18 +387,21 @@ export class Transcript {
         at += Math.max(1, advance);
       }
       this._rest();
+      const cancelFocused = document.activeElement === $('cancel');
       if (!this.words.length && this.previous) {
         this._restore(t('No words were found. Your previous transcript is still here.'));
+        if (cancelFocused) (this.focusable || ($('write').hidden ? $('language') : $('write')))?.focus?.({ preventScroll: true });
         this.onDone('complete');
         return;
       }
       this.completed = this.words.length ? language : null;
       this.previous = null;
-      if (document.activeElement === $('cancel')) this.focusable?.focus({ preventScroll: true });
       this._render('done');
+      if (cancelFocused) (this.focusable || ($('write').hidden ? $('language') : $('write')))?.focus?.({ preventScroll: true });
       this.onDone('complete');
     } catch {
       if (this.job !== job) return;
+      const cancelFocused = document.activeElement === $('cancel');
       this._rest();
       this.onDone('error');
       const tip = loaded && (recognizer(language) === 'omni' ? 'Try Auto 99 languages or switch to a computer.' : 'Close other tabs and try again.');
@@ -400,6 +409,7 @@ export class Transcript {
         ? 'The transcript stopped. Your browser may have run out of memory.'
         : 'The language model could not load. Check your internet connection and try again.';
       this._restore([message, tip, previous && 'Your previous transcript is still here.'].filter(Boolean).map((text) => t(text)).join(' '));
+      if (cancelFocused) (this.focusable || ($('write').hidden ? $('language') : $('write')))?.focus?.({ preventScroll: true });
     }
   }
 
@@ -495,6 +505,7 @@ export class Transcript {
     this.replacement = null;
     this.worker?.terminate();
     this.worker = null;
+    this.activeEditor?.cancel?.();
     this.activeEditor = null;
   }
 
@@ -503,7 +514,8 @@ export class Transcript {
     for (const word of words) {
       const { text, start, end, language = detected } = word;
       const last = this.words.at(-1);
-      const joined = word.joined || (word === words[0] && NO_SPACE.test(last?.text || '') && NO_SPACE.test(text[0]));
+      const firstChar = typeof text === 'string' ? (text.match(/^./u)?.[0] ?? '') : '';
+      const joined = word.joined || (word === words[0] && NO_SPACE.test(last?.text || '') && NO_SPACE.test(firstChar));
       const pause = last ? offset + start - last.end : 0;
       const sentenceEnds = SENTENCE.test(last?.text);
       // Character recognizers often omit punctuation entirely.
@@ -668,7 +680,12 @@ export class Transcript {
       input.style.width = `${Math.max(4, input.value.length + 1)}ch`;
     });
     input.addEventListener('blur', () => finish(true, false));
-    this.activeEditor = { index, input, commit: () => finish(true, false) };
+    this.activeEditor = {
+      index,
+      input,
+      commit: () => finish(true, false),
+      cancel: () => { closed = true; if (this.activeEditor?.input === input) this.activeEditor = null; },
+    };
     node.replaceChildren(input);
     input.focus({ preventScroll: true });
     input.select();

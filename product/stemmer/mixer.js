@@ -92,8 +92,20 @@ export class Mixer {
   }
 
   _handleStateChange() {
-    if (!this.playing) return;
     const state = this.ctx?.state;
+    if (state === 'closed') {
+      this._unbindRecovery?.();
+      this._unbindRecovery = null;
+      this._clearPending();
+      this._stop(true);
+      this.ctx = null;
+      this.bus = null;
+      this.playing = false;
+      this._awaitingResume = false;
+      this.onChange();
+      return;
+    }
+    if (!this.playing) return;
     if (state === 'running') {
       this._awaitingResume = false;
       return;
@@ -144,6 +156,7 @@ export class Mixer {
       disposeAudioNode(gain);
       disposeAudioNode(panner);
     }
+    this.tracks = [];
     const bus = this._ensureBus();
     this.tracks = buffers.map((buffer) => {
       const gain = this.context.createGain();

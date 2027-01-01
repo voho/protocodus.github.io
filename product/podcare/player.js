@@ -199,7 +199,7 @@ export class StudioPlayer {
   play(key, at) {
     if (this._disposed || !this.sources.has(key)) return;
     const safeAt = Number.isFinite(at) ? at : undefined;
-    const t = safeAt ?? (key === this.active ? this.position : this.timeOn(key) ?? 0);
+    const t = safeAt ?? (key === this.active ? this.time() : this.timeOn(key) ?? 0);
     this.active = key;
     const dur = this.duration();
     const restartWindow = Math.min(0.05, dur * 0.1);
@@ -322,9 +322,10 @@ export class StudioPlayer {
     }
     // Resumes after a phone call or a locked screen too, not only the first time.
     // Always routes through shared helpers so audioSession.type stays 'playback'.
-    const run = this.ctx.state === 'interrupted' ? resumeAudioContext(this.ctx) : unlockAudioContext(this.ctx);
+    const ctx = this.ctx;
+    const run = ctx.state === 'interrupted' ? resumeAudioContext(ctx) : unlockAudioContext(ctx);
     run.then((ok) => {
-      if (!ok && this.playing) this._pauseFromInterruption();
+      if (!ok && this.ctx === ctx && ctx.state !== 'running' && this.playing) this._pauseFromInterruption();
     });
   }
 
@@ -370,6 +371,12 @@ export class StudioPlayer {
 
   _start(reuseWindow = false) {
     this.unlock();
+    if (!this.ctx) {
+      this._silence();
+      this.playing = false;
+      this._stopTick();
+      return;
+    }
     const source = this.sources.get(this.active);
     const { audio, sr, loops } = source;
     if (!audio.length) {
@@ -378,6 +385,18 @@ export class StudioPlayer {
       this.position = 0;
       this._stopTick();
       return;
+    }
+    if (this.position >= source.duration) {
+      if (loops) {
+        this.position = 0;
+      } else {
+        this._silence();
+        this.playing = false;
+        this.position = source.duration;
+        this._stopTick();
+        this.onChange();
+        return;
+      }
     }
     const window = sr * WINDOW_S;
     const long = audio.length > 3 * window;
@@ -390,7 +409,6 @@ export class StudioPlayer {
     const gain = this.ctx.createGain();
     gain.connect(this.ctx.destination);
     const nodes = new Set();
-    if (this.position >= source.duration) this.position = 0;
     let pos = long ? Math.min(audio.length - 1, Math.round(this.position * sr)) : 0;
     const offset = long ? pos / sr : this.position;
     const voice = { nodes, gain, offset };

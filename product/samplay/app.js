@@ -355,6 +355,7 @@ function clearWidthCache(sample) {
   sample.widthBuffer = null;
   sample.widthKey = '';
   sample.widthShotDirty = false;
+  sample.appliedStereoKey = '';
 }
 
 function getRenderedBuffer(sample, { forLoop = false } = {}) {
@@ -383,6 +384,7 @@ function getRenderedBuffer(sample, { forLoop = false } = {}) {
 
 let widthRaf = 0;
 function syncStereoBuffers({ activeOnly = false } = {}) {
+  const appliedKey = `${state.trimStart ? 't' : 'r'}:${state.width}:${player.loop ? 'l' : 's'}`;
   state.samples.forEach((sample, i) => {
     if (!sample || sample.buffer.numberOfChannels !== 2) return;
     if (activeOnly && player.activeIndex !== i) {
@@ -393,13 +395,25 @@ function syncStereoBuffers({ activeOnly = false } = {}) {
       player.loopBuffers[i] = null;
       return;
     }
+    if (sample.appliedStereoKey === appliedKey && !sample.widthShotDirty && player.buffers[i]
+      && (!player.loop || player.loopBuffers[i])) {
+      return;
+    }
     const shot = getRenderedBuffer(sample);
     const loop = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
     sample.widthShotDirty = false;
+    sample.appliedStereoKey = appliedKey;
     player.buffers[i] = shot;
     player.loopBuffers[i] = loop;
     if (player.activeIndex === i && player.playing) {
-      player.play(i, player.timeOf(i));
+      const at = player.timeOf(i);
+      const target = player.loop && loop ? loop : shot;
+      if (!player.loop && at >= Math.max(0, target.duration - 0.03)) {
+        player.position = Math.min(target.duration, at);
+        player.pause();
+      } else {
+        player.play(i, at);
+      }
     }
   });
 }

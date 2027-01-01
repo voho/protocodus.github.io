@@ -319,7 +319,15 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
       if (live.skipProfile || live.profiles.has(id)) return;
       await new Promise((resolve) => { setTimeout(resolve); });
       if (live.skipProfile || live.profiles.has(id)) return;
-      live.profiles.set(id, inspectRecording(audio, sr));
+      let clean = audio;
+      for (let i = 0; i < audio.length; i++) {
+        if (!Number.isFinite(audio[i])) {
+          clean = audio.slice();
+          for (let j = i; j < clean.length; j++) if (!Number.isFinite(clean[j])) clean[j] = 0;
+          break;
+        }
+      }
+      live.profiles.set(id, inspectRecording(clean, sr));
     }).catch(() => {});
     return;
   }

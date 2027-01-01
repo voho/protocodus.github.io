@@ -51,7 +51,7 @@ export function estimateT60(audio, sr) {
   const band = butterworthSos(2, [280, Math.min(5000, sr * 0.45)], 'bandpass', sr);
   const energy = filteredEnergy(band, audio, hop);
   const speech = decayTime(Float32Array.from(energy, e => Math.sqrt(e / hop)), true);
-  return Math.min(broadband, speech);
+  return speech > 0.0 ? Math.min(broadband, speech) : broadband;
 }
 
 /** Frequency-dependent room decay estimate across low/mid/high/air bands.

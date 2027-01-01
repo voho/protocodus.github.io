@@ -657,11 +657,12 @@ function mixerChanged() {
   $('play').setAttribute('aria-label', mixer.playing ? 'Pause' : 'Play');
   $('loop').disabled = working || !hasTracks;
   $('loop').setAttribute('aria-pressed', String(mixer.loop));
-  $('loop-in').disabled = working || !hasTracks;
-  $('loop-out').disabled = working || !hasTracks;
+  const loopBusy = working || state.saving || !hasTracks;
+  $('loop-in').disabled = loopBusy;
+  $('loop-out').disabled = loopBusy;
   const hasMarks = mixer.loopStart !== null || mixer.loopEnd !== null;
   $('loop-clear').hidden = !hasMarks;
-  $('loop-clear').disabled = working || !hasTracks;
+  $('loop-clear').disabled = loopBusy;
   const abRange = activeAbRange();
   $('ab-export-wrap').hidden = !abRange;
   $('ab-export').disabled = !abRange || state.saving;
@@ -1218,16 +1219,21 @@ async function saveMix(format) {
   const tag = abSuffix(abRange);
   const exportSource = rows[0]?.buffer;
   const exportMixKey = lastMixKey;
+  const snapshot = list.map(({ row, track }) => ({
+    row,
+    gain: track.level ?? 1,
+    pan: track.pan ?? 0,
+  }));
   const runner = createExportRunner();
   beginExport(runner);
   try {
     await yieldToPaint();
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     $('mixer-note').textContent = `Preparing ${suffix} as ${type.toUpperCase()}…`;
-    const sum = mixStems(list.map(({ row, track }) => ({
+    const sum = mixStems(snapshot.map(({ row, gain, pan }) => ({
       channels: abRange ? bufferChannels(row.buffer, abRange) : [0, 1].map((c) => row.buffer.getChannelData(c)),
-      gain: track.level ?? 1,
-      pan: track.pan ?? 0,
+      gain,
+      pan,
     })), format);
     const { blob, byteLength } = await runner.encodeBlob(sum.channels, format, sum.gain, { title: `${name} - ${suffix}${tag}` });
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
@@ -1439,10 +1445,10 @@ document.addEventListener('keydown', (event) => {
     mixer.toggleMono();
   } else if (event.key === '[') {
     event.preventDefault();
-    mixer.setLoopIn();
+    if (!state.saving) mixer.setLoopIn();
   } else if (event.key === ']') {
     event.preventDefault();
-    mixer.setLoopOut();
+    if (!state.saving) mixer.setLoopOut();
   } else if ((event.key === 'r' || event.key === 'R') && state.stems && mixer.hasChanges()) {
     event.preventDefault();
     mixer.reset();

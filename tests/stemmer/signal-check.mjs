@@ -2391,4 +2391,63 @@ fuzzParser(
   { iterations: 200, allowThrow: false },
 );
 
+// Wave 3B regressions: Mixer closed-ctx leak/state, setLoopIn EOF clamp, saveMix snapshot & A-B export lock.
+{
+  let nodeCount = 0;
+  let disposedCount = 0;
+  const ctxHandlers = [];
+  const makeCtx = () => {
+    const c = {
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      resume: () => Promise.resolve(),
+      addEventListener: (t, fn) => { if (t === 'statechange') ctxHandlers.push(fn); },
+      removeEventListener: () => {},
+      createGain: () => {
+        nodeCount++;
+        return { gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} }, connect() {}, disconnect() { disposedCount++; } };
+      },
+      createStereoPanner: () => {
+        nodeCount++;
+        return { pan: { value: 0, setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, disconnect() { disposedCount++; } };
+      },
+      createBufferSource: () => ({ buffer: null, loop: false, loopStart: 0, loopEnd: 0, playbackRate: { value: 1, setValueAtTime() {} }, onended: null, connect() {}, disconnect() {}, start() {}, stop() {} }),
+    };
+    return c;
+  };
+  let ctxIdx = 0;
+  const ctxs = [makeCtx(), makeCtx()];
+  let changes = 0;
+  const m = new Mixer(() => { changes++; }, function () { return ctxs[ctxIdx++]; });
+  const buf = { duration: 10, sampleRate: 44100, length: 441000, numberOfChannels: 2, getChannelData: () => new Float32Array(1) };
+  m.load([buf]);
+  // 1. Existing contract: setLoopIn within 0.25s of EOF falls back to full song in loopRange()
+  m.setLoopIn(9.9);
+  assert.deepEqual(m.loopRange(), { start: 0, end: 10 }, 'setLoopIn <0.25s from EOF falls back to full song');
+  // 2. External AudioContext 'closed' resets playing state & notifies UI
+  m.play(1);
+  assert.equal(m.playing, true);
+  const beforeChanges = changes;
+  ctxs[0].state = 'closed';
+  m._handleStateChange();
+  assert.equal(m.playing, false, '_handleStateChange(closed) clears playing');
+  assert.ok(changes > beforeChanges, '_handleStateChange(closed) notifies UI');
+  // 3. load() after external close does not rebuild orphaned nodes for old tracks
+  ctxs[0] = ctxs[0]; // reuse closed ref pattern
+  m.ctx = ctxs[0];
+  ctxs[0].state = 'closed';
+  const beforeNodes = nodeCount;
+  const beforeDisposed = disposedCount;
+  m.load([buf]);
+  // Only bus(1) + new track gain(1) + panner(1) = 3 created (not +2 rebuilt for old track)
+  assert.equal(nodeCount - beforeNodes, 3, `load() after close must not leak rebuilt old track nodes (created ${nodeCount - beforeNodes})`);
+  assert.ok(disposedCount >= beforeDisposed + 2, 'old track gain+panner disposed before loading');
+  m.dispose();
+
+  const stemAppSrc = await readFile(new URL('../../product/stemmer/app.js', import.meta.url), 'utf8');
+  assert.match(stemAppSrc, /const snapshot = list\.map\(\(\{ row, track \}\) => \(\{\s*row,\s*gain: track\.level \?\? 1,\s*pan: track\.pan \?\? 0,\s*\}\)\);/, 'saveMix snapshots gain/pan before yieldToPaint');
+  assert.match(stemAppSrc, /const loopBusy = working \|\| state\.saving \|\| !hasTracks;/, 'loop controls disabled during state.saving');
+}
+
 console.log('Stemmer signal and model file checks passed.');

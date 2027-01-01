@@ -3339,4 +3339,37 @@ fuzzParser(
   { iterations: 160, allowThrow: false },
 );
 
+// Wave 3B regressions: null AudioContext, setLoop(false) final-30ms stop, syncStereoBuffers dedup.
+{
+  const nullPlayer = new SamplePlayer(() => {}, { createContext: () => null });
+  nullPlayer.setBuffer(0, { duration: 2.0, length: 88200, sampleRate: 44100, numberOfChannels: 2 });
+  nullPlayer.play(0, 0);
+  assert.equal(nullPlayer.playing, false, 'SamplePlayer.play bails cleanly when AudioContext is null');
+  nullPlayer.dispose();
+
+  let now = 0;
+  const lCtx = {
+    state: 'running',
+    destination: {},
+    get currentTime() { return now; },
+    addEventListener() {},
+    removeEventListener() {},
+    createGain: () => ({ gain: { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, cancelAndHoldAtTime() {} }, connect() {}, disconnect() {} }),
+    createBufferSource: () => ({ buffer: null, loop: false, loopEnd: 0, playbackRate: { value: 1, setValueAtTime() {} }, onended: null, connect() {}, disconnect() {}, start() {}, stop() {} }),
+  };
+  const lp = new SamplePlayer(() => {}, { createContext: () => lCtx });
+  lp.setBuffer(0, { duration: 2.0, length: 88200, sampleRate: 44100, numberOfChannels: 2 });
+  lp.loopBuffers[0] = { duration: 2.0, length: 88200, sampleRate: 44100, numberOfChannels: 2 };
+  lp.setLoop(true);
+  lp.play(0, 1.98);
+  assert.equal(lp.playing, true);
+  lp.setLoop(false);
+  assert.equal(lp.playing, false, 'setLoop(false) inside final 30ms stops instead of rewinding to 0');
+  assert.ok(lp.position >= 1.98, `position stays at tail (got ${lp.position})`);
+  lp.dispose();
+
+  const samAppSrc = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(samAppSrc, /sample\.appliedStereoKey === appliedKey && !sample\.widthShotDirty/, 'syncStereoBuffers skips redundant re-render/restart');
+}
+
 console.log('Samplay engine checks passed.');

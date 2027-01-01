@@ -15,12 +15,16 @@ let dictionary = DICTIONARIES.en;
  * and `{name}` is filled in from `names`, which are never translated.
  */
 export function t(text, names) {
-  let out = dictionary[text];
+  let out = Object.prototype.hasOwnProperty.call(dictionary, text) ? dictionary[text] : undefined;
   if (out === undefined) {
     const numbers = text.match(NUMBER) || [];
-    out = dictionary[text.replace(NUMBER, '#')]?.replace(/#/g, () => localNumber(numbers.shift())) ?? text;
+    const templateKey = text.replace(NUMBER, '#');
+    const template = Object.prototype.hasOwnProperty.call(dictionary, templateKey) ? dictionary[templateKey] : undefined;
+    out = template?.replace(/#/g, () => localNumber(numbers.shift())) ?? text;
   }
   return names ? out.replace(/\{(\w+)\}/g, (match, name) => {
+    // Use `in` so inherited getters like File.prototype.name still interpolate;
+    // the string/number check below blocks Object.prototype methods.
     if (!(name in names)) return match;
     const val = names[name];
     return typeof val === 'string' || typeof val === 'number' ? val : match;
@@ -36,7 +40,9 @@ function findTexts() {
   const found = [];
   const add = (text, show) => {
     const key = text.replace(/\s+/g, ' ').trim();
-    if (key in cs || key.replace(NUMBER, '#') in cs) found.push(() => show(text.match(/^\s*/)[0] + t(key) + text.match(/\s*$/)[0]));
+    if (Object.prototype.hasOwnProperty.call(cs, key) || Object.prototype.hasOwnProperty.call(cs, key.replace(NUMBER, '#'))) {
+      found.push(() => show(text.match(/^\s*/)[0] + t(key) + text.match(/\s*$/)[0]));
+    }
   };
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
@@ -71,7 +77,7 @@ function savedLanguage() {
 /** The language someone picked here or, failing that, Czech or Slovak if the browser prefers it. */
 export function preferredLanguage() {
   const picked = savedLanguage();
-  if (picked in DICTIONARIES) return picked;
+  if (picked && Object.prototype.hasOwnProperty.call(DICTIONARIES, picked)) return picked;
   const first = typeof navigator !== 'undefined' && typeof navigator.language === 'string'
     ? navigator.language.slice(0, 2).toLowerCase()
     : '';

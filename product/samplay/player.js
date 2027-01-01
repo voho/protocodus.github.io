@@ -162,6 +162,13 @@ export class SamplePlayer {
       const wrappedSameBuf = !this.loop && this.playing && this.ctx && target
         && (this.position + Math.max(0, this.ctx.currentTime - this.startedAt) * this.rate) >= target.duration;
       if (target && this.playing && (this.node.source.buffer !== target || wrappedSameBuf)) {
+        if (!this.loop && currentAt >= Math.max(0, target.duration - 0.03)) {
+          this.position = Math.min(target.duration, currentAt);
+          this.playing = false;
+          this._stopNode();
+          this.onChange();
+          return;
+        }
         this.play(this.activeIndex, currentAt);
         return;
       }
@@ -236,6 +243,7 @@ export class SamplePlayer {
       }
     }
     const { context } = this;
+    if (!context) return;
     const unlockPromise = context.state !== 'running' ? unlockAudioContext(context) : null;
     if (!unlockPromise) this._resumeSafe();
     this._stopNode();

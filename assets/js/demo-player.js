@@ -10,7 +10,10 @@
     const time = track.querySelector('time');
     const wave = track.querySelector('.track-wave');
     const title = track.querySelector('h3').textContent;
-    const length = Number(time.dateTime.slice(2, -1));
+    const rawDur = time.dateTime || '';
+    const durMatch = /^PT(?:(\d+(?:\.\d+)?)M)?(\d+(?:\.\d+)?)S$/i.exec(rawDur);
+    const parsedLength = durMatch ? Number(durMatch[1] || 0) * 60 + Number(durMatch[2]) : Number(rawDur.slice(2, -1));
+    const length = Number.isFinite(parsedLength) && parsedLength > 0 ? parsedLength : 0;
     const total = time.textContent;
 
     const seek = document.createElement('input');
@@ -21,7 +24,8 @@
     const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
     const show = () => {
       const at = audio.ended ? 0 : audio.currentTime;
-      track.style.setProperty('--played', Math.min(1, at / length));
+      const ratio = length > 0 ? Math.max(0, Math.min(1, at / length)) : 0;
+      track.style.setProperty('--played', String(ratio));
       seek.value = at;
       seek.setAttribute('aria-valuetext', `${clock(at)} of ${total}`);
       time.textContent = at > 0 ? clock(at) : total;
