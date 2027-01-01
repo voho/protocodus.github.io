@@ -3,19 +3,19 @@
  "availability": "in_development",
  "development_panels": {
   "reviewed": "2027-01-01",
-  "build_version": "0.2.2d5",
-  "source_version": "0.2.2d5",
-  "version_on_panel": "0.2.2d5",
+  "build_version": "0.2.2d6",
+  "source_version": "0.2.2d6",
+  "version_on_panel": "0.2.2d6",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "01e6c440e8a56c38745bfca51b9581bfb39e1f66",
+  "source_commit": "69836da84b5ec283bb2f518ca6df7c3cfba6fd0a",
   "note": "Full-size PNG panels from the verified Rack development build, encoded with cwebp in lossless mode. The decoded pixels match the originals.",
   "assets": [
    {
     "file": "furry-rack-front.webp",
-    "sha256": "8572be203dc0337217f8a6c05cc7cdd59bdea1cca790dd8cf2692c0eae3780d2",
+    "sha256": "6030bc9e6cce88e780dc518a1b5b19e989d96addc8dbe4c19044aaf2ce5da663",
     "source": "dist/Furry_Front.png",
-    "source_sha256": "8fbc56af2cd0b251e6ec7902aa9ebe347c268f6719410304ebca102ae4178e3a",
+    "source_sha256": "b7403c380503e9eb6f69c008f5fa2345291a1a1db171f5fcf47035bda62b1f5c",
     "pixels": [
      1508,
      276
@@ -23,9 +23,9 @@
    },
    {
     "file": "furry-rack-rear.webp",
-    "sha256": "4b696464e16a22d278da37b7d8db23148f7b9707dd5c8a588d35fdfc2dcb283f",
+    "sha256": "1ab2cf9541d84c1e176b388df5585e0a6f5e101e9b6d7910898f06f4c2cbdefe",
     "source": "dist/Furry_Back.png",
-    "source_sha256": "e707c5bea231fd99c72da66b251426667b1e10b8909d4461a633d0ab54b332eb",
+    "source_sha256": "d233c9588301eb942341d9269340991132918050e59115dc1106d16e4d2b0ed5",
     "pixels": [
      1508,
      276
@@ -39,7 +39,7 @@
   "source": "dist/Furry_Thumbnail_800.png",
   "source_sha256": "6d7e89e5d2e89548727e68bc733ff587144d1aa43bb7e75e8a33808de80ad4ce",
   "note": "The Rack cover from dist/, copied unchanged.",
-  "source_commit": "01e6c440e8a56c38745bfca51b9581bfb39e1f66",
+  "source_commit": "69836da84b5ec283bb2f518ca6df7c3cfba6fd0a",
   "pixels": [
    800,
    800
