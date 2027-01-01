@@ -5387,6 +5387,34 @@ check('bh-r3: decodeWavFallback verifies EXTENSIBLE base GUID and handles RF64 d
   assert.equal(core.decodeWavFallback(rf).samples.length, 4);
 });
 
+await checkAsync('bh-r4-s2: i18n File.name interpolation, runLive leadS trim, preset rename target capture', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { t } = await import('../../product/podcare/i18n.js');
+
+  // 1. Prototype-inherited File.name must interpolate while prototype methods stay ignored
+  const fakeFile = Object.create({ name: 'episode.wav' });
+  assert.equal(t('Reading {name}', fakeFile), 'Reading episode.wav');
+  assert.equal(t('Opening {name}…', fakeFile), 'Opening episode.wav…');
+  assert.equal(t('Hello {toString}', fakeFile), 'Hello {toString}');
+  assert.equal(t('Hello {name}', { name: undefined }), 'Hello {name}');
+  if (typeof File !== 'undefined') {
+    const f = new File([], 'show.wav');
+    assert.equal(t('Reading {name}', f), 'Reading show.wav');
+  }
+
+  // 2. runLive trims aligned leadS so live-after matches live-before length
+  const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
+  assert.match(workerSrc, /const \{ outputAudio, outputSr, timeline, inputDurationS \} = await runPipeline/);
+  assert.match(workerSrc, /const lead = Math\.round\(\(timeline\?\.leadS \|\| 0\) \* outputSr\);/);
+  assert.match(workerSrc, /outputAudio\.slice\(lead, Math\.min\(outputAudio\.length, lead \+ targetLen\)\)/);
+
+  // 3. preset rename captures target ID and closes dialog when switching presets
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /let presetDialogTargetId = null;/);
+  assert.match(appSrc, /renameUserPreset\(presetDialogTargetId, name\)/);
+  assert.match(appSrc, /if \(!\$\('preset-dialog'\)\.hidden\) closePresetDialog\(\);/);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

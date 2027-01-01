@@ -271,7 +271,7 @@ async function runLive({ jobId, passage, tracks, config }) {
   ));
   const superseded = new Error('superseded');
   try {
-    const { outputAudio, outputSr } = await runPipeline({
+    const { outputAudio, outputSr, timeline, inputDurationS } = await runPipeline({
       tracks: preparedTracks,
       config,
       cache: live.cache,
@@ -285,7 +285,12 @@ async function runLive({ jobId, passage, tracks, config }) {
         if (live.jobId !== jobId) throw superseded;
       },
     });
-    self.postMessage({ type: 'live', jobId, audio: outputAudio, sr: outputSr }, collectTransferables([outputAudio]));
+    const lead = Math.round((timeline?.leadS || 0) * outputSr);
+    const targetLen = Math.round(inputDurationS * outputSr);
+    const liveAudio = lead > 0 && targetLen > 0
+      ? outputAudio.slice(lead, Math.min(outputAudio.length, lead + targetLen))
+      : outputAudio;
+    self.postMessage({ type: 'live', jobId, audio: liveAudio, sr: outputSr }, collectTransferables([liveAudio]));
   } catch (err) {
     if (err !== superseded) self.postMessage({ type: 'liveError', jobId, message: err.message });
   }

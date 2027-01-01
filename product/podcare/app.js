@@ -581,6 +581,7 @@ function renderPresets() {
 }
 
 function usePreset(preset) {
+  if (!$('preset-dialog').hidden) closePresetDialog();
   state.presetId = preset.id;
   state.config = clonePlainConfig(presetConfig(preset));
   configChanged();
@@ -1695,8 +1696,10 @@ $('preset-select').addEventListener('change', (e) => {
   if (preset) usePreset(preset);
 });
 let presetDialogTrigger = null;
-function openPresetDialog(mode, name, trigger = document.activeElement) {
+let presetDialogTargetId = null;
+function openPresetDialog(mode, name, trigger = document.activeElement, targetId = state.presetId) {
   presetDialogTrigger = trigger;
+  presetDialogTargetId = targetId;
   $('preset-dialog').dataset.mode = mode;
   $('preset-dialog').hidden = false;
   const input = $('preset-dialog-input');
@@ -1710,10 +1713,11 @@ function closePresetDialog(focusSelect = false) {
     ? $('preset-select')
     : presetDialogTrigger?.isConnected ? presetDialogTrigger : $('preset-select');
   presetDialogTrigger = null;
+  presetDialogTargetId = null;
   target?.focus();
 }
 $('preset-save').addEventListener('click', (e) => openPresetDialog('save', '', e.currentTarget));
-$('preset-rename').addEventListener('click', (e) => openPresetDialog('rename', activePreset().name, e.currentTarget));
+$('preset-rename').addEventListener('click', (e) => openPresetDialog('rename', activePreset().name, e.currentTarget, state.presetId));
 $('preset-dialog-cancel').addEventListener('click', () => closePresetDialog());
 $('preset-dialog').addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
@@ -1725,7 +1729,7 @@ $('preset-dialog').addEventListener('submit', (e) => {
   presetAction(() => {
     const name = $('preset-dialog-input').value;
     if (e.target.dataset.mode === 'rename') {
-      const preset = renameUserPreset(state.presetId, name);
+      const preset = renameUserPreset(presetDialogTargetId, name);
       closePresetDialog(true);
       return t('Renamed to “{name}”.', preset);
     }
