@@ -1,6 +1,6 @@
 // Samplay page. Loads Stable Audio Open Small while the visitor writes a prompt, then generates
 // four playable, downloadable 44.1 kHz WAV / FLAC variations locally in the browser.
-import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from './engine/history.js';
+import { formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from './engine/history.js';
 import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, MODIFIERS, NOTES, PRESETS, SR, composePrompt, hasModifier, pickRandomPrompt, toggleModifier } from './engine/prompt.js';
 import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
 import { applyLoopPatch, applyStereoWidth, makeSeamlessLoop, parseSeedInput, resolveSeeds, trimLeadingSilence } from './engine/sampler.js';
@@ -42,6 +42,7 @@ const mb = (bytes) => Math.round(bytes / 1e6);
 const HISTORY_LIMIT = maxHistoryLimit({
   deviceMemory: navigator.deviceMemory,
   userAgent: navigator.userAgent,
+  maxTouchPoints: navigator.maxTouchPoints,
 });
 
 const state = {
@@ -136,41 +137,73 @@ function initControls() {
   $('generate').addEventListener('click', () => generate());
   $('cancel').addEventListener('click', cancel);
   $('model-load').addEventListener('click', loadModel);
+  $('seed-clear').addEventListener('click', () => {
+    $('seed').value = '';
+    $('seed').focus();
+    updateForm();
+  });
 
   $('loop').addEventListener('click', () => setLoopMode(!player.loop));
   $('trim-start').addEventListener('click', () => setTrimStart(!state.trimStart));
   $('undo-take').addEventListener('click', restorePreviousTake);
   $('pitch').addEventListener('input', () => setPitch(Number($('pitch').value)));
   $('pitch').addEventListener('dblclick', () => setPitch(0));
+  $('pitch').addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === '0' || event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      setPitch(0);
+    }
+  });
   $('pitch-reset').addEventListener('click', () => setPitch(0));
-  $('width').addEventListener('input', () => setWidth(Number($('width').value)));
-  $('width').addEventListener('dblclick', () => setWidth(100));
-  $('width-reset').addEventListener('click', () => setWidth(100));
+  $('width').addEventListener('input', () => setWidth(Number($('width').value), { commit: false }));
+  $('width').addEventListener('change', () => setWidth(Number($('width').value), { commit: true }));
+  $('width').addEventListener('dblclick', () => setWidth(100, { commit: true }));
+  $('width').addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === '0' || event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      setWidth(100, { commit: true });
+    }
+  });
+  $('width-reset').addEventListener('click', () => setWidth(100, { commit: true }));
 
   $('shortcuts-btn').addEventListener('click', () => openShortcutsDialog($('shortcuts-btn')));
-  $('shortcuts-close').addEventListener('click', () => $('shortcuts-dialog').close());
+  $('shortcuts-close').addEventListener('click', () => closeShortcutsDialog());
   $('shortcuts-dialog').addEventListener('click', (event) => {
-    if (event.target === $('shortcuts-dialog')) $('shortcuts-dialog').close();
+    if (event.target === $('shortcuts-dialog')) closeShortcutsDialog();
   });
   let shortcutsReturnFocus = null;
+  function restoreShortcutsFocus() {
+    const target = shortcutsReturnFocus;
+    shortcutsReturnFocus = null;
+    if (target && target.isConnected && typeof target.focus === 'function') {
+      target.focus();
+    }
+  }
+  function closeShortcutsDialog() {
+    const dialog = $('shortcuts-dialog');
+    if (typeof dialog.close === 'function') {
+      if (dialog.open) dialog.close();
+    } else if (dialog.hasAttribute('open')) {
+      dialog.removeAttribute('open');
+      restoreShortcutsFocus();
+    }
+  }
   function openShortcutsDialog(trigger) {
     const dialog = $('shortcuts-dialog');
-    if (dialog.open) { dialog.close(); return; }
-    shortcutsReturnFocus = trigger || document.activeElement;
-    dialog.showModal();
+    if (dialog.open || dialog.hasAttribute('open')) { closeShortcutsDialog(); return; }
+    shortcutsReturnFocus = trigger?.isConnected ? trigger : document.activeElement;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
   }
-  $('shortcuts-dialog').addEventListener('close', () => {
-    if (shortcutsReturnFocus && typeof shortcutsReturnFocus.focus === 'function') {
-      shortcutsReturnFocus.focus();
-    }
-    shortcutsReturnFocus = null;
-  });
+  $('shortcuts-dialog').addEventListener('close', restoreShortcutsFocus);
 
   document.addEventListener('keydown', (event) => {
-    if ($('shortcuts-dialog').open) {
-      if (event.key === '?') {
+    if ($('shortcuts-dialog').open || $('shortcuts-dialog').hasAttribute('open')) {
+      if (event.key === '?' || event.key === 'Escape') {
         event.preventDefault();
-        $('shortcuts-dialog').close();
+        closeShortcutsDialog();
       }
       return;
     }
@@ -187,6 +220,11 @@ function initControls() {
     else if (action.type === 'loop') setLoopMode(!player.loop);
     else if (action.type === 'help') openShortcutsDialog(document.activeElement);
   });
+
+  $('pitch').setAttribute('aria-valuetext', formatPitchText(0));
+  $('pitch-reset').setAttribute('aria-label', 'Pitch 0 semitones (original)');
+  $('width').setAttribute('aria-valuetext', formatWidthText(100));
+  $('width-reset').setAttribute('aria-label', 'Stereo width 100% (original stereo)');
 
   applyPromptPreset(pickRandomPrompt());
 }
@@ -235,10 +273,19 @@ function setChannelsMode(mode) {
 
 function setPitch(semitones) {
   const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, Math.round(semitones))) : 0;
+  const changed = st !== player.semitones;
   $('pitch').value = String(st);
+  $('pitch').setAttribute('aria-valuetext', formatPitchText(st));
   $('pitch-reset').textContent = `${st > 0 ? '+' : ''}${st} st`;
+  $('pitch-reset').setAttribute('aria-label', st === 0
+    ? 'Pitch 0 semitones (original)'
+    : `Reset pitch from ${formatPitchText(st)} to 0 semitones`);
   player.setPitch(st);
   $('pitch-reset').disabled = !state.samples.some(Boolean) || st === 0;
+  if (changed) {
+    for (const sample of state.samples) if (sample) sample.sizes = {};
+    updateActions();
+  }
 }
 
 function getTrimmedBuffer(sample) {
@@ -294,32 +341,43 @@ function getRawLoopBuffer(sample) {
   return sample.loopBuffer;
 }
 
+function clearWidthCache(sample) {
+  if (!sample) return;
+  sample.widthBuffer = null;
+  sample.widthKey = '';
+}
+
 function getRenderedBuffer(sample, { forLoop = false } = {}) {
   if (!sample) return null;
   const base = forLoop ? getLoopBuffer(sample) : getActiveBuffer(sample);
-  if (!base || state.width === 100 || base.numberOfChannels !== 2) return base;
+  if (!base || state.width === 100 || base.numberOfChannels !== 2) {
+    if (state.width === 100) clearWidthCache(sample);
+    return base;
+  }
+  // Keep a single lazy width slot per sample instead of caching 4 full stereo AudioBuffers.
   const key = `${forLoop ? 'loop' : 'shot'}:${state.trimStart ? 't' : 'r'}:${state.width}`;
-  sample.widthCache ||= new Map();
-  if (!sample.widthCache.has(key)) {
+  if (sample.widthKey !== key || !sample.widthBuffer) {
     const chs = [base.getChannelData(0), base.getChannelData(1)];
     const widened = applyStereoWidth(chs, state.width / 100);
     const buf = new AudioBuffer({ numberOfChannels: 2, length: widened[0].length, sampleRate: sample.sr || SR });
     widened.forEach((ch, c) => buf.copyToChannel(ch, c));
-    if (sample.widthCache.size >= 4) sample.widthCache.delete(sample.widthCache.keys().next().value);
-    sample.widthCache.set(key, buf);
+    sample.widthKey = key;
+    sample.widthBuffer = buf;
   }
-  return sample.widthCache.get(key);
+  return sample.widthBuffer;
 }
 
-function setWidth(percent) {
-  const w = Number.isFinite(percent) ? Math.max(0, Math.min(150, Math.round(percent))) : 100;
-  state.width = w;
-  $('width').value = String(w);
-  $('width-reset').textContent = `${w}%`;
-  const hasStereo = state.samples.some((s) => s?.buffer?.numberOfChannels === 2);
-  $('width-reset').disabled = !hasStereo || w === 100;
+let widthRaf = 0;
+function syncStereoBuffers({ activeOnly = false } = {}) {
   state.samples.forEach((sample, i) => {
     if (!sample || sample.buffer.numberOfChannels !== 2) return;
+    if (activeOnly && player.activeIndex !== i) {
+      // Release stale widened AudioBuffer references on inactive rows; prepareBuffer rebuilds lazily on play.
+      clearWidthCache(sample);
+      player.buffers[i] = getActiveBuffer(sample);
+      player.loopBuffers[i] = null;
+      return;
+    }
     const shot = getRenderedBuffer(sample);
     const loop = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
     player.buffers[i] = shot;
@@ -330,12 +388,50 @@ function setWidth(percent) {
   });
 }
 
+function prepareSampleBuffer(index) {
+  const sample = state.samples[index];
+  if (!sample || sample.buffer.numberOfChannels !== 2) return;
+  player.buffers[index] = getRenderedBuffer(sample);
+  player.loopBuffers[index] = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
+}
+
+function cancelWidthRaf() {
+  if (widthRaf) {
+    cancelAnimationFrame(widthRaf);
+    widthRaf = 0;
+  }
+}
+
+function setWidth(percent, { commit = true } = {}) {
+  const w = Number.isFinite(percent) ? Math.max(0, Math.min(150, Math.round(percent))) : 100;
+  state.width = w;
+  $('width').value = String(w);
+  $('width').setAttribute('aria-valuetext', formatWidthText(w));
+  $('width-reset').textContent = `${w}%`;
+  $('width-reset').setAttribute('aria-label', w === 100
+    ? 'Stereo width 100% (original stereo)'
+    : `Reset stereo width from ${formatWidthText(w)} to 100%`);
+  const hasStereo = state.samples.some((s) => s?.buffer?.numberOfChannels === 2);
+  $('width-reset').disabled = !hasStereo || w === 100;
+  cancelWidthRaf();
+  if (commit) {
+    syncStereoBuffers({ activeOnly: false });
+  } else {
+    widthRaf = requestAnimationFrame(() => {
+      widthRaf = 0;
+      syncStereoBuffers({ activeOnly: true });
+    });
+  }
+}
+
 function setTrimStart(enabled) {
+  cancelWidthRaf();
   state.trimStart = Boolean(enabled);
   $('trim-start').setAttribute('aria-pressed', String(state.trimStart));
   state.samples.forEach((sample, i) => {
     if (!sample) return;
     sample.sizes = {};
+    clearWidthCache(sample);
     player.setBuffer(i, getRenderedBuffer(sample), player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null);
     renderRow(i);
   });
@@ -416,6 +512,8 @@ function updateForm() {
   for (const id of ['prompt', 'seconds', 'bars', 'bpm', 'key', 'note', 'seed', 'mode-seconds', 'mode-bars', 'ch-stereo', 'ch-mono']) {
     $(id).disabled = busy;
   }
+  $('seed-clear').hidden = !$('seed').value.trim();
+  $('seed-clear').disabled = busy;
   $('random-prompt').disabled = busy;
   $('presets').querySelectorAll('button').forEach((chip, i) => {
     chip.disabled = busy;
@@ -473,7 +571,9 @@ function loadModel() {
   showError('');
   state.modelStartedAt = performance.now();
   setModel('downloading', 'Loading the model', '', 0);
-  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: state.light ? 'light' : '' });
+  const isIpad = (navigator.maxTouchPoints || 0) > 1 && /Macintosh/i.test(navigator.userAgent);
+  const workerName = state.light ? 'light' : isIpad ? 'ipad' : '';
+  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: workerName });
   worker.onmessage = ({ data }) => receive[data.type]?.(data);
   worker.onerror = (event) => {
     event.preventDefault();
@@ -606,10 +706,17 @@ function ensureRows() {
       if (!sample) return;
       const seedText = String(sample.seed);
       $('seed').value = seedText;
-      navigator.clipboard?.writeText?.(seedText).catch(() => {});
       updateForm();
+      const lockedMsg = `Seed #${seedText} locked in Seed.`;
       $('gen-note').classList.remove('sr-only');
-      $('gen-note').textContent = `Copied seed #${seedText} into Seed.`;
+      $('gen-note').textContent = lockedMsg;
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(seedText).then(() => {
+          if ($('seed').value === seedText && $('gen-note').textContent === lockedMsg) {
+            $('gen-note').textContent = `Seed #${seedText} copied and locked in Seed.`;
+          }
+        }).catch(() => {});
+      }
     });
     const pinLabel = el('span', { textContent: 'Pin' });
     const pin = el('button', { type: 'button', className: 'pin-btn', disabled: true }, pinLabel);
@@ -626,28 +733,41 @@ function ensureRows() {
 
     const canvas = el('canvas');
     const head = el('i', { className: 'sample-head' });
-    const paper = el('div', { className: 'sample-paper', tabIndex: 0 }, canvas, head);
+    const paper = el('div', { className: 'sample-paper', tabIndex: -1 }, canvas, head);
     paper.dataset.cta = 'seek';
     paper.setAttribute('role', 'slider');
     paper.setAttribute('aria-label', `Position in sample ${i + 1}`);
+    paper.setAttribute('aria-disabled', 'true');
     paper.setAttribute('aria-valuemin', '0');
     paper.setAttribute('aria-valuemax', '0');
     let drag = null;
+    let scrubRaf = 0;
+    let pendingScrubX = 0;
     let suppressClick = false;
-    const endDrag = (event, cancelled) => {
-      if (!drag || (event && event.pointerId !== drag.pointerId)) return;
-      if (drag.scrubbing) {
-        if (!cancelled) suppressClick = true;
-        try { paper.releasePointerCapture?.(drag.pointerId); } catch {}
-        paper.classList.remove('is-scrubbing');
-      }
-      drag = null;
+    const cancelScrub = () => {
+      if (!scrubRaf) return;
+      cancelAnimationFrame(scrubRaf);
+      scrubRaf = 0;
     };
     const seekAtClientX = (sample, clientX) => {
       const rect = paper.getBoundingClientRect();
       if (!(rect.width > 0)) return;
       const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       player.seek(i, frac * getActiveBuffer(sample).duration);
+    };
+    const endDrag = (event, cancelled) => {
+      if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+      cancelScrub();
+      if (drag.scrubbing) {
+        if (!cancelled) {
+          suppressClick = true;
+          const sample = state.samples[i];
+          if (sample && event) seekAtClientX(sample, event.clientX);
+        }
+        try { paper.releasePointerCapture?.(drag.pointerId); } catch {}
+        paper.classList.remove('is-scrubbing');
+      }
+      drag = null;
     };
     paper.addEventListener('pointerdown', (event) => {
       const sample = state.samples[i];
@@ -669,7 +789,14 @@ function ensureRows() {
         paper.classList.add('is-scrubbing');
       }
       event.preventDefault();
-      seekAtClientX(sample, event.clientX);
+      pendingScrubX = event.clientX;
+      if (!scrubRaf) {
+        scrubRaf = requestAnimationFrame(() => {
+          scrubRaf = 0;
+          const active = state.samples[i];
+          if (active && drag?.scrubbing) seekAtClientX(active, pendingScrubX);
+        });
+      }
     });
     paper.addEventListener('pointerup', (event) => endDrag(event, false));
     paper.addEventListener('pointercancel', (event) => endDrag(event, true));
@@ -685,10 +812,10 @@ function ensureRows() {
     paper.addEventListener('keydown', (event) => {
       const sample = state.samples[i];
       if (!sample) return;
-      const step = { ArrowLeft: -0.5, ArrowDown: -0.5, ArrowRight: 0.5, ArrowUp: 0.5 }[event.key];
-      if (!step && event.key !== 'Enter') return;
+      const action = resolveWaveformKey(event, player.timeOf(i), getActiveBuffer(sample).duration);
+      if (!action) return;
       event.preventDefault();
-      if (step) player.seek(i, player.timeOf(i) + step);
+      if (action.type === 'seek') player.seek(i, action.time);
       else player.toggle(i);
     });
 
@@ -725,12 +852,16 @@ function renderRow(index) {
     row.sub.textContent = `${sample.channelsMode} · #${sample.seed}`;
     row.sub.disabled = false;
     row.sub.setAttribute('aria-label', `${sample.channelsMode}, seed ${sample.seed}. Copy seed into Seed field`);
+    row.paper.tabIndex = 0;
+    row.paper.removeAttribute('aria-disabled');
     row.paper.setAttribute('aria-valuemax', activeBuf.duration.toFixed(1));
   } else {
     row.wave.setBuffer(null);
     row.sub.textContent = pending ? 'Generating…' : '';
     row.sub.disabled = true;
     row.sub.removeAttribute('aria-label');
+    row.paper.tabIndex = -1;
+    row.paper.setAttribute('aria-disabled', 'true');
     row.paper.setAttribute('aria-valuemax', '0');
   }
   updatePlayheads();
@@ -742,6 +873,7 @@ function generate(sourceIndex, noise) {
   const seedSpec = parseSeedInput($('seed').value);
   if (spec.error || seedSpec.error || !spec.text || state.saving || state.model !== 'ready' || state.job) return;
   showError('');
+  cancelWidthRaf();
   player.stop();
   if (state.takeComplete) {
     state.history = pushTake(state.history, state.samples, HISTORY_LIMIT);
@@ -866,6 +998,7 @@ function restorePreviousTake() {
   if (state.job || state.saving || !state.history.length) return;
   const { take, history } = popTake(state.history);
   if (!take) return;
+  cancelWidthRaf();
   state.history = history;
   state.takeComplete = true;
   state.pinned.fill(false);
@@ -894,7 +1027,7 @@ function cancel() {
 // ---------------------------------------------------------------------------
 // Playback & UI sync
 // ---------------------------------------------------------------------------
-const player = new SamplePlayer(updatePlayheads);
+const player = new SamplePlayer(updatePlayheads, { prepareBuffer: prepareSampleBuffer });
 
 function updatePlayheads() {
   rows.forEach((row, i) => {
@@ -904,21 +1037,42 @@ function updatePlayheads() {
     row.node.classList.toggle('is-playing', playing);
     row.playBtn.setAttribute('aria-label', `${playing ? 'Pause' : 'Play'} sample ${i + 1}`);
     if (!sample) {
-      row.time.textContent = '—';
-      row.head.style.left = '0%';
-      row.paper.setAttribute('aria-valuenow', '0');
-      row.paper.setAttribute('aria-valuetext', 'Empty');
+      if (row.lastLabel !== '—') {
+        row.lastLabel = '—';
+        row.time.textContent = '—';
+      }
+      if (row.lastLeft !== '0%') {
+        row.lastLeft = '0%';
+        row.head.style.left = '0%';
+      }
+      if (row.lastValueNow !== '0' || row.lastValueText !== 'Empty') {
+        row.lastValueNow = '0';
+        row.lastValueText = 'Empty';
+        row.paper.setAttribute('aria-valuenow', '0');
+        row.paper.setAttribute('aria-valuetext', 'Empty');
+      }
       return;
     }
     const duration = getActiveBuffer(sample).duration;
     const t = active ? player.timeOf(i) : 0;
     const tText = t.toFixed(1);
     const dText = duration.toFixed(1);
-    row.time.textContent = `${tText} / ${dText} s`;
-    row.head.style.left = `${duration ? (100 * t) / duration : 0}%`;
-    if (row.paper.getAttribute('aria-valuenow') !== tText) {
+    const label = `${tText} / ${dText} s`;
+    if (row.lastLabel !== label) {
+      row.lastLabel = label;
+      row.time.textContent = label;
+    }
+    const leftPct = `${duration ? (100 * t) / duration : 0}%`;
+    if (row.lastLeft !== leftPct) {
+      row.lastLeft = leftPct;
+      row.head.style.left = leftPct;
+    }
+    const valueText = `${tText} of ${dText} seconds`;
+    if (row.lastValueNow !== tText || row.lastValueText !== valueText) {
+      row.lastValueNow = tText;
+      row.lastValueText = valueText;
       row.paper.setAttribute('aria-valuenow', tText);
-      row.paper.setAttribute('aria-valuetext', `${tText} of ${dText} seconds`);
+      row.paper.setAttribute('aria-valuetext', valueText);
     }
   });
   cancelAnimationFrame(updatePlayheads.frame);
@@ -952,11 +1106,22 @@ function updateActions() {
   $('width-reset').disabled = !hasStereo || state.width === 100;
   $('undo-take').hidden = !state.history.length;
   $('undo-take').disabled = Boolean(state.job) || state.saving;
-  const viewSamples = ready.map((sample) => ({ buffer: getActiveBuffer(sample), sizes: sample.sizes }));
+  const rate = player.rate || 1;
+  const viewBuffer = (sample) => {
+    const active = getActiveBuffer(sample);
+    if (Math.abs(rate - 1) < 1e-6) return active;
+    return {
+      numberOfChannels: active.numberOfChannels,
+      sampleRate: active.sampleRate,
+      length: Math.max(1, Math.round(active.length / rate)),
+      duration: active.duration / rate,
+    };
+  };
+  const viewSamples = ready.map((sample) => ({ buffer: viewBuffer(sample), sizes: sample.sizes }));
   rows.forEach((row, i) => {
     const sample = state.samples[i];
     row.downloads.hidden = !sample;
-    if (sample) updateDownloads(row.downloads, [{ buffer: getActiveBuffer(sample), sizes: sample.sizes }], state.saving);
+    if (sample) updateDownloads(row.downloads, [{ buffer: viewBuffer(sample), sizes: sample.sizes }], state.saving);
   });
   $('save-all').hidden = Boolean(state.job) || ready.length < 2;
   if (!$('save-all').hidden) {
@@ -1030,6 +1195,7 @@ function encodeSample(sample, format) {
     title: sample.prompt || sample.slug || '',
     seed: sample.seed ?? null,
     key: sample.key || '',
+    semitones: player.semitones || 0,
   };
   return new Promise((resolve, reject) => {
     pendingExports.set(id, { resolve, reject });
@@ -1106,6 +1272,16 @@ async function saveSamples(format, onlyIndex) {
 
 countToolControls('samplay');
 initControls();
+window.addEventListener('beforeunload', (event) => {
+  if (state.job || state.saving) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
+window.addEventListener('pagehide', () => {
+  cancelAnimationFrame(updatePlayheads.frame);
+  if (player.playing) player.pause();
+});
 const crashed = await lastCrash();
 if (crashed) {
   state.light = true;

@@ -15,6 +15,11 @@ export function insertFlacVorbisComment(flacBytes, {
   title = '',
   encoder = 'Protocodus Samplay',
   description = '',
+  comment = '',
+  bpm = null,
+  key = '',
+  loopStart = null,
+  loopLength = null,
   vendor = 'Protocodus Samplay',
 } = {}) {
   if (!(flacBytes instanceof Uint8Array) || flacBytes.byteLength < 8) return flacBytes;
@@ -27,12 +32,19 @@ export function insertFlacVorbisComment(flacBytes, {
   const insertAt = 8 + streamInfoLen;
   if (streamInfoLen !== 34 || flacBytes.byteLength < insertAt) return flacBytes;
 
+  const hasLoop = Number.isInteger(loopStart) && loopStart >= 0 && Number.isInteger(loopLength) && loopLength > 0;
+  const bpmTag = Number.isFinite(bpm) && bpm > 0 ? String(Math.round(bpm)) : '';
   const comments = [
     ['TITLE', cleanInfoText(title)],
     ['ENCODER', cleanInfoText(encoder)],
     ['DESCRIPTION', cleanInfoText(description)],
+    ['COMMENT', cleanInfoText(comment)],
+    ['BPM', bpmTag],
+    ['INITIALKEY', cleanInfoText(key, 32)],
+    ['LOOPSTART', hasLoop ? String(loopStart) : ''],
+    ['LOOPLENGTH', hasLoop ? String(loopLength) : ''],
   ].filter(([, value]) => value.length > 0)
-    .map(([key, value]) => UTF8.encode(`${key}=${value}`));
+    .map(([tag, value]) => UTF8.encode(`${tag}=${value}`));
   if (!comments.length) return flacBytes;
 
   const vendorBytes = UTF8.encode(cleanInfoText(vendor, 128));

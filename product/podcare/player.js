@@ -45,8 +45,12 @@ export class StudioPlayer {
     this.ctx = null;
     this.voice = null; // { nodes, gain, startedAt, offset }
     this.buffers = new Map();
+    this._longWinKey = null;
+    this._longWinBufs = new Map();
+    this._fadeTimers = new Set();
     this.frame = null;
     this._onVisibility = null;
+    this._disposed = false;
   }
 
   /**
@@ -61,6 +65,7 @@ export class StudioPlayer {
       ? scale
       : (audio instanceof Int16Array ? 1 / 32767 : 1);
     this.buffers.delete(key);
+    if (this._longWinKey === key) this._clearLongWins();
     this.sources.set(key, { audio, sr, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr,
       scale: sampleScale, level: meter && levelOfMeter(meter) });
     if (wasActive) {
@@ -84,6 +89,7 @@ export class StudioPlayer {
       }
       this.sources.delete(key);
       this.buffers.delete(key);
+      if (this._longWinKey === key) this._clearLongWins();
     }
     this.onChange();
   }
@@ -123,7 +129,7 @@ export class StudioPlayer {
     if (timeline === 'raw') return t;
     t += this.map.leadS || 0;
     if (timeline === 'aligned') return t;
-    const introS = timeline === 'final' ? this.map.introS : 0;
+    const introS = timeline === 'final' ? (this.map.introS || 0) : 0;
     let shift = 0;
     for (const cut of this.map.cuts) {
       if (t < cut.start) break;
@@ -137,7 +143,7 @@ export class StudioPlayer {
     if (timeline === 'raw') return t;
     const lead = this.map.leadS || 0;
     if (timeline === 'aligned') return t - lead;
-    let raw = Math.max(0, t - (timeline === 'final' ? this.map.introS : 0));
+    let raw = Math.max(0, t - (timeline === 'final' ? (this.map.introS || 0) : 0));
     for (const cut of this.map.cuts) {
       if (raw < cut.start) break;
       raw += cut.shift;
@@ -148,28 +154,35 @@ export class StudioPlayer {
   /** Seconds on the clock that Before and After share: the recording's, behind any intro.
    * On it a pause that was cut is still there, so the same word is at the same place in both. */
   toShared(key, t) {
-    const { group, timeline } = this.sources.get(key);
-    const { introS, leadS = 0 } = this.map;
+    const source = this.sources.get(key);
+    if (!source) return t;
+    const { group, timeline } = source;
+    const { introS = 0, leadS = 0 } = this.map;
     if (group !== 'episode' || (timeline === 'final' && t < introS)) return t;
     return this._toRaw(t, timeline) + leadS + introS;
   }
 
   fromShared(key, s) {
-    const { group, timeline, duration } = this.sources.get(key);
-    const { introS, leadS = 0 } = this.map;
+    const source = this.sources.get(key);
+    if (!source) return 0;
+    const { group, timeline, duration } = source;
+    const { introS = 0, leadS = 0 } = this.map;
     const own = group !== 'episode' || (timeline === 'final' && s < introS);
     return Math.max(0, Math.min(duration, own ? s : this._fromRaw(s - leadS - introS, timeline)));
   }
 
   /** The stretches of a sound between its cuts, and where each starts on the shared clock. */
   pieces(key) {
-    const { timeline, duration } = this.sources.get(key);
+    const source = this.sources.get(key);
+    if (!source) return [];
+    const { timeline, duration } = source;
     if (timeline !== 'final') return [{ from: 0, to: duration, at: this.toShared(key, 0) }];
+    const introS = this.map.introS || 0;
     const pieces = [];
     let from = 0;
     let shift = 0;
     for (const cut of this.map.cuts) {
-      const to = cut.start - shift + this.map.introS;
+      const to = cut.start - shift + introS;
       pieces.push({ from, to, at: from + shift });
       from = to;
       shift += cut.shift;
@@ -178,17 +191,19 @@ export class StudioPlayer {
   }
 
   toggle(key = this.active) {
-    if (!this.sources.has(key)) return;
+    if (this._disposed || !this.sources.has(key)) return;
     if (this.playing && key === this.active) this.pause();
     else this.play(key);
   }
 
   play(key, at) {
-    if (!this.sources.has(key)) return;
+    if (this._disposed || !this.sources.has(key)) return;
     const safeAt = Number.isFinite(at) ? at : undefined;
     const t = safeAt ?? (key === this.active ? this.position : this.timeOn(key) ?? 0);
     this.active = key;
-    this.position = t >= this.duration() - 0.05 ? 0 : Math.max(0, t);
+    const dur = this.duration();
+    const restartWindow = Math.min(0.05, dur * 0.1);
+    this.position = dur > 0 && t >= dur - restartWindow ? 0 : Math.max(0, Math.min(dur, t));
     this.playing = true;
     this._start();
     this._tick();
@@ -207,7 +222,7 @@ export class StudioPlayer {
   seek(t) {
     if (!this.active || !Number.isFinite(t)) return;
     this.position = Math.max(0, Math.min(this.duration(), t));
-    if (this.playing) this._start();
+    if (this.playing) this._start(true);
     this.onTime();
   }
 
@@ -259,7 +274,7 @@ export class StudioPlayer {
   }
 
   _pauseFromInterruption() {
-    if (!this.playing) return;
+    if (this._disposed || !this.playing) return;
     this.position = this.time();
     this.playing = false;
     this._stopTick();
@@ -268,6 +283,7 @@ export class StudioPlayer {
   }
 
   _handleStateChange() {
+    if (this._disposed) return;
     const state = this.ctx?.state;
     if (this.playing && (state === 'interrupted' || state === 'suspended')) {
       this._pauseFromInterruption();
@@ -275,7 +291,7 @@ export class StudioPlayer {
   }
 
   _resumeSafely() {
-    if (!this.ctx || this.ctx.state === 'running') return;
+    if (this._disposed || !this.ctx || this.ctx.state === 'running') return;
     try {
       const result = this.ctx.resume?.();
       if (result && typeof result.catch === 'function') {
@@ -292,7 +308,7 @@ export class StudioPlayer {
     else ctx.onstatechange = onState;
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !this._onVisibility) {
       this._onVisibility = () => {
-        if (document.visibilityState === 'visible' && this.playing && this.ctx && this.ctx.state !== 'running') {
+        if (!this._disposed && document.visibilityState === 'visible' && this.playing && this.ctx && this.ctx.state !== 'running') {
           this._resumeSafely();
         }
       };
@@ -302,6 +318,7 @@ export class StudioPlayer {
 
   /** Browsers allow sound only from a click, so call this before waiting for anything. */
   unlock() {
+    if (this._disposed) return;
     this._setPlaybackSession();
     if (!this.ctx) {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -312,6 +329,7 @@ export class StudioPlayer {
   }
 
   dispose() {
+    this._disposed = true;
     this._stopTick();
     this._silence();
     this.playing = false;
@@ -320,6 +338,9 @@ export class StudioPlayer {
       this._onVisibility = null;
     }
     this.buffers.clear();
+    this._clearLongWins();
+    for (const timer of this._fadeTimers) clearTimeout(timer);
+    this._fadeTimers.clear();
     this.sources.clear();
     this.active = null;
     this.position = 0;
@@ -339,12 +360,28 @@ export class StudioPlayer {
     return buffer;
   }
 
-  _start() {
+  _clearLongWins() {
+    this._longWinKey = null;
+    this._longWinBufs.clear();
+  }
+
+  _start(reuseWindow = false) {
     this.unlock();
     const source = this.sources.get(this.active);
     const { audio, sr, loops } = source;
+    if (!audio.length) {
+      this._silence();
+      this.playing = false;
+      this.position = 0;
+      this._stopTick();
+      return;
+    }
     const window = sr * WINDOW_S;
     const long = audio.length > 3 * window;
+    if (long && this._longWinKey !== this.active) {
+      this._clearLongWins();
+      this._longWinKey = this.active;
+    }
     const level = this._gain();
     const gain = this.ctx.createGain();
     gain.connect(this.ctx.destination);
@@ -353,54 +390,78 @@ export class StudioPlayer {
     let pos = long ? Math.min(audio.length - 1, Math.round(this.position * sr)) : 0;
     const offset = long ? pos / sr : this.position;
     const voice = { nodes, gain, offset };
+    const findLongWin = (at) => {
+      for (const entry of this._longWinBufs.values()) {
+        if (at >= entry.start && at < entry.end) return entry;
+      }
+      return null;
+    };
+    const cacheLongWin = (entry) => {
+      this._longWinBufs.delete(entry.start);
+      this._longWinBufs.set(entry.start, entry);
+      if (this._longWinBufs.size > 2) this._longWinBufs.delete(this._longWinBufs.keys().next().value);
+    };
     const prepare = () => {
-      const end = Math.min(audio.length, long ? pos + window : audio.length);
       const node = this.ctx.createBufferSource();
-      let buffer = this.buffers.get(this.active);
-      if (!buffer) buffer = this._buffer(source, pos, end);
-      if (!long) {
-        // Keep only the most recent A/B pair, even when auditioning every stage.
-        this.buffers.delete(this.active);
-        this.buffers.set(this.active, buffer);
-        if (this.buffers.size > 2) this.buffers.delete(this.buffers.keys().next().value);
+      let buffer;
+      let bufEnd;
+      let bufOffset = 0;
+      const hit = long && reuseWindow ? findLongWin(pos) : null;
+      if (hit) {
+        buffer = hit.buffer;
+        bufEnd = hit.end;
+        bufOffset = pos - hit.start;
+      } else {
+        const bufStart = pos;
+        bufEnd = Math.min(audio.length, long ? pos + window : audio.length);
+        buffer = !long ? this.buffers.get(this.active) : null;
+        if (!buffer) buffer = this._buffer(source, bufStart, bufEnd);
+        if (long) cacheLongWin({ start: bufStart, end: bufEnd, buffer });
+        if (!long) {
+          // Keep only the most recent A/B pair, even when auditioning every stage.
+          this.buffers.delete(this.active);
+          this.buffers.set(this.active, buffer);
+          if (this.buffers.size > 2) this.buffers.delete(this.buffers.keys().next().value);
+        }
       }
       node.buffer = buffer;
       node.loop = !long && loops;
       node.connect(gain);
       nodes.add(node);
-      pos = end === audio.length && loops ? 0 : end;
+      pos = bufEnd === audio.length && loops ? 0 : bufEnd;
       node.onended = () => {
         nodes.delete(node);
         try { node.disconnect?.(); } catch { /* ignore */ }
         if (this.voice !== voice) return;
         queueNext();
         if (nodes.size) return;
+        try { voice.gain.disconnect?.(); } catch { /* ignore */ }
         this.playing = false;
         this.position = 0;
         this.voice = null;
         this._stopTick();
         this.onChange();
       };
-      return node;
+      return { node, bufOffset };
     };
     // Two scheduled buffers cover long episodes. Schedule in sample frames
     // on the audio clock, independent of UI timers or tab visibility.
     let queued = 0;
     const queueNext = () => {
       if (!long || pos === audio.length) return;
-      const next = prepare();
-      next.start(voice.startedAt + queued / sr);
-      queued += next.buffer.length;
+      const { node: next, bufOffset: nextOff } = prepare();
+      next.start(voice.startedAt + queued / sr, nextOff / sr);
+      queued += next.buffer.length - nextOff;
     };
-    const first = prepare();
-    queued = first.buffer.length;
+    const { node: first, bufOffset } = prepare();
+    queued = first.buffer.length - (long ? bufOffset : 0);
     this._silence();
     const now = this.ctx.currentTime;
     this.voice = voice;
     voice.startedAt = now;
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(level, now + FADE_S);
-    first.start(now, long ? 0 : offset);
+    first.start(now, long ? bufOffset / sr : offset);
     queueNext();
   }
 
@@ -411,7 +472,18 @@ export class StudioPlayer {
     const now = this.ctx.currentTime;
     voice.gain.gain.cancelScheduledValues(now);
     voice.gain.gain.setTargetAtTime(0, now, FADE_S / 3);
-    for (const node of voice.nodes) node.stop(now + FADE_S * 2);
+    for (const node of voice.nodes) {
+      try { node.stop(now + FADE_S * 2); } catch { /* already ended or unstarted */ }
+    }
+    const timer = setTimeout(() => {
+      this._fadeTimers.delete(timer);
+      for (const node of voice.nodes) {
+        try { node.disconnect?.(); } catch { /* ignore */ }
+      }
+      voice.nodes.clear();
+      try { voice.gain.disconnect?.(); } catch { /* ignore */ }
+    }, Math.ceil(FADE_S * 3000));
+    this._fadeTimers.add(timer);
   }
 
   _stopTick() {

@@ -17,6 +17,37 @@ export function noteToMidi(note) {
   return midi >= 0 && midi <= 127 ? midi : null;
 }
 
+const MIDI_NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+/** Converts a MIDI note (0..127) to a note name (e.g. 60 -> "C4", 43 -> "G2"), or "" if invalid. */
+export function midiToNoteName(midiNote) {
+  if (!Number.isInteger(midiNote) || midiNote < 0 || midiNote > 127) return '';
+  return `${MIDI_NOTE_NAMES[midiNote % 12]}${Math.floor(midiNote / 12) - 1}`;
+}
+
+/** Shifts a MIDI note by `semitones`, returning null when missing or out of 0..127 range. */
+export function shiftMidiNote(midiNote, semitones = 0) {
+  if (!Number.isInteger(midiNote) || midiNote < 0 || midiNote > 127) return null;
+  const st = Number.isFinite(semitones) ? Math.round(semitones) : 0;
+  const shifted = midiNote + st;
+  return shifted >= 0 && shifted <= 127 ? shifted : null;
+}
+
+/** Transposes a key string (e.g. "G minor" + -2 -> "F minor") cleanly modulo 12 semitones. */
+export function shiftKeyName(key, semitones = 0) {
+  const s = String(key || '').trim().replace(/\u266f/g, '#').replace(/\u266d/g, 'b');
+  if (!s) return '';
+  const st = Number.isFinite(semitones) ? Math.round(semitones) : 0;
+  if (st === 0) return s;
+  const m = s.match(/^([A-Ga-g])([#b]?)\s*(major|minor|maj|min)$/i);
+  if (!m) return s;
+  const root = m[1].toUpperCase() + m[2];
+  if (!(root in NOTE_SEMITONES)) return s;
+  const nextRoot = MIDI_NOTE_NAMES[((NOTE_SEMITONES[root] + st) % 12 + 12) % 12];
+  const mode = m[3].toLowerCase().startsWith('min') ? 'minor' : 'major';
+  return `${nextRoot} ${mode}`;
+}
+
 /**
  * Builds a standard MMA RIFF `smpl` chunk (68 bytes with 1 forward loop, 44 bytes root-note only).
  * Returns null when neither `loop` nor a valid `midiNote` is provided.
@@ -37,7 +68,8 @@ export function buildSmplChunk({ sr = 44100, frames = 0, loop = false, midiNote 
   // Fixed 36-byte sampler header
   view.setUint32(8, 0, true);                                 // dwManufacturer
   view.setUint32(12, 0, true);                                // dwProduct
-  view.setUint32(16, Math.round(1e9 / Math.max(1, sr)), true); // dwSamplePeriod (ns)
+  const safeSr = Number.isFinite(sr) && sr > 0 ? sr : 44100;
+  view.setUint32(16, Math.round(1e9 / safeSr), true); // dwSamplePeriod (ns)
   view.setUint32(20, hasNote ? midiNote : 60, true);          // dwMIDIUnityNote (default C4)
   view.setUint32(24, 0, true);                                // dwMIDIPitchFraction
   view.setUint32(28, 0, true);                                // dwSMPTEFormat
@@ -87,7 +119,7 @@ export function buildAcidChunk({ bpm = null, bars = null, seconds = 0, loop = fa
 /** Appends extra RIFF subchunks after `data` (even-byte padded) without shifting offsets 0..43. */
 export function appendWavChunks(wavBytes, chunks) {
   const valid = (chunks || []).filter((c) => c && c.byteLength > 0);
-  if (!valid.length || wavBytes.byteLength < 12) return wavBytes;
+  if (!(wavBytes instanceof Uint8Array) || !valid.length || wavBytes.byteLength < 12) return wavBytes;
   const view = new DataView(wavBytes.buffer, wavBytes.byteOffset, wavBytes.byteLength);
   // Verify 'RIFF' ... 'WAVE'
   if (view.getUint32(0, false) !== 0x52494646 || view.getUint32(8, false) !== 0x57415645) return wavBytes;
@@ -108,28 +140,42 @@ export function appendWavChunks(wavBytes, chunks) {
 
 const INFO_ENCODER = new TextEncoder();
 
+function utf8ByteLength(str) {
+  let bytes = 0;
+  for (const ch of str) {
+    const cp = ch.codePointAt(0);
+    bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
 export function cleanInfoText(value, maxBytes = 255) {
+  const cap = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : 255;
+  if (cap === 0) return '';
   const s = String(value ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!s) return '';
-  if (INFO_ENCODER.encode(s).byteLength <= maxBytes) return s;
+  if (utf8ByteLength(s) <= cap) return s;
   let out = '';
   let used = 0;
   for (const ch of s) {
-    const n = INFO_ENCODER.encode(ch).byteLength;
-    if (used + n > maxBytes) break;
+    const cp = ch.codePointAt(0);
+    const n = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+    if (used + n > cap) break;
     out += ch;
     used += n;
   }
   return out.trimEnd();
 }
 
-/** Formats a concise `ICMT` summary (seed, BPM, key, note) omitting absent parts. */
-export function formatWavComment({ seed = null, bpm = null, key = '', note = '' } = {}) {
+/** Formats a concise `ICMT` summary (seed, BPM, key, note, pitch) omitting absent parts. */
+export function formatWavComment({ seed = null, bpm = null, key = '', note = '', semitones = 0 } = {}) {
   const parts = [];
   if (Number.isInteger(seed) && seed > 0) parts.push(`Seed #${seed}`);
   if (Number.isFinite(bpm) && bpm > 0) parts.push(`${Math.round(bpm)} BPM`);
   if (key) parts.push(cleanInfoText(key, 32));
   if (note) parts.push(cleanInfoText(note, 16));
+  const st = Number.isFinite(semitones) ? Math.round(semitones) : 0;
+  if (st !== 0) parts.push(`${st > 0 ? '+' : ''}${st} st`);
   return parts.join(' · ');
 }
 

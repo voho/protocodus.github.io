@@ -574,7 +574,11 @@ export function createInput(target, hooks = {}) {
         if (e.button != null && e.button !== 0) return;
         setDevice('touch');
         pointers.add(e.pointerId);
-        el.setPointerCapture?.(e.pointerId);
+        try {
+          el.setPointerCapture?.(e.pointerId);
+        } catch {
+          if (e.isTrusted) { pointers.delete(e.pointerId); return; }
+        }
         sync(e);
       });
       listen('pointermove', (e) => {

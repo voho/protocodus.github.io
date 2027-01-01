@@ -9,8 +9,12 @@ import * as restore from '../../product/podcare/dsp/stages-restore.js';
 import * as polish from '../../product/podcare/dsp/stages-polish.js';
 import * as masterCodec from '../../product/podcare/dsp/master-codec.js';
 import * as pipeline from '../../product/podcare/dsp/pipeline.js';
+import { dehumTrack } from '../../product/podcare/dsp/hum.js';
 import { StudioPlayer } from '../../product/podcare/player.js';
 import { scrub } from '../../product/podcare/strips.js';
+import { analyse as analysePrint } from '../../product/podcare/print.js';
+import { modelAsset } from '../../product/podcare/dsp/model-assets.js';
+import { Transcript } from '../../product/podcare/transcript.js';
 import { FACTORY_PRESETS } from '../../product/podcare/presets.js';
 import { estimateWithSession, fourier960 } from '../../product/podcare/dsp/dpdfnet.js';
 import { speechScoresWithSession } from '../../product/podcare/dsp/speech-guard.js';
@@ -3302,6 +3306,1006 @@ check('strips: scrub handles mouse drag, touch tap, horizontal drag, vertical sc
   scrub(zp, (x) => zs.push(x), () => {});
   zp.emit('pointerdown', { pointerType: 'mouse', clientX: 150 });
   assert.deepEqual(zs, [0]);
+});
+
+check('print: analyse reuses FFT buffers for bit-exact output with Float32/Int16/edge inputs', () => {
+  const nfft = 1024;
+  const rows = 72;
+  const lowHz = 40;
+  const highHz = 12000;
+  const rangeDb = 58;
+  const win = Float64Array.from({ length: nfft }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / nfft));
+
+  const referenceAnalyse = (audio, sr, cols, sampleScale) => {
+    const scale = Number.isFinite(sampleScale) && sampleScale > 0
+      ? sampleScale
+      : (audio instanceof Int16Array ? 1 / 32767 : 1);
+    const levels = new Float32Array(cols * rows);
+    const edges = Array.from({ length: rows + 1 }, (_, r) => (lowHz * (highHz / lowHz) ** (r / rows) * nfft) / sr);
+    const frame = new Float64Array(nfft);
+    const step = audio.length / cols;
+    for (let c = 0; c < cols; c++) {
+      for (const part of [0.25, 0.75]) {
+        const start = Math.round((c + part) * step - nfft / 2);
+        for (let i = 0; i < nfft; i++) frame[i] = (audio[start + i] || 0) * scale * win[i];
+        const { re, im } = core.rfft(frame);
+        for (let r = 0; r < rows; r++) {
+          const from = Math.floor(edges[r]);
+          const to = Math.max(from + 1, Math.floor(edges[r + 1]));
+          let peak = 0;
+          for (let k = from; k < to && k < re.length; k++) peak = Math.max(peak, re[k] * re[k] + im[k] * im[k]);
+          const idx = (rows - 1 - r) * cols + c;
+          levels[idx] = Math.max(levels[idx], peak);
+        }
+      }
+    }
+    const db = levels.map((v) => 10 * Math.log10(v + 1e-12));
+    const sorted = Float32Array.from(db).sort();
+    const loudest = Math.max(sorted[Math.floor(sorted.length * 0.995)], -30);
+    const ink = new Uint8ClampedArray(db.length);
+    for (let i = 0; i < db.length; i++) {
+      const v = Math.max(0, Math.min(1, 1 + (db[i] - loudest) / rangeDb));
+      ink[i] = 255 * v ** 1.5;
+    }
+    return ink;
+  };
+
+  // Float32 voiced + noise signal at 48 kHz
+  const rng = makeRng(42);
+  const sig = voicedHarmonic(SR * 2, 180, 0.25, SR);
+  for (let i = 0; i < sig.length; i++) sig[i] += 0.02 * gauss(rng);
+  const fast = analysePrint(sig, SR, 640);
+  const ref = referenceAnalyse(sig, SR, 640);
+  assert.equal(fast.cols, 640);
+  assert.equal(fast.rows, 72);
+  assert.deepEqual(fast.ink, ref, 'reused-buffer FFT analyse must match rfft reference bit-for-bit');
+
+  // Int16Array with custom scale
+  const pcm = new Int16Array(sig.length);
+  for (let i = 0; i < sig.length; i++) pcm[i] = Math.max(-32767, Math.min(32767, Math.round(sig[i] * 32767)));
+  const fastI16 = analysePrint(pcm, SR, 160, 1 / 32767);
+  const refI16 = referenceAnalyse(pcm, SR, 160, 1 / 32767);
+  assert.deepEqual(fastI16.ink, refI16, 'Int16Array scaled analyse must match reference bit-for-bit');
+
+  // Low sample rate (16 kHz, nyquist < 12 kHz) and empty/short audio
+  const sig16 = sine(8000, 440, 0.3, 16000);
+  assert.deepEqual(analysePrint(sig16, 16000, 64).ink, referenceAnalyse(sig16, 16000, 64));
+  const empty = analysePrint(new Float32Array(0), SR, 32);
+  assert.equal(empty.ink.length, 32 * 72);
+  assert.equal(empty.ink.every((v) => v === 0), true);
+  const tiny = analysePrint(new Float32Array([0.5, -0.5, 0.25]), SR, 16);
+  assert.deepEqual(tiny.ink, referenceAnalyse(new Float32Array([0.5, -0.5, 0.25]), SR, 16));
+});
+
+await checkAsync('model-assets: streams directly into pre-sized buffer without awaiting cache.put', async () => {
+  const origFetch = globalThis.fetch;
+  const origCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  const makeStreamResponse = (chunks, onCancel) => new Response(new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+    cancel: onCancel,
+  }));
+
+  try {
+    const payload = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    let putStarted = false;
+    let putResolved = false;
+    let cachedUrl = null;
+    let releasePut;
+    const putGate = new Promise((resolve) => { releasePut = resolve; });
+    const cacheStub = {
+      match: async () => undefined,
+      put: (href) => {
+        putStarted = true;
+        cachedUrl = href;
+        return putGate.then(() => { putResolved = true; });
+      },
+    };
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: { open: async () => cacheStub },
+    });
+
+    // 1. Direct pre-sized streaming + non-blocking cache.put()
+    const deltas = [];
+    globalThis.fetch = async () => makeStreamResponse([payload.subarray(0, 4), new Uint8Array(0), payload.subarray(4)]);
+    const got = await modelAsset(new URL('https://example.test/m.bin'), (n) => deltas.push(n), payload.length);
+    assert.deepEqual(got, payload);
+    assert.deepEqual(deltas, [4, 6]);
+    assert.equal(putStarted, true, 'cache.put should be kicked off');
+    assert.equal(cachedUrl, 'https://example.test/m.bin');
+    assert.equal(putResolved, false, 'modelAsset must not await cache.put on the return path');
+    releasePut();
+
+    // 2. Rejected cache.put() must not cause failure or unhandled rejection
+    cacheStub.put = () => Promise.reject(new Error('QuotaExceededError'));
+    const got2 = await modelAsset(new URL('https://example.test/m2.bin'), undefined, payload.length);
+    assert.deepEqual(got2, payload);
+
+    // 3. Underflow throws Incomplete model file
+    globalThis.fetch = async () => makeStreamResponse([payload.subarray(0, 5)]);
+    await assert.rejects(
+      () => modelAsset(new URL('https://example.test/short.bin'), undefined, payload.length),
+      /Incomplete model file/,
+    );
+
+    // 4. Overflow cancels an open stream and throws Incomplete model file
+    let cancelled = false;
+    let pulled = 0;
+    const openChunks = [payload.subarray(0, 6), payload.subarray(0, 6), payload.subarray(0, 6)];
+    globalThis.fetch = async () => new Response(new ReadableStream({
+      pull(controller) {
+        if (pulled < openChunks.length) controller.enqueue(openChunks[pulled++]);
+        // Keep open so cancel() verifies reader teardown on mid-stream overflow.
+      },
+      cancel() { cancelled = true; },
+    }));
+    await assert.rejects(
+      () => modelAsset(new URL('https://example.test/long.bin'), undefined, payload.length),
+      /Incomplete model file/,
+    );
+    assert.equal(cancelled, true, 'overflow stream must be cancelled');
+
+    // 5. Unknown expectedSize streams cleanly with progress deltas
+    const dynDeltas = [];
+    globalThis.fetch = async () => makeStreamResponse([payload.subarray(0, 3), payload.subarray(3)]);
+    const dynGot = await modelAsset(new URL('https://example.test/dyn.bin'), (n) => dynDeltas.push(n));
+    assert.deepEqual(dynGot, payload);
+    assert.deepEqual(dynDeltas, [3, 7]);
+
+    // 6. Response without body falls back cleanly to arrayBuffer()
+    const fbDeltas = [];
+    globalThis.fetch = async () => ({
+      ok: true,
+      body: null,
+      arrayBuffer: async () => payload.slice().buffer,
+    });
+    const fbGot = await modelAsset(new URL('https://example.test/fb.bin'), (n) => fbDeltas.push(n), payload.length);
+    assert.deepEqual(fbGot, payload);
+    assert.deepEqual(fbDeltas, [payload.length]);
+
+    // 7. Cache hit validates size and reports progress
+    const hitDeltas = [];
+    cacheStub.match = async () => new Response(payload);
+    globalThis.fetch = async () => { throw new Error('fetch should not run on cache hit'); };
+    const hitGot = await modelAsset(new URL('https://example.test/hit.bin'), (n) => hitDeltas.push(n), payload.length);
+    assert.deepEqual(hitGot, payload);
+    assert.deepEqual(hitDeltas, [payload.length]);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origCaches) Object.defineProperty(globalThis, 'caches', origCaches);
+    else delete globalThis.caches;
+  }
+});
+
+check('restore: selectiveDeclip stays active despite an isolated full-scale click/bump', () => {
+  const cfgNoHpf = core.normalizeConfig({ strength: 0.8, hpfHz: 0, declip: true });
+  const n = SR * 2;
+  const clean = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    clean[i] = 0.65 * Math.sin((2 * Math.PI * 180 * i) / SR) + 0.25 * Math.sin((2 * Math.PI * 360 * i) / SR);
+  }
+  const clipped = clean.map((v) => Math.max(-0.4, Math.min(0.4, v)));
+  // One isolated 2-sample click/mic-bump reaching 0.95 (would blind a global-max levelFloor = 0.475)
+  clipped[SR] = 0.95;
+  clipped[SR + 1] = 0.8;
+
+  const out = restore.repairTrack({ name: 'spiked-clip', audio: clipped }, cfgNoHpf);
+  assert.ok(allFinite(out.audio));
+  assert.ok(out.metrics.clipsRepaired >= 100, `expected clipped peaks repaired despite spike, got ${out.metrics.clipsRepaired}`);
+  assert.ok(out.metrics.clicksRepaired >= 1, 'isolated spike should also be repaired by declick');
+
+  // Measure reconstruction quality away from the spike
+  let errIn = 0;
+  let errOut = 0;
+  for (let i = 2000; i < n - 2000; i++) {
+    if (Math.abs(i - SR) < 2000) continue;
+    errIn += (clipped[i] - clean[i]) ** 2;
+    errOut += (out.audio[i] - clean[i]) ** 2;
+  }
+  const gainDb = -dbRatio(errOut, errIn);
+  assert.ok(gainDb > 10, `expected >10 dB declip error reduction despite spike, got ${gainDb.toFixed(1)} dB`);
+
+  // Clean signal with a single isolated spike must not trigger false declips
+  const cleanSpiked = new Float32Array(clean);
+  for (let i = 0; i < n; i++) cleanSpiked[i] *= 0.35;
+  cleanSpiked[SR] = 0.95;
+  const cleanOut = restore.repairTrack({ name: 'clean-spiked', audio: cleanSpiked }, cfgNoHpf);
+  assert.equal(cleanOut.metrics.clipsRepaired, 0, 'clean spiked signal must have 0 false declips');
+});
+
+check('transcript: exportText commits active inline word edit before exporting TXT/SRT/VTT', () => {
+  let committed = 0;
+  const words = [{ text: 'old', start: 0.1, end: 0.6, joined: false, language: 'en' }];
+  const fake = {
+    words,
+    player: { duration: () => 2.0 },
+    box: { querySelectorAll: () => [{ textContent: words[0].text }] },
+    activeEditor: {
+      commit() {
+        committed++;
+        words[0].text = 'updated';
+        this.cleared = true;
+        fake.activeEditor = null;
+      },
+    },
+  };
+  assert.equal(Transcript.prototype.exportText.call(fake, 'txt'), 'updated\n');
+  assert.equal(committed, 1);
+  fake.activeEditor = {
+    commit() {
+      committed++;
+      words[0].text = 'caption';
+      fake.activeEditor = null;
+    },
+  };
+  assert.match(Transcript.prototype.exportText.call(fake, 'srt'), /caption/);
+  assert.equal(committed, 2);
+  assert.match(Transcript.prototype.exportText.call(fake, 'vtt'), /^WEBVTT[\s\S]*caption/);
+});
+
+await checkAsync('player: long-scrub reuses window buffer, disconnects faded gain nodes, and ignores empty audio', async () => {
+  const player = new StudioPlayer({ onChange() {}, onTime() {} });
+  let buffersCreated = 0;
+  let gainsDisconnected = 0;
+  const starts = [];
+  player.ctx = {
+    currentTime: 10, state: 'running',
+    createBuffer(channels, length) {
+      buffersCreated++;
+      const pcm = new Float32Array(length);
+      return { length, getChannelData() { return pcm; } };
+    },
+    createBufferSource() {
+      return {
+        connect() {}, disconnect() {}, stop() {},
+        start(t, off = 0) { starts.push({ t, off, len: this.buffer.length }); },
+      };
+    },
+    createGain() {
+      return {
+        connect() {},
+        disconnect() { gainsDisconnected++; },
+        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+      };
+    },
+  };
+  const sr = 8000;
+  const audio = Float32Array.from({ length: 120 * sr }, (_, i) => Math.sin(i * 0.05));
+  player.add('ep', { audio, sr });
+  player.active = 'ep';
+  player.playing = true;
+  player.position = 10;
+  player._start();
+  assert.equal(buffersCreated, 2, 'initial long start allocates first + queued window');
+  assert.equal(starts[0].off, 0);
+  // Seek inside [10, 40) window -> reuses both cached 30s AudioBuffers (0 allocations!)
+  const beforeHit = buffersCreated;
+  starts.length = 0;
+  player.seek(15);
+  assert.equal(buffersCreated - beforeHit, 0, 'in-window seek must reuse both cached 30s AudioBuffers');
+  approx(starts[0].off, 5, 1e-8);
+  approx(starts[1].t, 10 + 25, 1e-8);
+  approx(starts[1].off, 0, 1e-8);
+  // Wait for _silence() fade timer to disconnect faded GainNode
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(gainsDisconnected >= 1, 'faded GainNode must be disconnected after _silence()');
+  // Replacing source invalidates long window cache (replaces cached buffers cleanly)
+  const prevWin = player._longWinBufs.values().next().value?.buffer;
+  player.add('ep', { audio, sr });
+  const nextWin = player._longWinBufs.values().next().value?.buffer;
+  assert.notEqual(nextWin, prevWin, 'replacing active source must invalidate cached long window buffers');
+  player.remove((k) => k === 'ep');
+  assert.equal(player._longWinBufs.size, 0, 'removing active source must clear long window cache');
+  // Empty audio stops cleanly without calling createBuffer
+  const beforeEmpty = buffersCreated;
+  player.add('empty', { audio: new Float32Array(0), sr });
+  player.active = 'empty';
+  player.playing = true;
+  player._start();
+  assert.equal(player.playing, false);
+  assert.equal(buffersCreated, beforeEmpty);
+  player.dispose();
+  assert.equal(player._fadeTimers.size, 0);
+});
+
+await checkAsync('batch2: player disposal/tiny-clip/missing-key, strips 60fps DOM throttle, print NaN/sr, mp3Info, UTF-8 metadata, worker Inf', async () => {
+  const { Strips } = await import('../../product/podcare/strips.js');
+
+  // 1. print.analyse edge cases: sr<=0, cols=0, NaN/Inf sanitized, DC/Nyquist/bin-256 parity
+  assert.equal(analysePrint(new Float32Array(1024), 0, 32).ink.every((v) => v === 0), true);
+  assert.equal(analysePrint(new Float32Array(1024), SR, 0).ink.length, 0);
+  const badSig = new Float32Array(4096);
+  badSig[100] = NaN;
+  badSig[200] = Infinity;
+  badSig[300] = -Infinity;
+  badSig[500] = 0.25;
+  const badOut = analysePrint(badSig, SR, 32);
+  assert.equal(badOut.ink.every(Number.isFinite), true);
+  {
+    const special = new Float32Array(4096);
+    for (let i = 0; i < special.length; i++) {
+      // DC + Nyquist + bin-256 tone (exact q = HALF/2 = 256 bin in packed N/2=512 FFT)
+      special[i] = 0.2 + 0.1 * (i & 1 ? -1 : 1) + 0.3 * Math.sin((2 * Math.PI * 256 * i) / 1024);
+    }
+    for (const testSr of [16000, 44100]) {
+      const got = analysePrint(special, testSr, 64);
+      const nfft = 1024, rows = 72, lowHz = 40, highHz = 12000, rangeDb = 58;
+      const win = Float64Array.from({ length: nfft }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / nfft));
+      const levels = new Float32Array(64 * rows);
+      const edges = Array.from({ length: rows + 1 }, (_, r) => (lowHz * (highHz / lowHz) ** (r / rows) * nfft) / testSr);
+      const frame = new Float64Array(nfft);
+      const step = special.length / 64;
+      for (let c = 0; c < 64; c++) {
+        for (const part of [0.25, 0.75]) {
+          const start = Math.round((c + part) * step - nfft / 2);
+          for (let i = 0; i < nfft; i++) frame[i] = (special[start + i] || 0) * win[i];
+          const { re, im } = core.rfft(frame);
+          for (let r = 0; r < rows; r++) {
+            const from = Math.floor(edges[r]), to = Math.max(from + 1, Math.floor(edges[r + 1]));
+            let peak = 0;
+            for (let k = from; k < to && k < re.length; k++) peak = Math.max(peak, re[k] * re[k] + im[k] * im[k]);
+            const idx = (rows - 1 - r) * 64 + c;
+            levels[idx] = Math.max(levels[idx], peak);
+          }
+        }
+      }
+      const db = levels.map((v) => 10 * Math.log10(v + 1e-12));
+      const sorted = Float32Array.from(db).sort();
+      const loudest = Math.max(sorted[Math.floor(sorted.length * 0.995)], -30);
+      const refInk = new Uint8ClampedArray(db.length);
+      for (let i = 0; i < db.length; i++) {
+        const v = Math.max(0, Math.min(1, 1 + (db[i] - loudest) / rangeDb));
+        refInk[i] = 255 * v ** 1.5;
+      }
+      assert.deepEqual(got.ink, refInk, `print.analyse DC/Nyquist/bin-256 @${testSr}Hz must match rfft bit-for-bit`);
+    }
+  }
+
+  // 2. StudioPlayer: missing keys, missing introS, tiny 30ms clip, _disposed after async resume rejection
+  let onChanges = 0;
+  const p = new StudioPlayer({ onChange() { onChanges++; }, onTime() {} });
+  p.setTimeMap({ cuts: [{ start: 1, end: 2, shift: 1 }] }); // introS omitted
+  assert.equal(p.toShared('missing', 1), 1);
+  assert.equal(p.fromShared('missing', 1), 0);
+  assert.deepEqual(p.pieces('missing'), []);
+  const tiny = new Float32Array(Math.round(0.03 * 16000));
+  p.add('tiny', { audio: tiny, sr: 16000, timeline: 'final' });
+  assert.ok(p.pieces('tiny').every((seg) => Number.isFinite(seg.to)));
+  let rejectResume;
+  p.ctx = {
+    currentTime: 0, state: 'suspended',
+    resume() { return new Promise((_, rej) => { rejectResume = rej; }); },
+    createBuffer(_c, l) { const pcm = new Float32Array(l); return { length: l, getChannelData() { return pcm; } }; },
+    createBufferSource() { return { connect() {}, disconnect() {}, stop() {}, start() {} }; },
+    createGain() { return { connect() {}, disconnect() {}, gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} } }; },
+    close() {},
+  };
+  p.play('tiny', 0.01);
+  approx(p.position, 0.01, 1e-6);
+  p.play('tiny', 0.03);
+  approx(p.position, 0, 1e-6); // finished tiny clip replays from 0
+  const changesBeforeDispose = onChanges;
+  p.dispose();
+  rejectResume(new Error('interrupted'));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(onChanges, changesBeforeDispose, 'dispose() suppresses late resume rejection callbacks');
+  p.play('tiny', 0);
+  assert.equal(p.playing, false, 'disposed player ignores play()');
+
+  // 3. Strips: null-safe methods + accurate string-cached moveHeads (1.1 -> 1.6 -> 2.1, paused seek, setNote)
+  let subWrites = 0, lastSubVal = '', lastLeftVal = '', leftWrites = 0;
+  const attrs = new Map();
+  let attrWrites = 0;
+  const fakeStrip = {
+    options: {}, key: 'ep', shared: false, lastNow: -1, lastMax: -1, lastLeft: '', lastSub: '', lastValueText: '', note: 'note',
+    head: { hidden: true, style: { set left(v) { leftWrites++; lastLeftVal = v; } } },
+    sub: { set textContent(v) { subWrites++; lastSubVal = v; } },
+    paper: { setAttribute(k, v) { attrWrites++; attrs.set(k, v); } },
+  };
+  const s = Object.create(Strips.prototype);
+  let mockT = 1.1;
+  s.player = {
+    active: 'ep',
+    sources: new Map([['ep', { loops: false, levelOf: 'ep' }]]),
+    duration: () => 10,
+    time: () => mockT,
+    timeOn: () => mockT,
+  };
+  s.strips = new Map([['ep', fakeStrip]]);
+  s.setNote('missing', 'hi');
+  s.setPrint('missing', null);
+  s.go('missing');
+  s.moveHeads();
+  assert.equal(lastSubVal, '0:01 / 0:10');
+  assert.equal(attrs.get('aria-valuenow'), '1');
+  assert.equal(attrs.get('aria-valuetext'), '0:01');
+  const writes1 = { subWrites, attrWrites, leftWrites };
+  s.moveHeads(); // identical position -> zero writes
+  assert.equal(subWrites, writes1.subWrites);
+  assert.equal(attrWrites, writes1.attrWrites);
+  assert.equal(leftWrites, writes1.leftWrites);
+  mockT = 1.6; // rounds to 2, still floors to 0:01
+  s.moveHeads();
+  assert.equal(lastSubVal, '0:01 / 0:10');
+  assert.equal(attrs.get('aria-valuenow'), '2');
+  assert.equal(attrs.get('aria-valuetext'), '0:01');
+  mockT = 2.1; // floors to 0:02 (must NOT stay stuck at 0:01!)
+  s.moveHeads();
+  assert.equal(lastSubVal, '0:02 / 0:10');
+  assert.equal(attrs.get('aria-valuetext'), '0:02');
+  approx(parseFloat(lastLeftVal), 21, 1e-9);
+  s.setNote('ep', 'custom');
+  assert.equal(lastSubVal, 'custom');
+  s.moveHeads();
+  assert.equal(lastSubVal, '0:02 / 0:10', 'active strip refreshes label after setNote()');
+
+  // 4. mp3Info: corrupt huge ID3v2 size returns null safely
+  const badId3 = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x7f, 0x7f, 0x7f, 0x7f, 0x00]);
+  assert.equal(mp3Info(badId3), null);
+
+  // 5. delivery: multi-byte emoji truncation at 255 bytes stays valid UTF-8; empty/control-only metadata is a no-op
+  const longEmoji = '🎙️'.repeat(80);
+  const wav = masterCodec.encodeWav(new Float32Array(256), 16000, 16);
+  const taggedWav = appendWavInfo(wav, { title: longEmoji, software: 'Podcare' });
+  const dv = new DataView(taggedWav.buffer, taggedWav.byteOffset, taggedWav.byteLength);
+  const inamLen = dv.getUint32(wav.byteLength + 16, true) - 1; // excluding NUL
+  assert.ok(inamLen > 0 && inamLen <= 255);
+  new TextDecoder('utf-8', { fatal: true }).decode(taggedWav.subarray(wav.byteLength + 20, wav.byteLength + 20 + inamLen));
+  const rawMp3 = new Uint8Array([0xff, 0xfb, 0x90, 0x00]);
+  const taggedMp3 = prependId3v2(rawMp3, { title: longEmoji, software: 'Podcare' });
+  assert.equal(taggedMp3[0], 0x49);
+  assert.equal(appendWavInfo(wav, { title: '\x00\x1f  \n', software: '' }).byteLength, wav.byteLength);
+  assert.equal(prependId3v2(rawMp3, { title: '\x00\x07', software: '   ' }).byteLength, rawMp3.byteLength);
+
+  // 6. worker: compactPlaybackAudio sanitizes Infinity/NaN to 0 in Int16 (halves RAM); helper pool survives sync throw
+  const withInf = new Float32Array(2048).fill(0.25);
+  withInf[500] = Infinity;
+  withInf[10] = NaN;
+  const packedInf = compactPlaybackAudio(withInf, 16, 10);
+  assert.ok(packedInf.audio instanceof Int16Array, 'non-finite input still compacts to Int16Array');
+  assert.ok(Number.isFinite(packedInf.scale) && packedInf.scale > 0);
+  assert.equal(packedInf.audio[500], 0);
+  assert.equal(packedInf.audio[10], 0);
+  assert.ok(Math.abs(packedInf.audio[100] * packedInf.scale - 0.25) < 1e-4);
+  const pool = createHelperPool({
+    concurrency: 4,
+    createWorker: () => ({ postMessage() { throw new Error('blocked'); }, terminate() {} }),
+  });
+  assert.equal(await pool.hire(2), 0, 'sync postMessage throw in hire() resolves 0 cleanly');
+});
+
+await checkAsync('batch3: modelAsset AbortSignal + encodeFlac16 MD5/verbatim/click/NaN-Inf edge tests', async () => {
+  // 1. modelAsset honors pre-aborted, cache-reject-while-aborted, and mid-stream AbortSignal
+  const origFetch = globalThis.fetch;
+  const origCaches = globalThis.caches;
+  try {
+    let fetchCalls = 0;
+    let canceled = false;
+    globalThis.caches = undefined;
+    const pre = new AbortController();
+    pre.abort(new Error('pre-aborted'));
+    globalThis.fetch = async () => { fetchCalls++; throw new Error('should not fetch'); };
+    await assert.rejects(() => modelAsset(new URL('https://example.test/m.bin'), undefined, 8, { signal: pre.signal }), /pre-aborted/);
+    assert.equal(fetchCalls, 0);
+
+    // Cache rejection while aborted must surface the abort reason, not the storage error.
+    const cacheAbort = new AbortController();
+    globalThis.caches = {
+      async open() {
+        cacheAbort.abort(new Error('cache-aborted'));
+        throw new Error('SecurityError');
+      },
+    };
+    await assert.rejects(() => modelAsset(new URL('https://example.test/m.bin'), undefined, 8, { signal: cacheAbort.signal }), /cache-aborted/);
+    globalThis.caches = undefined;
+
+    const mid = new AbortController();
+    globalThis.fetch = async (_url, init) => {
+      assert.equal(init?.signal, mid.signal);
+      let step = 0;
+      return {
+        ok: true,
+        body: {
+          getReader() {
+            return {
+              async read() {
+                step++;
+                if (step === 1) return { done: false, value: new Uint8Array([1, 2, 3, 4]) };
+                mid.abort(new Error('mid-aborted'));
+                return { done: false, value: new Uint8Array([5, 6, 7, 8]) };
+              },
+              async cancel() { canceled = true; },
+              releaseLock() {},
+            };
+          },
+        },
+      };
+    };
+    await assert.rejects(() => modelAsset(new URL('https://example.test/m.bin'), undefined, 8, { signal: mid.signal }), /mid-aborted/);
+    assert.equal(canceled, true, 'mid-stream abort must cancel response reader');
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.caches = origCaches;
+  }
+
+  // 2. encodeFlac16 exact STREAMINFO MD5 across 56/64-byte padding boundaries (27/28/29/31/32/33/64 samples = 54..128 bytes)
+  const checkFlacMd5 = (sig, sr, label) => {
+    let capturedPcm;
+    const bytes = masterCodec.encodeFlac16(sig, sr, (pcm) => { capturedPcm = pcm; });
+    assert.equal(String.fromCharCode(...bytes.subarray(0, 4)), 'fLaC', label);
+    const md5Actual = Buffer.from(bytes.subarray(26, 42)).toString('hex');
+    const pcmBytes = Buffer.from(capturedPcm.buffer, capturedPcm.byteOffset, capturedPcm.byteLength);
+    const md5Expected = createHash('md5').update(pcmBytes).digest('hex');
+    assert.equal(md5Actual, md5Expected, `${label}: STREAMINFO MD5 mismatch`);
+    return { bytes, capturedPcm };
+  };
+  for (const len of [0, 1, 27, 28, 29, 31, 32, 33, 64, 4095, 4096, 4097]) {
+    const sig = new Float32Array(len);
+    for (let i = 0; i < len; i++) sig[i] = 0.3 * Math.sin(i * 0.05);
+    checkFlacMd5(sig, 48000, `len=${len}`);
+  }
+  // Full-scale alternating square wave triggers verbatim subframe (0x02) cleanly and stays MD5-exact.
+  const sq = Float32Array.from({ length: 4096 }, (_, i) => (i & 1 ? 1.0 : -1.0));
+  const { bytes: sqBytes } = checkFlacMd5(sq, 44100, 'square');
+  assert.ok(sqBytes.byteLength > 42 + 4096 * 2, 'verbatim square wave retains full uncompressed payload');
+  // Quiet tail block with a single +32767 click selects feasible higher k (k>=8 -> ~631 B) instead of verbatim (~1076 B).
+  const clickTail = new Float32Array(512);
+  clickTail[256] = 1.0;
+  const { bytes: clickBytes } = checkFlacMd5(clickTail, 48000, 'clickTail');
+  assert.ok(clickBytes.byteLength < 700, `quiet block with single click should compress via Rice, got ${clickBytes.byteLength} B`);
+  // NaN / +-Infinity sanitize cleanly to 0 before TPDF-HP dither (|pcm| <= 1 LSB) and match STREAMINFO MD5.
+  const messy = new Float32Array(4096);
+  messy[10] = NaN;
+  messy[20] = Infinity;
+  messy[30] = -Infinity;
+  const { capturedPcm: messyPcm } = checkFlacMd5(messy, 22050, 'messy');
+  assert.ok(Math.abs(messyPcm[10]) <= 1);
+  assert.ok(Math.abs(messyPcm[20]) <= 1);
+  assert.ok(Math.abs(messyPcm[30]) <= 1);
+});
+
+await checkAsync('batch4: fourier960 mixed-radix parity, dpdfnet gain guard, speech-guard packed RFFT parity & edge guards, presets/i18n safety', async () => {
+  const { updateUserPreset, createUserPreset, USER_PRESETS_KEY } = await import('../../product/podcare/presets.js');
+  const { setLanguage, t } = await import('../../product/podcare/i18n.js');
+
+  // 1. fourier960() forward/inverse matches core.realTransform(960) across DC, Nyquist, bin-240, and random noise
+  const ref960 = core.realTransform(960);
+  const fast960 = fourier960();
+  const rng = makeRng(960);
+  const x = new Float32Array(960);
+  for (let i = 0; i < 960; i++) {
+    x[i] = 0.25 + 0.1 * (i & 1 ? -1 : 1) + 0.3 * Math.sin(Math.PI * i / 2) + 0.2 * gauss(rng);
+  }
+  const refSpec = new Float64Array(962);
+  const fastSpec = new Float64Array(962);
+  ref960.forward(x, refSpec);
+  fast960.forward(x, fastSpec);
+  let maxFwd = 0;
+  for (let i = 0; i < 962; i++) maxFwd = Math.max(maxFwd, Math.abs(fastSpec[i] - refSpec[i]));
+  assert.ok(maxFwd < 1e-10, `fourier960 forward mismatch: ${maxFwd}`);
+  const refInv = new Float64Array(960);
+  const fastInv = new Float64Array(960);
+  ref960.inverse(refSpec, refInv);
+  fast960.inverse(fastSpec, fastInv);
+  let maxInv = 0;
+  for (let i = 0; i < 960; i++) maxInv = Math.max(maxInv, Math.abs(fastInv[i] - refInv[i]));
+  assert.ok(maxInv < 1e-11, `fourier960 inverse mismatch: ${maxInv}`);
+
+  // 2. estimateWithSession() rejects cleanly on zero / NaN gain
+  const dummyNet = { session: { async run() { throw new Error('must not run'); } }, initial: new Float32Array(90228) };
+  await assert.rejects(() => estimateWithSession(new Float32Array(960), 0, () => {}, dummyNet), /gain/i);
+  await assert.rejects(() => estimateWithSession(new Float32Array(960), NaN, () => {}, dummyNet), /gain/i);
+
+  // 3. speechScoresWithSession() packed RFFT parity vs reference transformComplex(512) + empty/sr<=0/NaN guards
+  const audio16 = Float32Array.from({ length: 16000 }, (_, i) => 0.2 * Math.sin(2 * Math.PI * 260 * i / 16000) + 0.05 * Math.cos(2 * Math.PI * 1900 * i / 16000));
+  assert.equal((await speechScoresWithSession(audio16, 0, [[0, 1]], {})).length, 0);
+  assert.equal((await speechScoresWithSession(new Float32Array(0), 16000, [[0, 1]], {})).length, 0);
+  assert.ok((await speechScoresWithSession(audio16, 16000, [], {})).every((v) => v === 0));
+  let capturedFeat = null;
+  const mockVad = {
+    means: new Float64Array(80),
+    scales: new Float64Array(80).fill(1),
+    session: {
+      async run(feed) {
+        capturedFeat = Float32Array.from(feed.feat.data);
+        const f = feed.feat.dims[1];
+        return { probs: new ort.Tensor('float32', new Float32Array(f).fill(0.5), [1, f]) };
+      },
+    },
+  };
+  await speechScoresWithSession(audio16, 16000, [[0, 1]], mockVad);
+  assert.ok(capturedFeat && capturedFeat.length > 0 && capturedFeat.every(Number.isFinite));
+  {
+    const SIZE = 400, FFT = 512, BANDS = 80, RATE = 16000;
+    const win = Float64Array.from({ length: SIZE }, (_, i) => (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (SIZE - 1))) ** 0.85);
+    const mel = (hz) => Math.log1p(hz / 700);
+    const bins = Array.from({ length: BANDS }, (_, b) => {
+      const ws = [];
+      for (let k = 1; k < FFT / 2; k++) {
+        const w = 1 - Math.abs((mel(k * RATE / FFT) - mel(20)) * (BANDS + 1) / (mel(RATE / 2) - mel(20)) - b - 1);
+        if (w > 0) ws.push([k, w]);
+      }
+      return ws;
+    });
+    const re = new Float64Array(FFT), im = new Float64Array(FFT);
+    const nFrames = capturedFeat.length / BANDS;
+    let maxDiff = 0;
+    for (let f = 0; f < nFrames; f++) {
+      const start = f * 160;
+      let dc = 0;
+      for (let i = 0; i < SIZE; i++) dc += audio16[start + i];
+      dc /= SIZE;
+      let prev = audio16[start] - dc;
+      for (let i = 0; i < SIZE; i++) {
+        const cur = audio16[start + i] - dc;
+        re[i] = (cur - 0.97 * prev) * 32768 * win[i];
+        prev = cur;
+      }
+      re.fill(0, SIZE);
+      im.fill(0);
+      core.transformComplex(re, im);
+      for (let k = 0; k < FFT / 2; k++) re[k] = re[k] ** 2 + im[k] ** 2;
+      for (let b = 0; b < BANDS; b++) {
+        let e = 0;
+        for (const [k, w] of bins[b]) e += re[k] * w;
+        const refVal = Math.log(Math.max(2 ** -23, e));
+        maxDiff = Math.max(maxDiff, Math.abs(capturedFeat[f * BANDS + b] - refVal));
+      }
+    }
+    assert.ok(maxDiff < 1e-4, `speech-guard packed RFFT mismatch: ${maxDiff}`);
+  }
+  const nanAudio = Float32Array.from(audio16);
+  nanAudio[42] = NaN;
+  await speechScoresWithSession(nanAudio, 16000, [[0, 1]], mockVad);
+  assert.ok(capturedFeat.every(Number.isFinite), 'speech-guard sanitizes NaN samples');
+
+  // 4. presets.js updateUserPreset() handles non-string patch.name; i18n.js ignores unknown language
+  const origWin = globalThis.window;
+  const store = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => { store.set(k, String(v)); },
+    },
+  };
+  try {
+    const created = createUserPreset('Test', { strength: 0.5 });
+    const updated = updateUserPreset(created.id, null, { name: 123 });
+    assert.equal(updated.name, '123');
+    assert.ok(store.has(USER_PRESETS_KEY));
+  } finally {
+    globalThis.window = origWin;
+  }
+  const origDoc = globalThis.document;
+  globalThis.document = { documentElement: { lang: 'en' }, querySelectorAll: () => [] };
+  try {
+    setLanguage('cs');
+    const csWord = t('Files');
+    assert.notEqual(csWord, 'Files');
+    setLanguage('xx-invalid');
+    setLanguage('constructor');
+    assert.equal(t('Files'), csWord, 'invalid/prototype language codes must not overwrite active dictionary');
+    assert.equal(t('Hello {name}', {}), 'Hello {name}');
+    assert.equal(t('Hello {name}', { name: undefined }), 'Hello {name}');
+    setLanguage('en');
+  } finally {
+    globalThis.document = origDoc;
+  }
+  const { adaptiveLevelEnvelope, applyLevelEnvelope } = await import('../../product/podcare/dsp/denoise-mix.js');
+  // batch5: denoise-mix non-finite safety + silent deess fast-path + denoiseTrack finite/SNR contract
+  const hdr = new Float32Array(SR * 5);
+  for (let i = 0; i < SR * 2; i++) hdr[i] = 0.03 * Math.sin(2 * Math.PI * 220 * i / SR);
+  for (let i = SR * 2; i < SR * 5; i++) hdr[i] = 0.4 * Math.sin(2 * Math.PI * 220 * i / SR);
+  hdr[100] = Infinity;
+  hdr[200] = NaN;
+  const envInf = adaptiveLevelEnvelope(hdr, SR);
+  assert.ok(envInf && envInf.gains.every((g) => Number.isFinite(g) && g > 0));
+  const invOut = applyLevelEnvelope(Float32Array.from([0.1, 0.2]), { gains: Float32Array.from([0, 0]), blockSamples: 1 }, true);
+  assert.ok(invOut.every(Number.isFinite), 'applyLevelEnvelope inverse guards zero gain');
+  const silentDeess = polish.deessTrack({ name: 'sil', audio: new Float32Array(SR) }, { sr: SR, strength: 0.8 });
+  assert.equal(silentDeess.metrics.sibilantBlocks, 0);
+  assert.match(silentDeess.log, /silent/);
+  const nanDeess = polish.deessTrack({ name: 'nan', audio: new Float32Array(SR).fill(NaN) }, { sr: SR, strength: 0.8 });
+  assert.doesNotMatch(nanDeess.log, /silent/, 'all-NaN audio must not be mislogged as silent');
+  // Direct log-domain OM-LSA denoiseTrack regression: finite, strict attenuation on white noise + speech.
+  const omRng = makeRng(2027);
+  const omSig = new Float32Array(SR * 4);
+  for (let i = 0; i < omSig.length; i++) {
+    const speech = i >= SR * 1.5 && i < SR * 2.5 ? 0.25 * Math.sin(2 * Math.PI * 190 * i / SR) : 0;
+    omSig[i] = speech + 0.03 * gauss(omRng);
+  }
+  const omOut = restore.denoiseTrack({ name: 'om', audio: omSig }, { sr: SR, strength: 0.8 });
+  assert.ok(omOut.audio.every(Number.isFinite));
+  let noiseIn = 0, noiseOut = 0, sigIn = 0, sigOut = 0;
+  for (let i = SR * 1.7; i < SR * 2.3; i++) {
+    sigIn += omSig[i] * omSig[i];
+    sigOut += omOut.audio[i] * omOut.audio[i];
+  }
+  for (let i = SR * 3; i < SR * 3.8; i++) {
+    noiseIn += omSig[i] * omSig[i];
+    noiseOut += omOut.audio[i] * omOut.audio[i];
+  }
+  assert.ok(Math.abs(10 * Math.log10(sigOut / Math.max(sigIn, 1e-20))) <= 3, 'OM-LSA log path must preserve tone within 3 dB');
+  assert.ok(10 * Math.log10(noiseIn / Math.max(noiseOut, 1e-20)) >= 8, 'OM-LSA log path must attenuate noise >= 8 dB');
+});
+
+await checkAsync('batch7: core packed-RFFT stft/istft parity, odd-SR/tiny fuzz, and 4-speaker/reversed stageOrder', async () => {
+  // 1. stft/istft edge sizes (nfft=2,4,8,512), truncated nBins, and exact reconstruction
+  for (const nfft of [2, 4, 8, 512]) {
+    const hop = Math.max(1, nfft >> 2);
+    for (const len of [0, 1, 2, nfft - 1, nfft, nfft + 1]) {
+      const x = Float32Array.from({ length: len }, (_, i) => 0.3 * Math.sin(i * 0.2));
+      const { re, im, nBins, nFrames } = core.stft(x, { nfft, hop, sr: SR });
+      assert.ok(re.every(Number.isFinite) && im.every(Number.isFinite));
+      const y = core.istft(re, im, nBins, nFrames, { nfft, hop, length: len });
+      assert.equal(y.length, len);
+      assert.ok(y.every(Number.isFinite));
+    }
+  }
+  const s512 = core.stft(voicedHarmonic(4096, 220, 0.3, SR), { nfft: 512, hop: 128, sr: SR });
+  const trunc = core.istft(s512.re, s512.im, 100, s512.nFrames, { nfft: 512, hop: 128, length: 4096 });
+  assert.ok(trunc.every(Number.isFinite));
+
+  // 2. Odd sample rates & tiny clips in resampleAudio + non-exact ratio
+  for (const len of [0, 1, 2, 16, 100]) {
+    for (const [s1, s2] of [[8000, 48000], [11025, 44100], [22050, 48000], [32000, 48000], [44100, 48000], [96000, 48000], [48000, 16000], [48000, 44100]]) {
+      const x = Float32Array.from({ length: len }, (_, i) => Math.sin(i * 0.1));
+      const y = core.resampleAudio(x, s1, s2);
+      assert.ok(y.every(Number.isFinite));
+      if (len === 0) assert.equal(y.length, 0);
+    }
+  }
+  // Single-section sosfiltfilt parity
+  const sos1 = core.butterworthSos(2, 500, 'lowpass', SR);
+  const sig1 = Float32Array.from({ length: 1024 }, (_, i) => 0.3 * Math.sin(i * 0.05) + 0.1 * Math.cos(i * 0.4));
+  const out1 = core.sosfiltfilt(sos1, sig1);
+  assert.equal(out1.length, sig1.length);
+  assert.ok(out1.every(Number.isFinite));
+
+  // 3. 4-speaker session and reversed stageOrder run cleanly with finite outputs
+  const speakers = Array.from({ length: 4 }, (_, k) => ({
+    name: `s${k}`,
+    audio: Float32Array.from({ length: 2 * SR }, (_, i) => {
+      const t = i / SR;
+      return (Math.floor(t * 2) % 4 === k ? 0.25 : 0) * Math.sin(2 * Math.PI * (150 + k * 50) * t) + 0.01 * Math.sin(i * 0.7 + k);
+    }),
+    sr: SR,
+  }));
+  const r4 = await pipeline.runPipeline({ tracks: speakers, config: { denoiseEngine: 'spectral', strength: 0.8, protectClear: false } });
+  assert.ok(r4.outputAudio.every(Number.isFinite));
+  const reversed = ['leveler', 'tighten', 'breath', 'gate', 'resonance', 'tonebalance', 'deess', 'declick', 'dereverb', 'denoise', 'dethump', 'dehum', 'repair', 'dropouts'];
+  const rRev = await pipeline.runPipeline({ tracks: [speakers[0]], config: { denoiseEngine: 'spectral', strength: 0.8, protectClear: false, stageOrder: reversed } });
+  assert.ok(rRev.outputAudio.every(Number.isFinite));
+
+  // #263 parity checks: naive-DFT stft/istft (nfft=16), long-clip folded/non-exact resampleAudio, >4096 sosfiltfilt
+  {
+    const x16 = Float32Array.from({ length: 64 }, (_, i) => 0.25 * Math.sin(i * 0.37) + 0.1 * Math.cos(i * 0.91));
+    const win16 = core.hannWindow(16);
+    const s16 = core.stft(x16, { nfft: 16, hop: 4, sr: SR });
+    let maxDft = 0;
+    for (let f = 0; f < s16.nFrames; f++) {
+      const start = f * 4 - 8;
+      for (let k = 0; k < s16.nBins; k++) {
+        let rr = 0, ii = 0;
+        for (let n = 0; n < 16; n++) {
+          const v = start + n >= 0 && start + n < x16.length ? x16[start + n] * win16[n] : 0;
+          const a = (-2 * Math.PI * k * n) / 16;
+          rr += v * Math.cos(a);
+          ii += v * Math.sin(a);
+        }
+        maxDft = Math.max(maxDft, Math.abs(s16.re[f * s16.nBins + k] - rr), Math.abs(s16.im[f * s16.nBins + k] - ii));
+      }
+    }
+    assert.ok(maxDft < 1e-12, `stft vs naive DFT mismatch: ${maxDft}`);
+    const truncRef = new Float64Array(s16.re.length);
+    const truncIm = new Float64Array(s16.im.length);
+    for (let f = 0; f < s16.nFrames; f++) {
+      for (let k = 0; k < 5; k++) {
+        truncRef[f * s16.nBins + k] = s16.re[f * s16.nBins + k];
+        truncIm[f * s16.nBins + k] = s16.im[f * s16.nBins + k];
+      }
+    }
+    const yFull = core.istft(truncRef, truncIm, s16.nBins, s16.nFrames, { nfft: 16, hop: 4, length: 64 });
+    const s5re = new Float64Array(s16.nFrames * 5), s5im = new Float64Array(s16.nFrames * 5);
+    for (let f = 0; f < s16.nFrames; f++) {
+      for (let k = 0; k < 5; k++) {
+        s5re[f * 5 + k] = s16.re[f * s16.nBins + k];
+        s5im[f * 5 + k] = s16.im[f * s16.nBins + k];
+      }
+    }
+    const yTrunc = core.istft(s5re, s5im, 5, s16.nFrames, { nfft: 16, hop: 4, length: 64 });
+    let maxTrunc = 0;
+    for (let i = 0; i < 64; i++) maxTrunc = Math.max(maxTrunc, Math.abs(yFull[i] - yTrunc[i]));
+    assert.ok(maxTrunc < 1e-6, `truncated istft mismatch: ${maxTrunc}`);
+  }
+  {
+    // Long-clip integer-folded 48k->16k and non-exact 44099->48000 preserve 1 kHz tone
+    const long48 = Float32Array.from({ length: 48000 }, (_, i) => 0.4 * Math.sin((2 * Math.PI * 1000 * i) / 48000));
+    const down16 = core.resampleAudio(long48, 48000, 16000);
+    assert.equal(down16.length, 16000);
+    let err16 = 0;
+    for (let i = 1000; i < 15000; i++) err16 = Math.max(err16, Math.abs(down16[i] - 0.4 * Math.sin((2 * Math.PI * 1000 * i) / 16000)));
+    assert.ok(err16 < 1e-3, `48->16k folded sine err: ${err16}`);
+
+    const longOdd = Float32Array.from({ length: 44099 }, (_, i) => 0.4 * Math.sin((2 * Math.PI * 1000 * i) / 44099));
+    const upOdd = core.resampleAudio(longOdd, 44099, 48000);
+    assert.equal(upOdd.length, 48000);
+    let errOdd = 0;
+    for (let i = 2000; i < 46000; i++) errOdd = Math.max(errOdd, Math.abs(upOdd[i] - 0.4 * Math.sin((2 * Math.PI * 1000 * i) / 48000)));
+    assert.ok(errOdd < 1e-3, `44099->48000 non-exact sine err: ${errOdd}`);
+  }
+  {
+    // >4096-sample single-section and multi-section sosfiltfilt stay finite and preserve DC across block boundaries
+    const longSig = Float32Array.from({ length: 12000 }, (_, i) => 0.3 * Math.sin(i * 0.04) + 0.1 * Math.cos(i * 0.25));
+    for (const order of [2, 4]) {
+      const sos = core.butterworthSos(order, 1200, 'lowpass', SR);
+      const got = core.sosfiltfilt(sos, longSig);
+      assert.equal(got.length, longSig.length);
+      assert.ok(got.every(Number.isFinite));
+      // DC bias test across block boundary (4096, 8192)
+      const dcSig = new Float32Array(12000).fill(0.5);
+      const dcOut = core.sosfiltfilt(sos, dcSig);
+      assert.ok(Math.abs(dcOut[4096] - 0.5) < 1e-5 && Math.abs(dcOut[8192] - 0.5) < 1e-5, `sosfiltfilt order ${order} DC boundary drift`);
+    }
+  }
+});
+
+check('batch8: dehumTrack single-resample/packed-RFFT parity and deessTrack lazy subband split', () => {
+  const mkTone = (secs, { hum = false, sib = false } = {}) => {
+    const x = new Float32Array(Math.round(SR * secs));
+    for (let i = 0; i < x.length; i++) {
+      const t = i / SR;
+      const env = 0.5 + 0.45 * Math.sin(2 * Math.PI * 0.4 * t);
+      let v = env * (0.22 * Math.sin(2 * Math.PI * 165 * t) + 0.14 * Math.sin(2 * Math.PI * 330 * t) + 0.08 * Math.sin(2 * Math.PI * 980 * t));
+      if (hum) {
+        v += 0.045 * Math.sin(2 * Math.PI * 50.03 * t)
+          + 0.025 * Math.sin(2 * Math.PI * 100.06 * t)
+          + 0.015 * Math.sin(2 * Math.PI * 150.09 * t)
+          + 0.008 * Math.sin(2 * Math.PI * 250.15 * t);
+      }
+      if (sib && (t % 1.0) > 0.7) {
+        v += 0.35 * Math.sin(2 * Math.PI * 6800 * t + Math.sin(t * 97));
+      }
+      x[i] = v;
+    }
+    return x;
+  };
+  const cfg = { sr: SR, strength: 0.8, dehumStrength: 0.8, deessStrength: 0.8 };
+
+  // 1) Off-bin 50.03 Hz mains + harmonics: tracks fundamental and harmonics accurately and reduces hum energy
+  const humIn = mkTone(6, { hum: true });
+  const cleanRef = mkTone(6, { hum: false });
+  const humRes = dehumTrack({ audio: humIn, name: 'Host' }, cfg);
+  assert.ok(humRes.metrics.f0 !== null && Math.abs(humRes.metrics.f0 - 50.03) < 0.05, `unexpected f0: ${humRes.metrics.f0}`);
+  assert.ok(humRes.metrics.harmonics.length >= 3, `expected >= 3 harmonics, got ${humRes.metrics.harmonics.length}`);
+  assert.ok(humRes.audio.every(Number.isFinite));
+  let errBefore = 0, errAfter = 0;
+  for (let i = SR; i < 5 * SR; i++) {
+    const db = humIn[i] - cleanRef[i];
+    const da = humRes.audio[i] - cleanRef[i];
+    errBefore += db * db;
+    errAfter += da * da;
+  }
+  const attenDb = 10 * Math.log10((errBefore + 1e-18) / (errAfter + 1e-18));
+  assert.ok(attenDb > 12, `expected > 12 dB hum reduction, got ${attenDb.toFixed(2)} dB`);
+
+  // 2) Clean clip leaves audio untouched and detects no hum
+  const cleanIn = mkTone(2, { hum: false });
+  const cleanRes = dehumTrack({ audio: cleanIn, name: 'Host' }, cfg);
+  assert.equal(cleanRes.metrics.f0, null);
+  assert.equal(cleanRes.audio, cleanIn);
+
+  // 3) Short clip (< 1 s) stays finite and exercises probeSrc.length < RATE
+  const shortIn = mkTone(0.8, { hum: true });
+  const shortRes = dehumTrack({ audio: shortIn, name: 'Host' }, cfg);
+  assert.equal(shortRes.audio.length, shortIn.length);
+  assert.ok(shortRes.audio.every(Number.isFinite));
+
+  // 4) Non-sibilant deessTrack skips lazy crossover split and returns input unchanged
+  const deClean = polish.deessTrack({ audio: cleanIn, name: 'Host' }, cfg);
+  assert.equal(deClean.metrics.sibilantBlocks, 0);
+  assert.equal(deClean.audio, cleanIn);
+
+  // 5) Sibilant deessTrack triggers lazy split and attenuates 6.8 kHz burst
+  const sibIn = mkTone(2, { sib: true });
+  const deSib = polish.deessTrack({ audio: sibIn, name: 'Host' }, cfg);
+  assert.ok(deSib.metrics.sibilantBlocks > 0, 'expected sibilant blocks');
+  assert.ok(deSib.audio.every(Number.isFinite));
+  let burstIn = 0, burstOut = 0;
+  for (let i = Math.round(0.75 * SR); i < Math.round(0.95 * SR); i++) {
+    burstIn += sibIn[i] * sibIn[i];
+    burstOut += deSib.audio[i] * deSib.audio[i];
+  }
+  assert.ok(burstOut < burstIn * 0.85, `expected sibilance burst attenuation (${burstOut} vs ${burstIn})`);
+});
+
+check('batch9: crosstalkGains cached packed-RFFT/FFT sharedPath parity, 12s/35s dehum paths', () => {
+  // 1) crosstalkGains uneven-length (8.37 s) bleed session ducks idle mic and preserves active talker; clean returns null
+  const rng1 = makeRng(11), rng2 = makeRng(22);
+  const N = Math.round(SR * 8.37);
+  const v1 = new Float32Array(N), v2 = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const t = i / SR;
+    const g1 = (t % 4) < 1.6 ? 1 : 0;
+    const g2 = (t % 4) >= 2.0 && (t % 4) < 3.6 ? 1 : 0;
+    v1[i] = g1 * (0.22 * Math.sin(2 * Math.PI * 155 * t) + 0.1 * Math.sin(2 * Math.PI * 465 * t) + 0.08 * (rng1() - 0.5));
+    v2[i] = g2 * (0.20 * Math.sin(2 * Math.PI * 210 * t) + 0.1 * Math.sin(2 * Math.PI * 630 * t) + 0.08 * (rng2() - 0.5));
+  }
+  const lag = 48;
+  const aBleed = new Float32Array(N), bBleed = new Float32Array(N);
+  const aClean = new Float32Array(N), bClean = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const n1 = 0.002 * (rng1() - 0.5), n2 = 0.002 * (rng2() - 0.5);
+    aBleed[i] = v1[i] + (i >= lag ? 0.08 * v2[i - lag] : 0) + n1;
+    bBleed[i] = v2[i] + (i >= lag ? 0.08 * v1[i - lag] : 0) + n2;
+    aClean[i] = v1[i] + n1;
+    bClean[i] = v2[i] + n2;
+  }
+  const bleedRes = polish.crosstalkGains([{ audio: aBleed, name: 'Host' }, { audio: bBleed, name: 'Guest' }], SR, 12);
+  assert.ok(bleedRes !== null, 'expected crosstalk detection on shared-path bleed');
+  assert.ok(bleedRes.gains[0].every(Number.isFinite) && bleedRes.gains[1].every(Number.isFinite));
+  // During 2.6..3.2 s Guest speaks alone -> Host mic must duck significantly while Guest stays near 0 dB
+  const b0 = Math.round(2.6 * SR / bleedRes.hop);
+  const b1 = Math.round(3.2 * SR / bleedRes.hop);
+  let hostSum = 0, guestSum = 0;
+  for (let b = b0; b < b1; b++) { hostSum += bleedRes.gains[0][b]; guestSum += bleedRes.gains[1][b]; }
+  assert.ok(hostSum / (b1 - b0) < -8.0, `expected idle Host duck < -8 dB, got ${(hostSum / (b1 - b0)).toFixed(2)}`);
+  assert.ok(guestSum / (b1 - b0) > -1.0, `expected active Guest near 0 dB, got ${(guestSum / (b1 - b0)).toFixed(2)}`);
+  assert.equal(polish.crosstalkGains([{ audio: aClean, name: 'Host' }, { audio: bClean, name: 'Guest' }], SR, 12), null);
+
+  // 2) Over-cap (> 12k track-blocks: 5 tracks x 25 s = 12.5k blocks) exercises uncached sampled xtBleed path
+  const overN = SR * 25;
+  const ovRng = makeRng(33);
+  const ovTracks = Array.from({ length: 5 }, (_, k) => {
+    const x = new Float32Array(overN);
+    for (let i = 0; i < overN; i++) {
+      const t = i / SR;
+      const active = Math.floor(t / 2.5) % 5 === k ? 1 : 0;
+      x[i] = active * 0.2 * Math.sin(2 * Math.PI * (150 + k * 45) * t) + 0.002 * (ovRng() - 0.5);
+    }
+    return { audio: x, name: `S${k}` };
+  });
+  for (let i = lag; i < overN; i++) ovTracks[0].audio[i] += 0.08 * ovTracks[1].audio[i - lag];
+  const ovRes = polish.crosstalkGains(ovTracks, SR, 12);
+  assert.ok(ovRes !== null && ovRes.gains.every((g) => g.every(Number.isFinite)), 'over-cap crosstalkGains failed');
+
+  // 3) dehumTrack 12 s hum (phasor resync) and 35 s multi-chunk (> 31.5 s non-preX): verify 50/100/150 Hz attenuation & 165 Hz survival
+  const toneAmp = (sig, hz, from, to) => {
+    let c = 0, s = 0;
+    const w = (2 * Math.PI * hz) / SR;
+    for (let i = from; i < to; i++) { c += sig[i] * Math.cos(w * i); s += sig[i] * Math.sin(w * i); }
+    return (2 / (to - from)) * Math.hypot(c, s);
+  };
+  const mkHum = (secs) => {
+    const x = new Float32Array(Math.round(SR * secs));
+    for (let i = 0; i < x.length; i++) {
+      const t = i / SR;
+      const env = 0.5 + 0.45 * Math.sin(2 * Math.PI * 0.4 * t);
+      x[i] = env * (0.22 * Math.sin(2 * Math.PI * 165 * t) + 0.12 * Math.sin(2 * Math.PI * 330 * t))
+        + 0.045 * Math.sin(2 * Math.PI * 50.03 * t)
+        + 0.025 * Math.sin(2 * Math.PI * 100.06 * t)
+        + 0.015 * Math.sin(2 * Math.PI * 150.09 * t);
+    }
+    return x;
+  };
+  const cfg = { sr: SR, strength: 0.8, dehumStrength: 0.8 };
+  for (const secs of [12, 35]) {
+    const input = mkHum(secs);
+    const res = dehumTrack({ audio: input, name: 'Host' }, cfg);
+    assert.ok(res.metrics.f0 !== null && Math.abs(res.metrics.f0 - 50.03) < 0.05, `${secs}s f0: ${res.metrics.f0}`);
+    assert.ok(res.audio.every(Number.isFinite));
+    const from = SR * 2, to = SR * (secs - 2);
+    for (const hz of [50.03, 100.06, 150.09]) {
+      const a0 = toneAmp(input, hz, from, to), a1 = toneAmp(res.audio, hz, from, to);
+      const db = 20 * Math.log10((a0 + 1e-12) / (a1 + 1e-12));
+      assert.ok(db > 15, `${secs}s ${hz} Hz attenuation too low: ${db.toFixed(2)} dB`);
+    }
+    const v0 = toneAmp(input, 165, from, to), v1 = toneAmp(res.audio, 165, from, to);
+    assert.ok(Math.abs(v1 / v0 - 1) < 0.02, `${secs}s 165 Hz voice altered: ${(v1 / v0).toFixed(4)}`);
+  }
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

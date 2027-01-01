@@ -98,16 +98,27 @@ export function createPictures({ dialog, sound, storage = globalThis.localStorag
   }
 
   let held = null;
+  const dropBox = () => { if (held) held.box = null; };
+  window.addEventListener('resize', dropBox);
+  window.addEventListener('scroll', dropBox, { passive: true, capture: true });
   scene.addEventListener('pointerdown', (event) => {
     const node = event.target.closest('.placed');
     if (!node) { choose(null); return; }
-    const item = pictures[world][[...scene.children].indexOf(node)], box = scene.getBoundingClientRect();
+    let index = -1;
+    for (let i = 0; i < scene.children.length; i++) if (scene.children[i] === node) { index = i; break; }
+    if (index < 0) return;
+    const item = pictures[world][index], box = scene.getBoundingClientRect();
+    if (!box.width || !box.height) return;
     // The one that is touched comes to the front.
     pictures[world].push(...pictures[world].splice(pictures[world].indexOf(item), 1));
     scene.append(node);
     choose(item);
-    held = { id: event.pointerId, item, node, from: [event.clientX, event.clientY], moved: false, dx: item.x - (event.clientX - box.left) / box.width, dy: item.y - (event.clientY - box.top) / box.height };
-    scene.setPointerCapture(event.pointerId);
+    held = { id: event.pointerId, item, node, box, from: [event.clientX, event.clientY], moved: false, dx: item.x - (event.clientX - box.left) / box.width, dy: item.y - (event.clientY - box.top) / box.height };
+    try {
+      scene.setPointerCapture(event.pointerId);
+    } catch {
+      if (event.isTrusted) { held = null; return; }
+    }
     event.preventDefault();
     node.focus({ preventScroll: true });
     sound.lift();
@@ -116,12 +127,16 @@ export function createPictures({ dialog, sound, storage = globalThis.localStorag
     if (held?.id !== event.pointerId) return;
     held.moved ||= Math.hypot(event.clientX - held.from[0], event.clientY - held.from[1]) > 5;
     if (!held.moved) return;
-    const box = scene.getBoundingClientRect(), { item, node, dx, dy } = held;
+    const box = held.box || scene.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    held.box = box;
+    const { item, node, dx, dy } = held;
     item.x = clamp((event.clientX - box.left) / box.width + dx, 0, 1);
     item.y = clamp((event.clientY - box.top) / box.height + dy, 0, 1);
     place(node, item);
   });
-  for (const type of ['pointerup', 'pointercancel']) scene.addEventListener(type, (event) => {
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) scene.addEventListener(type, (event) => {
+    if (type === 'lostpointercapture' && event.target !== scene) return;
     if (held?.id !== event.pointerId) return;
     const { moved, item, node } = held;
     held = null;

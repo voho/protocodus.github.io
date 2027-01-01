@@ -40,7 +40,8 @@ export function createWorkshop(game) {
     change(next);
     if (next.pieces.length > puzzle.pieces.length) { game.board.drop(next.pieces.length - 1); sound.place(1); } else sound.lift();
   }
-  const letGo = () => { from = -1; game.board?.mark([]); };
+  let activePointer = null;
+  const letGo = () => { activePointer = null; from = -1; game.board?.mark([]); };
 
   canvas.addEventListener('pointerdown', (event) => {
     if (!game.shell?.building || from >= 0 || event.isPrimary === false || event.button > 0) return;
@@ -48,23 +49,32 @@ export function createWorkshop(game) {
     if (from < 0) return;
     sound.unlock();
     cursor = from;
-    canvas.setPointerCapture(event.pointerId);
+    activePointer = event.pointerId;
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+      if (event.isTrusted) { letGo(); return; }
+    }
     game.board.mark([from]);
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (!game.shell?.building || from < 0 || !event.buttons) return;
+    if (!game.shell?.building || from < 0 || (event.pointerId !== undefined && event.pointerId !== activePointer) || !event.buttons) return;
     const cell = cellAt(event, true);
     if (cell < 0 || cell === cursor) return;
     cursor = cell;
     game.board.mark(stroke(from, cell));
   });
-  canvas.addEventListener('pointerup', () => {
-    if (!game.shell?.building || from < 0) return;
+  canvas.addEventListener('pointerup', (event) => {
+    if (!game.shell?.building || from < 0 || (event?.pointerId !== undefined && event.pointerId !== activePointer)) return;
     const start = from;
     letGo();
     draw(start, cursor);
   });
-  canvas.addEventListener('pointercancel', letGo);
+  for (const type of ['pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(type, (event) => {
+      if (event?.pointerId === undefined || event.pointerId === activePointer) letGo();
+    });
+  }
 
   canvas.addEventListener('keydown', (event) => {
     if (!game.shell?.building || event.altKey || event.ctrlKey || event.metaKey) return;

@@ -6,13 +6,18 @@ import { encodeFlac16 } from '../../product/podcare/dsp/master-codec.js';
 const FLAC_BLOCK = 4096;
 const estimates = new WeakMap();
 function flacSize(audio, rate) {
-  if (!estimates.has(audio)) {
+  let byRate = estimates.get(audio);
+  if (!byRate) {
+    byRate = new Map();
+    estimates.set(audio, byRate);
+  }
+  if (!byRate.has(rate)) {
     const chCount = audio.numberOfChannels || 1;
     const sampleLen = audio.length;
     if (sampleLen <= FLAC_BLOCK * 3) {
       const channels = Array.from({ length: chCount }, (_, index) =>
         audio.getChannelData ? audio.getChannelData(index) : audio);
-      estimates.set(audio, { bytes: encodeFlac16(channels, rate).byteLength });
+      byRate.set(rate, { bytes: encodeFlac16(channels, rate).byteLength });
     } else {
       const channels = Array.from({ length: chCount }, (_, index) => {
         const data = audio.getChannelData ? audio.getChannelData(index) : audio;
@@ -24,13 +29,21 @@ function flacSize(audio, rate) {
         return excerpt;
       });
       const bytes = encodeFlac16(channels, rate).byteLength;
-      estimates.set(audio, { bytes: Math.round(42 + (bytes - 42) * sampleLen / (FLAC_BLOCK * 3)), estimated: true });
+      byRate.set(rate, { bytes: Math.max(42, Math.round(42 + (bytes - 42) * sampleLen / (FLAC_BLOCK * 3))), estimated: true });
     }
   }
-  return estimates.get(audio);
+  return byRate.get(rate);
 }
 
 const FORMAT_PATTERN = /^(wav|mp3|flac)_?(\d+)$/;
+
+function isValidFormatDepth(type, bits) {
+  if (!Number.isInteger(bits) || bits <= 0) return false;
+  if (type === 'wav') return bits === 16 || bits === 24 || bits === 32;
+  if (type === 'flac') return bits === 16 || bits === 24;
+  if (type === 'mp3') return bits >= 8 && bits <= 640;
+  return false;
+}
 
 function toUint8Array(data, label) {
   if (data instanceof Uint8Array) return data;
@@ -46,6 +59,7 @@ export function audioSize(format, audio, rate = audio?.sampleRate) {
   if (!match) return { bytes: 0, estimated: true };
   const [, type, depth] = match;
   const bits = Number(depth);
+  if (!isValidFormatDepth(type, bits)) return { bytes: 0, estimated: true };
   const validRate = Number.isFinite(rate) && rate > 0 ? Math.round(rate) : 0;
   if (!audio?.length) {
     return type === 'wav' ? { bytes: 0 } : { bytes: 0, estimated: true };
@@ -69,7 +83,7 @@ function fileSize({ bytes, estimated } = {}) {
   if (rounded <= 0) return '—';
   const unit = rounded >= 1e6 ? 'MB' : rounded >= 1000 ? 'KB' : 'B';
   const value = unit === 'MB' ? (rounded / 1e6).toFixed(1) : unit === 'KB' ? Math.round(rounded / 1000) : rounded;
-  const lang = document.documentElement.lang || 'en';
+  const lang = globalThis.document?.documentElement?.lang || 'en';
   const number = lang.startsWith('en') ? value : String(value).replace('.', ',');
   return `${estimated ? '≈' : ''}${number}\u00a0${unit}`;
 }
@@ -121,130 +135,206 @@ export function revokeDelayForBytes(bytes) {
   return Math.min(MAX_REVOKE_MS, Math.max(MIN_REVOKE_MS, Math.ceil(bytes / REVOKE_BYTES_PER_MS)));
 }
 
+function safeFilename(filename) {
+  // Strip ASCII control characters while preserving Unicode (diacritics, CJK, etc.).
+  return String(filename ?? '').replace(/[\u0000-\u001f\u007f]+/g, '').trim() || 'download';
+}
+
 export function triggerDownload(data, filename, type = 'application/octet-stream') {
   const blob = data instanceof Blob ? data : new Blob([data], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = filename;
+  link.download = safeFilename(filename);
+  link.rel = 'noopener';
   link.hidden = true;
+  link.tabIndex = -1;
+  link.setAttribute('aria-hidden', 'true');
   // Keep private download names out of document-level analytics click handlers.
   link.setAttribute('data-analytics-ignore', '');
   const host = document.body || document.documentElement;
-  host.appendChild(link);
+  let clicked = false;
   try {
+    host.appendChild(link);
     link.click();
+    clicked = true;
   } finally {
     link.remove();
-    const delay = revokeDelayForBytes(blob.size);
-    setTimeout(() => URL.revokeObjectURL(url), delay);
+    if (clicked) {
+      const delay = revokeDelayForBytes(blob.size);
+      setTimeout(() => URL.revokeObjectURL(url), delay);
+    } else {
+      URL.revokeObjectURL(url);
+    }
   }
 }
 
 // Pure-JS STORE (uncompressed) ZIP32 builder with UTF-8 filenames.
-// Appends chunk references directly to Blob parts to avoid doubling peak RAM on mobile.
+// Uses slice-by-8 CRC-32 and slab-allocated headers to cut CPU time and GC/RAM on mobile.
 const ZIP_LIMIT = 0xffffffff;
 const ZIP_MAX_ENTRIES = 0xffff;
 const UTF8_FLAG = 0x0800;
-let crcTable;
-function getCrcTable() {
-  if (!crcTable) {
-    crcTable = new Uint32Array(256);
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+let textEncoder;
+let crcTables;
+function getCrcTables() {
+  if (!crcTables) {
+    // Store signed Int32 entries so V8 TurboFan keeps the hot loop in 32-bit registers
+    // without boxing unsigned values >= 0x80000000 into heap doubles.
+    const t0 = new Int32Array(256);
     for (let i = 0; i < 256; i++) {
       let c = i;
       for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-      crcTable[i] = c >>> 0;
+      t0[i] = c | 0;
+    }
+    crcTables = [t0];
+    for (let s = 1; s < 8; s++) {
+      const prev = crcTables[s - 1];
+      const curr = new Int32Array(256);
+      for (let i = 0; i < 256; i++) curr[i] = (prev[i] >>> 8) ^ t0[prev[i] & 0xff];
+      crcTables.push(curr);
     }
   }
-  return crcTable;
+  return crcTables;
+}
+
+function crc32Bytes(bytes) {
+  const len = bytes.length;
+  const [t0, t1, t2, t3, t4, t5, t6, t7] = getCrcTables();
+  let c = -1;
+  let i = 0;
+
+  if (IS_LITTLE_ENDIAN && len >= 16) {
+    // Advance to a 4-byte boundary relative to the underlying ArrayBuffer.
+    const headEnd = Math.min(len, (4 - (bytes.byteOffset & 3)) & 3);
+    while (i < headEnd) c = t0[(c ^ bytes[i++]) & 0xff] ^ (c >>> 8);
+
+    const wordCount = (len - i) >>> 2;
+    const words = new Int32Array(bytes.buffer, bytes.byteOffset + i, wordCount);
+    const bulkEnd = wordCount & ~1;
+    for (let w = 0; w < bulkEnd; w += 2) {
+      const lo = c ^ words[w];
+      const hi = words[w + 1];
+      c = t7[lo & 0xff]
+        ^ t6[(lo >>> 8) & 0xff]
+        ^ t5[(lo >>> 16) & 0xff]
+        ^ t4[lo >>> 24]
+        ^ t3[hi & 0xff]
+        ^ t2[(hi >>> 8) & 0xff]
+        ^ t1[(hi >>> 16) & 0xff]
+        ^ t0[hi >>> 24];
+    }
+    i += bulkEnd << 2;
+  }
+
+  while (i < len) c = t0[(c ^ bytes[i++]) & 0xff] ^ (c >>> 8);
+  return (c ^ -1) >>> 0;
 }
 
 export function crc32(input) {
-  const bytes = toUint8Array(input, 'crc32 input');
-  const table = getCrcTable();
-  let c = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) c = table[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
+  return crc32Bytes(toUint8Array(input, 'crc32 input'));
 }
 
 function dosDateTime(date = new Date()) {
-  const year = Math.max(1980, Math.min(2107, date.getFullYear()));
+  const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  const year = Math.max(1980, Math.min(2107, d.getFullYear()));
   return {
-    time: ((date.getHours() & 0x1f) << 11) | ((date.getMinutes() & 0x3f) << 5) | ((date.getSeconds() >> 1) & 0x1f),
-    date: (((year - 1980) & 0x7f) << 9) | (((date.getMonth() + 1) & 0x0f) << 5) | (date.getDate() & 0x1f),
+    time: ((d.getHours() & 0x1f) << 11) | ((d.getMinutes() & 0x3f) << 5) | ((d.getSeconds() >> 1) & 0x1f),
+    date: (((year - 1980) & 0x7f) << 9) | (((d.getMonth() + 1) & 0x0f) << 5) | (d.getDate() & 0x1f),
   };
 }
 
 export function createZipBlob(entries, now = new Date()) {
   if (!Array.isArray(entries)) throw new TypeError('ZIP entries must be an array');
-  if (entries.length > ZIP_MAX_ENTRIES) throw new RangeError('ZIP archive exceeds 65,535 entries');
-  const encoder = new TextEncoder();
+  const count = entries.length;
+  if (count > ZIP_MAX_ENTRIES) throw new RangeError('ZIP archive exceeds 65,535 entries');
+  textEncoder ??= new TextEncoder();
   const stamp = dosDateTime(now);
-  const parts = [];
-  const central = [];
+
+  // Pass 1: validate entries, encode UTF-8 names once, and compute exact slab sizes.
+  const prepared = new Array(count);
   let offset = 0;
   let cdSize = 0;
-
-  for (const entry of entries) {
-    if (!entry?.name) throw new TypeError('ZIP entry requires a name');
-    const nameBytes = encoder.encode(String(entry.name));
+  for (let i = 0; i < count; i++) {
+    const entry = entries[i];
+    const name = typeof entry?.name === 'string' ? entry.name : entry?.name == null ? '' : String(entry.name);
+    if (!name) throw new TypeError('ZIP entry requires a name');
+    if (name.includes('\0')) throw new TypeError('ZIP entry name must not contain NUL bytes');
+    const nameBytes = textEncoder.encode(name);
+    if (nameBytes.length === 0) throw new TypeError('ZIP entry requires a name');
     if (nameBytes.length > ZIP_MAX_ENTRIES) throw new RangeError('ZIP entry name exceeds 65,535 bytes');
     const data = toUint8Array(entry.data, 'ZIP entry data');
     if (data.byteLength > ZIP_LIMIT) throw new RangeError('ZIP entry exceeds 4 GB limit');
     const localLen = 30 + nameBytes.length + data.byteLength;
-    if (offset + localLen > ZIP_LIMIT) throw new RangeError('ZIP archive exceeds 4 GB limit');
-
-    const checksum = crc32(data);
-    const local = new DataView(new ArrayBuffer(30));
-    local.setUint32(0, 0x04034b50, true);
-    local.setUint16(4, 20, true);
-    local.setUint16(6, UTF8_FLAG, true);
-    local.setUint16(8, 0, true);
-    local.setUint16(10, stamp.time, true);
-    local.setUint16(12, stamp.date, true);
-    local.setUint32(14, checksum, true);
-    local.setUint32(18, data.byteLength, true);
-    local.setUint32(22, data.byteLength, true);
-    local.setUint16(26, nameBytes.length, true);
-    local.setUint16(28, 0, true);
-    parts.push(local.buffer, nameBytes, data);
-
-    const cd = new DataView(new ArrayBuffer(46));
-    cd.setUint32(0, 0x02014b50, true);
-    cd.setUint16(4, 20, true);
-    cd.setUint16(6, 20, true);
-    cd.setUint16(8, UTF8_FLAG, true);
-    cd.setUint16(10, 0, true);
-    cd.setUint16(12, stamp.time, true);
-    cd.setUint16(14, stamp.date, true);
-    cd.setUint32(16, checksum, true);
-    cd.setUint32(20, data.byteLength, true);
-    cd.setUint32(24, data.byteLength, true);
-    cd.setUint16(28, nameBytes.length, true);
-    cd.setUint16(30, 0, true);
-    cd.setUint16(32, 0, true);
-    cd.setUint16(34, 0, true);
-    cd.setUint16(36, 0, true);
-    cd.setUint32(38, 0, true);
-    cd.setUint32(42, offset, true);
-    central.push(cd.buffer, nameBytes);
-
+    const entryCdLen = 46 + nameBytes.length;
+    if (offset + localLen > ZIP_LIMIT || offset + localLen + cdSize + entryCdLen + 22 > ZIP_LIMIT) {
+      throw new RangeError('ZIP archive exceeds 4 GB limit');
+    }
+    prepared[i] = { nameBytes, data, offset };
     offset += localLen;
-    cdSize += 46 + nameBytes.length;
-    if (offset + cdSize + 22 > ZIP_LIMIT) throw new RangeError('ZIP archive exceeds 4 GB limit');
+    cdSize += entryCdLen;
   }
 
-  const eocd = new DataView(new ArrayBuffer(22));
-  eocd.setUint32(0, 0x06054b50, true);
-  eocd.setUint16(4, 0, true);
-  eocd.setUint16(6, 0, true);
-  eocd.setUint16(8, entries.length, true);
-  eocd.setUint16(10, entries.length, true);
-  eocd.setUint32(12, cdSize, true);
-  eocd.setUint32(16, offset, true);
-  eocd.setUint16(20, 0, true);
+  // Pass 2: allocate only two header slabs (all local headers, and one contiguous CD + EOCD buffer).
+  const localSlab = new Uint8Array(count * 30);
+  const localView = new DataView(localSlab.buffer);
+  const tailSlab = new Uint8Array(cdSize + 22);
+  const tailView = new DataView(tailSlab.buffer);
+  const parts = new Array(count * 3 + 1);
+  let partIdx = 0;
+  let cdPos = 0;
 
-  return new Blob([...parts, ...central, eocd.buffer], { type: 'application/zip' });
+  for (let i = 0; i < count; i++) {
+    const { nameBytes, data, offset: entryOffset } = prepared[i];
+    const checksum = crc32Bytes(data);
+    const localPos = i * 30;
+    localView.setUint32(localPos, 0x04034b50, true);
+    localView.setUint16(localPos + 4, 20, true);
+    localView.setUint16(localPos + 6, UTF8_FLAG, true);
+    localView.setUint16(localPos + 8, 0, true);
+    localView.setUint16(localPos + 10, stamp.time, true);
+    localView.setUint16(localPos + 12, stamp.date, true);
+    localView.setUint32(localPos + 14, checksum, true);
+    localView.setUint32(localPos + 18, data.byteLength, true);
+    localView.setUint32(localPos + 22, data.byteLength, true);
+    localView.setUint16(localPos + 26, nameBytes.length, true);
+    localView.setUint16(localPos + 28, 0, true);
+    parts[partIdx++] = localSlab.subarray(localPos, localPos + 30);
+    parts[partIdx++] = nameBytes;
+    parts[partIdx++] = data;
+
+    tailView.setUint32(cdPos, 0x02014b50, true);
+    tailView.setUint16(cdPos + 4, 20, true);
+    tailView.setUint16(cdPos + 6, 20, true);
+    tailView.setUint16(cdPos + 8, UTF8_FLAG, true);
+    tailView.setUint16(cdPos + 10, 0, true);
+    tailView.setUint16(cdPos + 12, stamp.time, true);
+    tailView.setUint16(cdPos + 14, stamp.date, true);
+    tailView.setUint32(cdPos + 16, checksum, true);
+    tailView.setUint32(cdPos + 20, data.byteLength, true);
+    tailView.setUint32(cdPos + 24, data.byteLength, true);
+    tailView.setUint16(cdPos + 28, nameBytes.length, true);
+    tailView.setUint16(cdPos + 30, 0, true);
+    tailView.setUint16(cdPos + 32, 0, true);
+    tailView.setUint16(cdPos + 34, 0, true);
+    tailView.setUint16(cdPos + 36, 0, true);
+    tailView.setUint32(cdPos + 38, 0, true);
+    tailView.setUint32(cdPos + 42, entryOffset, true);
+    tailSlab.set(nameBytes, cdPos + 46);
+    cdPos += 46 + nameBytes.length;
+  }
+
+  tailView.setUint32(cdPos, 0x06054b50, true);
+  tailView.setUint16(cdPos + 4, 0, true);
+  tailView.setUint16(cdPos + 6, 0, true);
+  tailView.setUint16(cdPos + 8, count, true);
+  tailView.setUint16(cdPos + 10, count, true);
+  tailView.setUint32(cdPos + 12, cdSize, true);
+  tailView.setUint32(cdPos + 16, offset, true);
+  tailView.setUint16(cdPos + 20, 0, true);
+  parts[partIdx] = tailSlab;
+
+  return new Blob(parts, { type: 'application/zip' });
 }
 
 // Keep the same buttons when a download finishes so keyboard focus stays put.
@@ -267,6 +357,7 @@ export function downloadGroup(formats, label, cta, save) {
 
 export function updateDownloads(group, tracks, saving) {
   group.hidden = false;
+  const action = `${group.getAttribute('aria-label') || 'Download'} as`;
   for (const button of group.children) {
     const { format } = button.dataset;
     const sizes = tracks.map(track => track.sizes[format] ??= audioSize(format, track.buffer));
@@ -274,7 +365,7 @@ export function updateDownloads(group, tracks, saving) {
     const text = fileSize(size);
     if (button.dataset.size !== text) {
       button.dataset.size = text;
-      audioButton(button, format, size, `${group.getAttribute('aria-label')} as`);
+      audioButton(button, format, size, action);
     }
     button.disabled = saving;
   }

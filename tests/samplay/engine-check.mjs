@@ -4,12 +4,14 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, hasModifier, pickRandomPrompt, toggleModifier } from '../../product/samplay/engine/prompt.js';
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
-import { maxHistoryLimit, popTake, pushTake, resolveShortcutAction } from '../../product/samplay/engine/history.js';
+import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from '../../product/samplay/engine/history.js';
+import { computeWavePeaks } from '../../product/samplay/wave.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
-import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, noteToMidi } from '../../product/samplay/engine/wav-meta.js';
+import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, cleanInfoText, formatWavComment, midiToNoteName, noteToMidi, shiftKeyName, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
 import { encodeFlac16, encodeWav } from '../../product/podcare/dsp/master-codec.js';
-import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit } from '../../product/samplay/engine/runtime.js';
+import { encodeSampleBytes } from '../../product/samplay/engine/export.js';
+import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, prefetchConcurrency, releaseSessions, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit, streamOrderedParts } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
 import {
   LATENT_CHANNELS,
@@ -31,6 +33,7 @@ import {
   postprocessAudio,
   postprocessWithLoop,
   randn,
+  resamplePitch,
   resolveSeeds,
   resolveSimilarStep,
   sliceLatent,
@@ -109,6 +112,50 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(f1Car.text, 'f1 race car passing by fast, note F1', '"f1 race car" must not suppress note F1');
   const f1Note = composePrompt({ prompt: 'deep bass hit note f1', note: 'F1', durationMode: 'seconds', seconds: 3 });
   assert.equal(f1Note.text, 'deep bass hit note f1', 'explicit "note f1" is recognized');
+  const fmSynth = composePrompt({ prompt: 'warm FM synth bassline', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(fmSynth.text, 'warm FM synth bassline, F minor', '"FM synth" must not suppress F minor');
+  const fmKey = composePrompt({ prompt: 'warm pad in Fm', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(fmKey.text, 'warm pad in Fm', 'explicit "Fm" key is recognized');
+  const inFmLower = composePrompt({ prompt: 'deep bass in fm', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inFmLower.text, 'deep bass in fm', 'explicit "in fm" key is recognized');
+  const inFmSynth = composePrompt({ prompt: 'pad in fm synthesis', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inFmSynth.text, 'pad in fm synthesis, F minor', '"in fm synthesis" must not suppress F minor');
+  const gmToken = composePrompt({ prompt: 'vintage GM drum kit', key: 'G minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(gmToken.text, 'vintage GM drum kit, G minor', '"GM" must not suppress G minor');
+  const cm7Chord = composePrompt({ prompt: 'jazzy CM7 piano stab', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(cm7Chord.text, 'jazzy CM7 piano stab, C minor', '"CM7" (major 7) must not suppress C minor');
+  const dm7Chord = composePrompt({ prompt: 'warm DM7 electric piano', key: 'D minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(dm7Chord.text, 'warm DM7 electric piano, D minor', '"DM7" (major 7) must not suppress D minor');
+  const fiveCm = composePrompt({ prompt: 'tap on 5 cm wood block', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(fiveCm.text, 'tap on 5 cm wood block, C minor', '"5 cm" must not suppress C minor');
+  const cm7Minor = composePrompt({ prompt: 'smooth Cm7 Rhodes', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(cm7Minor.text, 'smooth Cm7 Rhodes', 'explicit "Cm7" IS recognized as C minor');
+  const fSharpMin = composePrompt({ prompt: 'dark pad in F#m', key: 'F# minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(fSharpMin.text, 'dark pad in F#m', 'explicit "F#m" IS recognized as F# minor');
+  const inFmHyphen = composePrompt({ prompt: 'lead in fm-synthesis', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inFmHyphen.text, 'lead in fm-synthesis, F minor', '"in fm-synthesis" must not suppress F minor');
+  const inFmBells = composePrompt({ prompt: 'bright chime in fm bells', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inFmBells.text, 'bright chime in fm bells, F minor', '"in fm bells" must not suppress F minor');
+  const inFmPads = composePrompt({ prompt: 'lush chord in fm pads', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inFmPads.text, 'lush chord in fm pads, F minor', '"in fm pads" must not suppress F minor');
+  const lowerFSharpM = composePrompt({ prompt: 'dark pad f#m', key: 'F# minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(lowerFSharpM.text, 'dark pad f#m', 'lowercase sharp minor "f#m" IS recognized');
+  const lowerCSharpM = composePrompt({ prompt: 'bass loop c#m', key: 'C# minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(lowerCSharpM.text, 'bass loop c#m', 'lowercase sharp minor "c#m" IS recognized');
+  const lowerGm = composePrompt({ prompt: 'gm chill beat', key: 'G minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(lowerGm.text, 'gm chill beat, G minor', 'bare lowercase "gm" must not suppress G minor');
+  const inGmLower = composePrompt({ prompt: 'chill beat in gm', key: 'G minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inGmLower.text, 'chill beat in gm', 'explicit "in gm" IS recognized as G minor');
+  const lowerEbm = composePrompt({ prompt: 'ebm texture', key: 'Eb minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(lowerEbm.text, 'ebm texture, Eb minor', 'bare lowercase "ebm" must not suppress Eb minor');
+  const ebmKey = composePrompt({ prompt: 'warm pad Ebm', key: 'Eb minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(ebmKey.text, 'warm pad Ebm', 'explicit "Ebm" IS recognized as Eb minor');
+  const inEbmLower = composePrompt({ prompt: 'warm pad in ebm', key: 'Eb minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inEbmLower.text, 'warm pad in ebm', 'explicit "in ebm" IS recognized as Eb minor');
+  const dmMe = composePrompt({ prompt: 'dm snare hit', key: 'D minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(dmMe.text, 'dm snare hit, D minor', 'bare lowercase "dm" must not suppress D minor');
+  const gmKey = composePrompt({ prompt: 'warm bass Gm', key: 'G minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(gmKey.text, 'warm bass Gm', 'explicit "Gm" IS recognized as G minor');
   const longText = 'warm expressive vintage analog polyphonic synthesizer pad slowly evolving with shimmering lush hall reverb and subtle stereo tape chorus modulation';
   const longSpec = composePrompt({ prompt: `${longText} ${longText}`, bpm: '124', key: 'G minor', note: 'G2', durationMode: 'seconds', seconds: 4 });
   assert.equal(longSpec.likelyTruncated, true);
@@ -589,6 +636,7 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   await listeners.get('visibilitychange')();
   assert.equal(player.playing, false, 'failed resume resets playing=false');
   assert.ok(Math.abs(player.position - 2.0) < 1e-6, 'failed resume preserves playhead');
+  assert.equal(disconnected, 2, 'interrupted stop disconnects old source and gain immediately');
 
   // Seeking NaN clamps to 0.
   player.seek(0, NaN);
@@ -599,7 +647,7 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   player.play(0, 0.5);
   const src = player.node.source;
   src.onended();
-  assert.equal(disconnected, 2, 'source and gain nodes disconnect on end');
+  assert.equal(disconnected, 4, 'source and gain nodes disconnect on end');
   assert.equal(player.playing, false);
   assert.ok(changes > 0);
   player.dispose();
@@ -679,6 +727,9 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.deepEqual(resolveShortcutAction(fakeEvent({ key: 'l' }), { samples, loopDisabled: false }), { type: 'loop' });
   assert.equal(resolveShortcutAction(fakeEvent({ key: 'L' }), { samples, loopDisabled: true }), null);
   assert.equal(resolveShortcutAction(fakeEvent({ key: '2', target: { closest: () => ({}) } }), { samples }), null, 'ignores shortcuts inside form controls');
+  const linkTarget = { closest: (sel) => (sel.split(',').some((s) => s.trim() === 'a') ? {} : null) };
+  assert.deepEqual(resolveShortcutAction(fakeEvent({ key: 'Escape', target: linkTarget }), { samples, playing: true }), { type: 'pause' }, 'Escape still pauses when focus is on a link');
+  assert.deepEqual(resolveShortcutAction(fakeEvent({ code: 'Space', target: linkTarget }), { samples, activeIndex: 1 }), { type: 'toggle', index: 1 }, 'Space still toggles when focus is on a link');
   assert.equal(resolveShortcutAction(fakeEvent({ key: '2', metaKey: true }), { samples }), null, 'ignores modified shortcuts');
   assert.deepEqual(resolveShortcutAction(fakeEvent({ key: 'Escape' }), { samples, playing: true }), { type: 'pause' }, 'Escape pauses active playback');
   assert.equal(resolveShortcutAction(fakeEvent({ key: 'Escape' }), { samples, playing: false }), null, 'Escape is no-op when paused');
@@ -798,11 +849,11 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   pitchPlayer.play(0, 0);
   pitchPlayer.setPitch(12);
   assert.equal(rateSet, 2.0);
-  pitchCtx.currentTime = 0.5;
+  pitchCtx.currentTime = 0.515; // 0.5 s elapsed after 0.015 s start lookahead
   assert.ok(Math.abs(pitchPlayer.timeOf(0) - 1.0) < 1e-6, 'playhead advances at 2x when pitched +12 st');
   pitchPlayer.setPitch(-12);
   assert.equal(rateSet, 0.5);
-  pitchCtx.currentTime = 1.5;
+  pitchCtx.currentTime = 1.515; // 1.0 s elapsed after re-anchor
   assert.ok(Math.abs(pitchPlayer.timeOf(0) - 1.5) < 1e-6, 'playhead re-anchors cleanly when pitch changes mid-playback');
   pitchPlayer.dispose();
 
@@ -856,6 +907,18 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.deepEqual(lru.get('c'), { cross: 3 });
   lru.clear();
   assert.equal(lru.size, 0);
+  // Non-finite maxEntries falls back to bounded default (8); 0/negative clamp to 1.
+  const nanLru = createCondCache(NaN);
+  for (let i = 0; i < 12; i++) nanLru.set(`k${i}`, i);
+  assert.equal(nanLru.size, 8, 'createCondCache(NaN) bounds size to default 8');
+  const zeroLru = createCondCache(0);
+  zeroLru.set('a', 1);
+  zeroLru.set('b', 2);
+  assert.equal(zeroLru.size, 1, 'createCondCache(0) clamps size to 1');
+  const negLru = createCondCache(-5);
+  negLru.set('a', 1);
+  negLru.set('b', 2);
+  assert.equal(negLru.size, 1, 'createCondCache(-5) clamps size to 1');
 }
 
 // 17. Production modifier chips toggle cleanly without duplication or orphan commas.
@@ -989,6 +1052,10 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(noteToMidi('H2'), null);
 
   assert.equal(buildSmplChunk({ sr: 44100, frames: 88200, loop: false, midiNote: null }), null);
+  const badSrSmpl = buildSmplChunk({ sr: NaN, frames: 44100, loop: true, midiNote: 60 });
+  assert.equal(new DataView(badSrSmpl.buffer).getUint32(16, true), Math.round(1e9 / 44100), 'NaN sample rate falls back to 44100 Hz');
+  const zeroSrSmpl = buildSmplChunk({ sr: 0, frames: 44100, loop: true, midiNote: 60 });
+  assert.equal(new DataView(zeroSrSmpl.buffer).getUint32(16, true), Math.round(1e9 / 44100), 'zero sample rate falls back to 44100 Hz');
 
   const noteOnly = buildSmplChunk({ sr: 44100, frames: 44100, loop: false, midiNote: 43 });
   assert.equal(noteOnly.byteLength, 44, 'note-only smpl chunk is 44 bytes');
@@ -1163,6 +1230,783 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const chained = insertFlacVorbisComment(nonLast, { title: 'Chain' });
   assert.equal(chained[4], 0x00);
   assert.equal(chained[42], 0x04, 'preserves non-last flag when more metadata blocks follow');
+}
+
+// 22. Band-limited windowed-sinc pitch resampling, mono seam-mode lock, and MIDI note shifting.
+{
+  const sr = 44100;
+  const n = 22050; // 0.5 s
+  const tone = [new Float32Array(n), new Float32Array(n)];
+  for (let i = 0; i < n; i++) {
+    const s = 0.6 * Math.sin((2 * Math.PI * 440 * i) / sr);
+    tone[0][i] = s;
+    tone[1][i] = s * 0.5;
+  }
+
+  // 0 st is exact reference identity.
+  assert.equal(resamplePitch(tone, 0), tone, '0 st returns input untouched');
+  assert.equal(resamplePitch(tone, NaN), tone, 'NaN st returns input untouched');
+
+  // Helper: exact zero-crossing frequency estimate between first and last rising crossing in steady middle window.
+  const estFreq = (ch) => {
+    const start = Math.floor(ch.length * 0.2);
+    const end = Math.floor(ch.length * 0.8);
+    let first = -1;
+    let last = -1;
+    let crossings = 0;
+    for (let i = start + 1; i < end; i++) {
+      if (ch[i - 1] < 0 && ch[i] >= 0) {
+        const frac = -ch[i - 1] / (ch[i] - ch[i - 1]);
+        const pos = i - 1 + frac;
+        if (first < 0) first = pos;
+        last = pos;
+        crossings += 1;
+      }
+    }
+    return ((crossings - 1) * sr) / (last - first);
+  };
+  const rmsOf = (ch) => {
+    const start = Math.floor(ch.length * 0.2);
+    const end = Math.floor(ch.length * 0.8);
+    let sum = 0;
+    for (let i = start; i < end; i++) sum += ch[i] * ch[i];
+    return Math.sqrt(sum / (end - start));
+  };
+
+  // +12 st doubles frequency (440 -> 880 Hz), halves length, keeps stereo L/R balance & amplitude.
+  const up = resamplePitch(tone, 12);
+  assert.equal(up[0].length, Math.round(n / 2));
+  assert.ok(Math.abs(estFreq(up[0]) - 880) < 6, `+12 st shifts 440 -> ~880 Hz (got ${estFreq(up[0]).toFixed(1)})`);
+  assert.ok(Math.abs(rmsOf(up[0]) / rmsOf(tone[0]) - 1) < 0.03, '+12 st preserves passband gain');
+  assert.ok(Math.abs(rmsOf(up[0]) / rmsOf(up[1]) - 2.0) < 0.01, '+12 st preserves stereo L/R balance');
+
+  // -12 st halves frequency (440 -> 220 Hz) and doubles length.
+  const down = resamplePitch(tone, -12);
+  assert.equal(down[0].length, n * 2);
+  assert.ok(Math.abs(estFreq(down[0]) - 220) < 3, `-12 st shifts 440 -> ~220 Hz (got ${estFreq(down[0]).toFixed(1)})`);
+  assert.ok(Math.abs(rmsOf(down[0]) / rmsOf(tone[0]) - 1) < 0.03, '-12 st preserves passband gain');
+
+  // Anti-aliasing: 15 kHz sine pitched +12 st must be attenuated > 40 dB (naive linear aliases at ~14.1 kHz).
+  const hi = [new Float32Array(n)];
+  for (let i = 0; i < n; i++) hi[0][i] = 0.8 * Math.sin((2 * Math.PI * 15000 * i) / sr);
+  const hiUp = resamplePitch(hi, 12);
+  const attenDb = 20 * Math.log10(rmsOf(hiUp[0]) / rmsOf(hi[0]));
+  assert.ok(attenDb < -40, `15 kHz pitched +12 st is attenuated > 40 dB (got ${attenDb.toFixed(1)} dB)`);
+
+  // Overshoot safety: near-full-scale transient signal stays <= -0.5 dBFS (0.944).
+  const hotEdge = [Float32Array.from({ length: 4000 }, (_, i) => (i % 16 < 8 ? 0.944 : -0.944))];
+  const hotUp = resamplePitch(hotEdge, 7);
+  let hotPeak = 0;
+  for (const v of hotUp[0]) hotPeak = Math.max(hotPeak, Math.abs(v));
+  assert.ok(hotPeak <= 0.945, `pitched square edge stays <= -0.5 dBFS (peak=${hotPeak})`);
+
+  // Mono fold-down seam-mode lock: base has corr = -0.28 and eL > eR (picks 'left');
+  // tail has L = +0.61*s, R = +0.2*s (Wait: make base corr = -0.28, tail pushes ext corr > -0.25 while R = -s at bLen).
+  const bLen = 8820; // 0.2 s (44 exact cycles of 220 Hz)
+  const xf = Math.round(0.015 * sr); // 662 frames
+  const totalB = bLen + xf + 100;
+  const seamTest = new Float32Array(2 * totalB);
+  for (let i = 0; i < bLen; i++) {
+    const s = Math.sin((2 * Math.PI * 220 * i) / sr);
+    const ortho = Math.cos((2 * Math.PI * 220 * i) / sr);
+    seamTest[i] = 0.62 * s;
+    seamTest[totalB + i] = 0.6 * (-0.28 * s + Math.sqrt(1 - 0.28 ** 2) * ortho);
+  }
+  for (let i = bLen; i < totalB; i++) {
+    const s = Math.sin((2 * Math.PI * 220 * i) / sr);
+    // Strong in-phase tail energy would flip ext's correlation above -0.25 if ext recomputed monoMode.
+    // Make R = +2.5 * s (and L = +0.62 * s) so 'sum' jumps far above 'left' if unlocked!
+    seamTest[i] = 0.62 * s;
+    seamTest[totalB + i] = 2.5 * s;
+  }
+  const { channels: seamMono, loopPatch: seamMonoPatch } = postprocessWithLoop(seamTest, bLen, 'mono', sr);
+  assert.equal(seamMono.length, 1);
+  assert.ok(seamMonoPatch);
+  // Check continuity across the entire 15 ms tail-vs-head seam: locked 'left' keeps exact 0.62 * sin phase!
+  const seamDelta = Math.abs(seamMonoPatch.wrapHead[0][0] - seamMonoPatch.unFadedEnd[0][seamMonoPatch.unFadedEnd[0].length - 1]);
+  const expectedStep = 0.62 * (2 * Math.PI * 220) / sr;
+  assert.ok(seamDelta < expectedStep * 2.0, `mono loop seam stays continuous across correlation flip (delta=${seamDelta.toFixed(5)})`);
+  // Verify tail peak wasn't contaminated by R=2.5 (which 'sum' would average into 1.56!).
+  let headPeak = 0;
+  for (let i = 0; i < seamMonoPatch.wrapHead[0].length; i++) headPeak = Math.max(headPeak, Math.abs(seamMonoPatch.wrapHead[0][i]));
+  assert.ok(headPeak <= 0.945, `locked monoMode keeps tail peak bounded (headPeak=${headPeak.toFixed(4)})`);
+  // Check base level matches locked 'left' channel peak (~0.62), NOT attenuated/scaled by R=2.5 tail!
+  let basePeak = 0;
+  for (let i = 0; i < bLen; i++) basePeak = Math.max(basePeak, Math.abs(seamMono[0][i]));
+  assert.ok(Math.abs(basePeak - 0.62) < 0.02, `locked monoMode preserves base left channel level (basePeak=${basePeak.toFixed(4)})`);
+  // Mid-wrap sample at ~quarter cycle of 220 Hz (i=50): coherent equal-power crossfade of locked 'left'
+  // (0.62*sin) gives ~0.62 * (cos(theta) + sin(theta)) ≈ 0.74, whereas unlocked 'sum' with R=2.5 jumps to 0.944!
+  const theta50 = (Math.PI * 0.5 * 50) / seamMonoPatch.wrapHead[0].length;
+  const expected50 = seamMono[0][50] * (Math.cos(theta50) + Math.sin(theta50));
+  assert.ok(Math.abs(seamMonoPatch.wrapHead[0][50] - expected50) < 0.02,
+    `locked monoMode prevents R=2.5 tail from polluting mono sum (got ${seamMonoPatch.wrapHead[0][50].toFixed(4)}, expected ~${expected50.toFixed(4)})`);
+
+  // MIDI note shifting & pitch comment formatting.
+  assert.equal(shiftMidiNote(60, 0), 60);
+  assert.equal(shiftMidiNote(43, -2), 41);
+  assert.equal(shiftMidiNote(43, 12), 55);
+  assert.equal(shiftMidiNote(5, -12), null, 'out-of-range shifted MIDI note returns null');
+  assert.equal(shiftMidiNote(122, 12), null, 'above-127 shifted MIDI note returns null');
+  assert.equal(shiftMidiNote(null, 3), null);
+  assert.equal(formatWavComment({ seed: 7, bpm: 120, note: 'G2', semitones: 3 }), 'Seed #7 · 120 BPM · G2 · +3 st');
+  assert.equal(formatWavComment({ seed: 7, bpm: 120, note: 'G2', semitones: 0 }), 'Seed #7 · 120 BPM · G2');
+}
+
+// 23. Ordered sliding-window weight streaming (no head-of-line blocking, bounded peak RAM, preloaded DiT graph).
+{
+  assert.equal(prefetchConcurrency({ batched: true, light: false }), 6, 'desktop uses 6-way prefetch');
+  assert.equal(prefetchConcurrency({ batched: false, light: false }), 3, 'mobile/low-RAM stays capped at 3');
+  assert.equal(prefetchConcurrency({ batched: true, light: true }), 3, 'light mode stays capped at 3');
+
+  // Out-of-order fetch completion writes strictly in order AND refills the window before writePart finishes.
+  const written = [];
+  const started = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let part3StartedWhileWrite0Blocked = false;
+  let releaseWrite0;
+  const write0Gate = new Promise((resolve) => { releaseWrite0 = resolve; });
+  const resolvers = new Map();
+
+  const streamPromise = streamOrderedParts({
+    parts: 5,
+    concurrency: 3,
+    maxBuffered: 3,
+    fetchPart: (idx) => {
+      started.push(idx);
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      if (idx === 3 && written.length === 0) part3StartedWhileWrite0Blocked = true;
+      return new Promise((resolve) => {
+        resolvers.set(idx, (val) => {
+          inFlight -= 1;
+          resolve(val);
+        });
+      });
+    },
+    writePart: async (val, idx) => {
+      if (idx === 0) await write0Gate;
+      written.push(val);
+    },
+  });
+
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(started, [0, 1, 2], 'starts initial concurrency window');
+  // Complete out of order: 2, 1, then 0.
+  resolvers.get(2)('p2');
+  resolvers.get(1)('p1');
+  await Promise.resolve();
+  assert.equal(written.length, 0, 'does not write out of order before part 0');
+  assert.equal(started.length, 3, 'strictly respects maxBuffered=3 while waiting for part 0');
+
+  resolvers.get(0)('p0');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(part3StartedWhileWrite0Blocked, true, 'part 3 starts fetching while writePart(0) is still blocked');
+  assert.equal(resolvers.has(4), false, 'strictly holds part 4 until a buffer slot frees');
+  releaseWrite0();
+  await new Promise((r) => setTimeout(r, 10));
+  resolvers.get(3)('p3');
+  await new Promise((r) => setTimeout(r, 10));
+  resolvers.get(4)('p4');
+  await streamPromise;
+  assert.deepEqual(written, ['p0', 'p1', 'p2', 'p3', 'p4'], 'writes strictly in order');
+  assert.ok(maxInFlight <= 3, `never exceeds bounded concurrency (maxInFlight=${maxInFlight})`);
+
+  // Fetch failure rejects cleanly and stops launching remaining parts.
+  const errStarted = [];
+  await assert.rejects(streamOrderedParts({
+    parts: 6,
+    concurrency: 2,
+    fetchPart: async (idx) => {
+      errStarted.push(idx);
+      if (idx === 1) throw new Error('chunk 1 lost');
+      return `ok-${idx}`;
+    },
+    writePart: async () => {},
+  }), /chunk 1 lost/);
+  assert.ok(errStarted.length <= 3, `stops launching parts after failure (started=${errStarted.length})`);
+
+  // createDitSession reuses preloaded initialGraph without calling loadGraph for the FP16 primary attempt.
+  const fallbackLoads = [];
+  const preloadSession = { id: 'fp16-preloaded' };
+  const preloadResult = await createDitSession({
+    InferenceSession: {
+      async create(graph) {
+        assert.equal(graph.name, 'preloaded-fp16');
+        return preloadSession;
+      },
+    },
+  }, {
+    wide: false,
+    initialGraph: { name: 'preloaded-fp16' },
+    loadGraph: async (meta) => { fallbackLoads.push(meta.name); return meta; },
+    ditData: new Uint8Array(4),
+    webgpuEp: [],
+    files: { dit: { name: 'dit.onnx' }, ditWide: { name: 'dit.fp32.onnx' } },
+  });
+  assert.equal(preloadResult.session, preloadSession);
+  assert.deepEqual(preloadResult.wide, false);
+  assert.deepEqual(fallbackLoads, [], 'reuses preloaded graph with zero redundant fetch');
+}
+
+// 24. Accessibility valuetext formatters and ARIA waveform slider keyboard navigation.
+{
+  assert.equal(formatPitchText(0), '0 semitones (original)');
+  assert.equal(formatPitchText(1), '+1 semitone');
+  assert.equal(formatPitchText(-1), '-1 semitone');
+  assert.equal(formatPitchText(5), '+5 semitones');
+  assert.equal(formatPitchText(-12), '-12 semitones');
+  assert.equal(formatPitchText(99), '+12 semitones');
+
+  assert.equal(formatWidthText(0), '0% (mono)');
+  assert.equal(formatWidthText(60), '60% (narrow stereo)');
+  assert.equal(formatWidthText(100), '100% (original stereo)');
+  assert.equal(formatWidthText(150), '150% (wide stereo)');
+  assert.equal(formatWidthText(NaN), '100% (original stereo)');
+
+  const keyEv = (props) => ({ shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, isComposing: false, ...props });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'ArrowRight' }), 1.0, 4.0), { type: 'seek', time: 1.5 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'ArrowLeft' }), 1.0, 4.0), { type: 'seek', time: 0.5 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'ArrowRight', shiftKey: true }), 1.0, 4.0), { type: 'seek', time: 3.0 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'ArrowLeft', shiftKey: true }), 1.0, 4.0), { type: 'seek', time: 0 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'Home' }), 2.5, 4.0), { type: 'seek', time: 0 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'End' }), 0.5, 4.0), { type: 'seek', time: 4.0 });
+  assert.deepEqual(resolveWaveformKey(keyEv({ key: 'Enter' }), 0.5, 4.0), { type: 'toggle' });
+  assert.equal(resolveWaveformKey(keyEv({ key: 'ArrowRight', metaKey: true }), 1.0, 4.0), null);
+  assert.equal(resolveWaveformKey(keyEv({ key: 'x' }), 1.0, 4.0), null);
+}
+
+// 25. History derived-cache eviction (RAM cap) and zero-division waveform peak extraction.
+{
+  const srcBuf = { kind: 'source' };
+  const derived = {
+    buffer: srcBuf,
+    loopPatch: { wrapHead: [] },
+    latent: new Float32Array(4),
+    loopBuffer: { kind: 'derived' },
+    trimmedBuffer: { kind: 'derived' },
+    trimmedLoopBuffer: { kind: 'derived' },
+    widthBuffer: { kind: 'derived' },
+    widthKey: 'shot:r:150',
+    widthCache: new Map([['shot:r:150', {}]]),
+  };
+  const compact = compactSampleSnapshot(derived);
+  assert.equal(compact.buffer, srcBuf, 'preserves source buffer');
+  assert.equal(compact.loopPatch, derived.loopPatch, 'preserves loopPatch');
+  assert.equal(compact.latent, derived.latent, 'preserves latent');
+  assert.equal(compact.loopBuffer, null, 'releases loopBuffer');
+  assert.equal(compact.trimmedBuffer, null, 'releases trimmedBuffer');
+  assert.equal(compact.trimmedLoopBuffer, null, 'releases trimmedLoopBuffer');
+  assert.equal(compact.widthBuffer, null, 'releases widthBuffer');
+  assert.equal(compact.widthKey, '', 'clears widthKey');
+  assert.equal('widthCache' in compact, false, 'drops legacy widthCache Map');
+  assert.ok(derived.loopBuffer !== null, 'does not mutate live sample object');
+
+  const hist = pushTake([], [derived, null, null, null], 2);
+  assert.equal(hist[0][0].loopBuffer, null, 'pushTake automatically evicts derived caches');
+  assert.equal(hist[0][0].buffer, srcBuf);
+
+  // computeWavePeaks matches naive reference bit-for-bit across mono, stereo, short, and empty inputs.
+  assert.equal(computeWavePeaks([], 16).length, 16);
+  assert.equal(computeWavePeaks([new Float32Array(0)], 16).every((v) => v === 0), true);
+  const stereoTest = [
+    Float32Array.from({ length: 12345 }, (_, i) => Math.sin(i * 0.03) * 0.7),
+    Float32Array.from({ length: 12345 }, (_, i) => Math.cos(i * 0.07) * 0.9),
+  ];
+  const fastPeaks = computeWavePeaks(stereoTest, 1200);
+  assert.equal(fastPeaks.length, 1200);
+  let maxErr = 0;
+  const step = stereoTest[0].length / 1200;
+  for (let col = 0; col < 1200; col++) {
+    const s = Math.floor(col * step);
+    const e = col === 1199 ? stereoTest[0].length : Math.floor((col + 1) * step);
+    let refMax = 0;
+    for (let i = s; i < e; i++) {
+      refMax = Math.max(refMax, Math.abs(stereoTest[0][i]), Math.abs(stereoTest[1][i]));
+    }
+    maxErr = Math.max(maxErr, Math.abs(fastPeaks[col] - refMax));
+  }
+  assert.equal(maxErr, 0, 'computeWavePeaks is bit-exact');
+  const shortPeaks = computeWavePeaks([new Float32Array([0.1, -0.8, 0.4])], 12);
+  assert.ok(Math.abs(shortPeaks[0] - 0.1) < 1e-6 && Math.abs(shortPeaks[4] - 0.8) < 1e-6 && Math.abs(shortPeaks[11] - 0.4) < 1e-6,
+    'computeWavePeaks handles signals shorter than column count');
+
+  // SamplePlayer invokes prepareBuffer lazily before play/toggle so stale inactive buffers are never played.
+  let prepared = -1;
+  const freshBuf = { duration: 2.0, tag: 'fresh' };
+  const lazyCtx = {
+    state: 'running',
+    currentTime: 0,
+    destination: {},
+    addEventListener() {},
+    removeEventListener() {},
+    async resume() {},
+    createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} }; },
+    createBufferSource() { return { buffer: null, loop: false, loopEnd: 0, playbackRate: { value: 1 }, connect() {}, start() {}, stop() {}, disconnect() {}, onended: null }; },
+  };
+  const lazyPlayer = new SamplePlayer(() => {}, {
+    createContext: () => lazyCtx,
+    document: { addEventListener() {}, removeEventListener() {} },
+    prepareBuffer: (idx) => {
+      prepared = idx;
+      lazyPlayer.buffers[idx] = freshBuf;
+    },
+  });
+  lazyPlayer.buffers[1] = { duration: 2.0, tag: 'stale' };
+  lazyPlayer.toggle(1);
+  assert.equal(prepared, 1, 'prepareBuffer called before toggle');
+  assert.equal(lazyPlayer.node.source.buffer, freshBuf, 'plays freshly synced buffer instead of stale buffer');
+  lazyPlayer.dispose();
+}
+
+// 26. Circular pitch-loop wrap, midiToNoteName(), and DAW/DJ FLAC Vorbis comments.
+{
+  // Circular boundary wrap eliminates the ~0.5 ms edge dip on pitched seamless loops.
+  const sr = 44100;
+  const loopLen = 4410; // exact 22 cycles of 220 Hz
+  const cosLoop = [Float32Array.from({ length: loopLen }, (_, i) => 0.6 * Math.cos((2 * Math.PI * 220 * i) / sr))];
+  const zeroPadded = resamplePitch(cosLoop, 5, { loop: false });
+  const circular = resamplePitch(cosLoop, 5, { loop: true });
+  // At i = 0, cos(0) = +0.6: zero-padding drops onset (~0.507, -1.5 dB dip) while circular preserves full ~0.6.
+  assert.ok(Math.abs(circular[0][0] - 0.6) < 0.02, `circular wrap preserves onset peak (got ${circular[0][0].toFixed(4)})`);
+  assert.ok(zeroPadded[0][0] < 0.55, `zero-padded onset dips (got ${zeroPadded[0][0].toFixed(4)})`);
+  const cStep = Math.abs(circular[0][0] - circular[0][circular[0].length - 1]);
+  assert.ok(cStep < 0.06, `circular wrap keeps seam continuous (c=${cStep.toFixed(4)})`);
+
+  // midiToNoteName round-trips cleanly.
+  assert.equal(midiToNoteName(60), 'C4');
+  assert.equal(midiToNoteName(43), 'G2');
+  assert.equal(midiToNoteName(shiftMidiNote(noteToMidi('G2'), -2)), 'F2');
+  assert.equal(midiToNoteName(null), '');
+  assert.equal(midiToNoteName(128), '');
+
+  // Extended DAW/DJ FLAC tags: BPM, INITIALKEY, COMMENT, LOOPSTART, LOOPLENGTH.
+  const baseFlac = encodeFlac16([new Float32Array(2205)], sr);
+  const dawFlac = insertFlacVorbisComment(baseFlac, {
+    title: 'Acid bass loop',
+    encoder: 'Protocodus Samplay',
+    description: 'Seed #7 · 128 BPM · F minor · F2',
+    comment: 'Seed #7 · 128 BPM · F minor · F2',
+    bpm: 128,
+    key: 'F minor',
+    loopStart: 0,
+    loopLength: 2205,
+  });
+  const vcLen = (dawFlac[43] << 16) | (dawFlac[44] << 8) | dawFlac[45];
+  const dv = new DataView(dawFlac.buffer, dawFlac.byteOffset, dawFlac.byteLength);
+  let p = 46;
+  const vLen = dv.getUint32(p, true); p += 4 + vLen;
+  const nComments = dv.getUint32(p, true); p += 4;
+  const tags = {};
+  for (let i = 0; i < nComments; i++) {
+    const len = dv.getUint32(p, true); p += 4;
+    const str = Buffer.from(dawFlac.subarray(p, p + len)).toString('utf8'); p += len;
+    const eq = str.indexOf('=');
+    tags[str.slice(0, eq)] = str.slice(eq + 1);
+  }
+  assert.equal(p, 46 + vcLen);
+  assert.deepEqual(tags, {
+    TITLE: 'Acid bass loop',
+    ENCODER: 'Protocodus Samplay',
+    DESCRIPTION: 'Seed #7 · 128 BPM · F minor · F2',
+    COMMENT: 'Seed #7 · 128 BPM · F minor · F2',
+    BPM: '128',
+    INITIALKEY: 'F minor',
+    LOOPSTART: '0',
+    LOOPLENGTH: '2205',
+  });
+
+  // Key transposition & iPadOS 13+ desktop-UA memory guards.
+  assert.equal(shiftKeyName('G minor', 0), 'G minor');
+  assert.equal(shiftKeyName('G minor', -2), 'F minor');
+  assert.equal(shiftKeyName('A major', 3), 'C major');
+  assert.equal(shiftKeyName('B♭ min', 2), 'C minor');
+  assert.equal(shiftKeyName('', 5), '');
+  assert.equal(shouldBatchDit({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }), false, 'iPadOS 13+ uses sequential batch=1');
+  assert.equal(shouldBatchDit({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 0 }), true, 'desktop Mac keeps batching');
+  assert.equal(maxHistoryLimit({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }), 1, 'iPadOS 13+ caps history at 1');
+}
+
+// 27. Batch 2 DSP/resilience overhaul: non-finite guards, blank BPM, abortable retries, SamplePlayer cleanup.
+{
+  // Whitespace-only BPM treated as unset (no false "40 and 240" validation error).
+  const blankBpm = composePrompt({ prompt: 'snare hit', bpm: '   ', durationMode: 'seconds', seconds: 2 });
+  assert.equal(blankBpm.error, '');
+  assert.equal(blankBpm.bpm, null);
+
+  // estimateTruePeak ignores NaN/Infinity without poisoning peak to Infinity.
+  const dirtyPeak = Float32Array.of(0.1, NaN, Infinity, -Infinity, 0.7, 0.2, -0.3);
+  const tp = estimateTruePeak(dirtyPeak);
+  assert.ok(Number.isFinite(tp) && tp >= Math.fround(0.7) && tp < 1.0, `estimateTruePeak stays finite (got ${tp})`);
+
+  // applyStereoWidth sanitizes non-finite samples so peak cap never collapses to 0.
+  const dirtyWide = applyStereoWidth([Float32Array.of(NaN, 0.8, 0.4), Float32Array.of(Infinity, 0.2, 0.4)], 1.4);
+  assert.ok(dirtyWide[0].every((v) => Number.isFinite(v)) && dirtyWide[1].every((v) => Number.isFinite(v)));
+  assert.ok(dirtyWide[0][1] > 0.5, 'valid stereo samples preserved alongside non-finite input');
+
+  // resamplePitch sanitizes non-finite input so one bad sample never spreads NaN across 129 taps.
+  const dirtyTone = Float32Array.from({ length: 4000 }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 440 * i) / 44100));
+  dirtyTone[2000] = NaN;
+  dirtyTone[2001] = Infinity;
+  const resampledDirty = resamplePitch([dirtyTone], 5);
+  assert.ok(resampledDirty[0].every((v) => Number.isFinite(v)), 'resamplePitch emits zero non-finite samples');
+
+  // addNoise loop returns Float32Array matching (1 - t) * latent + t * noise.
+  const an = addNoise(Float32Array.of(1.0, -2.0), Float32Array.of(0.0, 2.0), 0.25);
+  assert.ok(an instanceof Float32Array);
+  assert.ok(Math.abs(an[0] - 0.75) < 1e-6 && Math.abs(an[1] + 1.0) < 1e-6);
+
+  // computeWavePeaks skips NaN/Infinity samples cleanly (both long and short paths).
+  const dirtyPeaksLong = computeWavePeaks([Float32Array.from({ length: 2000 }, (_, i) => (i === 5 ? NaN : i === 6 ? Infinity : 0.4))], 100);
+  assert.ok(dirtyPeaksLong.every((v) => Number.isFinite(v) && v <= 0.41));
+  const dirtyPeaksShort = computeWavePeaks([Float32Array.of(NaN, -0.6, Infinity)], 12);
+  assert.ok(dirtyPeaksShort.every((v) => Number.isFinite(v) && v <= 0.61));
+
+  // runtime.js: AbortError is non-retryable; loadWithRetry honors AbortSignal; releaseSessions tolerates failures.
+  assert.equal(isRetryableDownloadError(new DOMException('Aborted', 'AbortError')), false);
+  const ac = new AbortController();
+  let abortedTries = 0;
+  await assert.rejects(() => loadWithRetry(async () => {
+    abortedTries += 1;
+    ac.abort(new Error('cancelled'));
+    throw new Error('HTTP 503');
+  }, { signal: ac.signal, delays: [500, 1500] }), /cancelled|HTTP 503/);
+  assert.equal(abortedTries, 1, 'loadWithRetry stops retrying on AbortSignal');
+
+  const ac2 = new AbortController();
+  let seenSignal = null;
+  await assert.rejects(() => streamOrderedParts({
+    parts: 4,
+    concurrency: 2,
+    signal: ac2.signal,
+    fetchPart: async (idx, sig) => {
+      seenSignal = sig;
+      if (idx === 0) ac2.abort(new Error('stop stream'));
+      return idx;
+    },
+    writePart: async () => {},
+  }), /stop stream/);
+  assert.ok(seenSignal?.aborted, 'streamOrderedParts passes abortable signal to fetchPart');
+
+  // External abort also unblocks a stalled writePart immediately.
+  const ac3 = new AbortController();
+  const stalledWrite = streamOrderedParts({
+    parts: 2,
+    concurrency: 1,
+    signal: ac3.signal,
+    fetchPart: async (idx) => idx,
+    writePart: () => new Promise(() => {}),
+  });
+  setTimeout(() => ac3.abort(new Error('write cancelled')), 5);
+  await assert.rejects(() => stalledWrite, /write cancelled/);
+
+  // postprocessWithLoop sanitizes NaN/±Infinity and extreme HPF-overflowing finite inputs (never zeros whole clip).
+  const dirtyRaw = new Float32Array(2 * 4000);
+  for (let i = 0; i < 4000; i++) {
+    const s = 0.5 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+    dirtyRaw[i] = s;
+    dirtyRaw[4000 + i] = s;
+  }
+  dirtyRaw[100] = NaN;
+  dirtyRaw[200] = Infinity;
+  dirtyRaw[300] = -Infinity;
+  const dirtyOut = postprocessWithLoop(dirtyRaw, 3500, 'stereo', 44100);
+  assert.ok(dirtyOut.channels[0].every((v) => Number.isFinite(v)));
+  assert.ok(dirtyOut.channels[0].some((v) => Math.abs(v) > 0.3), 'dirty raw still preserves healthy audio');
+
+  const overflowRaw = new Float32Array(2 * 2000);
+  overflowRaw[10] = 1e38;
+  overflowRaw[11] = -1e38;
+  overflowRaw[500] = 0.5;
+  overflowRaw[2000 + 500] = 0.5;
+  const overflowOut = postprocessWithLoop(overflowRaw, 2000, 'stereo', 44100);
+  assert.ok(overflowOut.channels[0].every((v) => Number.isFinite(v)), 'extreme finite HPF overflow emits only finite samples (huge peak still scales gain near 0)');
+
+  // capOverlapPeak (via makeSeamlessLoop extraTail) & findLeadingSilenceEnd non-finite guards.
+  const dirtyHead = [new Float32Array(1000).fill(0.5), new Float32Array(1000).fill(0.5)];
+  const dirtyTail = [new Float32Array(1000).fill(0.5), new Float32Array(1000).fill(0.5)];
+  dirtyTail[0][10] = NaN;
+  dirtyTail[1][12] = Infinity;
+  const dirtyLoop = makeSeamlessLoop(dirtyHead, 44100, { extraTail: dirtyTail, xfadeMs: 10 });
+  assert.ok(dirtyLoop[0].every((v) => Number.isFinite(v)) && dirtyLoop[1].every((v) => Number.isFinite(v)));
+  const dirtyLead = [new Float32Array(10000)];
+  dirtyLead[0][50] = Infinity;
+  dirtyLead[0][51] = NaN;
+  for (let i = 6000; i < 10000; i++) dirtyLead[0][i] = 0.8 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+  const dirtyCut = findLeadingSilenceEnd(dirtyLead, 44100);
+  assert.ok(dirtyCut > 5000 && dirtyCut < 6000, `findLeadingSilenceEnd ignores non-finite spikes (cut=${dirtyCut})`);
+
+  // resamplePitch interior fast-path matches circular/general path across exact boundary transitions.
+  const boundarySrc = [Float32Array.from({ length: 400 }, (_, i) => Math.sin(i * 0.13) * 0.6)];
+  const resUp = resamplePitch(boundarySrc, 7, { loop: false });
+  const resLoop = resamplePitch(boundarySrc, 7, { loop: true });
+  assert.ok(Math.abs(resUp[0][120] - resLoop[0][120]) < 1e-6, 'interior fast path matches loop path strictly inside bounds');
+  for (const idx of [40, 80, 180, 220]) {
+    assert.ok(Number.isFinite(resUp[0][idx]) && Number.isFinite(resLoop[0][idx]));
+  }
+
+  // SamplePlayer: cancelAndHoldAtTime branch and dispose() during pending visibility resume.
+  let holdCalls = 0;
+  let createCalls = 0;
+  let resolveVisResume;
+  const visListeners = new Map();
+  const visDoc = {
+    visibilityState: 'visible',
+    addEventListener(type, fn) { visListeners.set(type, fn); },
+    removeEventListener(type, fn) { if (visListeners.get(type) === fn) visListeners.delete(type); },
+  };
+  let lateCtxChanges = 0;
+  const holdPlayer = new SamplePlayer(() => { lateCtxChanges += 1; }, {
+    document: visDoc,
+    createContext: () => {
+      createCalls += 1;
+      return {
+        state: 'running',
+        currentTime: 0.5,
+        destination: {},
+        addEventListener() {},
+        removeEventListener() {},
+        close() { return Promise.resolve(); },
+        resume() { return new Promise((resolve) => { resolveVisResume = resolve; }); },
+        createGain() {
+          return {
+            gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, cancelAndHoldAtTime() { holdCalls += 1; }, setTargetAtTime() {} },
+            connect() {}, disconnect() {},
+          };
+        },
+        createBufferSource() {
+          return { buffer: null, loop: false, loopEnd: 0, playbackRate: { value: 1 }, connect() {}, start() {}, stop() {}, disconnect() {}, onended: null };
+        },
+      };
+    },
+  });
+  holdPlayer.setBuffer(0, { duration: 4.0 });
+  holdPlayer.play(0, 0);
+  holdPlayer.pause();
+  assert.equal(holdCalls, 1, 'pause uses cancelAndHoldAtTime when available');
+  holdPlayer.ctx.state = 'suspended';
+  holdPlayer.playing = true;
+  const visTask = visListeners.get('visibilitychange')();
+  const changesAtDispose = lateCtxChanges;
+  holdPlayer.dispose();
+  resolveVisResume?.();
+  await visTask;
+  assert.equal(createCalls, 1, 'dispose during pending resume never recreates AudioContext');
+  assert.equal(lateCtxChanges, changesAtDispose, 'dispose during pending resume emits no stale onChange');
+  holdPlayer.play(0, 0);
+  assert.equal(createCalls, 1, 'play after dispose is a safe no-op');
+
+  const released = [];
+  await releaseSessions(
+    { release: async () => { released.push('cond'); } },
+    { release: async () => { throw new Error('already freed'); } },
+    null,
+    { release: async () => { released.push('dec'); } },
+  );
+  assert.deepEqual(released, ['cond', 'dec']);
+
+  // SamplePlayer: setBuffers clears stale loopBuffers, zero-duration play no-op, lookahead setPitch,
+  // fallback fade clamp during 8 ms fade-in (Firefox/no cancelAndHoldAtTime), and full dispose/close.
+  let closed = 0;
+  let fallbackSetVal = null;
+  let fallbackSetCount = 0;
+  let spChanges = 0;
+  const spCtx = {
+    state: 'running',
+    currentTime: 1.0,
+    destination: {},
+    addEventListener() {},
+    removeEventListener() {},
+    close() { closed += 1; return Promise.resolve(); },
+    async resume() {},
+    createGain() {
+      return {
+        gain: {
+          value: 1,
+          setValueAtTime(v) { fallbackSetVal = v; fallbackSetCount += 1; },
+          linearRampToValueAtTime() {},
+          cancelScheduledValues() {},
+          setTargetAtTime() {},
+        },
+        connect() {},
+        disconnect() {},
+      };
+    },
+    createBufferSource() {
+      return {
+        buffer: null,
+        loop: false,
+        loopEnd: 0,
+        playbackRate: { value: 1, setValueAtTime(v) { this.value = v; } },
+        connect() {},
+        start() {},
+        stop() {},
+        disconnect() {},
+        onended: null,
+      };
+    },
+  };
+  const sp = new SamplePlayer(() => { spChanges += 1; }, {
+    createContext: () => spCtx,
+    document: { addEventListener() {}, removeEventListener() {} },
+  });
+  sp.setBuffer(0, { duration: 4.0 }, { duration: 4.0, isLoop: true });
+  assert.ok(sp.loopBuffers[0]?.isLoop);
+  sp.setBuffers([{ duration: 0 }]);
+  assert.equal(sp.loopBuffers.length, 0, 'setBuffers clears stale loopBuffers');
+  sp.play(0, 0);
+  assert.equal(sp.playing, false, 'zero-duration play is a safe no-op');
+
+  sp.setBuffers([{ duration: 4.0 }]);
+  const cBefore = spChanges;
+  sp.setPitch(0);
+  assert.equal(spChanges, cBefore, 'unchanged setPitch skips redundant onChange');
+
+  sp.play(0, 0.5);
+  const startLookahead = sp.startedAt;
+  spCtx.currentTime = startLookahead - 0.01;
+  sp.setPitch(3);
+  assert.equal(sp.startedAt, startLookahead, 'setPitch preserves pending lookahead startedAt');
+
+  // Stop mid-fade-in (4 ms into 8 ms ramp) -> fallback must hold ~0.5, NOT base gain.value 1.
+  spCtx.currentTime = startLookahead + 0.004;
+  const setsBeforePause = fallbackSetCount;
+  sp.pause();
+  assert.ok(fallbackSetCount > setsBeforePause, 'pause calls fallback setValueAtTime when cancelAndHoldAtTime is absent');
+  assert.ok(Math.abs(fallbackSetVal - 0.5) < 0.05, `fallback fade-in hold estimates ~0.5 (got ${fallbackSetVal})`);
+  assert.ok(sp._pendingTimers.size > 0);
+  sp.dispose();
+  assert.equal(sp._pendingTimers.size, 0, 'dispose cancels pending node disconnect timers');
+  assert.equal(closed, 1, 'dispose closes AudioContext');
+  assert.equal(sp.ctx, null);
+
+  // encodeSampleBytes rejects empty audio and writes valid tagged WAV/FLAC bytes on pitched export.
+  assert.throws(() => encodeSampleBytes([], 44100, 'wav_24'), /empty/i);
+  assert.throws(() => encodeSampleBytes([new Float32Array(0)], 44100, 'flac_16'), /empty/i);
+  const expTone = [Float32Array.from({ length: 4410 }, (_, i) => 0.4 * Math.sin((2 * Math.PI * 220 * i) / 44100))];
+  const expWav = encodeSampleBytes(expTone, 44100, 'wav_24', { loop: true, bpm: 120, key: 'G minor', note: 'G2', semitones: -2, seed: 7, title: 'Acid' });
+  assert.equal(Buffer.from(expWav.subarray(0, 4)).toString('ascii'), 'RIFF');
+  const expWavStr = Buffer.from(expWav).toString('utf8');
+  assert.ok(expWavStr.includes('F minor') && expWavStr.includes('F2'), 'pitched WAV metadata transposes key and note');
+  const expFlac = encodeSampleBytes(expTone, 44100, 'flac_16', { loop: true, bpm: 120, key: 'G minor', note: 'G2', semitones: 2, seed: 9, title: 'Lead' });
+  assert.equal(Buffer.from(expFlac.subarray(0, 4)).toString('ascii'), 'fLaC');
+  assert.ok(Buffer.from(expFlac).toString('utf8').includes('INITIALKEY=A minor'), 'pitched FLAC metadata transposes key');
+
+  // Round 2 fuzzing regressions: decodePieces termination & bounds, pingpongSchedule, loop/postprocess NaN/sr guards,
+  // resamplePitch mismatched empty channel & maxPeak, cleanInfoText/appendWavChunks, composePrompt(null), computeWavePeaks(NaN),
+  // SamplePlayer play() start-throw cleanup & disposed seek guard.
+  assert.deepEqual(decodePieces(0, 64), []);
+  assert.deepEqual(decodePieces(-5, 64), []);
+  assert.deepEqual(decodePieces(NaN, 64), []);
+  for (const size of [0, -1, 1, 10, 20, 21, 32, 64, NaN]) {
+    const pieces = decodePieces(100, size);
+    assert.ok(pieces.length >= 1, `decodePieces(100, ${size}) returns at least 1 piece`);
+    let cursor = 0;
+    for (const p of pieces) {
+      assert.equal(p.start, cursor);
+      assert.ok(p.end > p.start && p.end <= 100);
+      assert.ok(p.first >= 0 && p.first + p.length <= 100);
+      assert.ok(p.start >= p.first && p.end <= p.first + p.length);
+      cursor = p.end;
+    }
+    assert.equal(cursor, 100, `decodePieces(100, ${size}) covers full range`);
+  }
+  assert.equal(pingpongSchedule(0).length, 0);
+  assert.equal(pingpongSchedule(-2).length, 0);
+  assert.equal(pingpongSchedule(NaN).length, 0);
+
+  const nanLoopIn = [new Float32Array(1000).fill(0.5)];
+  nanLoopIn[0][0] = NaN;
+  nanLoopIn[0][999] = NaN;
+  const nanLoopOut = makeSeamlessLoop(nanLoopIn, 44100, { xfadeMs: NaN });
+  assert.ok(nanLoopOut[0].every(Number.isFinite), 'makeSeamlessLoop tolerates NaN endpoints and xfadeMs');
+
+  const tailNanIn = [new Float32Array(100).fill(0.4)];
+  const tailNan = [new Float32Array(10).fill(0.6)];
+  tailNan[0][2] = NaN;
+  const tailNanOut = makeSeamlessLoop(tailNanIn, 44100, { extraTail: tailNan, xfadeMs: 0 });
+  assert.ok(tailNanOut[0].every(Number.isFinite), 'makeSeamlessLoop sanitizes NaN in extraTail');
+  const zeroXfadeIn = [new Float32Array(100).fill(0.5)];
+  zeroXfadeIn[0][99] = 0;
+  const zeroXfadeOut = makeSeamlessLoop(zeroXfadeIn, 44100, { xfadeMs: 0 });
+  assert.equal(zeroXfadeOut[0][96], 0.5, 'xfadeMs: 0 keeps minimal 2-sample bridge');
+
+  const rawLoopNaN = new Float32Array(2 * 5000);
+  for (let i = 0; i < 5000; i++) {
+    const s = 0.3 * Math.sin((2 * Math.PI * 220 * i) / 44100);
+    rawLoopNaN[i] = s;
+    rawLoopNaN[5000 + i] = s;
+  }
+  const ppLoopNaN = postprocessWithLoop(rawLoopNaN, 4000, 'stereo', 0, NaN);
+  assert.ok(ppLoopNaN.channels[0].some((x) => Math.abs(x) > 0.1), 'postprocessWithLoop/Core guards sr=0');
+  assert.ok(ppLoopNaN.loopPatch && ppLoopNaN.loopPatch.wrapHead[0].length > 0, 'postprocessWithLoop guards xfadeMs=NaN');
+  assert.ok(findLeadingSilenceEnd([new Float32Array(2000).fill(0.5)], 0) === 0);
+
+  const mismatchRp = resamplePitch([new Float32Array(1000).fill(0.2), new Float32Array(0)], 5, { loop: true, maxPeak: NaN });
+  assert.ok(mismatchRp[0].every(Number.isFinite) && mismatchRp[1].every((v) => v === 0), 'resamplePitch guards empty ch1 in loop mode');
+  const mismatchShortRp = resamplePitch([new Float32Array(1000).fill(0.2), Float32Array.from({ length: 10 }, (_, i) => Math.sin(i))], 5, { loop: true });
+  assert.equal(mismatchShortRp[1].length, mismatchShortRp[0].length);
+  assert.ok(mismatchShortRp[1].every(Number.isFinite), 'resamplePitch handles mismatched non-empty ch1 in loop mode');
+  const maxPeakZero = resamplePitch([new Float32Array(200).fill(0.5)], 5, { maxPeak: 0 });
+  assert.ok(Math.max(...maxPeakZero[0].map(Math.abs)) > 0.1, 'resamplePitch guards maxPeak=0');
+
+  assert.equal(cleanInfoText('a'.repeat(400), NaN).length, 255);
+  assert.equal(cleanInfoText('hello world', 0), '');
+  assert.equal(cleanInfoText('hello world', -4), '');
+  const notBytes = { byteLength: 44 };
+  assert.equal(appendWavChunks(notBytes, [new Uint8Array(8)]), notBytes);
+  assert.equal(composePrompt({ prompt: null }).text, '');
+  assert.equal(computeWavePeaks([new Float32Array(100)], NaN).length, 1200);
+  const peakMismatch = computeWavePeaks([new Float32Array(2000), new Float32Array(50).fill(0.5)], 100);
+  assert.equal(peakMismatch[0], 0.5, 'shorter secondary channel aligns at timeline start');
+  assert.equal(peakMismatch[99], 0, 'shorter secondary channel does not stretch past its length');
+  const peakShort = computeWavePeaks([new Float32Array(20), new Float32Array(5).fill(0.4)], 100);
+  assert.equal(peakShort[0], Math.fround(0.4));
+  assert.equal(peakShort[99], 0);
+
+  let startThrowDisconnects = 0;
+  let throwChanges = 0;
+  const throwPlayer = new SamplePlayer(() => { throwChanges += 1; }, {
+    createContext: () => ({
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      addEventListener() {},
+      removeEventListener() {},
+      close() {},
+      async resume() {},
+      createGain() {
+        return {
+          gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+          connect() {},
+          disconnect() { startThrowDisconnects += 1; },
+        };
+      },
+      createBufferSource() {
+        return {
+          buffer: null,
+          loop: false,
+          loopEnd: 0,
+          playbackRate: { value: 1 },
+          connect() {},
+          start() { throw new Error('start failed'); },
+          stop() {},
+          disconnect() { startThrowDisconnects += 1; },
+          onended: null,
+        };
+      },
+    }),
+    document: { addEventListener() {}, removeEventListener() {} },
+  });
+  throwPlayer.setBuffer(0, { duration: 2.0 });
+  throwPlayer.play(0, 0);
+  assert.equal(throwPlayer.playing, false, 'play recovers cleanly when source.start throws');
+  assert.equal(startThrowDisconnects, 2, 'play disconnects source and gain when source.start throws');
+  throwPlayer.dispose();
+  const afterDisposeChanges = throwChanges;
+  throwPlayer.seek(0, 1.0);
+  assert.equal(throwChanges, afterDisposeChanges, 'seek is a no-op after dispose');
 }
 
 console.log('Samplay engine checks passed.');

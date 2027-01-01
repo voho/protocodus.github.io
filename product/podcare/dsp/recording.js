@@ -51,6 +51,38 @@ export function estimateT60(audio, sr) {
   return Math.min(broadband, speech);
 }
 
+/** Frequency-dependent room decay estimate across low/mid/high/air bands.
+ * Each sub-band is bounded above by the broadband T60 so a noisy band can never
+ * over-suppress beyond the room's actual decay. Returns null when dry/unknown. */
+export function estimateSubbandT60(audio, sr, broadbandT60 = null) {
+  const broad = broadbandT60 !== null ? broadbandT60 : estimateT60(audio, sr);
+  if (!(broad > 0.0)) return null;
+  const hop = Math.round(0.01 * sr);
+  const nyqCap = sr * 0.45;
+  const defs = [
+    [100, Math.min(400, nyqCap * 0.5)],
+    [400, Math.min(1600, nyqCap * 0.7)],
+    [1600, Math.min(4800, nyqCap * 0.9)],
+    [4800, Math.min(12000, nyqCap)],
+  ];
+  const centers = [];
+  const t60s = [];
+  for (const [lo, hi] of defs) {
+    if (hi <= lo * 1.2 || lo >= nyqCap) {
+      centers.push(Math.min(lo, nyqCap));
+      t60s.push(broad);
+      continue;
+    }
+    const band = butterworthSos(2, [lo, hi], 'bandpass', sr);
+    const energy = filteredEnergy(band, audio, hop);
+    const measured = decayTime(Float32Array.from(energy, e => Math.sqrt(e / hop)), true);
+    const bounded = measured > 0.0 ? Math.min(broad, Math.max(0.12, measured)) : broad;
+    centers.push(Math.sqrt(lo * hi));
+    t60s.push(bounded);
+  }
+  return { centers, t60s, broadband: broad };
+}
+
 // On an otherwise clean mic, a passing truck or desk knock should not
 // thin every voice. Measure again at the actual repair point, since the
 // user may have moved alignment ahead of it. One gain per 20 ms.

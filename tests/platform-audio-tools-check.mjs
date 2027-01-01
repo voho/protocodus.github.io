@@ -1,0 +1,780 @@
+// Unit and benchmark checks for shared audio tool modules:
+// assets/js/audio-downloads.js, assets/js/audio-tools.js, assets/js/crash.js,
+// and assets/css/audio-tools.css.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { performance } from 'node:perf_hooks';
+
+import {
+  BATCH_DOWNLOAD_DELAY_MS,
+  SAMPLE_FORMATS,
+  STEM_FORMATS,
+  audioButton,
+  audioSize,
+  crc32,
+  createZipBlob,
+  downloadGroup,
+  fileButton,
+  revokeDelayForBytes,
+  triggerDownload,
+  updateDownloads,
+} from '../assets/js/audio-downloads.js';
+import {
+  bindAudioRecovery,
+  countToolControls,
+  durationScale,
+  resumeAudioContext,
+  showModel,
+  unlockAudioContext,
+} from '../assets/js/audio-tools.js';
+import { crashWatch, detectEnvironment } from '../assets/js/crash.js';
+
+function refCrc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    c ^= bytes[i];
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makeFakeElement(tag = 'div') {
+  const attrs = new Map();
+  const listeners = new Map();
+  const classes = new Set();
+  const styles = new Map();
+  const node = {
+    tagName: tag.toUpperCase(),
+    children: [],
+    dataset: {},
+    hidden: false,
+    disabled: false,
+    tabIndex: 0,
+    textContent: '',
+    value: '',
+    className: '',
+    href: '',
+    download: '',
+    rel: '',
+    type: '',
+    firstElementChild: null,
+    classList: {
+      add: (...names) => names.forEach(n => classes.add(n)),
+      has: (n) => classes.has(n),
+    },
+    style: {
+      width: '',
+      setProperty: (k, v) => styles.set(k, v),
+      getPropertyValue: (k) => styles.get(k) || '',
+    },
+    writes: { text: 0, attr: 0, width: 0, prop: 0 },
+    setAttribute(k, v) {
+      this.writes.attr++;
+      attrs.set(k, String(v));
+    },
+    getAttribute(k) {
+      return attrs.has(k) ? attrs.get(k) : null;
+    },
+    removeAttribute(k) {
+      attrs.delete(k);
+    },
+    append(...items) {
+      for (const item of items) {
+        if (item && item.__isFragment) {
+          this.children.push(...item.children);
+        } else {
+          this.children.push(item);
+        }
+      }
+      this.firstElementChild = this.children.find(c => c && typeof c === 'object') || null;
+    },
+    appendChild(item) {
+      this.append(item);
+      return item;
+    },
+    replaceChildren(...items) {
+      this.children = [];
+      this.append(...items);
+    },
+    insertAdjacentHTML(_pos, html) {
+      this.lastInsertedHtml = html;
+    },
+    remove() {
+      this.removed = true;
+    },
+    click() {
+      for (const fn of listeners.get('click') || []) fn({ target: this });
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = listeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    dispatch(type, event = {}) {
+      for (const fn of [...(listeners.get(type) || [])]) fn({ target: this, ...event });
+    },
+    listenerCount(type) {
+      return (listeners.get(type) || []).length;
+    },
+  };
+  let textVal = '';
+  Object.defineProperty(node, 'textContent', {
+    get: () => (node.children.length
+      ? node.children.map(c => (typeof c === 'string' ? c : c.textContent)).join('')
+      : textVal),
+    set: (v) => {
+      node.writes.text++;
+      node.children = [];
+      textVal = String(v);
+    },
+  });
+  let widthVal = '';
+  Object.defineProperty(node.style, 'width', {
+    get: () => widthVal,
+    set: (v) => {
+      node.writes.width++;
+      widthVal = String(v);
+    },
+  });
+  return node;
+}
+
+function makeFakeDocument(ids = {}, lang = 'en') {
+  const listeners = new Map();
+  const body = makeFakeElement('body');
+  const documentElement = { lang };
+  return {
+    body,
+    documentElement,
+    hidden: false,
+    visibilityState: 'visible',
+    getElementById: (id) => ids[id] || null,
+    createElement: (tag) => makeFakeElement(tag),
+    createDocumentFragment: () => ({
+      __isFragment: true,
+      children: [],
+      append(...items) {
+        this.children.push(...items);
+      },
+    }),
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = listeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    dispatch(type, event = {}) {
+      for (const fn of [...(listeners.get(type) || [])]) fn(event);
+    },
+    listenerCount(type) {
+      return (listeners.get(type) || []).length;
+    },
+  };
+}
+
+// 1. Slice-by-8 CRC-32 correctness across alignments, views, and sizes.
+{
+  const enc = new TextEncoder();
+  assert.equal(crc32(new Uint8Array(0)), 0x00000000, 'empty CRC-32');
+  assert.equal(crc32(enc.encode('123456789')), 0xcbf43926, 'IEEE 802.3 vector');
+
+  // Deterministic pseudo-random buffer spanning head, bulk 8-byte, and tail edges.
+  const raw = new Uint8Array(4096 + 37);
+  let seed = 0x12345678;
+  for (let i = 0; i < raw.length; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    raw[i] = seed >>> 24;
+  }
+
+  for (const offset of [0, 1, 2, 3, 5, 7, 13]) {
+    for (const len of [0, 1, 3, 4, 7, 8, 15, 16, 17, 23, 24, 25, 100, 1024, 2049]) {
+      const slice = raw.subarray(offset, offset + len);
+      assert.equal(crc32(slice), refCrc32(slice), `crc32 mismatch offset=${offset} len=${len}`);
+    }
+  }
+
+  // TypedArray views and DataView / ArrayBuffer inputs.
+  const i16 = new Int16Array([1, -2, 300, -4000, 12345, -32768]);
+  assert.equal(crc32(i16), refCrc32(new Uint8Array(i16.buffer)));
+  const f32 = new Float32Array([0, 0.5, -0.25, 1.0]);
+  assert.equal(crc32(f32), refCrc32(new Uint8Array(f32.buffer)));
+  const dv = new DataView(raw.buffer, 5, 99);
+  assert.equal(crc32(dv), refCrc32(raw.subarray(5, 104)));
+  assert.equal(crc32(raw.buffer), refCrc32(raw));
+
+  assert.throws(() => crc32('not bytes'), TypeError);
+  assert.throws(() => crc32(null), TypeError);
+}
+
+// 2. Slab-allocated STORE ZIP32 builder: UTF-8, offsets, invalid Date, errors.
+{
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const backing = new Uint8Array(64);
+  for (let i = 0; i < backing.length; i++) backing[i] = i;
+  const sub = backing.subarray(5, 42); // unaligned byteOffset & byteLength
+  const czechName = 'příliš-žluťoučký-kůň-♪.wav';
+  const entry2 = enc.encode('RIFFtest-audio');
+
+  const blob = createZipBlob([
+    { name: czechName, data: sub },
+    { name: 'track-2.flac', data: entry2 },
+  ], new Date('invalid')); // Invalid Date must fall back gracefully instead of NaN DOS stamp.
+  assert.equal(blob.type, 'application/zip');
+
+  const archive = new Uint8Array(await blob.arrayBuffer());
+  const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+  const eocdPos = archive.length - 22;
+  assert.equal(view.getUint32(eocdPos, true), 0x06054b50);
+  assert.equal(view.getUint16(eocdPos + 10, true), 2);
+  const cdStart = view.getUint32(eocdPos + 16, true);
+  const cdSize = view.getUint32(eocdPos + 12, true);
+  assert.equal(cdStart + cdSize, eocdPos);
+
+  // Walk both central directory entries and match local headers & payloads byte-for-byte.
+  const expected = [
+    { name: czechName, data: sub },
+    { name: 'track-2.flac', data: entry2 },
+  ];
+  let cdPos = cdStart;
+  for (const exp of expected) {
+    assert.equal(view.getUint32(cdPos, true), 0x02014b50);
+    assert.equal(view.getUint16(cdPos + 8, true), 0x0800);
+    const cdCrc = view.getUint32(cdPos + 16, true);
+    const cdLen = view.getUint32(cdPos + 20, true);
+    const cdNameLen = view.getUint16(cdPos + 28, true);
+    const localOff = view.getUint32(cdPos + 42, true);
+    const cdName = dec.decode(archive.subarray(cdPos + 46, cdPos + 46 + cdNameLen));
+    assert.equal(cdName, exp.name);
+    assert.equal(cdCrc, refCrc32(exp.data));
+    assert.equal(cdLen, exp.data.length);
+
+    assert.equal(view.getUint32(localOff, true), 0x04034b50);
+    const dosDate = view.getUint16(localOff + 12, true);
+    assert.ok(((dosDate >>> 5) & 0x0f) >= 1 && (dosDate & 0x1f) >= 1, 'fallback DOS date is valid');
+    assert.equal(view.getUint32(localOff + 14, true), refCrc32(exp.data));
+    const localNameLen = view.getUint16(localOff + 26, true);
+    const payloadStart = localOff + 30 + localNameLen;
+    assert.deepEqual(archive.subarray(payloadStart, payloadStart + cdLen), exp.data);
+    cdPos += 46 + cdNameLen;
+  }
+
+  // DOS timestamp clamping: 1970 -> 1980, 2200 -> 2107.
+  const oldZip = new Uint8Array(await createZipBlob([], new Date('1970-01-01T00:00:00Z')).arrayBuffer());
+  assert.equal(oldZip.length, 22, 'empty archive is 22-byte EOCD');
+  const clampedOld = new Uint8Array(await createZipBlob([{ name: 'a', data: new Uint8Array(1) }], new Date(1970, 0, 1)).arrayBuffer());
+  const oldDate = new DataView(clampedOld.buffer).getUint16(12, true);
+  assert.equal(((oldDate >>> 9) & 0x7f) + 1980, 1980);
+  const clampedFuture = new Uint8Array(await createZipBlob([{ name: 'a', data: new Uint8Array(1) }], new Date(2200, 5, 15)).arrayBuffer());
+  const futureDate = new DataView(clampedFuture.buffer).getUint16(12, true);
+  assert.equal(((futureDate >>> 9) & 0x7f) + 1980, 2107);
+
+  // Validation errors.
+  assert.throws(() => createZipBlob('nope'), TypeError);
+  assert.throws(() => createZipBlob([{ name: '', data: new Uint8Array(0) }]), TypeError);
+  assert.throws(() => createZipBlob([{ name: 'bad\0name.wav', data: new Uint8Array(0) }]), TypeError);
+  assert.throws(() => createZipBlob([{ name: 'x.wav', data: 'bad' }]), TypeError);
+}
+
+// 3. audioSize validation, FLAC sample-rate cache keying, and SSR-safe fileButton/updateDownloads.
+{
+  const makeBuffer = (len, rate, ch = 1) => {
+    const data = Array.from({ length: ch }, () => {
+      const a = new Float32Array(len);
+      for (let i = 0; i < len; i++) a[i] = 0.25 * Math.sin(i * 0.05);
+      return a;
+    });
+    return {
+      length: len,
+      numberOfChannels: ch,
+      sampleRate: rate,
+      getChannelData: (i) => data[i],
+    };
+  };
+
+  const buf = makeBuffer(2000, 44100, 2);
+  assert.deepEqual(audioSize('wav_16', buf), { bytes: 44 + 2000 * 2 * 2 });
+  assert.deepEqual(audioSize('wav24', buf), { bytes: 44 + 2000 * 2 * 3 });
+  assert.deepEqual(audioSize('wav_32', buf), { bytes: 44 + 2000 * 2 * 4 });
+  assert.deepEqual(audioSize('mp3_320', buf, 44100), { bytes: Math.round(2000 / 44100 * 320 * 1000 / 8), estimated: true });
+
+  // Invalid depths/bitrates must not return bogus sizes.
+  for (const bad of ['wav_0', 'wav_8', 'wav_17', 'wav_64', 'wav_128', 'flac_8', 'flac_32', 'mp3_0', 'mp3_999', 'ogg_128', '', null]) {
+    assert.deepEqual(audioSize(bad, buf), { bytes: 0, estimated: true }, `reject ${String(bad)}`);
+  }
+
+  // FLAC cache must key by sample rate (new rate re-encodes; repeat hits cache).
+  let channelReads = 0;
+  const rawFlac = new Float32Array(4096 * 4);
+  for (let i = 0; i < rawFlac.length; i++) rawFlac[i] = 0.25 * Math.sin(i * 0.05);
+  const flacBuf = {
+    length: rawFlac.length,
+    numberOfChannels: 1,
+    sampleRate: 44100,
+    getChannelData: () => {
+      channelReads++;
+      return rawFlac;
+    },
+  };
+  const f44 = audioSize('flac_16', flacBuf, 44100);
+  assert.equal(channelReads, 1, '44.1 kHz encodes once');
+  assert.equal(audioSize('flac_16', flacBuf, 44100).bytes, f44.bytes, '44.1 kHz cache hit');
+  assert.equal(channelReads, 1, '44.1 kHz repeat does not re-encode');
+  const f48 = audioSize('flac_16', flacBuf, 48000);
+  assert.equal(channelReads, 2, '48 kHz re-encodes for new sample rate');
+  assert.equal(audioSize('flac_16', flacBuf, 48000).bytes, f48.bytes, '48 kHz cache hit');
+  assert.equal(channelReads, 2, '48 kHz repeat does not re-encode');
+  assert.ok(f44.bytes > 42 && f48.bytes > 42);
+
+  assert.equal(revokeDelayForBytes(NaN), 60_000);
+  assert.equal(revokeDelayForBytes(-10), 60_000);
+  assert.equal(revokeDelayForBytes(1e12), 300_000);
+  assert.equal(BATCH_DOWNLOAD_DELAY_MS, 400);
+  assert.deepEqual(SAMPLE_FORMATS, ['wav_16', 'wav_24', 'wav_32', 'flac_16']);
+  assert.ok(STEM_FORMATS.includes('mp3_320'));
+
+  // fileButton / audioButton work with no global document (Node SSR fallback = 'en').
+  const savedDoc = globalThis.document;
+  try {
+    // fileButton falls back to 'en' when document.documentElement is absent.
+    globalThis.document = { createElement: (tag) => makeFakeElement(tag) };
+    const noRootBtn = makeFakeElement('button');
+    fileButton(noRootBtn, 'WAV', { bytes: 1_500_000 }, { detail: '16-bit', action: 'Download' });
+    assert.match(noRootBtn.getAttribute('aria-label'), /1\.5\u00a0MB/, 'defaults to English decimal without documentElement');
+
+    globalThis.document = makeFakeDocument({}, 'cs');
+    const btn = makeFakeElement('button');
+    fileButton(btn, 'WAV', { bytes: 1_500_000 }, { detail: '16-bit', action: 'Download' });
+    assert.match(btn.getAttribute('aria-label'), /1,5\u00a0MB/, 'Czech comma decimal');
+    globalThis.document = makeFakeDocument({}, 'en');
+    audioButton(btn, 'wav_24', { bytes: 2_500_000 }, 'Save');
+    assert.match(btn.getAttribute('aria-label'), /Save WAV 24-bit 2\.5\u00a0MB/);
+
+    // updateDownloads handles missing aria-label and preserves untouched buttons.
+    const group = downloadGroup(['wav_16', 'mp3_320'], 'mix', 'dl', () => {});
+    group.removeAttribute('aria-label');
+    const track = { buffer: buf, sizes: {} };
+    updateDownloads(group, [track], false);
+    assert.equal(group.children[0].getAttribute('aria-label').startsWith('Download as WAV'), true);
+    const firstBtn = group.children[0];
+    const writesBefore = firstBtn.getAttribute('aria-label');
+    updateDownloads(group, [track], true);
+    assert.equal(group.children[0], firstBtn, 'button identity preserved');
+    assert.equal(group.children[0].disabled, true);
+    assert.equal(group.children[0].getAttribute('aria-label'), writesBefore);
+
+    // triggerDownload sanitizes control chars, sets rel/analytics/a11y attrs,
+    // schedules deferred revoke (stubbed to avoid lingering 60s timers), and revokes immediately on throw.
+    const revoked = [];
+    const timers = [];
+    const savedCreate = URL.createObjectURL;
+    const savedRevoke = URL.revokeObjectURL;
+    const savedCreateEl = globalThis.document.createElement;
+    const savedSetTimeout = globalThis.setTimeout;
+    const savedClearTimeout = globalThis.clearTimeout;
+    try {
+      let lastLink;
+      URL.createObjectURL = () => 'blob:mock-1';
+      URL.revokeObjectURL = (u) => revoked.push(u);
+      globalThis.setTimeout = (fn, ms) => {
+        timers.push({ fn, ms });
+        return timers.length;
+      };
+      globalThis.clearTimeout = () => {};
+      globalThis.document.createElement = (tag) => {
+        const el = makeFakeElement(tag);
+        if (tag === 'a') lastLink = el;
+        return el;
+      };
+      triggerDownload(new Uint8Array([1, 2, 3]), '  český\r\n\0soubor.wav  ', 'audio/wav');
+      assert.equal(lastLink.download, 'českýsoubor.wav');
+      assert.equal(lastLink.rel, 'noopener');
+      assert.equal(lastLink.tabIndex, -1);
+      assert.equal(lastLink.getAttribute('aria-hidden'), 'true');
+      assert.equal(lastLink.getAttribute('data-analytics-ignore'), '');
+      assert.equal(lastLink.removed, true);
+      assert.equal(revoked.length, 0, 'successful download defers revoke');
+      assert.equal(timers.length, 1);
+      assert.equal(timers[0].ms, 60_000, 'minimum 60s revoke delay scheduled');
+      timers[0].fn();
+      assert.deepEqual(revoked, ['blob:mock-1'], 'deferred revoke callback releases URL');
+      revoked.length = 0;
+
+      globalThis.document.createElement = (tag) => {
+        const el = makeFakeElement(tag);
+        if (tag === 'a') {
+          el.click = () => { throw new Error('blocked'); };
+          lastLink = el;
+        }
+        return el;
+      };
+      assert.throws(() => triggerDownload(new Uint8Array([1]), '\r\n', 'audio/wav'), /blocked/);
+      assert.equal(lastLink.download, 'download');
+      assert.equal(lastLink.removed, true);
+      assert.deepEqual(revoked, ['blob:mock-1'], 'failed click revokes URL immediately');
+    } finally {
+      URL.createObjectURL = savedCreate;
+      URL.revokeObjectURL = savedRevoke;
+      globalThis.document.createElement = savedCreateEl;
+      globalThis.setTimeout = savedSetTimeout;
+      globalThis.clearTimeout = savedClearTimeout;
+    }
+  } finally {
+    globalThis.document = savedDoc;
+  }
+}
+
+// 4. audio-tools.js: durationScale, showModel DOM dedupe, WebAudio unlock/recovery, countToolControls.
+{
+  const savedDoc = globalThis.document;
+  const savedAdd = globalThis.addEventListener;
+  const savedRemove = globalThis.removeEventListener;
+  const savedWin = globalThis.window;
+  const winListeners = new Map();
+  globalThis.addEventListener = (type, fn) => {
+    if (!winListeners.has(type)) winListeners.set(type, []);
+    winListeners.get(type).push(fn);
+  };
+  globalThis.removeEventListener = (type, fn) => {
+    const list = winListeners.get(type);
+    if (!list) return;
+    const idx = list.indexOf(fn);
+    if (idx >= 0) list.splice(idx, 1);
+  };
+  const dispatchWin = (type) => {
+    for (const fn of [...(winListeners.get(type) || [])]) fn({});
+  };
+
+  try {
+    const scale = makeFakeElement('div');
+    const fill = makeFakeElement('i');
+    const bar = makeFakeElement('div');
+    bar.append(fill);
+    const ids = {
+      'duration-scale': scale,
+      model: makeFakeElement('div'),
+      'model-title': makeFakeElement('span'),
+      'model-note': makeFakeElement('span'),
+      'model-percent': makeFakeElement('span'),
+      'model-bar': bar,
+      'model-load': makeFakeElement('button'),
+      'model-action': makeFakeElement('span'),
+      main: makeFakeElement('main'),
+    };
+    const doc = makeFakeDocument(ids);
+    globalThis.document = doc;
+
+    // durationScale guards Infinity / 0 / NaN (hiding the scale) and is idempotent.
+    for (const badMax of [Infinity, 0, -2, NaN]) {
+      scale.hidden = false;
+      durationScale(badMax, 's')(5);
+      assert.equal(scale.hidden, true, `durationScale(${badMax}) hides scale`);
+    }
+    const updateScale = durationScale(4, 's');
+    assert.equal(scale.children.length, 5);
+    durationScale(4, 's'); // second call must replace, not append
+    assert.equal(scale.children.length, 5);
+    updateScale(2);
+    assert.equal(scale.style.getPropertyValue('--extent'), '50%');
+    updateScale(99);
+    assert.equal(scale.style.getPropertyValue('--extent'), '100%');
+    updateScale(-5);
+    assert.equal(scale.style.getPropertyValue('--extent'), '0%');
+    updateScale(NaN);
+    assert.equal(scale.hidden, true);
+
+    // showModel skips redundant DOM writes on identical calls.
+    showModel('downloading', 'Downloading', '10 MB / 20 MB', 50.4);
+    assert.equal(ids['model-percent'].textContent, '50%');
+    assert.equal(fill.style.width, '50.4%');
+    assert.equal(bar.getAttribute('aria-valuetext'), '50%');
+    const noteWrites = ids['model-note'].writes.text;
+    const pctWrites = ids['model-percent'].writes.text;
+    const widthWrites = fill.writes.width;
+    const attrWrites = bar.writes.attr;
+    showModel('downloading', 'Downloading', '10 MB / 20 MB', 50.4);
+    assert.equal(ids['model-note'].writes.text, noteWrites, 'no redundant note write');
+    assert.equal(ids['model-percent'].writes.text, pctWrites, 'no redundant percent write');
+    assert.equal(fill.writes.width, widthWrites, 'no redundant bar width write');
+    assert.equal(bar.writes.attr, attrWrites, 'no redundant aria attr write');
+    showModel('ready', 'Ready', undefined, 100);
+    assert.equal(ids['model-note'].textContent, '');
+    assert.equal(ids.model.getAttribute('aria-busy'), 'false');
+
+    // Missing #model must not throw.
+    globalThis.document = makeFakeDocument({});
+    assert.doesNotThrow(() => showModel('ready', 'Ready', '', 100));
+    assert.doesNotThrow(() => countToolControls('stemmer')());
+    globalThis.document = doc;
+
+    // resumeAudioContext must NOT cache a hung non-gesture promise: a subsequent
+    // user-gesture call must issue a fresh ctx.resume() and resolve true.
+    let resumeCalls = 0;
+    const ctx = {
+      state: 'suspended',
+      listeners: new Map(),
+      addEventListener(type, fn) {
+        if (!this.listeners.has(type)) this.listeners.set(type, []);
+        this.listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const list = this.listeners.get(type);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      dispatch(type) {
+        for (const fn of [...(this.listeners.get(type) || [])]) fn();
+      },
+      resume() {
+        resumeCalls++;
+        if (resumeCalls === 1) return new Promise(() => {}); // simulates hung non-gesture resume
+        this.state = 'running';
+        return Promise.resolve();
+      },
+    };
+    const p1 = resumeAudioContext(ctx, { timeoutMs: 10 });
+    const p2 = resumeAudioContext(ctx);
+    assert.equal(resumeCalls, 2, 'second call issues a fresh ctx.resume()');
+    assert.equal(await p2, true, 'user-gesture call recovers even while first promise hung');
+    await p1;
+
+    const hungCtx = { state: 'suspended', resume: () => new Promise(() => {}) };
+    assert.equal(await resumeAudioContext(hungCtx, { timeoutMs: 15 }), false, 'hung resume times out');
+
+    // unlockAudioContext kicks a silent 1-sample buffer when suspended.
+    let unlocked = 0;
+    const unlockCtx = {
+      state: 'suspended',
+      destination: {},
+      createBuffer: (ch, len, sr) => ({ ch, len, sr }),
+      createBufferSource: () => ({
+        connect() {},
+        start() { unlocked++; },
+      }),
+      resume() {
+        this.state = 'running';
+        return Promise.resolve();
+      },
+    };
+    assert.equal(await unlockAudioContext(unlockCtx), true);
+    assert.equal(unlocked, 1);
+
+    // bindAudioRecovery handles statechange, visibilitychange, and pageshow (bfcache).
+    let recovered = 0;
+    let interrupted = 0;
+    const recCtx = {
+      state: 'interrupted',
+      listeners: new Map(),
+      addEventListener: ctx.addEventListener,
+      removeEventListener: ctx.removeEventListener,
+      dispatch: ctx.dispatch,
+      resume() {
+        recovered++;
+        this.state = 'running';
+        return Promise.resolve();
+      },
+    };
+    const disposeRec = bindAudioRecovery(recCtx, { onInterrupted: () => interrupted++ });
+    recCtx.dispatch('statechange');
+    assert.equal(interrupted, 1);
+    doc.visibilityState = 'visible';
+    dispatchWin('pageshow');
+    await Promise.resolve();
+    assert.equal(recovered, 1, 'pageshow triggers recovery');
+    disposeRec();
+    assert.equal(recCtx.listeners.get('statechange').length, 0);
+    assert.equal(doc.listenerCount('visibilitychange'), 0);
+    assert.equal((winListeners.get('pageshow') || []).length, 0);
+
+    // countToolControls ignores aria-disabled and non-Element targets, and disposes cleanly.
+    const events = [];
+    globalThis.window = { protocodusAnalytics: { track: (e, p) => events.push([e, p]) } };
+    const disposeControls = countToolControls('samplay');
+    const slider = { id: 'wave-0', disabled: false, getAttribute: () => 'true' };
+    ids.main.dispatch('click', { target: { closest: () => slider } });
+    assert.equal(events.length, 0, 'aria-disabled control ignored');
+    const textNode = { parentElement: { closest: () => ({ id: 'play-all', disabled: false, getAttribute: () => null }) } };
+    ids.main.dispatch('click', { target: textNode });
+    assert.equal(events.length, 1);
+    assert.equal(events[0][1].cta_id, 'samplay_play_all');
+    disposeControls();
+    assert.equal(ids.main.listenerCount('click'), 0);
+    assert.equal(ids.main.listenerCount('change'), 0);
+  } finally {
+    globalThis.document = savedDoc;
+    globalThis.addEventListener = savedAdd;
+    globalThis.removeEventListener = savedRemove;
+    globalThis.window = savedWin;
+  }
+}
+
+// 5. crash.js: iPadOS 13+, IN_APP detection, multi-tab crash mark safety, partial locks API.
+{
+  assert.deepEqual(
+    detectEnvironment({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }),
+    { ios: true, inApp: false, browser: 'Safari' },
+  );
+  assert.deepEqual(
+    detectEnvironment({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 }),
+    { ios: true, inApp: false, browser: 'Safari' },
+    'iPadOS 13+ detected as IOS',
+  );
+  assert.deepEqual(
+    detectEnvironment({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 0 }),
+    { ios: false, inApp: false, browser: 'Chrome' },
+    'desktop macOS is not IOS',
+  );
+  assert.equal(detectEnvironment({ userAgent: 'FB_IAB/FB4A;FBAV/500.0' }).inApp, true);
+  assert.equal(detectEnvironment({ userAgent: 'Mozilla/5.0 Instagram 300.0' }).inApp, true);
+  assert.equal(detectEnvironment({ userAgent: 'Mozilla/5.0 BytedanceWebview' }).inApp, true);
+  assert.deepEqual(detectEnvironment(null), { ios: false, inApp: false, browser: 'Chrome' });
+
+  const savedDoc = globalThis.document;
+  const savedLS = globalThis.localStorage;
+  const savedAdd = globalThis.addEventListener;
+  const savedRemove = globalThis.removeEventListener;
+  const savedNav = globalThis.navigator;
+  const storage = new Map();
+  const winListeners = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: (k) => storage.delete(k),
+  };
+  globalThis.addEventListener = (t, fn) => {
+    if (!winListeners.has(t)) winListeners.set(t, []);
+    winListeners.get(t).push(fn);
+  };
+  globalThis.removeEventListener = (t, fn) => {
+    const l = winListeners.get(t);
+    if (!l) return;
+    const i = l.indexOf(fn);
+    if (i >= 0) l.splice(i, 1);
+  };
+  const doc = makeFakeDocument();
+  globalThis.document = doc;
+  let lockRequests = 0;
+  let lockResolved = 0;
+  let triggerLockCallback = null;
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      locks: {
+        query: () => Promise.resolve({}), // missing `held` must not throw
+        request: (_name, _opts, cb) => {
+          lockRequests++;
+          if (triggerLockCallback === 'defer') {
+            return new Promise(r => { triggerLockCallback = () => Promise.resolve(cb()).then(() => { lockResolved++; r(); }); });
+          }
+          return Promise.resolve(cb()).then(() => { lockResolved++; });
+        },
+      },
+    },
+  });
+
+  try {
+    const tabA = crashWatch('testtool');
+    const tabB = crashWatch('testtool');
+    tabA.working('encoding');
+    assert.equal(storage.get('testtool-working'), 'encoding');
+    // Disposing an active tab clears its crash mark so normal teardown never looks like a crash.
+    tabA.dispose();
+    assert.equal(storage.has('testtool-working'), false, 'dispose clears active crash mark');
+    // Idle tab B hiding/pagehide must NOT wipe another tab's active crash mark.
+    storage.set('testtool-working', 'encoding');
+    doc.hidden = true;
+    doc.dispatch('visibilitychange');
+    for (const fn of [...(winListeners.get('pagehide') || [])]) fn();
+    assert.equal(storage.get('testtool-working'), 'encoding', 'idle tabB does not erase active mark');
+
+    assert.equal(await tabB.lastCrash(), 'encoding');
+    assert.equal(storage.has('testtool-working'), false, 'crash mark cleared after reporting');
+    await tabB.lastCrash();
+    assert.equal(lockRequests, 1, 'lock requested only once per tab');
+    assert.equal(tabB.isLight(), false);
+    tabB.keepLight();
+    assert.equal(tabB.isLight(), true);
+    tabB.dispose();
+    await new Promise(r => setImmediate(r));
+    assert.equal(lockResolved, 1, 'dispose resolves held Web Lock');
+    assert.equal(doc.listenerCount('visibilitychange'), 0);
+
+    // Also verify disposing BEFORE the Web Lock callback fires resolves immediately.
+    triggerLockCallback = 'defer';
+    const tabC = crashWatch('testtool');
+    await tabC.lastCrash();
+    const fireDeferred = triggerLockCallback;
+    tabC.dispose();
+    fireDeferred();
+    await new Promise(r => setImmediate(r));
+    assert.equal(lockResolved, 2, 'dispose before lock callback resolves immediately');
+  } finally {
+    globalThis.document = savedDoc;
+    globalThis.localStorage = savedLS;
+    globalThis.addEventListener = savedAdd;
+    globalThis.removeEventListener = savedRemove;
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: savedNav });
+  }
+}
+
+// 6. CSS static invariants for GPU-composited progress animation, focus-visible, and balanced braces.
+{
+  const css = await readFile(new URL('../assets/css/audio-tools.css', import.meta.url), 'utf8');
+  let depth = 0;
+  for (const ch of css) {
+    if (ch === '{') depth++;
+    else if (ch === '}') depth--;
+    assert.ok(depth >= 0, 'balanced CSS braces');
+  }
+  assert.equal(depth, 0, 'balanced CSS braces at EOF');
+  assert.match(css, /@keyframes audio-shimmer\s*\{\s*to\s*\{\s*transform:\s*translateX\(100%\)/, 'composited transform shimmer');
+  assert.match(css, /@keyframes audio-flow\s*\{\s*to\s*\{\s*background-position-x:\s*-200%/, 'audio-flow preserved for Samplay pending paper');
+  assert.match(css, /\.model\[data-state='preparing'\]\s*\.progress-track\s+i::after[\s\S]*?animation:\s*audio-shimmer/, 'preparing bar uses composited shimmer');
+  assert.match(css, /:is\(button,\s*input,\s*select,\s*textarea,\s*\.file-download\):focus-visible/, 'form controls have focus-visible ring');
+  assert.match(css, /contain:\s*layout style;/, 'row layout/style containment enabled');
+  assert.match(css, /\.tool-studio\s+\[role='slider'\]\s*\{[^}]*touch-action:\s*pan-y pinch-zoom;/, 'sliders allow vertical scroll and pinch-zoom');
+}
+
+// 7. Quick benchmark (slice-by-8 CRC-32 vs reference byte-at-a-time + ZIP builder).
+{
+  const size = 16 * 1024 * 1024;
+  const buf = new Uint8Array(size);
+  for (let i = 0; i < size; i += 4096) buf[i] = (i * 31) & 255;
+
+  crc32(buf.subarray(0, 65536));
+  const t0 = performance.now();
+  let h = 0;
+  for (let r = 0; r < 4; r++) h = crc32(buf);
+  const t1 = performance.now();
+  assert.equal(h >>> 0, 0xa47ca14a, 'benchmark CRC matches pre-change baseline');
+
+  const stems = Array.from({ length: 4 }, (_, i) => ({
+    name: `stem-${i}-vocals-český.wav`,
+    data: new Uint8Array(4 * 1024 * 1024).fill(i + 17),
+  }));
+  const z0 = performance.now();
+  const zblob = createZipBlob(stems);
+  const z1 = performance.now();
+
+  const tiny = Array.from({ length: 2000 }, (_, i) => ({
+    name: `slice-${i}-žluťoučký.wav`,
+    data: new Uint8Array(64).fill(i & 255),
+  }));
+  const m0 = performance.now();
+  const tblob = createZipBlob(tiny);
+  const m1 = performance.now();
+
+  console.log(
+    `platform-audio-tools-check: ALL PASS | crc32 16MBx4=${(t1 - t0).toFixed(2)} ms (${((size * 4 / 1e6) / ((t1 - t0) / 1000)).toFixed(1)} MB/s) | zip 4x4MB=${(z1 - z0).toFixed(2)} ms (${zblob.size} B) | zip 2000=${(m1 - m0).toFixed(2)} ms (${tblob.size} B)`,
+  );
+}

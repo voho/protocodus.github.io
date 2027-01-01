@@ -73,7 +73,11 @@ export function createShowroom(canvas) {
     renderer.render(scene, camera);
   }
   canvas.addEventListener('pointerdown', (e) => {
-    canvas.setPointerCapture(e.pointerId);
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      if (e.isTrusted) return;
+    }
     held = { x: e.clientX, at: e.timeStamp };
     spin = 0;
   });
@@ -84,7 +88,7 @@ export function createShowroom(canvas) {
     spin = moved / Math.max(0.008, (e.timeStamp - held.at) / 1000);
     held = { x: e.clientX, at: e.timeStamp };
   });
-  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => (held = null));
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, () => (held = null));
   return {
     async show(car) {
       loading?.abort();

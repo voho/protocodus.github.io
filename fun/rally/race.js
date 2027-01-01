@@ -770,19 +770,25 @@ export async function startRace({
   // Drag to go around the car, pinch or scroll to come closer.
   on(canvas, 'pointerdown', (e) => {
     if (!photo) return;
-    canvas.setPointerCapture(e.pointerId);
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      if (e.isTrusted) { fingers.delete(e.pointerId); return; }
+    }
   });
   on(canvas, 'pointermove', (e) => {
     const finger = fingers.get(e.pointerId);
     if (!finger || !photo) return;
-    const other = [...fingers.values()].find((f) => f !== finger);
+    let other;
+    for (const f of fingers.values()) if (f !== finger) { other = f; break; }
     const before = other && Math.hypot(finger.x - other.x, finger.y - other.y);
     if (!other) movePhoto((finger.x - e.clientX) * 0.006, (e.clientY - finger.y) * 0.005, 1);
-    Object.assign(finger, { x: e.clientX, y: e.clientY });
+    finger.x = e.clientX;
+    finger.y = e.clientY;
     if (other) movePhoto(0, 0, before / Math.max(1, Math.hypot(finger.x - other.x, finger.y - other.y)));
   });
-  for (const type of ['pointerup', 'pointercancel']) on(canvas, type, (e) => fingers.delete(e.pointerId));
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) on(canvas, type, (e) => fingers.delete(e.pointerId));
   on(canvas, 'wheel', (e) => photo && movePhoto(0, 0, Math.exp(clamp(e.deltaY, -60, 60) * 0.002)));
   on(window, 'blur', pause);
   on(document, 'visibilitychange', () => {
@@ -868,23 +874,39 @@ export async function startRace({
     showGuide();
   });
   showGuide();
-  const showTouches = () => document.querySelectorAll('[data-drive]').forEach((b) =>
-    b.classList.toggle('active', [...touches.values()].includes(b.dataset.drive)));
-  document.querySelectorAll('[data-drive]').forEach((b) => {
+  const driveButtons = Array.from(document.querySelectorAll('[data-drive]'));
+  const showTouches = () => {
+    for (let i = 0; i < driveButtons.length; i++) {
+      const b = driveButtons[i];
+      const drive = b.dataset.drive;
+      let active = false;
+      for (const value of touches.values()) if (value === drive) { active = true; break; }
+      b.classList.toggle('active', active);
+    }
+  };
+  let steeringBox = null;
+  on(window, 'resize', () => { steeringBox = null; });
+  driveButtons.forEach((b) => {
+    const steering = b.closest('.steering');
     on(b, 'pointerdown', (e) => {
       e.preventDefault();
       sound.unlockOnInput();
-      b.setPointerCapture(e.pointerId);
       touches.set(e.pointerId, b.dataset.drive);
+      try {
+        b.setPointerCapture(e.pointerId);
+      } catch {
+        if (e.isTrusted) { touches.delete(e.pointerId); return; }
+      }
+      if (steering) steeringBox = steering.getBoundingClientRect();
       showTouches();
       slide(e);
     });
     // The wheel turns fully from the middle of a button outwards, less towards
     // the gap between the two, and the thumb may cross over.
-    const steering = b.closest('.steering');
     function slide(e) {
       if (!steering || !touches.has(e.pointerId)) return;
-      const box = steering.getBoundingClientRect();
+      const box = steeringBox || (steeringBox = steering.getBoundingClientRect());
+      if (!box.width) return;
       const turn = clamp((e.clientX - box.left - box.width / 2) / (box.width / 4), -1, 1);
       reach = Math.abs(turn);
       touches.set(e.pointerId, turn < 0 ? 'left' : 'right');
@@ -893,7 +915,7 @@ export async function startRace({
     on(b, 'pointermove', slide);
     const release = (e) => {
       touches.delete(e.pointerId);
-      if (steering) reach = 1;
+      if (steering) { reach = 1; steeringBox = null; }
       showTouches();
     };
     on(b, 'pointerup', release);

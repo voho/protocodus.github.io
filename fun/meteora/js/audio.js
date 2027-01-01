@@ -423,8 +423,12 @@ export function createAudio(volume = 0.8) {
   function release(voice, now) {
     voice.out.gain.cancelScheduledValues(now);
     voice.out.gain.setTargetAtTime(0, now, 0.08);
-    for (const s of voice.sources) s.stop(now + 0.6);
-    voice.sources[0].onended = () => { for (const n of voice.nodes) n.disconnect(); };
+    const cleanup = () => { for (const n of voice.nodes) n.disconnect(); };
+    voice.sources[0].onended = cleanup;
+    for (let i = 0; i < voice.sources.length; i++) {
+      try { voice.sources[i].stop(now + 0.6); }
+      catch { if (i === 0) cleanup(); }
+    }
   }
 
   function shipVoice() {

@@ -62,8 +62,11 @@ export function createLighting() {
     ctx.imageSmoothingEnabled = true;
     // Nothing is painted above the fort's roofline and the highest piece in
     // flight, so the open sky costs nothing.
-    let top = ward.base - Math.max(...ward.heights) * ward.storey;
-    for (const e of sim.bodies) top = Math.min(top, e.y - e.width / 2 - e.height);
+    let maxHeight = 0;
+    for (let i = 0; i < ward.heights.length; i++) if (ward.heights[i] > maxHeight) maxHeight = ward.heights[i];
+    let top = ward.base - maxHeight * ward.storey;
+    const source = sim.entities ? sim.entities.values() : sim.bodies;
+    for (const e of source) top = Math.min(top, e.y - e.width / 2 - e.height);
     const row = Math.min(h - 1, Math.max(0, Math.floor((top - view.y) * sy)));
     ctx.drawImage(layer, 0, row, w, h - row, 0, row * height / h, width, (h - row) * height / h);
     ctx.restore();

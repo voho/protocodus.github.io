@@ -155,6 +155,12 @@ export function createWeatherEffects(skyLayer) {
     const width = Math.max(1150, view.width + 32), height = Math.max(670, view.height + 32);
     const count = gale ? 12 : Math.round(clamp(cssWidth / 12, 38, 110) * (front ? 0.22 : weather === 'storm' ? 1.2 : 0.83));
     const hue = snow ? '#f2f7ff' : '#c9e3f2';
+    let minTerrainY = -Infinity;
+    const terrain = sim.terrain;
+    if (terrain?.length) {
+      minTerrainY = Infinity;
+      for (let i = 0; i < terrain.length; i++) if (terrain[i].y < minTerrainY) minTerrainY = terrain[i].y;
+    }
     ctx.save();
     ctx.strokeStyle = hue; ctx.fillStyle = hue;
     ctx.lineCap = 'round';
@@ -174,7 +180,7 @@ export function createWeatherEffects(skyLayer) {
         const x = view.x - 16 + wrap(x0 + drift * spread * (gale ? 2.1 : 1.35) - view.x + 16 +
           (snow ? Math.sin(t * 1.3 + id) * 7 : 0), width);
         const y = view.y - 16 + wrap(y0 + t * vy - view.y + 16, height);
-        if (x > view.x + view.width + 10 || y > view.y + view.height + 10 || y > sim.terrainHeight(x)) continue;
+        if (x > view.x + view.width + 10 || y > view.y + view.height + 10 || (y > minTerrainY && y > sim.terrainHeight(x))) continue;
         if (snow) {
           const radius = Math.max(0.85 * weight, px * 0.78) * spread * (front ? 1.56 : 1);
           ctx.moveTo(x + radius, y);

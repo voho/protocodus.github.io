@@ -69,11 +69,16 @@ function balanceTwoLines(cueWords, fallback) {
 // rounded millisecond boundaries collide; keep cue times strictly increasing.
 export function subtitleCues(words, duration) {
   if (!words?.length) return [];
-  const durS = Number.isFinite(duration) && duration > 0 ? duration : 0;
-  const maxEnd = Math.round(durS * 1000);
+  const hasDur = Number.isFinite(duration) && duration > 0;
+  const durS = hasDur ? duration : 0;
+  const maxEnd = hasDur ? Math.round(durS * 1000) : 0;
   const cues = [];
   let lastEnd = 0;
   for (let i = 0; i < words.length;) {
+    if (!words[i]?.text || !words[i].text.trim()) {
+      i++;
+      continue;
+    }
     const firstStart = Number.isFinite(words[i].start) ? Math.max(0, words[i].start) : lastEnd / 1000;
     const rawStart = Math.round(firstStart * 1000);
     const start = Math.max(lastEnd, maxEnd > 0 ? Math.min(maxEnd - 1, rawStart) : rawStart);
@@ -83,11 +88,16 @@ export function subtitleCues(words, duration) {
     let end = firstStart;
     do {
       const { text, joined } = words[i];
+      if (!text || !text.trim()) {
+        i++;
+        continue;
+      }
       const at = Number.isFinite(words[i].start) ? Math.max(0, words[i].start) : end;
       const until = Number.isFinite(words[i].end) ? Math.max(at, words[i].end) : at;
       // Start a new cue when automatic detection switches languages.
       // Mixed left-to-right and right-to-left passages need separate cues.
-      if (lines[0] && (words[i].language !== words[i - 1].language || at - end > 0.65 || until * 1000 - start > 6000)) break;
+      const prev = i > 0 ? words[i - 1] : null;
+      if (lines[0] && ((prev && words[i].language !== prev.language) || at - end > 0.65 || until * 1000 - start > 6000)) break;
       if (lines.at(-1) && columns(lines.at(-1)) + (joined ? 0 : 1) + columns(text) > 42) {
         if (lines.length === 2) break;
         lines.push('');
@@ -99,19 +109,27 @@ export function subtitleCues(words, duration) {
       i++;
       if (SENTENCE.test(text)) break;
     } while (i < words.length);
+    if (!lines[0]) continue;
     // Leave a short reading tail without overlapping the next cue or running past the file.
-    const nextStart = Number.isFinite(words[i]?.start) ? Math.max(0, words[i].start) : durS;
-    const nextLimit = Math.round(Math.min(nextStart, durS) * 1000);
+    const nextWord = words[i];
+    const nextStart = Number.isFinite(nextWord?.start) ? Math.max(0, nextWord.start) : (hasDur ? durS : Infinity);
+    const nextLimit = Number.isFinite(nextStart)
+      ? Math.round((hasDur ? Math.min(nextStart, durS) : nextStart) * 1000)
+      : Infinity;
     const idealEnd = Math.max(start + 800, Math.round(end * 1000) + 150);
     const limit = nextLimit > start
       ? nextLimit
-      : Math.max(start + 1, Math.min(maxEnd, Math.max(start + 200, Math.round(end * 1000))));
+      : maxEnd > 0
+        ? Math.max(start + 1, Math.min(maxEnd, Math.max(start + 200, Math.round(end * 1000))))
+        : idealEnd;
     lastEnd = Math.max(start + 1, Math.min(limit, idealEnd));
     const balanced = lines.length === 2 && !hasJoined ? balanceTwoLines(cueWords, lines) : lines;
     cues.push({ startMs: start, endMs: lastEnd, text: balanced.join('\n') });
   }
   return cues;
 }
+
+const utf8 = new TextEncoder();
 
 function formatStamp(ms, sep) {
   const total = Number.isFinite(ms) ? Math.max(0, Math.round(ms)) : 0;
@@ -122,22 +140,28 @@ function formatStamp(ms, sep) {
   return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}${sep}${String(millis).padStart(3, '0')}`;
 }
 
-// SubRip uses milliseconds and a comma decimal separator. Use the timestamps of the cleaned
-// episode (including any intro) and break at a pause, a sentence or two lines of dialogue.
-export function subtitles(words, duration) {
-  const cues = subtitleCues(words, duration);
+function formatSrt(cues) {
   if (!cues.length) return '';
   return cues.map((cue, idx) =>
     `${idx + 1}\n${formatStamp(cue.startMs, ',')} --> ${formatStamp(cue.endMs, ',')}\n${cue.text}`).join('\n\n') + '\n';
 }
 
-// WebVTT uses dot milliseconds and requires escaping HTML-significant characters in cue text.
-export function webvtt(words, duration) {
-  const cues = subtitleCues(words, duration);
+function formatVtt(cues) {
   if (!cues.length) return 'WEBVTT\n';
   const escapeVtt = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return 'WEBVTT\n\n' + cues.map((cue) =>
     `${formatStamp(cue.startMs, '.')} --> ${formatStamp(cue.endMs, '.')}\n${escapeVtt(cue.text)}`).join('\n\n') + '\n';
+}
+
+// SubRip uses milliseconds and a comma decimal separator. Use the timestamps of the cleaned
+// episode (including any intro) and break at a pause, a sentence or two lines of dialogue.
+export function subtitles(words, duration) {
+  return formatSrt(subtitleCues(words, duration));
+}
+
+// WebVTT uses dot milliseconds and requires escaping HTML-significant characters in cue text.
+export function webvtt(words, duration) {
+  return formatVtt(subtitleCues(words, duration));
 }
 
 // Letters that Unicode does not take apart into a plain letter and an accent.
@@ -232,6 +256,7 @@ export class Transcript {
     const { value } = $('language');
     fillLanguages();
     $('language').value = value;
+    this.exportSizesDirty = true;
     if (this.job) return; // It keeps its language. The next progress message is translated.
     if (!this.completed) this._choose();
     this._render(this.completed ? 'done' : 'idle');
@@ -264,10 +289,12 @@ export class Transcript {
     this.paragraph = null; // { node, words } of the last one
     this.flat = ''; // the searchable text, and where in it every word starts
     this.offsets = [];
+    this._pendingSpace = false;
     this.matches = []; // { from, to } as word numbers
     this.match = 0;
     this.spoken = -1;
     this.focusable = null;
+    this.exportSizesDirty = true;
     this.box.replaceChildren();
     $('query').value = '';
     $('count').textContent = '';
@@ -290,6 +317,7 @@ export class Transcript {
   }
 
   async write() {
+    if (this.activeEditor) this.activeEditor.commit();
     const { audio, sr } = this.player.sources.get('final');
     const language = $('language').value;
     const mb = Math.ceil(downloadBytes(language) / 1e6);
@@ -328,7 +356,8 @@ export class Transcript {
         if (this.job !== job) return;
         this._append(words, at / sr, detected);
         if (done) break;
-        at += Math.max(1, Math.round(seconds * sr));
+        const advance = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * sr) : piece.length;
+        at += Math.max(1, advance);
       }
       this._rest();
       if (!this.words.length && this.previous) {
@@ -448,10 +477,9 @@ export class Transcript {
       this.paragraph.words++;
       this.words.push({ text, start: offset + start, end: offset + end, joined, language, node });
 
-      if (this.flat && !joined) this.flat += ' ';
-      this.offsets.push(this.flat.length);
-      this.flat += searchable(text);
+      this._indexWord(text, joined);
     }
+    this.exportSizesDirty = true;
     if (!this.focusable && this.words.length) this._setFocusable(0);
     this._search();
     this.follow();
@@ -480,10 +508,12 @@ export class Transcript {
     $('language').disabled = busy;
     $('write').hidden = busy || current;
     $('write').textContent = t(this.completed ? 'Rewrite transcript' : 'Write the transcript');
+    $('edit').disabled = busy || !this.words.length;
     $('edit').setAttribute('aria-pressed', String(this.editing));
     $('edit').textContent = t(this.editing ? 'Done editing' : 'Edit text');
+    if ($('copy')) $('copy').disabled = busy || !this.words.length;
     $('exports').hidden = phase !== 'done' || !this.words.length;
-    if (!$('exports').hidden) {
+    if (!$('exports').hidden && this.exportSizesDirty) {
       this._renderExportSizes();
     }
     $('progress').hidden = !busy;
@@ -498,8 +528,15 @@ export class Transcript {
   }
 
   _renderExportSizes() {
+    this.exportSizesDirty = false;
+    const cues = subtitleCues(this.words, this.player.duration('final'));
+    const texts = {
+      txt: [...this.box.querySelectorAll('p > span')].map(p => p.textContent.trim()).join('\n\n') + '\n',
+      srt: formatSrt(cues),
+      vtt: formatVtt(cues),
+    };
     for (const format of ['txt', 'srt', 'vtt']) {
-      const bytes = new Blob([this.exportText(format)]).size;
+      const bytes = utf8.encode(texts[format]).byteLength;
       fileButton($(format), format.toUpperCase(), { bytes }, { action: t('Download') });
     }
   }
@@ -511,13 +548,23 @@ export class Transcript {
     this._render('done');
   }
 
+  _indexWord(text, joined) {
+    const token = searchable(text);
+    if (!joined && this.flat) this._pendingSpace = true;
+    if (token && this._pendingSpace) {
+      this.flat += ' ';
+      this._pendingSpace = false;
+    }
+    this.offsets.push(this.flat.length);
+    this.flat += token;
+  }
+
   _rebuildSearchIndex() {
     this.flat = '';
     this.offsets = [];
+    this._pendingSpace = false;
     for (const word of this.words) {
-      if (this.flat && !word.joined) this.flat += ' ';
-      this.offsets.push(this.flat.length);
-      this.flat += searchable(word.text);
+      this._indexWord(word.text, word.joined);
     }
   }
 
@@ -546,6 +593,7 @@ export class Transcript {
       word.text = next || original;
       node.textContent = word.text;
       if (save && word.text !== original) {
+        this.exportSizesDirty = true;
         this._rebuildSearchIndex();
         this._search();
         if (!$('exports').hidden) this._renderExportSizes();
@@ -576,6 +624,7 @@ export class Transcript {
   }
 
   exportText(format) {
+    if (this.activeEditor) this.activeEditor.commit();
     if (format === 'srt') return subtitles(this.words, this.player.duration('final'));
     if (format === 'vtt') return webvtt(this.words, this.player.duration('final'));
     return [...this.box.querySelectorAll('p > span')].map(p => p.textContent.trim()).join('\n\n') + '\n';
@@ -615,12 +664,15 @@ export class Transcript {
     }
     const paragraph = event.target.closest('p');
     const rtl = getComputedStyle(event.target).direction === 'rtl';
-    const firstOf = (p) => Number(p?.querySelector('[data-word]').dataset.word ?? from);
+    const firstOf = (p) => {
+      const node = p?.querySelector('[data-word]');
+      return node ? Number(node.dataset.word) : from;
+    };
     const to = {
       ArrowLeft: () => from + (rtl ? 1 : -1),
       ArrowRight: () => from + (rtl ? -1 : 1),
-      ArrowUp: () => firstOf(paragraph.previousSibling),
-      ArrowDown: () => firstOf(paragraph.nextSibling),
+      ArrowUp: () => firstOf(paragraph?.previousSibling),
+      ArrowDown: () => firstOf(paragraph?.nextSibling),
       Home: () => 0,
       End: () => words.length - 1,
     }[event.key]?.();

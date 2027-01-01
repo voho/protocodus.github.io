@@ -2,43 +2,96 @@
   const rows = [...document.querySelectorAll('.launch-prices li')];
   const buy = document.querySelector('[data-analytics-cta="editions_buy"]');
   const status = document.querySelector('#sale-status');
+  const downloadGrid = document.querySelector('.samplibro-download-grid');
+  const osDownload = document.querySelector('[data-os-download]');
+  const freeReleases = document.querySelector('[data-analytics-cta="free_releases"]');
+  if (!buy) return;
   const store = buy.href;
+  let inFlight = false;
+  let pollTimer = null;
+
+  function isAvailableOffer(offer) {
+    return offer && (offer.left === null || (Number.isInteger(offer.left) && offer.left > 0));
+  }
 
   function update(inventory) {
     const url = new URL(store);
-    const offers = inventory?.offers;
-    const current = offers?.find(o => o.left !== 0);
+    const offers = Array.isArray(inventory?.offers) ? inventory.offers : null;
+    const current = offers?.find(isAvailableOffer);
     rows.forEach((row, index) => {
       const offer = offers?.[index];
       row.classList.toggle('current-price', Boolean(offer && offer === current));
       row.classList.toggle('sold-out', offer?.left === 0);
       const count = row.querySelector('span');
-      if (count) count.textContent = !offer ? 'Launch offer' :
-        offer.left === 0 ? 'Sold out' : offer.left + ' left';
+      if (count) {
+        count.textContent = !offer ? 'Launch offer'
+          : offer.left === 0 ? 'Sold out'
+          : offer.left === null ? 'Available'
+          : Number.isInteger(offer.left) && offer.left > 0 ? offer.left + ' left'
+          : 'Launch offer';
+      }
     });
-    if (current) url.searchParams.set('option', current.id);
+    if (current?.id) url.searchParams.set('option', current.id);
     buy.href = url.href;
     buy.textContent = inventory?.published && current ? 'Buy Premium · $' + current.price + ' ↗' : 'View on Gumroad ↗';
-    status.textContent = !inventory ? 'Check Gumroad for current availability.' :
-      inventory.published ? 'Gumroad confirms availability at checkout.' : 'Sales haven’t opened yet.';
+    if (status) {
+      status.textContent = !inventory ? 'Check Gumroad for current availability.'
+        : inventory.published ? 'Gumroad confirms availability at checkout.' : 'Sales haven’t opened yet.';
+    }
+  }
+
+  async function fetchJson(url, ms) {
+    // Keep one timer spanning both fetch() headers and response.json() body read
+    // so a stalled body can never leave inFlight stuck true on any browser.
+    if (typeof AbortController !== 'undefined') {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ms);
+      try {
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) throw new Error('Unavailable');
+        return await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Unavailable');
+    return await response.json();
   }
 
   async function refresh() {
-    if (document.hidden) return;
+    if (document.hidden || inFlight) return;
+    inFlight = true;
     try {
-      const response = await fetch('/api/samplibro', { signal: AbortSignal.timeout(8000) });
-      if (!response.ok) throw new Error('Unavailable');
-      const { inventory, downloads } = await response.json();
+      const { inventory, downloads } = await fetchJson('/api/samplibro', 8000);
       update(inventory);
-      document.querySelector('.samplibro-download-grid').hidden = !downloads;
-      document.querySelector('[data-os-download]').hidden = !downloads;
-      document.querySelector('[data-analytics-cta="free_releases"]').hidden = Boolean(downloads);
+      if (downloadGrid) downloadGrid.hidden = !downloads;
+      if (osDownload) osDownload.hidden = !downloads;
+      if (freeReleases) freeReleases.hidden = Boolean(downloads);
     } catch {
       update(null);
+    } finally {
+      inFlight = false;
+    }
+  }
+
+  function startPolling() {
+    if (pollTimer === null) pollTimer = setInterval(refresh, 60000);
+  }
+
+  function stopPolling() {
+    if (pollTimer !== null) {
+      clearInterval(pollTimer);
+      pollTimer = null;
     }
   }
 
   refresh();
-  setInterval(refresh, 60000);
+  startPolling();
   document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('pagehide', stopPolling);
+  window.addEventListener('pageshow', (event) => {
+    if (event?.persisted) refresh();
+    startPolling();
+  });
 })();

@@ -86,12 +86,12 @@ export function raceUnit(s,team,role){return teamRace(s,team)==='aiUnity'?unityI
 export const entityRole=value=>buildingRole(unitRole(value));
 // Every pair of close neighbours asks this each step, so it reads a set rather than the unit table.
 const AIRCRAFT=new Set(Object.keys(UNITS).filter(type=>UNITS[type].armor==='air'));
-export const airborne=e=>AIRCRAFT.has(e?.type);
+export const airborne=e=>!!e&&AIRCRAFT.has(e.type);
 // How long a direct shot stays in the picture; its damage is done when it is fired.
 const SHOT_LIFE=.2;
 // How long a downed aircraft is drawn falling before it strikes the ground. Only the picture and sound read it.
 export const CRASH_TIME=1.1;
-const grounded=e=>e.kind==='unit'&&!airborne(e);
+const grounded=e=>e.kind==='unit'&&!AIRCRAFT.has(e.type);
 
 export const RESEARCH = {
   infantryWeapons:{name:'Pulse accelerators',branch:'Infantry',cost:220,time:30,requires:[],description:'Rifle and rocket infantry deal 18% more damage.'},
@@ -313,12 +313,33 @@ export function getEntity(s,id){
   if(spatial){const e=spatial.entries.get(id)?.e;return e&&alive(e)?e:undefined;}
   return s.entities.find(e=>e.id===id&&alive(e));
 }
-export function unitCapacity(s,team){return Math.min(UNIT_CAP,own(s,team,'core').filter(e=>e.kind==='building'&&e.progress>=1).length*UNIT_CAP_PER_NEXUS);}
+function countCompleted(s,team,role){
+  const list=spatialStates.get(s)?.owned[team]?.types.get(role);
+  if(list){let n=0;for(let i=0;i<list.length;i++){const e=list[i];if(e.hp>0&&e.kind==='building'&&e.progress>=1)n++;}return n;}
+  let n=0;for(let i=0;i<s.entities.length;i++){const e=s.entities[i];if(e.hp>0&&e.team===team&&e.kind==='building'&&e.progress>=1&&(e.type===role||entityRole(e)===role))n++;}
+  return n;
+}
+function nearestCompletedDepot(s,u,role){
+  const spatial=spatialStates.get(s),list=spatial?spatial.owned[u.team]?.types.get(role):s.entities;
+  if(!list)return null;
+  let best=null,bestD=Infinity;
+  for(let i=0;i<list.length;i++){
+    const e=list[i];
+    if(e.hp<=0||e.kind!=='building'||!(e.progress>=1))continue;
+    if(!spatial&&(e.team!==u.team||(e.type!==role&&entityRole(e)!==role)))continue;
+    const h=e.size*.5,d=Math.hypot(u.x-(e.x+h),u.y-(e.y+h));
+    if(d<bestD){bestD=d;best=e;}
+  }
+  return best;
+}
+export function unitCapacity(s,team){return Math.min(UNIT_CAP,countCompleted(s,team,'core')*UNIT_CAP_PER_NEXUS);}
 function reservedUnits(s,team){return own(s,team).reduce((n,e)=>n+(e.kind==='unit'?1:e.queue.length+(e.haulerPending?1:0)),0);}
 export function powerStats(s,team){
   let supply=0,demand=0,reserve=0,reserveCapacity=0;
-  for(const e of own(s,team)){
-    if(e.kind!=='building'||e.progress<1)continue;const d=BUILDINGS[e.type],p=d.power;
+  const list=spatialStates.get(s)?.owned[team]?.all||s.entities;
+  for(let i=0;i<list.length;i++){
+    const e=list[i];
+    if(e.hp<=0||e.team!==team||e.kind!=='building'||e.progress<1)continue;const d=BUILDINGS[e.type],p=d.power;
     if(p>0)supply+=p;else demand-=p*(e.upgrades?.efficiency?.75:1);
     if(d.reserveCapacity){reserveCapacity+=d.reserveCapacity;reserve+=clamp(e.reserve||0,0,d.reserveCapacity);}
   }
@@ -329,14 +350,14 @@ export function powerStats(s,team){
 }
 
 function advancePower(s,team,dt){
-  const p=powerStats(s,team),capacitors=own(s,team,'capacitor').filter(e=>e.progress>=1);
+  const p=powerStats(s,team),caps=spatialStates.get(s)?.owned[team]?.types.get('capacitor');
   if(p.usingReserve){
     const needed=(p.demand-p.supply)*dt,used=Math.min(p.reserve,needed);let remaining=used;
-    for(const e of capacitors){const draw=Math.min(e.reserve||0,remaining);e.reserve=(e.reserve||0)-draw;remaining-=draw;}
+    if(caps)for(let i=0;i<caps.length&&remaining>0;i++){const e=caps[i];if(e.hp<=0||!(e.progress>=1))continue;const draw=Math.min(e.reserve||0,remaining);e.reserve=(e.reserve||0)-draw;remaining-=draw;}
     p.ratio=Math.min(1,(p.supply+used/dt)/p.demand);
   }else if(p.supply>p.demand){
     let charge=(p.supply-p.demand)*dt;
-    for(const e of capacitors){const amount=Math.min(BUILDINGS[e.type].reserveCapacity-(e.reserve||0),30*dt,charge);e.reserve=(e.reserve||0)+amount;charge-=amount;}
+    if(caps)for(let i=0;i<caps.length&&charge>0;i++){const e=caps[i];if(e.hp<=0||!(e.progress>=1))continue;const amount=Math.min(BUILDINGS[e.type].reserveCapacity-(e.reserve||0),30*dt,charge);e.reserve=(e.reserve||0)+amount;charge-=amount;}
   }
   const previous=s.teams[team].powerStatus;
   if(previous!==p.status){
@@ -981,7 +1002,16 @@ function findPath(s,u,tx,ty,stop=0){
   heapSize=heapPush(heapCells,heapScores,heapSize,start,bestH);
   while(heapSize&&count++<N){
     const cur=heapCells[0],last=heapCells[--heapSize],score=heapScores[heapSize];
-    if(heapSize){let p=0;while(p*2+1<heapSize){let q=p*2+1;if(q+1<heapSize&&heapScores[q+1]<heapScores[q])q++;if(heapScores[q]>=score)break;heapCells[p]=heapCells[q];heapScores[p]=heapScores[q];p=q;}heapCells[p]=last;heapScores[p]=score;}
+    if(heapSize){
+      let p=0,half=heapSize>>1;
+      while(p<half){
+        let q=(p<<1)+1,qs=heapScores[q];
+        const r=q+1;if(r<heapSize){const rs=heapScores[r];if(rs<qs){q=r;qs=rs;}}
+        if(qs>=score)break;
+        heapCells[p]=heapCells[q];heapScores[p]=qs;p=q;
+      }
+      heapCells[p]=last;heapScores[p]=score;
+    }
     if(closed[cur]===generation)continue;closed[cur]=generation;
     const h=heuristic[cur];if(h<bestH){best=cur;bestH=h;}
     const x=cur%W,y=(cur/W)|0;if(stopLimit>0&&h<=stopLimit||(x===goalX&&y===goalY)){best=cur;break;}
@@ -990,7 +1020,7 @@ function findPath(s,u,tx,ty,stop=0){
       const dx=PATH_DX[k],dy=PATH_DY[k],xx=x+dx,yy=y+dy;
       if(!interior&&(xx<0||xx>=W||yy<0||yy>=H))continue;
       const next=yy*W+xx,diag=PATH_DIAG[k];
-      if(blocked[next]||closed[next]===generation||(diag&&(blocked[cur+dx]||blocked[cur+dy*W])))continue;
+      if(blocked[next]||closed[next]===generation||(diag&&(blocked[cur+dx]||blocked[next-dx])))continue;
       if(leashAnchor&&!(Math.hypot(xx+.5-leashAnchor.x,yy+.5-leashAnchor.y)<=leash))continue;
       const g=cost+(diag?1.4142:1),wasOpened=opened[next]===generation;if(wasOpened&&g>=costs[next])continue;
       const estimate=wasOpened?heuristic[next]:Math.hypot(xx+.5-tx,yy+.5-ty);opened[next]=generation;costs[next]=g;parent[next]=cur;heuristic[next]=estimate;
@@ -1006,8 +1036,11 @@ function findPath(s,u,tx,ty,stop=0){
     if(clearStep(s,u,startCenter.x,startCenter.y))path.unshift(startCenter);
   }
   // Long straight grid runs share one bend candidate, avoiding repeated long swept checks.
-  const bends=path.filter((p,i)=>!i||i===path.length-1||
-    (p.x-path[i-1].x)*(path[i+1].y-p.y)!==(p.y-path[i-1].y)*(path[i+1].x-p.x));
+  const bends=[];
+  for(let i=0;i<path.length;i++){
+    const p=path[i];
+    if(!i||i===path.length-1||(p.x-path[i-1].x)*(path[i+1].y-p.y)!==(p.y-path[i-1].y)*(path[i+1].x-p.x))bends.push(p);
+  }
   // Extend each clear leg until the next bend is blocked; don't rescan the distant route per corner.
   const route=[];let anchor=u;
   for(let i=0;i<bends.length;){
@@ -1053,7 +1086,10 @@ function clearStep(s,u,x,y){
   }
   return true;
 }
-function unitSpacing(a,b,time){return(a.size+b.size)*.43*(a.team===b.team&&(a.passUntil>time&&a.passTargetId===b.id||b.passUntil>time&&b.passTargetId===a.id)?0:1);}
+function unitSpacing(a,b,time){
+  if(a.team===b.team&&((a.passUntil&&a.passUntil>time&&a.passTargetId===b.id)||(b.passUntil&&b.passUntil>time&&b.passTargetId===a.id)))return 0;
+  return(a.size+b.size)*.43;
+}
 const isCommanded=order=>order.type==='move'||order.type==='attackMove';
 // The leg a unit is committed to: its first planned point that is not a flock correction, else its next
 // point, its pullout, or its order.
@@ -1064,17 +1100,20 @@ function committedRoute(o){
 }
 // Live units other than u within r of it, in list order. Squared lengths settle every pair except
 const FLOCK_RADIUS=4,FLOCK_NEAR=FLOCK_RADIUS*FLOCK_RADIUS*(1-1e-5),FLOCK_FAR=FLOCK_RADIUS*FLOCK_RADIUS*(1+1e-5);
-const navNeighbors=[],navFlock=[];
+const navNeighbors=[],navFlock=[],navGoal={x:0,y:0};
 // Reuses the distance filter from nearbyEntities for unit-only calls, doing Math.hypot only for
 // those within rounding of r, which still take the exact Math.hypot comparison.
 function unitsNear(list,u,r,out=[]){
   out.length=0;
-  const r2=r*r,near=r2*(1-1e-5),far=r2*(1+1e-5);
+  const ux=u.x,uy=u.y,r2=r*r,near=r2*(1-1e-5),far=r2*(1+1e-5);
   for(let i=0;i<list.length;i++){
     const e=list[i];if(e===u)continue;
-    // Position first: most of a bucket query lies outside the radius, and the position decides those cheaply.
-    const dx=u.x-e.x,dy=u.y-e.y,q=dx*dx+dy*dy;
-    if((q<near||q<far&&Math.hypot(dx,dy)<r)&&grounded(e)&&e.hp>0)out.push(e);
+    // Reject outside the square bounding box before reading kind/hp/AIRCRAFT or squaring.
+    const dx=ux-e.x;if(dx>r||dx<-r)continue;
+    const dy=uy-e.y;if(dy>r||dy<-r)continue;
+    if(e.kind!=='unit'||e.hp<=0||AIRCRAFT.has(e.type))continue;
+    const q=dx*dx+dy*dy;
+    if(q<near||q<far&&Math.hypot(dx,dy)<r)out.push(e);
   }
   return out;
 }
@@ -1174,13 +1213,14 @@ function navigate(s,u,tx,ty,dt,stop=.2,movement){
     if(isCommanded(u.order)&&u.order.x===tx&&u.order.y===ty){u.order.x=goal.x;u.order.y=goal.y;}
     tx=goal.x;ty=goal.y;u.repath=0;
   }
-  if(Math.hypot(tx-u.x,ty-u.y)<=stop+(precise?0:.12)){u.path=[];u.moveSpeed=0;if(u.order.facing===undefined)u.turnVelocity=0;return true;}
+  const goalDistance=Math.hypot(tx-u.x,ty-u.y);
+  if(goalDistance<=stop+(precise?0:.12)){u.path=[];u.moveSpeed=0;if(u.order.facing===undefined)u.turnVelocity=0;return true;}
   if(u.repath<=0&&!u.path[0]?.flock||u.pathVersion!==s.navVersion||!u.pathGoal||Math.hypot(u.pathGoal.x-tx,u.pathGoal.y-ty)>1.4){
     const found=findPath(s,u,tx,ty,stop);if(!found){u.path=[];return false;}
     u.path=found;u.pathGoal={x:tx,y:ty};u.pathVersion=s.navVersion;u.repath=1.3+random(s)*.6;
   }
   if(!u.path.length){
-    if(!precise)return Math.hypot(tx-u.x,ty-u.y)<=Math.max(stop+.8,1.1);
+    if(!precise)return goalDistance<=Math.max(stop+.8,1.1);
     if(!clearStep(s,u,tx,ty))return false;
     u.path=[{x:tx,y:ty}];
   }
@@ -1194,7 +1234,8 @@ function navigate(s,u,tx,ty,dt,stop=.2,movement){
   // static blockers, every swept clearStep to them succeeds; only the leash remains.
   const openArea=clearRect(s,clearanceGrids.get(s),u.x-4.2,u.y-4.2,u.x+4.2,u.y+4.2);
   // Only a defending unit holding an anchor can lose neighbors to its leash; in the open flockSteering filters candidates directly.
-  const candidates=spatialStates.get(s).flock.candidates(u);
+  const spatial=spatialStates.get(s);
+  const candidates=spatial.flock.candidates(u);
   let flock=candidates;
   if(!openArea){
     navFlock.length=0;
@@ -1207,13 +1248,15 @@ function navigate(s,u,tx,ty,dt,stop=.2,movement){
     flock=navFlock;
   }else if(u.defendAnchor&&effectiveUnitStance(u)==='defend'){
     navFlock.length=0;
+    const ax=u.defendAnchor.x,ay=u.defendAnchor.y,leash=unitBaseRange(u)+1e-8;
     for(let i=0;i<candidates.length;i++){
       const other=candidates[i];
-      if(other.id!==u.id&&insideMovementLeash(u,other.x,other.y))navFlock.push(other);
+      if(other.id!==u.id&&Math.hypot(other.x-ax,other.y-ay)<=leash)navFlock.push(other);
     }
     flock=navFlock;
   }
-  const steering=flockSteering(u,{x:tx,y:ty},flock,s.time,p);
+  navGoal.x=tx;navGoal.y=ty;
+  const steering=flockSteering(u,navGoal,flock,s.time,p);
   let heading=Math.atan2(dy,dx);
   if(steering&&!p.trafficId){
     const look=Math.min(d,.8),lookX=u.x+steering.x*look,lookY=u.y+steering.y*look;
@@ -1276,7 +1319,7 @@ function navigate(s,u,tx,ty,dt,stop=.2,movement){
       movement.set(u.id,{x:u.x,y:u.y,dx:0,dy:0,step:0,traffic:false});return false;
     }
   }
-  const remaining=Math.min(d,Math.max(0,Math.hypot(tx-u.x,ty-u.y)-stop));
+  const remaining=Math.min(d,Math.max(0,goalDistance-stop));
   // The body must be able to turn faster than the bearing to a close waypoint
   // changes. Otherwise a slow-turning vehicle can orbit its tiny final leg.
   const bearingError=Math.atan2(dy,dx)-u.angle;
@@ -1376,7 +1419,7 @@ function harvest(s,u,dt,movement,power){
   const cap=UNITS.harvester.capacity;
   if(u.cargo>=cap-.001)u.harvestPhase='return';
   if(u.harvestPhase==='return'){
-    const refineries=own(s,u.team,'refinery').filter(e=>e.progress>=1),depot=(refineries.length?refineries:own(s,u.team,'core').filter(e=>e.progress>=1)).sort((a,b)=>distance(u,center(a))-distance(u,center(b)))[0];
+    const depot=nearestCompletedDepot(s,u,'refinery')||nearestCompletedDepot(s,u,'core');
     if(!depot)return;
     const c=center(depot),stop=depot.size/2+.7;
     if(navigate(s,u,c.x,c.y,dt,stop,movement)||distance(u,c)<stop+.4){
@@ -1669,7 +1712,16 @@ function stepUnit(s,u,dt,movement,power){
   }
   if(role==='engineer'){
     u.repairActive=false;u.repairTargetId=null;u.targetId=null;
-    const target=nearbyEntities(s,u,d.repairRange+1.5).filter(e=>alive(e)&&e.team===u.team&&e!==u&&e.progress>=1&&e.hp<e.maxHp&&(e.kind==='building'||UNITS[e.type].armor!=='infantry')&&targetDistance(u,e)<=d.repairRange).sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp||a.id-b.id)[0];
+    const near=nearbyEntities(s,u,d.repairRange+1.5);
+    let target=null,targetFrac=Infinity;
+    for(let i=0;i<near.length;i++){
+      const e=near[i];
+      if(e.hp<=0||e.team!==u.team||e===u||!(e.progress>=1)||e.hp>=e.maxHp)continue;
+      if(e.kind!=='building'&&UNITS[e.type].armor==='infantry')continue;
+      if(targetDistance(u,e)>d.repairRange)continue;
+      const frac=e.hp/e.maxHp;
+      if(frac<targetFrac||(frac===targetFrac&&e.id<target.id)){target=e;targetFrac=frac;}
+    }
     if(target&&s.teams[u.team].credits>0){
       const costPerHp=definition(target).cost*.35/target.maxHp,amount=Math.min(target.maxHp-target.hp,dt*d.repairRate*power.ratio,s.teams[u.team].credits/costPerHp);
       const credits=s.teams[u.team].credits;target.hp+=amount;s.teams[u.team].credits=Math.max(0,credits-amount*costPerHp);tally(s,u.team,'spent',credits-s.teams[u.team].credits);u.repairTargetId=target.id;u.repairActive=amount>0;
@@ -1693,10 +1745,18 @@ function stepUnit(s,u,dt,movement,power){
     if(order.type==='attack'||order.type==='attackMove'){
       // A committed target beyond a barrier must not leave an army walking into the wall forever.
       const dx=c.x-u.x,dy=c.y-u.y,length=Math.hypot(dx,dy),spatial=spatialStates.get(s);
-      const barrier=!airborne(u)&&(!spatial||spatial.owned[1-u.team]?.types.get('wall')?.some(alive))?nearbyEntities(s,u,range+1.5).filter(e=>e.kind==='building'&&buildingRole(e)==='wall'&&e.team!==u.team&&alive(e)&&seen(s,u.team,e)&&targetDistance(u,e)<=range).filter(e=>{
-        const p=center(e),along=((p.x-u.x)*dx+(p.y-u.y)*dy)/Math.max(.01,length),across=Math.abs((p.x-u.x)*dy-(p.y-u.y)*dx)/Math.max(.01,length);
-        return along>0&&along<length&&across<e.size*.72+.25;
-      }).sort((a,b)=>targetDistance(u,a)-targetDistance(u,b)||a.id-b.id)[0]:null;
+      let barrier=null;
+      if(!airborne(u)&&(!spatial||spatial.owned[1-u.team]?.types.get('wall')?.some(alive))){
+        const near=nearbyEntities(s,u,range+1.5),denom=Math.max(.01,length);
+        let bestDist=Infinity;
+        for(let i=0;i<near.length;i++){
+          const e=near[i];
+          if(e.kind!=='building'||e.team===u.team||e.hp<=0||buildingRole(e)!=='wall'||!seen(s,u.team,e))continue;
+          const dist=targetDistance(u,e);if(dist>range)continue;
+          const p=center(e),along=((p.x-u.x)*dx+(p.y-u.y)*dy)/denom,across=Math.abs((p.x-u.x)*dy-(p.y-u.y)*dx)/denom;
+          if(along>0&&along<length&&across<e.size*.72+.25&&(dist<bestDist||(dist===bestDist&&e.id<barrier.id))){barrier=e;bestDist=dist;}
+        }
+      }
       if(barrier){u.targetId=barrier.id;const p=center(barrier);turnUnit(u,Math.atan2(p.y-u.y,p.x-u.x),dt,true);if(u.cooldown<=0)shoot(s,u,barrier);return;}
       navigate(s,u,c.x,c.y,dt,range+(target.kind==='building'?target.size*.45:0)-.2,movement);return;
     }
@@ -1796,7 +1856,10 @@ function separateUnits(s,dt,movement){
         if(bucket)for(let k=0;k<bucket.length;k++){const j=bucket[k];if(j>after){if(j<last)sorted=false;last=j;out.push(j);}}
       }
     }
-    if(!sorted)out.sort((a,b)=>a-b);
+    if(!sorted){
+      if(out.length<=24){for(let a=1;a<out.length;a++){const v=out[a];let b=a-1;while(b>=0&&out[b]>v){out[b+1]=out[b];b--;}out[b+1]=v;}}
+      else out.sort((a,b)=>a-b);
+    }
     return out;
   };
   for(let i=0;i<count;i++){
@@ -1906,8 +1969,13 @@ function step(s,dt){
     const e=s.entities[i];
     if(e.hp>0&&e.hp<e.maxHp&&e.kind==='unit'&&UNITS[e.type].armor==='infantry'&&e.tech?.includes('fieldMedicine')&&s.time-Math.max(e.lastHit??-99,e.lastShot??-99)>5)e.hp=Math.min(e.maxHp,e.hp+e.maxHp*.05*dt);
     if(e.hp<=0||e.kind!=='unit'||e.hp>=e.maxHp||!(s.time-(e.lastHit??-99)>8)||!(s.teams[e.team].credits>1))continue;
-    repairCores??=[0,1].map(team=>own(s,team,'core').filter(core=>core.progress>=1));
-    if(repairCores[e.team].some(core=>distance(e,center(core))<NEXUS_REPAIR_RANGE)){const amount=Math.min(e.maxHp-e.hp,dt*5*powers[e.team].ratio,s.teams[e.team].credits*8);e.hp+=amount;s.teams[e.team].credits-=amount/8;tally(s,e.team,'spent',amount/8);}
+    if(!repairCores){
+      repairCores=[[],[]];
+      for(let t=0;t<2;t++){const cores=spatialStates.get(s)?.owned[t]?.types.get('core');if(cores)for(let k=0;k<cores.length;k++){const c=cores[k];if(c.hp>0&&c.progress>=1)repairCores[t].push(c);}}
+    }
+    const cores=repairCores[e.team];let nearCore=false;
+    for(let k=0;k<cores.length;k++){const c=cores[k],h=c.size*.5;if(Math.hypot(e.x-(c.x+h),e.y-(c.y+h))<NEXUS_REPAIR_RANGE){nearCore=true;break;}}
+    if(nearCore){const amount=Math.min(e.maxHp-e.hp,dt*5*powers[e.team].ratio,s.teams[e.team].credits*8);e.hp+=amount;s.teams[e.team].credits-=amount/8;tally(s,e.team,'spent',amount/8);}
   }
   let deadEffects=false;
   const effects=s.effects;

@@ -205,8 +205,9 @@ export function setupInputs({ startAudio, midi }) {
     const rect = key.getBoundingClientRect();
     // Playing nearer the exposed end strikes harder. A pressure-sensitive
     // pen supplies its measured pressure instead.
+    const ratio = rect.height > 0 ? (event.clientY - rect.top) / rect.height : 0.5;
     const depth = event.pointerType === 'pen' && event.pressure > 0 ? event.pressure :
-      Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+      Math.max(0, Math.min(1, ratio));
     attack(owner, Number(key.dataset.note), Math.round(38 + depth * 89));
   }
 
@@ -217,7 +218,11 @@ export function setupInputs({ startAudio, midi }) {
     key.focus({ preventScroll: true });
     startAudio();
     pointers.add(event.pointerId);
-    bed.setPointerCapture(event.pointerId);
+    try {
+      bed.setPointerCapture(event.pointerId);
+    } catch {
+      if (event.isTrusted) { pointers.delete(event.pointerId); return; }
+    }
     playPointer(event, key);
   });
   bed.addEventListener('pointermove', event => {
@@ -232,7 +237,8 @@ export function setupInputs({ startAudio, midi }) {
   bed.addEventListener('focusin', event => {
     const key = event.target.closest('.piano-key');
     if (!key) return;
-    keys.get(focusNote).tabIndex = -1;
+    const prev = keys.get(focusNote);
+    if (prev) prev.tabIndex = -1;
     focusNote = Number(key.dataset.note);
     key.tabIndex = 0;
   });
@@ -257,7 +263,11 @@ export function setupInputs({ startAudio, midi }) {
       event.preventDefault();
       button.focus({ preventScroll: true });
       startAudio();
-      button.setPointerCapture(event.pointerId);
+      try {
+        button.setPointerCapture(event.pointerId);
+      } catch {
+        if (event.isTrusted) return;
+      }
       attack('pedal:' + event.pointerId, pedal.note, 127);
     });
     for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {

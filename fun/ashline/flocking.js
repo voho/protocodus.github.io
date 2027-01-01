@@ -63,7 +63,9 @@ export function flockSteering(u,goal,neighbors,time,route=goal){
   for(let i=0;i<neighbors.length;i++){
     const other=neighbors[i];
     if(other.id===u.id)continue;
-    const ox=other.x-u.x,oy=other.y-u.y,oq=ox*ox+oy*oy;
+    const ox=other.x-u.x;if(ox>4.0001||ox<-4.0001)continue;
+    const oy=other.y-u.y;if(oy>4.0001||oy<-4.0001)continue;
+    const oq=ox*ox+oy*oy;
     if(oq>=NEAR&&(oq>=FAR||Math.hypot(ox,oy)>=RADIUS))continue;
     const spacing=(u.size+other.size)*.43,maxPersonal=spacing+COMFORT;
     const personalLimit=maxPersonal*maxPersonal*(1+1e-5);

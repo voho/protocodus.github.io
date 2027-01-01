@@ -1,6 +1,49 @@
 // Peak waveform outline for a generated mono or stereo sample.
 const COLUMNS = 1200;
 
+/**
+ * Computes per-column peak amplitudes across mono/stereo channel arrays without
+ * per-sample floating-point division or clamping in the inner loop.
+ */
+export function computeWavePeaks(channels, columns = COLUMNS) {
+  const cols = Number.isFinite(columns) && columns >= 1 ? Math.floor(columns) : COLUMNS;
+  const peaks = new Float32Array(cols);
+  if (!channels?.length) return peaks;
+  let len = 0;
+  for (let c = 0; c < channels.length; c++) {
+    const chLen = channels[c]?.length || 0;
+    if (chLen > len) len = chLen;
+  }
+  if (!len) return peaks;
+  const step = len / cols;
+  for (let c = 0; c < channels.length; c++) {
+    const data = channels[c];
+    const chLen = data?.length || 0;
+    if (!chLen) continue;
+    if (len < cols) {
+      for (let col = 0; col < cols; col++) {
+        const idx = Math.floor(col * step);
+        if (idx >= chLen) break;
+        const abs = Math.abs(data[idx]);
+        if (abs > peaks[col] && abs !== Infinity) peaks[col] = abs;
+      }
+      continue;
+    }
+    for (let col = 0; col < cols; col++) {
+      const start = Math.floor(col * step);
+      if (start >= chLen) break;
+      const end = Math.min(chLen, col === cols - 1 ? len : Math.floor((col + 1) * step));
+      let max = peaks[col];
+      for (let i = start; i < end; i++) {
+        const abs = Math.abs(data[i]);
+        if (abs > max && abs !== Infinity) max = abs;
+      }
+      peaks[col] = max;
+    }
+  }
+  return peaks;
+}
+
 export class Wave {
   constructor(canvas, color) {
     Object.assign(this, { canvas, color });
@@ -17,17 +60,8 @@ export class Wave {
       this.clear();
       return;
     }
-    const peaks = new Float32Array(COLUMNS);
-    const step = buffer.length / COLUMNS;
-    for (let c = 0; c < buffer.numberOfChannels; c++) {
-      const data = buffer.getChannelData(c);
-      for (let i = 0; i < data.length; i++) {
-        const col = Math.min(COLUMNS - 1, Math.floor(i / step));
-        const abs = Math.abs(data[i]);
-        if (abs > peaks[col]) peaks[col] = abs;
-      }
-    }
-    this.peaks = peaks;
+    const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+    this.peaks = computeWavePeaks(channels, COLUMNS);
     this.draw();
   }
 
@@ -49,15 +83,17 @@ export class Wave {
     this.lastW = width;
     this.lastH = height;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     ctx.clearRect(0, 0, width, height);
     if (!peaks) return;
     ctx.fillStyle = this.color;
     const bar = 2 * dpr;
     const gap = dpr;
+    const colScale = COLUMNS / width;
     for (let x = 0; x < width; x += bar + gap) {
       let peak = 0;
-      const start = Math.floor((x / width) * COLUMNS);
-      const end = Math.max(start + 1, Math.floor(((x + bar + gap) / width) * COLUMNS));
+      const start = Math.floor(x * colScale);
+      const end = Math.max(start + 1, Math.floor((x + bar + gap) * colScale));
       for (let i = start; i < end && i < COLUMNS; i++) {
         if (peaks[i] > peak) peak = peaks[i];
       }

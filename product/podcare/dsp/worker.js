@@ -41,7 +41,9 @@ export function compactPlaybackAudio(audio, sr, thresholdS = COMPACT_RAW_MIX_S) 
   }
   let peak = 0;
   for (let i = 0; i < audio.length; i++) {
-    const a = Math.abs(audio[i]);
+    const v = audio[i];
+    if (!Number.isFinite(v)) continue;
+    const a = v < 0 ? -v : v;
     if (a > peak) peak = a;
   }
   if (peak <= 0) return { audio: new Int16Array(audio.length), scale: 1 / 32767 };
@@ -49,7 +51,9 @@ export function compactPlaybackAudio(audio, sr, thresholdS = COMPACT_RAW_MIX_S) 
   const inv = 32767 / peak;
   const packed = new Int16Array(audio.length);
   for (let i = 0; i < audio.length; i++) {
-    const q = Math.round(audio[i] * inv);
+    const v = audio[i];
+    if (!Number.isFinite(v)) continue;
+    const q = Math.round(v * inv);
     packed[i] = q < -32767 ? -32767 : q > 32767 ? 32767 : q;
   }
   return { audio: packed, scale };
@@ -121,7 +125,11 @@ export function createHelperPool({
         };
         helper.onerror = fail;
         helper.onmessageerror = fail;
-        helper.postMessage({ type: 'hello' });
+        try {
+          helper.postMessage({ type: 'hello' });
+        } catch {
+          fail();
+        }
       }));
     }
     return Promise.all(started).then(() => alive.size);

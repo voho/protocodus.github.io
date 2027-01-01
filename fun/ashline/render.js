@@ -16,6 +16,7 @@ const TEAM = [
   { light: '#dcf1ff', paint: '#2d7cf2', dark: '#163b75', glow: '#79bcff' },
   { light: '#ffd8d5', paint: '#d8344c', dark: '#6d142b', glow: '#ff7582' },
 ];
+const SELECTION_RADII = { rifle: 9, rocket: 11, scout: 18, artillery: 26, capital: 62 };
 const SIZES = Object.assign(Object.create(null), Object.fromEntries(Object.entries(BUILDING_DEFS).map(([type, d]) => [type, d.size])));
 const entityRole = e => buildingRole(unitRole(e));
 const wallKey = e => `${e.team}:${e.x}:${e.y}`;
@@ -785,7 +786,7 @@ export class Renderer {
     this.shakeX = this.shakeY = 0; this.pendingTime = 0; this.blendAlpha = 1; this.blending = false; this.drawLag = 0;
     this.fogState = null; this.fogTime = NaN; this.byIdSource = null; this.byIdLength = -1; this.byId = new Map();
     this.seenShells = new WeakSet(); this.drawVisible = null; this.pendingRuins = []; this.alphaFloor = 0;
-    this.flights = []; this.flightLife = []; this.flightState = null; this.flightTime = NaN; this.landed = [];
+    this.flights = []; this.flightLife = []; this.flightState = null; this.flightTime = NaN; this.landed = []; this.renderEntities = [];
     this.impacts = []; this.dying = []; this.held = new WeakSet(); this.impactAt = new WeakMap(); this.blastAt = new WeakMap();
     this.drawClock = 0;
     this.fogVersion = 0; this.fogViewVersion = -1; this.fogViewZoom = null;
@@ -1433,7 +1434,13 @@ export class Renderer {
           if (current.has(fx) || end <= clock) continue;
           this.landed.push({ ...fx, end });
           if (fx.type !== 'rocket') continue;
-          blasts ??= new Map(effects.filter(o => o.type === 'explosion' && o.weapon && !this.seenEffects.has(o)).map(o => [`${o.x},${o.y}`, o]));
+          if (!blasts) {
+            blasts = new Map();
+            for (let j = 0; j < effects.length; j++) {
+              const o = effects[j];
+              if (o.type === 'explosion' && o.weapon && !this.seenEffects.has(o)) blasts.set(`${o.x},${o.y}`, o);
+            }
+          }
           const blast = blasts.get(`${fx.tx},${fx.ty}`);
           if (blast) this.impactAt.set(blast, end);
         }
@@ -2195,7 +2202,8 @@ export class Renderer {
         powerRatio: powers[e.team].ratio, powerStatus: powers[e.team].status, rememberedAt: time });
     }
     for (const [id, e] of this.rememberedBuildings) if (!(this.byId.get(id)?.hp > 0) && entityVisible(e)) this.rememberedBuildings.delete(id);
-    const entities = live.slice();
+    const entities = this.renderEntities; entities.length = 0;
+    for (let i = 0; i < live.length; i++) entities.push(live[i]);
     for (const e of this.rememberedBuildings.values()) if (inView(e) && !entityVisible(e)) entities.push(e);
     let trees = false;
     for (let y = Math.max(0, y0 - 2); y <= Math.min(rows.length - 1, y1 + 2); y++) for (const prop of rows[y]) {
@@ -2204,8 +2212,8 @@ export class Renderer {
       entities.push(prop);
     }
     // Aircraft pass over everything that stands on the ground.
-    const depth = e => e.y + (e.kind === 'building' ? e.size : airborne(e) ? state.height : 0);
-    entities.sort((a, b) => depth(a) - depth(b));
+    const H = state.height;
+    entities.sort((a, b) => (a.y + (a.kind === 'building' ? a.size : airborne(a) ? H : 0)) - (b.y + (b.kind === 'building' ? b.size : airborne(b) ? H : 0)));
     // Canopies fade over visible units behind them; only drawable bodies are bucketed, by row.
     const unitRows = new Map();
     if (trees) for (const u of live) if (u.kind === 'unit' && !airborne(u)) {
@@ -2236,7 +2244,7 @@ export class Renderer {
       if (e.hp > 0 && view.selected?.has(e.id)) {
         ensureAt();
         // Ground ring sized to the body so the sprite never hides it; width stays ~1 screen pixel at any zoom.
-        const r = isBuilding ? e.size * TILE / 2 + 2 : { rifle: 9, rocket: 11, scout: 18, artillery: 26, capital: 62 }[entityRole(e)] ?? 22;
+        const r = isBuilding ? e.size * TILE / 2 + 2 : SELECTION_RADII[entityRole(e)] ?? 22;
         ctx.strokeStyle = '#b4e2e6'; ctx.lineWidth = 1.2 / scale;
         if (isBuilding) {
           const d = r * .27;

@@ -3,15 +3,15 @@
 import assert from 'node:assert/strict';
 import { stat, readFile } from 'node:fs/promises';
 import {
-  BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
+  BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, mirror, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
-import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24 } from '../../product/stemmer/engine/export.js';
+import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24, sliceWithFades, stemsTruePeakGain } from '../../product/stemmer/engine/export.js';
 import {
-  analyzeChunk, bindDeviceLost, checkAdapterLimits, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
+  analyzeChunk, bindDeviceLost, checkAdapterLimits, fetchAssetOnce, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, prefetchConcurrency, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
 import { Mixer } from '../../product/stemmer/mixer.js';
-import { WAVE_COLUMNS, scanPeaksInto } from '../../product/stemmer/wave.js';
+import { WAVE_COLUMNS, Wave, scanPeaksInto } from '../../product/stemmer/wave.js';
 import { encodeMp3 } from '../../product/podcare/dsp/master-codec.js';
 
 // Every tensor is compared at 40 evenly spaced places with what PyTorch gives for the same signal and
@@ -51,10 +51,68 @@ compare('stems', Float32Array.from(applyMasks(masks, spectrum).flat().flatMap((c
       assert.deepEqual(b[s][c], a[s][c], `Uint16 mask path matches float32 exactly (stem ${s} ch ${c})`);
     }
   }
+  // WebGPU FP16 NaN/Infinity mask guard: corrupting any real/imag bin at start/mid/end frames must not leak NaN/Inf
+  // AND post-skip OLA output must stay aligned with the clean render outside [f*441-1024, f*441+1024).
+  for (const [planeIdx, frameIdx, bin, badVal] of [
+    [0, 0, 0, NaN],
+    [0, 400, 0, NaN],
+    [1, 400, 500, Infinity],
+    [8, 400, 500, NaN],
+    [9, 400, 512, -Infinity],
+    [0, 400, 1024, NaN],
+    [8, 800, 512, Infinity],
+  ]) {
+    const dirtyF32 = f32Quarter.slice();
+    dirtyF32[planeIdx * plane + frameIdx * BINS + bin] = badVal;
+    const out = applyMasks(dirtyF32, spectrum);
+    const badStart = Math.max(0, frameIdx * 441 - 1024);
+    const badEnd = Math.min(CHUNK, frameIdx * 441 + 1024);
+    for (let s = 0; s < STEMS.length; s++) {
+      for (let c = 0; c < 2; c++) {
+        const refCh = a[s][c];
+        const gotCh = out[s][c];
+        for (let i = 0; i < gotCh.length; i++) {
+          if (!Number.isFinite(gotCh[i])) assert.fail(`non-finite leaked for plane=${planeIdx} frame=${frameIdx} bin=${bin} val=${badVal}`);
+          if ((i < badStart || i >= badEnd) && gotCh[i] !== refCh[i]) {
+            assert.fail(`OLA drift outside skipped frame at i=${i} (frame=${frameIdx}): got ${gotCh[i]} vs ${refCh[i]}`);
+          }
+        }
+      }
+    }
+  }
+  // Uint16 binary16 NaN (0x7e00) and +Inf (0x7c00) also safely skipped and stay OLA-aligned.
+  const dirtyU16 = u16Quarter.slice();
+  dirtyU16[8 * plane + 400 * BINS + 500] = 0x7e00;
+  dirtyU16[1 * plane + 200 * BINS + 300] = 0x7c00;
+  const outU16 = applyMasks(dirtyU16, spectrum);
+  for (let s = 0; s < STEMS.length; s++) {
+    for (let c = 0; c < 2; c++) {
+      const refCh = a[s][c];
+      const gotCh = outU16[s][c];
+      for (let i = 0; i < gotCh.length; i++) {
+        if (!Number.isFinite(gotCh[i])) assert.fail('non-finite leaked in Uint16 mask path');
+        const inF200 = i >= 200 * 441 - 1024 && i < 200 * 441 + 1024;
+        const inF400 = i >= 400 * 441 - 1024 && i < 400 * 441 + 1024;
+        if (!inF200 && !inF400 && gotCh[i] !== refCh[i]) {
+          assert.fail(`Uint16 OLA drift outside skipped frames at i=${i}: got ${gotCh[i]} vs ${refCh[i]}`);
+        }
+      }
+    }
+  }
+  // Float64-finite intermediate that overflows Float32 (> 3.4e38) must not leak Infinity into output stems.
+  const ovSpec = new Float32Array(4 * plane);
+  ovSpec[0] = 1e38;
+  const ovMasks = new Float32Array(16 * plane).fill(1e20);
+  const ovOut = applyMasks(ovMasks, ovSpec);
+  assert.ok(ovOut[0][0].every(Number.isFinite), 'applyMasks guards Float64->Float32 overflow');
+  assert.equal(mirror(NaN, 10), 0, 'mirror handles NaN');
+  assert.equal(mirror(Infinity, 10), 0, 'mirror handles Infinity');
+  assert.equal(mirror(-Infinity, 10), 0, 'mirror handles -Infinity');
+  assert.equal(mirror(5, 0), 0, 'mirror handles zero length');
 }
 
 // Chunks that come back unchanged have to join into the same song, whatever its length.
-for (const length of [1, 1000, HOP, HOP + 1, CHUNK, 3 * HOP + 12345]) {
+for (const length of [1, 1000, HOP - 1, HOP, HOP + 1, CHUNK - 1, CHUNK, CHUNK + 1, 2 * CHUNK, 3 * HOP + 12345]) {
   const song = [0, 1].map((c) => Float32Array.from({ length }, (_, i) => Math.sin(i * 0.013 + c)));
   const joiner = new Joiner(length);
   assert.equal(joiner.count, chunkCount(length));
@@ -130,6 +188,9 @@ assert.equal(effectiveGain('flac_16', 0.75), 0.75);
 assert.equal(effectiveGain('mp3_160', 1), mp3ScaleForBitrate(160));
 assert.equal(effectiveGain('mp3_192', 0.5), 0.5 * 0.97);
 assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
+assert.equal(effectiveGain('wav_24', NaN), 1, 'NaN gain falls back to unity 1');
+assert.equal(effectiveGain('wav_24', -2), 1, 'negative gain falls back to unity 1');
+assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to unity 1');
 {
   const sr = 44100;
   const n = 4410;
@@ -232,7 +293,7 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   const seen = [];
   globalThis.caches = undefined;
   globalThis.fetch = (url, opts) => {
-    seen.push({ url: String(url), hasSignal: opts?.signal === controller.signal });
+    seen.push({ url: String(url), hasSignal: opts?.signal instanceof AbortSignal && !opts.signal.aborted });
     if (seen.length === 1) controller.abort(new Error('encoder compile failed'));
     return new Promise((resolve, reject) => {
       const onAbort = () => reject(opts.signal.reason);
@@ -250,6 +311,135 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   } finally {
     globalThis.fetch = origFetch;
     globalThis.caches = origCaches;
+  }
+}
+
+// Non-blocking cache.put, direct getReader() into pre-sized Uint8Array, decoupled sliding-window loadWeights.
+{
+  assert.equal(prefetchConcurrency({ deviceMemory: 4, userAgent: 'Desktop' }), 3, 'low-RAM devices cap concurrency at 3');
+  assert.equal(prefetchConcurrency({ connection: { saveData: true }, deviceMemory: 16, userAgent: 'Desktop' }), 3, 'saveData caps concurrency at 3');
+  assert.equal(prefetchConcurrency({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)' }), 3, 'iPhone caps concurrency at 3');
+  assert.equal(prefetchConcurrency({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)' }), 3, 'Android caps concurrency at 3');
+  assert.equal(prefetchConcurrency({ deviceMemory: 8, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)' }, ''), 5, 'desktop uses concurrency 5');
+  assert.equal(prefetchConcurrency({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }, 'low-ram'), 3, 'iPadOS low-ram worker name caps concurrency at 3');
+
+  const origFetch = globalThis.fetch;
+  const origCaches = globalThis.caches;
+  const origDS = globalThis.DecompressionStream;
+  try {
+    // 1. fetchAssetOnce does not block on a slow/pending cache.put() and streams directly via getReader().
+    let cachePutCalls = 0;
+    let resolveCachePut;
+    const putPromise = new Promise((resolve) => { resolveCachePut = resolve; });
+    globalThis.caches = {
+      open: async () => ({
+        match: async () => undefined,
+        put: () => { cachePutCalls++; return putPromise; },
+      }),
+    };
+    const payload = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]);
+    let progress = 0;
+    globalThis.fetch = async () => new Response(new ReadableStream({
+      start(ctrl) {
+        ctrl.enqueue(payload.subarray(0, 3));
+        ctrl.enqueue(payload.subarray(3));
+        ctrl.close();
+      },
+    }), { status: 200 });
+    const ac = new AbortController();
+    const got = await Promise.race([
+      fetchAssetOnce(new URL('https://example.test/part.bin'), (n) => { progress += n; }, payload.byteLength, ac.signal),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('fetchAssetOnce blocked on cache.put')), 200)),
+    ]);
+    assert.deepEqual(got, payload, 'fetchAssetOnce streams exact bytes via getReader()');
+    assert.equal(progress, payload.byteLength, 'progress callback counts all streamed bytes');
+    assert.equal(cachePutCalls, 1, 'cache.put is initiated in background');
+    resolveCachePut();
+
+    // Size mismatch throws Incomplete model file.
+    globalThis.fetch = async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    await assert.rejects(
+      () => fetchAssetOnce(new URL('https://example.test/short.bin'), null, 8, ac.signal),
+      /Incomplete model file/,
+    );
+
+    // 2. loadWeights decouples network fetches from writer.write() and reassembles out-of-order parts in order.
+    globalThis.caches = undefined;
+    const partSize = 4;
+    const partCount = 6;
+    const partPayloads = Array.from({ length: partCount }, (_, p) => Uint8Array.from([p * 10 + 1, p * 10 + 2, p * 10 + 3, p * 10 + 4]));
+    const expectedOut = Uint8Array.from(partPayloads.flatMap((a) => [...a]));
+    const startedAt = [];
+    const deferred = [];
+    let releaseFirstWrite;
+    const firstWriteGate = new Promise((resolve) => { releaseFirstWrite = resolve; });
+    let writeCount = 0;
+
+    // Mock DecompressionStream whose first write() stays open until we verify part 4 already started fetching.
+    globalThis.DecompressionStream = class {
+      constructor() {
+        const chunks = [];
+        let closed = false;
+        let wakeRead = null;
+        const wake = () => { if (wakeRead) { const fn = wakeRead; wakeRead = null; fn(); } };
+        this.writable = {
+          getWriter: () => ({
+            write: async (chunk) => {
+              writeCount++;
+              chunks.push(chunk.slice());
+              wake();
+              if (writeCount === 1) await firstWriteGate;
+            },
+            close: async () => { closed = true; wake(); },
+            abort: async () => { closed = true; wake(); },
+          }),
+        };
+        this.readable = {
+          getReader: () => ({
+            read: async () => {
+              while (!chunks.length && !closed) {
+                await new Promise((resolve) => { wakeRead = resolve; });
+              }
+              if (!chunks.length) return { done: true, value: undefined };
+              return { done: false, value: chunks.shift() };
+            },
+          }),
+        };
+      }
+    };
+    globalThis.fetch = (url) => {
+      const m = String(url).match(/\.(\d+)$/);
+      const idx = Number(m[1]) - 1;
+      startedAt.push(idx);
+      return new Promise((resolve) => {
+        deferred[idx] = () => resolve(new Response(partPayloads[idx], { status: 200 }));
+      });
+    };
+
+    const meta = { path: 'model/v2/test.data.z', parts: partCount, size: partCount * partSize, rawSize: expectedOut.byteLength, encoding: 'deflate-raw' };
+    const weightsPromise = loadWeights(meta, null, undefined, { concurrency: 4, partSize });
+    // Wait until initial window (0,1,2,3) has started.
+    for (let i = 0; i < 10 && startedAt.length < 4; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(startedAt.slice(0, 4), [0, 1, 2, 3], 'initial window fetches 4 parts in parallel');
+    // Resolve parts out of order: 3, 2, 1, then 0. Part 4 must start while part 0's writer.write() is STILL blocked!
+    deferred[3](); deferred[2](); deferred[1]();
+    await new Promise((r) => setTimeout(r, 15));
+    deferred[0]();
+    for (let i = 0; i < 20 && !startedAt.includes(4); i++) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(startedAt.includes(4), 'part 4 starts fetching without waiting for writer.write(part 0)');
+    assert.ok(!startedAt.includes(5), 'window stays strictly bounded while writer.write(part 0) is blocked');
+    // Resolve part 4 and release blocked write so part 5 runs and everything finishes in order.
+    deferred[4]?.();
+    releaseFirstWrite();
+    for (let i = 0; i < 20 && !startedAt.includes(5); i++) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(startedAt.includes(5), 'part 5 starts once the sliding window advances');
+    deferred[5]?.();
+    const out = await weightsPromise;
+    assert.deepEqual(out, expectedOut, 'out-of-order completions still reassemble strictly in order');
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.caches = origCaches;
+    globalThis.DecompressionStream = origDS;
   }
 }
 
@@ -491,6 +681,12 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.ok(Math.abs(mixer.time() - 3.5) < 1e-6, 'looped time() wraps accurately inside [A, B)');
   mixer.setLoopIn(7.0);
   assert.equal(mixer.loopEnd, null, 'setting A past B clears invalid B');
+  assert.deepEqual(mixer.loopRange(), { start: 7.0, end: 10 }, 'single-sided A marker loops [A, end]');
+  mixer.clearLoop();
+  mixer.setLoopOut(4.0);
+  assert.deepEqual(mixer.loopRange(), { start: 0, end: 4.0 }, 'single-sided B marker loops [0, B]');
+  mixer.setLoopIn(9.9);
+  assert.deepEqual(mixer.loopRange(), { start: 0, end: 10 }, 'span < 0.25 s falls back safely to full song');
   mixer.setLoopIn(3.0);
   mixer.setLoopOut(6.0);
   mixer.setLoopIn(NaN);
@@ -539,7 +735,142 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   mixer.dispose();
   assert.equal(mixer.bus, null, 'dispose releases master bus node');
   assert.equal(mixer.mono, false, 'dispose resets mono check');
+  assert.equal(mixer.ctx, null, 'dispose closes and nulls AudioContext');
   assert.ok(changes >= 4);
+
+  // Additional resilience checks: setRate during lookahead, zero-duration play, duplicate setLevel/setPan,
+  // suspended resume grace period, reload after dispose, and pending timer cleanup.
+  let closed = 0;
+  let heldCount = 0;
+  let heldFallbackSet = 0;
+  class ResilienceCtx extends MockAudioContext {
+    close() { closed++; return Promise.resolve(); }
+    createGain() {
+      return {
+        gain: {
+          value: 0.7,
+          setValueAtTime() { heldFallbackSet++; },
+          linearRampToValueAtTime() {},
+          cancelScheduledValues() {},
+          cancelAndHoldAtTime() { heldCount++; },
+          setTargetAtTime(v) { this.lastTarget = v; this.value = v; },
+        },
+        connect() {},
+        disconnect() { disconnects++; },
+      };
+    }
+  }
+  let resChanges = 0;
+  const rMixer = new Mixer(() => { resChanges++; }, ResilienceCtx);
+  rMixer.load([{ duration: 0 }, { duration: 0 }]);
+  rMixer.play(0);
+  assert.equal(rMixer.playing, false, 'zero-duration buffer play is a safe no-op');
+
+  rMixer.load([{ duration: 10 }, { duration: 10 }]);
+  const c0 = resChanges;
+  rMixer.setLevel(rMixer.tracks[0], 1);
+  rMixer.setPan(rMixer.tracks[0], 0);
+  assert.equal(resChanges, c0, 'duplicate level/pan updates skip redundant onChange');
+
+  // setRate within 30 ms start lookahead must not pull startedAt before scheduled audio start.
+  rMixer.play(2.0);
+  const scheduledStart = rMixer.startedAt;
+  latestCtx.currentTime = scheduledStart - 0.02;
+  rMixer.setRate(1.25);
+  assert.equal(rMixer.startedAt, scheduledStart, 'setRate preserves pending lookahead startedAt');
+  assert.equal(rMixer.position, 2.0, 'setRate during lookahead keeps exact position');
+
+  // pause() cancels future ramps click-free using cancelAndHoldAtTime when available.
+  const heldBefore = heldCount;
+  rMixer.pause();
+  assert.ok(heldCount >= heldBefore + 2, 'pause uses cancelAndHoldAtTime on active fade nodes');
+
+  // Starting while suspended must not abort on an intermediate suspended statechange.
+  latestCtx.state = 'suspended';
+  rMixer.play(1.5);
+  latestCtx.emit('statechange');
+  assert.equal(rMixer.playing, true, 'suspended statechange during active resume does not abort playback');
+  latestCtx.state = 'interrupted';
+  latestCtx.emit('statechange');
+  assert.equal(rMixer.playing, false, 'interrupted statechange still pauses playback even while resuming');
+
+  // dispose() closes ctx, clears pending timers, and allows clean reload with a new ctx.
+  latestCtx.state = 'running';
+  rMixer.play(1.0);
+  rMixer.pause(); // schedules pending disconnect timer
+  assert.ok(rMixer._pendingTimers.size > 0, 'pause queues pending disconnect timer');
+  rMixer.dispose();
+  assert.equal(rMixer._pendingTimers.size, 0, 'dispose cancels all pending disconnect timers');
+  assert.equal(closed, 1, 'dispose closes AudioContext');
+  assert.equal(rMixer.ctx, null);
+  rMixer.load([{ duration: 8 }, { duration: 8 }]);
+  assert.ok(rMixer.ctx !== null, 'mixer can reload cleanly after dispose');
+  rMixer.dispose();
+  assert.equal(closed, 2, 'second dispose closes the reloaded AudioContext');
+  // Firefox/no-cancelAndHoldAtTime fallback computes ramp height from per-node fadeStart (unaffected by setRate).
+  let fallbackVals = [];
+  class FallbackCtx extends MockAudioContext {
+    close() { closed++; return Promise.resolve(); }
+    createGain() {
+      return {
+        gain: {
+          value: 1,
+          setValueAtTime(v) { fallbackVals.push(v); heldFallbackSet++; },
+          linearRampToValueAtTime() {},
+          cancelScheduledValues() {},
+          setTargetAtTime(v) { this.lastTarget = v; },
+        },
+        connect() {},
+        disconnect() { disconnects++; },
+      };
+    }
+  }
+  const fMixer = new Mixer(() => {}, FallbackCtx);
+  fMixer.load([{ duration: 10 }, { duration: 10 }]);
+  fMixer.play(0);
+  const fStart = fMixer.startedAt;
+  latestCtx.currentTime = fStart + 0.006; // 6 ms into 12 ms fade-in -> 0.5
+  fallbackVals = [];
+  fMixer.pause();
+  assert.equal(fallbackVals.length, 2, 'mid-fade-in fallback fires once per track');
+  assert.ok(heldFallbackSet >= 2, 'fallback uses setValueAtTime when cancelAndHoldAtTime is missing');
+  assert.ok(fallbackVals.every((v) => Math.abs(v - 0.5) < 1e-6), `mid-fade-in fallback holds 0.5 (got ${fallbackVals})`);
+  // After setRate shifts startedAt later, post-fade-in pause must still hold 1.0 (uses node.fadeStart).
+  latestCtx.currentTime = 2.0;
+  fMixer.play(1.0);
+  latestCtx.currentTime = 3.0;
+  fMixer.setRate(1.25); // moves fMixer.startedAt to 3.0 while node.fadeStart stays 2.03
+  latestCtx.currentTime = 3.002;
+  fallbackVals = [];
+  fMixer.pause();
+  assert.equal(fallbackVals.length, 2, 'post-fade-in fallback fires once per track');
+  assert.ok(fallbackVals.every((v) => Math.abs(v - 1.0) < 1e-6), `post-fade-in fallback after setRate holds 1.0 (got ${fallbackVals})`);
+  fMixer.dispose();
+  // _syncGains() uses cancelAndHoldAtTime when available (and falls back cleanly to cancelScheduledValues).
+  let syncHeld = 0;
+  class SyncHoldCtx extends MockAudioContext {
+    close() { closed++; return Promise.resolve(); }
+    createGain() {
+      return {
+        gain: {
+          value: 1,
+          setValueAtTime() {},
+          linearRampToValueAtTime() {},
+          cancelScheduledValues() {},
+          cancelAndHoldAtTime() { syncHeld++; },
+          setTargetAtTime(v) { this.lastTarget = v; },
+        },
+        connect() {},
+        disconnect() { disconnects++; },
+      };
+    }
+  }
+  const sMixer = new Mixer(() => {}, SyncHoldCtx);
+  sMixer.load([{ duration: 10 }, { duration: 10 }]);
+  sMixer.toggle(null, 'muted');
+  sMixer.toggle(sMixer.tracks[0], 'muted');
+  assert.equal(syncHeld, 2, '_syncGains calls cancelAndHoldAtTime on every track');
+  sMixer.dispose();
   if (origSession) Object.defineProperty(globalThis.navigator, 'audioSession', origSession);
 }
 
@@ -566,13 +897,43 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(weighted.gain, 1, 'quiet mixdown stays unattenuated');
   assert.ok(Math.abs(weighted.channels[0][0] - 0.35) < 1e-6, 'per-stem gain weighting is exact');
 
-  // Non-finite samples must not silence mixdown or leak NaN/Infinity into output or true-peak estimate.
+  // Non-finite samples must not silence mixdown or leak NaN/Infinity into output (center and panned paths).
   const dirty = [Float32Array.of(NaN, Infinity, -Infinity, 0.5), Float32Array.of(0.5, NaN, Infinity, -Infinity)];
   assert.equal(estimateTruePeak(dirty), 0.5, 'estimateTruePeak skips non-finite samples and windows');
   const cleanMix = mixStems([{ channels: dirty, gain: 1 }], 'wav_24');
   assert.equal(cleanMix.gain, 1, 'non-finite samples never collapse mixdown gain to 0');
   assert.deepEqual(Array.from(cleanMix.channels[0]), [0, 0, 0, 0.5], 'mixStems sanitizes non-finite samples to 0');
   assert.deepEqual(Array.from(cleanMix.channels[1]), [0.5, 0, 0, 0], 'mixStems sanitizes non-finite right channel to 0');
+  const cleanCompanion = [Float32Array.of(0.2, 0.2, 0.2, 0.2), Float32Array.of(0.1, 0.1, 0.1, 0.1)];
+  const dirtyPanL = mixStems([
+    { channels: cleanCompanion, gain: 1, pan: 0 },
+    { channels: dirty, gain: 0.8, pan: -0.5 },
+  ], 'wav_32');
+  const c45 = Math.SQRT1_2 * 0.8;
+  assert.ok(Math.abs(dirtyPanL.channels[0][0] - (0.2 + 0.5 * c45)) < 1e-6, 'dirty fallback preserves clean companion + valid left-pan R->L sample');
+  assert.ok(Math.abs(dirtyPanL.channels[1][0] - (0.1 + 0.5 * c45)) < 1e-6, 'dirty fallback preserves clean companion + valid left-pan R sample');
+  assert.ok(Math.abs(dirtyPanL.channels[0][3] - (0.2 + 0.5 * 0.8)) < 1e-6, 'dirty fallback preserves clean companion + valid left-pan L sample');
+  assert.ok(Math.abs(dirtyPanL.channels[1][3] - 0.1) < 1e-6);
+  const dirtyPanR = mixStems([
+    { channels: cleanCompanion, gain: 1, pan: 0 },
+    { channels: dirty, gain: 0.8, pan: 0.5 },
+  ], 'wav_32');
+  assert.ok(Math.abs(dirtyPanR.channels[0][3] - (0.2 + 0.5 * c45)) < 1e-6, 'dirty fallback preserves clean companion + valid right-pan L sample');
+  assert.ok(Math.abs(dirtyPanR.channels[1][3] - (0.1 + 0.5 * c45)) < 1e-6, 'dirty fallback preserves clean companion + valid right-pan L->R sample');
+  assert.ok(Math.abs(dirtyPanR.channels[0][0] - 0.2) < 1e-6);
+  assert.ok(Math.abs(dirtyPanR.channels[1][0] - (0.1 + 0.5 * 0.8)) < 1e-6);
+  // Mono single-channel buffer uses exact W3C mono-to-stereo equal-power pan law (no +6 dB boost on hard pan).
+  const monoStem = [Float32Array.of(0.5, -0.5)];
+  const monoPanR = mixStems([{ channels: monoStem, gain: 1, pan: 1 }], 'wav_32');
+  assert.ok(Math.abs(monoPanR.channels[0][0]) < 1e-6 && Math.abs(monoPanR.channels[1][0] - 0.5) < 1e-6, 'mono hard-pan right stays at 0.5 (no +6 dB boost)');
+  const monoPanL = mixStems([{ channels: monoStem, gain: 1, pan: -1 }], 'wav_32');
+  assert.ok(Math.abs(monoPanL.channels[0][0] - 0.5) < 1e-6 && Math.abs(monoPanL.channels[1][0]) < 1e-6, 'mono hard-pan left stays at 0.5');
+  // Mismatched stem lengths stop at shorter stem without reading undefined/triggering NaN fallback.
+  const mismatchMix = mixStems([
+    { channels: [Float32Array.of(0.2, 0.2, 0.2, 0.2), Float32Array.of(0.2, 0.2, 0.2, 0.2)], gain: 1 },
+    { channels: [Float32Array.of(0.1, 0.1), Float32Array.of(0.1, 0.1)], gain: 1 },
+  ], 'wav_32');
+  assert.ok(Math.abs(mismatchMix.channels[0][0] - 0.3) < 1e-6 && Math.abs(mismatchMix.channels[0][3] - 0.2) < 1e-6);
 
   // Constant-power pan law in mixStems() matches W3C Web Audio StereoPannerNode (stereo->stereo).
   const monoIn = [Float32Array.of(0.4), Float32Array.of(0.2)];
@@ -590,6 +951,53 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.ok(Math.abs(pHalfR.channels[1][0] - (0.2 + 0.4 * Math.SQRT1_2)) < 1e-6);
 
   assert.throws(() => mixStems([], 'wav_24'), /No audible stems/);
+
+  // Shared true-peak headroom across individual/batch/ZIP stem exports (-0.1 dBTP, sum-coherent).
+  const quietStem = [Float32Array.of(0.2, -0.3, 0.1), Float32Array.of(0.1, -0.2, 0.05)];
+  const hotIspStem = [ispTone, ispTone];
+  assert.equal(stemsTruePeakGain([quietStem], 'wav_24'), 1, 'quiet stems stay unattenuated');
+  assert.equal(stemsTruePeakGain([hotIspStem], 'wav_32'), 1, 'wav_32 preserves floating-point headroom');
+  const sharedGain = stemsTruePeakGain([quietStem, hotIspStem], 'wav_24');
+  assert.ok(sharedGain < 1, 'shared gain catches inter-sample peak overshoot on any stem');
+  assert.ok(estimateTruePeak([ispTone.map((v) => v * sharedGain), ispTone.map((v) => v * sharedGain)]) <= MIX_TRUE_PEAK_CEIL + 1e-5, 'shared gain caps true peak at <= -0.1 dBTP');
+
+  // Block-skipping estimateTruePeak matches naive 4x Catmull-Rom scan including NaN/Infinity handling.
+  const mixedSignal = [
+    Float32Array.from({ length: 500 }, (_, i) => (i > 200 && i < 240 ? 0.92 * Math.sin((i + 0.5) * 1.45) : 0.1 * Math.sin(i * 0.1))),
+    Float32Array.from({ length: 500 }, (_, i) => 0.15 * Math.cos(i * 0.07)),
+  ];
+  const tpFast = estimateTruePeak(mixedSignal);
+  let tpRef = 0;
+  for (const ch of mixedSignal) {
+    for (let i = 0; i < ch.length; i++) if (Math.abs(ch[i]) > tpRef) tpRef = Math.abs(ch[i]);
+    for (let i = 1; i < ch.length - 2; i++) {
+      const p0 = ch[i - 1], p1 = ch[i], p2 = ch[i + 1], p3 = ch[i + 2];
+      const c0 = 2 * p1, c1 = -p0 + p2, c2 = 2 * p0 - 5 * p1 + 4 * p2 - p3, c3 = -p0 + 3 * p1 - 3 * p2 + p3;
+      for (const t of [0.25, 0.5, 0.75]) {
+        tpRef = Math.max(tpRef, Math.abs(0.5 * (c0 + c1 * t + c2 * t * t + c3 * t * t * t)));
+      }
+    }
+  }
+  assert.ok(Math.abs(tpFast - tpRef) < 1e-12, `block-skipping true peak matches reference (${tpFast} vs ${tpRef})`);
+  assert.equal(estimateTruePeak([Float32Array.of(NaN, Infinity, -Infinity)]), 0, 'all non-finite channels return 0');
+
+  // sliceWithFades slices [startS, endS] with click-free C¹ Hann micro-fades without mutating source.
+  const dcSrc = [new Float32Array(44100).fill(0.8), new Float32Array(44100).fill(-0.6)];
+  const sliced = sliceWithFades(dcSrc, 44100, 0.25, 0.75, 5);
+  assert.equal(sliced[0].length, 22050, '0.5 s slice at 44.1 kHz has exact 22050 samples');
+  assert.equal(sliced[0][0], 0, 'fade-in starts at exact 0');
+  assert.equal(sliced[0][sliced[0].length - 1], 0, 'fade-out ends at exact 0');
+  assert.ok(Math.abs(sliced[0][11025] - 0.8) < 1e-6, 'interior samples stay untouched');
+  assert.ok(Math.abs(sliced[1][11025] - (-0.6)) < 1e-6, 'right channel interior stays untouched');
+  assert.equal(dcSrc[0][Math.floor(0.25 * 44100)], Math.fround(0.8), 'source channel is not mutated');
+  const tinySlice = sliceWithFades([new Float32Array(100).fill(1)], 44100, 0, 100 / 44100, 5);
+  assert.equal(tinySlice[0][0], 0, 'tiny slice caps fade length safely');
+  assert.equal(tinySlice[0][50], 1, 'tiny slice interior stays untouched');
+  const nanSlice = sliceWithFades(dcSrc, 44100, NaN, Infinity, 5);
+  assert.equal(nanSlice[0].length, 44100, 'non-finite slice bounds clamp safely to full length');
+  const nanFade = sliceWithFades(dcSrc, 44100, 0, 0.1, NaN);
+  assert.equal(nanFade[0].length, 4410, 'non-finite fadeMs safely disables fade');
+  assert.ok(Math.abs(nanFade[0][0] - 0.8) < 1e-6);
 
   // RIFF LIST/INFO metadata chunk on WAV exports (even-byte padding, offsets 0..43 untouched).
   const parseRiffChunks = (bytes) => {
@@ -732,5 +1140,115 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(dirtyMax, 0.5, 'scanPeaksInto skips NaN and Infinity samples');
   assert.ok(dirtyPeaks.every((v) => Number.isFinite(v) && v <= 0.5), 'scanPeaksInto keeps all column peaks finite');
   assert.equal(Math.max(...dirtyPeaks), 0.5, 'scanPeaksInto preserves valid finite peak alongside non-finite samples');
+
+  // melSpectrogram edge cases: silence stays finite & uniform, impulse stays finite across all frames.
+  const silentMel = melSpectrogram([new Float32Array(CHUNK), new Float32Array(CHUNK)]);
+  const melFloor = silentMel[0];
+  assert.ok(Number.isFinite(melFloor) && silentMel.every((v) => v === melFloor), 'silent melSpectrogram is finite and uniform');
+  const impL = new Float32Array(CHUNK);
+  impL[1000] = 0.8;
+  const impMel = melSpectrogram([impL, new Float32Array(CHUNK)]);
+  assert.ok(impMel.every(Number.isFinite), 'impulse melSpectrogram emits only finite values');
+
+  // Wave.draw() handles null 2d context and wide high-DPR canvases (colScale < 1) without gaps.
+  const origRO = globalThis.ResizeObserver;
+  const origDpr = globalThis.devicePixelRatio;
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.devicePixelRatio = 2;
+  try {
+    const nullCanvas = { clientWidth: 400, clientHeight: 60, width: 0, height: 0, getContext: () => null };
+    const nullWave = new Wave(nullCanvas, '#000', 100);
+    assert.doesNotThrow(() => nullWave.draw(), 'Wave.draw ignores null 2d context');
+    nullWave.remove();
+
+    const rects = [];
+    const wideCanvas = {
+      clientWidth: 1920, // width = 3840 @ dpr=2, stride = 6 -> colScale < 1
+      clientHeight: 60,
+      width: 0,
+      height: 0,
+      getContext: () => ({ clearRect() {}, fillRect(x, y, w, h) { rects.push({ x, y, w, h }); }, fillStyle: '' }),
+    };
+    const wideWave = new Wave(wideCanvas, '#123', 1600);
+    wideWave.peaks.fill(0.25);
+    wideWave.draw();
+    assert.equal(rects.length, Math.ceil(3840 / 6), 'wide high-DPR Wave.draw draws every bar without skipping');
+    assert.ok(rects.every((r) => r.h > 20), 'narrow bars sample at least one peak column (no zero-height gaps)');
+    wideWave.remove();
+  } finally {
+    globalThis.ResizeObserver = origRO;
+    globalThis.devicePixelRatio = origDpr;
+  }
+
+  // Round 2 Batch 14 regressions:
+  // 1. applyMasks() Float32 overflow guard covers R-channel and olaDrainTail frames.
+  const hugeMask = new Float32Array(16 * plane).fill(1e20);
+  const hugeSpec = new Float32Array(4 * plane);
+  hugeSpec[2 * plane + 800 * BINS + 50] = 1e38; // R-channel near tail -> drains via olaDrainTail
+  const hugeOut = applyMasks(hugeMask, hugeSpec);
+  for (let s = 0; s < STEMS.length; s++) {
+    assert.ok(hugeOut[s][1].every(Number.isFinite), `stem ${s} R-channel drainTail stays finite on Float32 overflow`);
+  }
+
+  // 2. mixStems() preserves longer L/R channel tail across mismatched channel lengths (center and panned).
+  const unevenCenter = mixStems([
+    { channels: [new Float32Array(6).fill(0.25), new Float32Array(3).fill(0.5)], gain: 1, pan: 0 },
+  ], 'wav_32');
+  assert.ok(Math.abs(unevenCenter.channels[0][5] - 0.25) < 1e-6 && unevenCenter.channels[1][5] === 0);
+  const unevenPanR = mixStems([
+    { channels: [new Float32Array(6).fill(0.25), new Float32Array(3).fill(0.5)], gain: 1, pan: 1 },
+  ], 'wav_32');
+  assert.ok(Math.abs(unevenPanR.channels[1][5] - 0.25) < 1e-6 && Math.abs(unevenPanR.channels[0][5]) < 1e-6);
+  const unevenPanL = mixStems([
+    { channels: [new Float32Array(3).fill(0.2), new Float32Array(6).fill(0.4)], gain: 1, pan: -1 },
+  ], 'wav_32');
+  assert.ok(Math.abs(unevenPanL.channels[0][5] - 0.4) < 1e-6 && Math.abs(unevenPanL.channels[1][5]) < 1e-6);
+
+  // 3. sliceWithFades() fades shorter secondary channel symmetrically to 0 at its end.
+  const unevenSlice = sliceWithFades([new Float32Array(1000).fill(0.5), new Float32Array(200).fill(0.5)], 44100, 0, 1, 5);
+  assert.equal(unevenSlice[0][999], 0);
+  assert.equal(unevenSlice[1][199], 0);
+
+  // 4. scanPeaksInto() guards non-positive length and non-finite from.
+  assert.equal(scanPeaksInto(new Float32Array(WAVE_COLUMNS), [Float32Array.of(0.5)], -10, 0), 0);
+  assert.equal(scanPeaksInto(new Float32Array(WAVE_COLUMNS), [Float32Array.of(0.5)], 10, NaN), 0);
+
+  // 5. Mixer.play() cleans up already-started tracks if a later track's source.start() throws.
+  let starts = 0;
+  let stops = 0;
+  let disconnects = 0;
+  const fakeMixerCtx = {
+    state: 'running',
+    currentTime: 0,
+    destination: {},
+    addEventListener() {},
+    removeEventListener() {},
+    resume: () => Promise.resolve(),
+    createGain() {
+      return {
+        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+        connect() {},
+        disconnect() { disconnects += 1; },
+      };
+    },
+    createBufferSource() {
+      const idx = starts++;
+      return {
+        buffer: null,
+        playbackRate: { value: 1 },
+        connect() {},
+        start() { if (idx === 1) throw new Error('second track failed'); },
+        stop() { stops += 1; },
+        disconnect() { disconnects += 1; },
+        onended: null,
+      };
+    },
+  };
+  const failMixer = new Mixer(() => {}, function FakeCtx() { return fakeMixerCtx; });
+  failMixer.load([{ duration: 4 }, { duration: 4 }]);
+  failMixer.play(0);
+  assert.equal(failMixer.playing, false, 'Mixer.play resets playing=false when a track fails to start');
+  assert.equal(stops, 2, 'Mixer.play stops both tracks on partial start failure');
+  assert.equal(disconnects, 4, 'Mixer.play disconnects both sources and fade gains on partial start failure');
 }
 console.log('Stemmer signal and model file checks passed.');

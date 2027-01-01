@@ -29,7 +29,14 @@ export function createMusic(player) {
   return {
     // A blast pushes the music down for a moment, and it swells back after.
     duck(events, dt) {
-      const blast = Math.max(0, ...events.map((e) => (e.type === 'explosion' || e.type === 'lost' ? e.strength ?? 1 : 0)));
+      let blast = 0;
+      for (let i = 0; i < events.length; i++) {
+        const e = events[i];
+        if (e.type === 'explosion' || e.type === 'lost') {
+          const strength = e.strength ?? 1;
+          if (strength > blast) blast = strength;
+        }
+      }
       const next = blast ? Math.min(level, 1 - 0.6 * Math.min(1, blast)) : Math.min(1, level + dt * 0.5);
       if (next === level) return;
       level = next;

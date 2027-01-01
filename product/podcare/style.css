@@ -202,7 +202,7 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 .strip-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .strip-num { display: inline-block; min-width: 1.3rem; font-weight: 400; color: var(--ink-2); }
 .strip-note { display: block; font-size: 0.875rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.strip-paper { position: relative; height: 2.75rem; border-radius: 10px; cursor: crosshair; touch-action: pan-y; }
+.strip-paper { position: relative; height: 2.75rem; border-radius: 10px; cursor: crosshair; touch-action: pan-y pinch-zoom; }
 .strip-paper canvas { display: block; width: 100%; height: 100%; }
 .strip-head { position: absolute; inset-block: -4px; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
 .strip-actions { display: flex; gap: 0.9rem; justify-content: flex-end; }
@@ -516,8 +516,8 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
   .stage-open { min-width: 0; display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); gap: 0.1rem 0.4rem; padding-block: 0.55rem; }
   .stage-open strong { min-width: 0; white-space: normal; }
   .stage-desc { grid-column: 2; }
-  .transcript-text { max-height: max(10rem, calc(100dvh - 17rem)); }
-  .transcript.is-busy .transcript-text { min-height: max(10rem, calc(100dvh - 17rem)); }
+  .transcript-text { max-height: max(10rem, calc(100vh - 17rem)); max-height: max(10rem, calc(100dvh - 17rem)); }
+  .transcript.is-busy .transcript-text { min-height: max(10rem, calc(100vh - 17rem)); min-height: max(10rem, calc(100dvh - 17rem)); }
   #transcript-picker { width: 100%; }
   #transcript-language { flex: 1; min-height: 2.75rem; }
   .transcript .hint, .transcript-search, .transcript-search input { flex: 1 1 100%; }
@@ -535,6 +535,8 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
   .strip, .ledger .strip, #transcript-exports .strip-play { --play: 2.75rem; }
   .diff::before { inset: -0.625rem -0.45rem; }
   .steps button { min-width: 2.75rem; min-height: 2.75rem; }
+  .btn-text, .protect, .choices label, .mode-switch button, .stage-open { min-height: 2.75rem; }
+  input[type='range'] { height: 2.75rem; }
 }
 
 @media (max-width: 26rem) {
@@ -581,4 +583,52 @@ main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { p
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-name: none !important; animation-iteration-count: 1 !important; transition: none !important; }
+}
+
+@media (forced-colors: active) {
+  .diff.is-on,
+  .transcript-text .is-spoken,
+  .transcript-text .is-current,
+  .mode-switch button[aria-pressed='true'],
+  .btn:not(:disabled, [aria-disabled='true']):is(:hover, :active, :focus-visible),
+  .btn-go:not(:disabled, [aria-disabled='true']):is(:hover, :active, :focus-visible) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+    box-shadow: none;
+  }
+  .transcript-text .is-match { outline: 1px solid Highlight; }
+  .strip.is-active { outline: 2px solid Highlight; box-shadow: none; }
+  :is(.diff.is-on, .btn, .btn-go, .mode-switch button[aria-pressed='true']):focus-visible {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+}
+
+@media print {
+  .site-header,
+  .tool-bar,
+  .strip-play,
+  .strip-actions,
+  .progress,
+  .step-nav,
+  #downloads,
+  #transcript-picker,
+  #transcript-write,
+  #transcript-exports,
+  #transcript-search,
+  #download-qc,
+  .diff {
+    display: none !important;
+  }
+  body { background: #fff !important; color: #000 !important; }
+  .transcript-text,
+  .rack,
+  .stage-params {
+    max-height: none !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  .strip.is-active { box-shadow: none !important; }
 }

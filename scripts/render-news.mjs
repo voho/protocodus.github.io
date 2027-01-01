@@ -1,7 +1,9 @@
 // Render the news pages, the home page's latest news, and the news lines of
 // sitemap.xml and llms.txt from the Markdown in news/YYYY/MM/DD/index.md.
 // Run with --check in CI or without it to regenerate.
-import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
@@ -9,12 +11,16 @@ const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
 // The Markdown the news uses: ## headings, paragraphs, bullet lists, **bold** and [links](/path/).
-const inline = text => escape(text)
-  .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2">$1</a>')
+const SAFE_HREF = /^(?:\/(?![/\\])|https?:\/\/|mailto:|#)/i;
+export const inline = text => escape(text)
+  .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, href) => (
+    SAFE_HREF.test(href) ? `<a href="${href}">${label}</a>` : label
+  ))
   .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 
-function parse(path, source) {
-  const [, head, body] = source.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/) || [];
+export function parse(path, source) {
+  const normalized = String(source ?? '').replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  const [, head, body] = normalized.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/) || [];
   if (!head) throw new Error(`${path}: start with title and summary between --- lines`);
   const field = name => head.match(new RegExp(`^${name}: *(.+)$`, 'm'))?.[1].replace(/^"(.*)"$/, '$1');
   const title = field('title'), summary = field('summary');
@@ -51,8 +57,13 @@ const unique = (entries, key) => [...new Map(entries.map(e => [e[key] && key ===
 
 // A page shares the picture of the first product, tool or game it links to.
 function socialImage(entry) {
+  if (!entry.link) throw new Error(`${entry.path}: add at least one internal link for its social image`);
   const html = read(entry.link.slice(1) + 'index.html');
-  return ['', ':width', ':height', ':alt'].map(key => html.match(new RegExp(`property="og:image${key}" content="([^"]+)"`))[1]);
+  return ['', ':width', ':height', ':alt'].map(key => {
+    const value = html.match(new RegExp(`property="og:image${key}" content="([^"]+)"`))?.[1];
+    if (!value) throw new Error(`${entry.path}: missing og:image${key} on ${entry.link}`);
+    return value;
+  });
 }
 
 function calendar(entries, year, month, current) {
@@ -102,6 +113,7 @@ const layout = (main, side) => `<div class="news-layout">
       </div>`;
 
 function views(entries) {
+  if (!entries.length) throw new Error('No news entries found under news/.');
   const years = unique(entries, 'year').map(e => e.year), monthsWithNews = unique(entries, 'month');
   const pages = [];
   const monthLinks = `<h2>Browse</h2>
@@ -288,13 +300,21 @@ const build = entries => {
   return files;
 };
 
-const check = process.argv.includes('--check'), entries = loadNews();
-let stale = 0;
-for (const [path, content] of build(entries)) {
-  const file = new URL(path, root);
-  if (existsSync(file) && readFileSync(file, 'utf8') === content) continue;
-  stale++;
-  if (!check) writeFileSync(file, content);
+if (process.argv[1] && (() => {
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})()) {
+  const check = process.argv.includes('--check'), entries = loadNews();
+  let stale = 0;
+  for (const [path, content] of build(entries)) {
+    const file = new URL(path, root);
+    if (existsSync(file) && readFileSync(file, 'utf8') === content) continue;
+    stale++;
+    if (!check) {
+      mkdirSync(dirname(fileURLToPath(file)), { recursive: true });
+      writeFileSync(file, content);
+    }
+  }
+  if (stale && check) throw new Error(`${stale} news files are stale. Run node scripts/render-news.mjs.`);
+  console.log(`News ${check ? 'check' : 'render'} passed: ${entries.length} days.`);
 }
-if (stale && check) throw new Error(`${stale} news files are stale. Run node scripts/render-news.mjs.`);
-console.log(`News ${check ? 'check' : 'render'} passed: ${entries.length} days.`);

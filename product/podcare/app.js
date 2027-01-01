@@ -499,9 +499,15 @@ function activePreset() {
 }
 
 function presetConfig(preset) {
-  // A built-in sound leaves the chosen delivery rate and video timing alone.
+  // Keep the chosen delivery rate and video timing unless a built-in preset explicitly sets them.
   const { nocut, outSr } = state.config;
-  return { ...preset.config, ...(preset.factory ? { nocut, outSr } : {}) };
+  const keep = preset.factory
+    ? {
+      ...(preset.config.nocut === undefined ? { nocut } : {}),
+      ...(preset.config.outSr === undefined ? { outSr } : {}),
+    }
+    : {};
+  return { ...preset.config, ...keep };
 }
 
 function renderPresets() {
@@ -801,8 +807,9 @@ function renderParams(meta) {
       range.addEventListener('input', () => { number.value = range.value; });
       range.addEventListener('change', () => { set(Number(range.value)); renderRack(); });
       number.addEventListener('change', () => {
-        const typed = number.value === '' ? shown : Number(number.value);
-        set(Math.max(p.min, Math.min(max, typed)));
+        const raw = number.value.trim();
+        const typed = raw === '' ? shown : Number(raw);
+        set(Number.isFinite(typed) ? Math.max(p.min, Math.min(max, typed)) : shown);
         renderRack();
       });
       control = el('div', { className: 'param-range' }, range, number, el('span', { className: 'param-unit' }, t(p.unit)));
@@ -1246,6 +1253,7 @@ function addPreview(job, { stageId, audio, sr }) {
       type: 'button',
       className: 'diff',
       disabled: !changed,
+      'aria-pressed': 'false',
       dataset: { plays: removedKey, analyticsCta: `diff-${stageId}` },
       'aria-label': label,
       title: changed ? label : t('No change in this step'),
@@ -1430,7 +1438,9 @@ function renderPlayback() {
     count('podcare_demo', { action: 'sample', method: active.slice(5) });
   }
   for (const node of document.querySelectorAll('[data-plays]')) {
-    node.classList.toggle('is-on', playing && node.dataset.plays === active);
+    const on = playing && node.dataset.plays === active;
+    node.classList.toggle('is-on', on);
+    node.setAttribute('aria-pressed', String(on));
   }
   const reading = playing && active === 'final';
   $('transcript-exports').classList.toggle('is-playing', reading);
@@ -1542,19 +1552,29 @@ for (const kind of ['intro', 'outro']) {
 }
 
 // Files can be dropped anywhere. Without this, a near miss makes the browser leave the page.
+// Use a dragover watchdog timer so detached elements or stopPropagation() can never stick .is-over on.
 const hasFiles = (e) => e.dataTransfer?.types.includes('Files');
+let dragTimer = null;
+const clearDropHighlight = () => {
+  clearTimeout(dragTimer);
+  dragTimer = null;
+  $('dropzone').classList.remove('is-over');
+};
 window.addEventListener('dragover', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
   $('dropzone').classList.toggle('is-over', state.step === 1);
+  clearTimeout(dragTimer);
+  dragTimer = setTimeout(clearDropHighlight, 650);
 });
 window.addEventListener('dragleave', (e) => {
-  if (!e.relatedTarget) $('dropzone').classList.remove('is-over');
+  if (!hasFiles(e)) return;
+  if (!e.relatedTarget) clearDropHighlight();
 });
 window.addEventListener('drop', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  $('dropzone').classList.remove('is-over');
+  clearDropHighlight();
   if (state.job || state.reading) return;
   goToStep(1);
   addFiles([...e.dataTransfer.files]);
@@ -1570,8 +1590,10 @@ function openPresetDialog(mode, name, trigger = document.activeElement) {
   presetDialogTrigger = trigger;
   $('preset-dialog').dataset.mode = mode;
   $('preset-dialog').hidden = false;
-  $('preset-dialog-input').value = name;
-  $('preset-dialog-input').select();
+  const input = $('preset-dialog-input');
+  input.value = name;
+  input.focus();
+  input.select();
 }
 function closePresetDialog(focusSelect = false) {
   $('preset-dialog').hidden = true;
@@ -1790,7 +1812,10 @@ $('wizard-next').addEventListener('click', () => {
 $('wizard-start-over').addEventListener('click', startOver);
 $('process-cancel').addEventListener('click', cancelJob);
 window.addEventListener('beforeunload', (e) => {
-  if (state.job) e.preventDefault();
+  if (state.job) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
 });
 
 // ---------------------------------------------------------------------------

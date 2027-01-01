@@ -536,6 +536,54 @@ const drivingState = (carId) => ({
   await env.dispose();
 }
 
+// Guarded stop() prevents InvalidStateError during urgent speech interruption, suspend, and dispose
+{
+  const voiceCountBefore = created.voices.length;
+  const srcCountBefore = loopNodes.length;
+  globalThis.fetch = async (url) => {
+    const file = String(url).split('/audio/').pop();
+    const buf = fs.readFileSync(path.join(audioDir, file));
+    return {
+      ok: true,
+      async arrayBuffer() {
+        return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      },
+    };
+  };
+  const env = createAudio();
+  try {
+    await env.prepare({ calls: ['left four', 'right four'] });
+    await new Promise((r) => setTimeout(r, 25));
+    await env.resume();
+    await tick();
+    const voice = created.voices[voiceCountBefore];
+    env.update({ ...drivingState('subaru'), rpm: 4200, gear: 3 }, { throttle: 0.9 }, mockStage, mockRoute);
+    assert.ok(voice.parameters.get('rpm').value > 0, 'cached voiceParams updates rpm');
+    assert.equal(voice.parameters.get('gear').value, 3, 'cached voiceParams updates gear');
+    assert.equal(env.say('left four'), true, 'first pace note plays');
+    const talkingNode = loopNodes.at(-1);
+    talkingNode.stop = () => {
+      throw new Error('InvalidStateError: already stopped');
+    };
+    assert.equal(env.say('right four', { urgent: true }), true, 'urgent say survives throwing stop()');
+    const secondNode = loopNodes.at(-1);
+    secondNode.stop = () => {
+      throw new Error('InvalidStateError: already stopped');
+    };
+    await env.suspend();
+    for (let i = srcCountBefore; i < loopNodes.length; i++) {
+      loopNodes[i].stop = () => {
+        throw new Error('InvalidStateError: source already stopped');
+      };
+    }
+    const ctxBefore = created.contexts.at(-1);
+    await env.dispose();
+    assert.equal(ctxBefore.state, 'closed', 'dispose closes AudioContext even when source.stop() throws');
+  } finally {
+    delete globalThis.fetch;
+  }
+}
+
 // The engine model itself, block by block as the audio thread runs it
 {
   globalThis.sampleRate = 48000;

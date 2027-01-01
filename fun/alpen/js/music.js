@@ -119,8 +119,9 @@ export function createMusic(audio) {
 
   // Let go of a finished note's nodes at once rather than at the collector
   function ends(source, t, ...nodes) {
-    source.stop(t);
-    source.onended = () => { for (const n of nodes) n.disconnect(); };
+    const cleanup = () => { for (const n of nodes) n.disconnect(); };
+    source.onended = cleanup;
+    try { source.stop(t); } catch { cleanup(); }
   }
 
   function osc(type, f, detune = 0) {

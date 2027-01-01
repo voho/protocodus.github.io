@@ -42,10 +42,6 @@ export function createTokenizer(json) {
     const n = chars.length;
     if (n === 0) return;
 
-    // Map code-point boundaries to UTF-16 offsets so substring matches work with surrogate pairs.
-    const offsets = new Int32Array(n + 1);
-    for (let i = 0; i < n; i++) offsets[i + 1] = offsets[i] + chars[i].length;
-
     const bestScore = new Float64Array(n + 1);
     const bestId = new Int32Array(n + 1);
     const bestPrev = new Int32Array(n + 1);
@@ -114,13 +110,14 @@ export function createTokenizer(json) {
   }
 
   function packIds(rawIds, maxLength = MAX_LENGTH) {
-    const truncated = rawIds.length >= maxLength;
-    const ids = truncated ? rawIds.slice(0, maxLength - 1) : rawIds.slice();
+    const cap = Number.isFinite(maxLength) && maxLength >= 1 ? Math.floor(maxLength) : MAX_LENGTH;
+    const truncated = rawIds.length >= cap;
+    const ids = truncated ? rawIds.slice(0, cap - 1) : rawIds.slice();
     ids.push(eosId);
 
-    const inputIds = new BigInt64Array(maxLength);
-    const attentionMask = new BigInt64Array(maxLength);
-    for (let i = 0; i < maxLength; i++) {
+    const inputIds = new BigInt64Array(cap);
+    const attentionMask = new BigInt64Array(cap);
+    for (let i = 0; i < cap; i++) {
       if (i < ids.length) {
         inputIds[i] = BigInt(ids[i]);
         attentionMask[i] = 1n;

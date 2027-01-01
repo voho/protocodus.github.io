@@ -1,31 +1,61 @@
 // Static, crawlable product demos. Run with --check in CI or without it to regenerate.
+import { realpathSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { shopCta } from './shop-cta.mjs';
+
 const root = new URL('../', import.meta.url);
-const media = JSON.parse(await readFile(new URL('product/MEDIA.json', root), 'utf8'));
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const slug = value => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '_');
-let changed = 0;
-for (const product of new Set([...media.videos, ...media.playlists].map(item => item.product))) {
-  const videos = media.videos.filter(item => item.product === product);
-  const playlists = media.playlists.filter(item => item.product === product);
-  const name = { youknow: 'YouKnow', press78: 'Press78', lamer: 'Lamer Degrader' }[product] || product[0].toUpperCase() + product.slice(1);
-  const note = product === 'youknow' ? 'These V1 recordings demonstrate an earlier version of YouKnow.'
-    : ['keyra', 'oregana'].includes(product) ? 'Performances and walkthroughs recorded on development builds, so the sound can differ slightly from the Shop release.'
-    : product === 'reelism' ? 'The video shows a newer build. Its tape echo is not in the Shop release yet.'
-    : product === 'recut' ? 'The first video shows a newer build. Its panel, Key trace and finer Unmask are not in the Shop release yet.'
-    : product === 'maremba' ? 'The first video plays a newer build. Its handpan is not in the Shop release yet.'
-    : product === 'remit' ? 'The first video plays a newer build. Its sixth machine, 2026, is not in the Shop release yet.'
-    : product === 'acustra' ? 'The first video plays a newer build. The key for its dead strums is not in the Shop release yet.'
-    : ['acukoto', 'aculele', 'aculyre'].includes(product) ? 'The first video plays a newer build, so the sound can differ from the Shop release.'
-    : product === 'binaurel' ? 'Put on headphones to hear the movement, height and distance.'
-    : '';
-  // Bloomer's existing audio player owns the hero’s #listen link.
-  const mediaId = product === 'bloomer' ? 'watch' : 'listen';
-  const path = new URL(`product/${product}/index.html`, root);
-  const html = await readFile(path, 'utf8');
-  const title = html.match(/<h1 class="hero-title">([^<]+)<\/h1>/)?.[1];
-  const content = `    <!-- product-media:start -->
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+const PLAYLIST_ID = /^\d+$/;
+
+function groupByProduct(items) {
+  const map = new Map();
+  for (const item of items) {
+    let list = map.get(item.product);
+    if (!list) {
+      list = [];
+      map.set(item.product, list);
+    }
+    list.push(item);
+  }
+  return map;
+}
+
+export async function renderMedia(check = false) {
+  const media = JSON.parse(await readFile(new URL('product/MEDIA.json', root), 'utf8'));
+  const videosByProduct = groupByProduct(media.videos);
+  const playlistsByProduct = groupByProduct(media.playlists);
+  let changed = 0;
+
+  for (const product of new Set([...videosByProduct.keys(), ...playlistsByProduct.keys()])) {
+    const videos = videosByProduct.get(product) || [];
+    const playlists = playlistsByProduct.get(product) || [];
+    for (const video of videos) {
+      if (!YOUTUBE_ID.test(video.id)) throw new Error(`${product}: invalid YouTube video id "${video.id}"`);
+    }
+    for (const playlist of playlists) {
+      if (!PLAYLIST_ID.test(String(playlist.id))) throw new Error(`${product}: invalid SoundCloud playlist id "${playlist.id}"`);
+    }
+    const name = { youknow: 'YouKnow', press78: 'Press78', lamer: 'Lamer Degrader' }[product] || product[0].toUpperCase() + product.slice(1);
+    const note = product === 'youknow' ? 'These V1 recordings demonstrate an earlier version of YouKnow.'
+      : ['keyra', 'oregana'].includes(product) ? 'Performances and walkthroughs recorded on development builds, so the sound can differ slightly from the Shop release.'
+      : product === 'reelism' ? 'The video shows a newer build. Its tape echo is not in the Shop release yet.'
+      : product === 'recut' ? 'The first video shows a newer build. Its panel, Key trace and finer Unmask are not in the Shop release yet.'
+      : product === 'maremba' ? 'The first video plays a newer build. Its handpan is not in the Shop release yet.'
+      : product === 'remit' ? 'The first video plays a newer build. Its sixth machine, 2026, is not in the Shop release yet.'
+      : product === 'acustra' ? 'The first video plays a newer build. The key for its dead strums is not in the Shop release yet.'
+      : ['acukoto', 'aculele', 'aculyre'].includes(product) ? 'The first video plays a newer build, so the sound can differ from the Shop release.'
+      : product === 'binaurel' ? 'Put on headphones to hear the movement, height and distance.'
+      : '';
+    // Bloomer's existing audio player owns the hero’s #listen link.
+    const mediaId = product === 'bloomer' ? 'watch' : 'listen';
+    const path = new URL(`product/${product}/index.html`, root);
+    const html = await readFile(path, 'utf8');
+    const title = html.match(/<h1 class="hero-title">([^<]+)<\/h1>/)?.[1];
+    if (!title) throw new Error(`${product}: missing hero title`);
+    const content = `    <!-- product-media:start -->
     <section class="band product-media" id="${mediaId}">
       <div class="wrap">
         <div class="media-heading"><div><span class="tag">Watch &amp; listen</span><h2 class="title">${escape(name)} in action.</h2></div>${note ? `<p class="lede">${note}</p>` : ''}</div>
@@ -42,13 +72,21 @@ for (const product of new Set([...media.videos, ...media.playlists].map(item => 
 ${shopCta(product, title, mediaId)}      </div>
     </section>
     <!-- product-media:end -->`.replace(/[ \t]+$/gm, '');
-  const marker = /    <!-- product-media:start -->[\s\S]*?    <!-- product-media:end -->/;
-  if (!marker.test(html)) throw new Error(`${product}: missing media markers`);
-  const next = html.replace(marker, () => content);
-  if (next !== html) {
-    changed++;
-    if (!process.argv.includes('--check')) await writeFile(path, next);
+    const marker = /    <!-- product-media:start -->[\s\S]*?    <!-- product-media:end -->/;
+    if (!marker.test(html)) throw new Error(`${product}: missing media markers`);
+    const next = html.replace(marker, () => content);
+    if (next !== html) {
+      changed++;
+      if (!check) await writeFile(path, next);
+    }
   }
+  if (changed && check) throw new Error(`${changed} product media sections are stale. Run node scripts/render-media.mjs.`);
+  console.log(`Media ${check ? 'check' : 'render'} passed: ${media.videos.length} videos, ${media.playlists.length} playlists, ${media.playlists.reduce((n, p) => n + p.track_count, 0)} playlist tracks.`);
 }
-if (changed && process.argv.includes('--check')) throw new Error(`${changed} product media sections are stale. Run node scripts/render-media.mjs.`);
-console.log(`Media ${process.argv.includes('--check') ? 'check' : 'render'} passed: ${media.videos.length} videos, ${media.playlists.length} playlists, ${media.playlists.reduce((n, p) => n + p.track_count, 0)} playlist tracks.`);
+
+if (process.argv[1] && (() => {
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})()) {
+  await renderMedia(process.argv.includes('--check'));
+}

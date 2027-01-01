@@ -82,7 +82,11 @@ export function createTouch(doc, state, { isFlying, onPause, onChange }) {
     e.preventDefault();
     if (thumb !== null || !isFlying() || e.clientX > win.innerWidth * 0.5) return;
     thumb = e.pointerId; base = [e.clientX, e.clientY];
-    ground.setPointerCapture(e.pointerId);
+    try {
+      ground.setPointerCapture(e.pointerId);
+    } catch {
+      if (e.isTrusted) { centre(); return; }
+    }
     state.anyPress = true;
     stick.style.left = `${base[0]}px`; stick.style.top = `${base[1]}px`;
     stick.classList.add('on');
@@ -93,18 +97,40 @@ export function createTouch(doc, state, { isFlying, onPause, onChange }) {
     setCursor(state, ...stickCursor(dx, dy));
     knob.style.transform = `translate(${dx / over}px, ${dy / over}px)`;
   });
-  for (const type of ['pointerup', 'pointercancel']) ground.addEventListener(type, e => {
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) ground.addEventListener(type, e => {
     if (e.pointerId !== thumb) return;
     centre();
     setCursor(state, 0, 0);
   });
 
+  let throttlePointer = null, sliderBox = null;
   const setThrottle = e => {
-    const r = slider.getBoundingClientRect();
-    state.throttleSet = Math.max(0, Math.min(1, (r.bottom - 8 - e.clientY) / (r.height - 16)));
+    const r = sliderBox || (sliderBox = slider.getBoundingClientRect());
+    const span = r.height - 16;
+    if (!(span > 0)) return;
+    state.throttleSet = Math.max(0, Math.min(1, (r.bottom - 8 - e.clientY) / span));
   };
-  slider.addEventListener('pointerdown', e => { e.preventDefault(); if (isFlying()) { slider.setPointerCapture(e.pointerId); setThrottle(e); } });
-  slider.addEventListener('pointermove', e => { if (isFlying() && slider.hasPointerCapture(e.pointerId)) setThrottle(e); });
+  slider.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (!isFlying() || throttlePointer !== null) return;
+    throttlePointer = e.pointerId;
+    sliderBox = slider.getBoundingClientRect();
+    try {
+      slider.setPointerCapture(e.pointerId);
+    } catch {
+      if (e.isTrusted) { throttlePointer = null; sliderBox = null; return; }
+    }
+    setThrottle(e);
+  });
+  slider.addEventListener('pointermove', e => { if (isFlying() && throttlePointer === e.pointerId) setThrottle(e); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    slider.addEventListener(type, e => {
+      if (throttlePointer !== e.pointerId) return;
+      throttlePointer = null;
+      sliderBox = null;
+    });
+  }
+  win.addEventListener('resize', () => { sliderBox = null; });
   doc.body.append(root);
 
   const use = on => {

@@ -23,8 +23,8 @@
   if (downloads.length && nav) {
     const platform = (nav.userAgentData?.platform || nav.platform || '').toLowerCase();
     const agent = (nav.userAgent || '').toLowerCase();
-    // iPads report themselves as Macs, but with touch.
-    const mobile = /android|iphone|ipad|ipod/.test(agent) || nav.maxTouchPoints > 1 && platform.startsWith('mac');
+    // iPads report themselves as Macs with touch; Chromebooks report Linux with CrOS.
+    const mobile = /android|iphone|ipad|ipod|\bcros\b/.test(agent) || (nav.maxTouchPoints > 1 && platform.startsWith('mac'));
     const os = mobile ? null
       : platform.startsWith('mac') ? ['samplibro-macos.dmg', 'macOS']
       : platform.startsWith('win') ? ['samplibro-windows-setup.exe', 'Windows']
@@ -60,7 +60,7 @@
     links.forEach((link) => {
       link.addEventListener('click', () => {
         setMenu(false);
-        const href = link.getAttribute('href');
+        const href = link.getAttribute('href') || '';
         const target = href.startsWith('#') && document.getElementById(href.slice(1));
         if (target) {
           if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
@@ -77,7 +77,9 @@
       } else if (e.key === 'Tab') {
         const controls = [toggle, ...links];
         const current = controls.indexOf(document.activeElement);
-        const next = (current + (e.shiftKey ? -1 : 1) + controls.length) % controls.length;
+        const next = current === -1
+          ? (e.shiftKey ? controls.length - 1 : 0)
+          : (current + (e.shiftKey ? -1 : 1) + controls.length) % controls.length;
         e.preventDefault();
         controls[next].focus();
       }
@@ -106,19 +108,34 @@
     .filter((entry) => entry && entry.section);
 
   if (sections.length && 'IntersectionObserver' in window) {
-    const uniqueSections = [...new Set(sections.map((s) => s.section))];
+    const bySection = new Map();
+    for (const entry of sections) {
+      let group = bySection.get(entry.section);
+      if (!group) {
+        group = [];
+        bySection.set(entry.section, group);
+      }
+      group.push(entry);
+    }
+    const uniqueSections = [...bySection.keys()];
     let spy;
+    let lastHeight = 0;
+    let resizePending = false;
     const watchSections = () => {
+      resizePending = false;
+      if (window.innerHeight === lastHeight && spy) return;
+      lastHeight = window.innerHeight;
       if (spy) spy.disconnect();
       spy = new IntersectionObserver((entries) => {
         entries.forEach((entry) => {
-          const matching = sections.filter((s) => s.section === entry.target);
-          matching.forEach((m) => { m.on = entry.isIntersecting; });
+          const matching = bySection.get(entry.target);
+          if (matching) matching.forEach((m) => { m.on = entry.isIntersecting; });
         });
 
         const active = sections.find((s) => s.on);
+        const activeHref = active?.link.getAttribute('href');
         navLinks.forEach((link) => {
-          const current = active && link.getAttribute('href') === active.link.getAttribute('href');
+          const current = activeHref !== undefined && link.getAttribute('href') === activeHref;
           link.classList.toggle('current', current);
           if (current) link.setAttribute('aria-current', 'location');
           else link.removeAttribute('aria-current');
@@ -130,7 +147,11 @@
       uniqueSections.forEach((section) => spy.observe(section));
     };
     watchSections();
-    window.addEventListener('resize', watchSections, { passive: true });
+    window.addEventListener('resize', () => {
+      if (resizePending) return;
+      resizePending = true;
+      requestAnimationFrame(watchSections);
+    }, { passive: true });
   }
 
   // ===========================================================================
@@ -203,6 +224,10 @@
       this.last = 0;
       this.recent = [];
       this.running = false;
+      this.inView = true;
+      this.tally = [0, 0, 0, 0, 0];
+      // 3 states x 4 species reusable coordinate lists (x, y pairs stored as flat cell indices).
+      this.buckets = Array.from({ length: 3 * SPECIES.length }, () => []);
 
       // -1..1 from the centre of the viewport; leanX/Y chase it, one frame at
       // a time, so the field arrives late and settles rather than tracking
@@ -223,6 +248,12 @@
       }
 
       new ResizeObserver(() => this.resize()).observe(this.canvas);
+      if ('IntersectionObserver' in window) {
+        new IntersectionObserver((entries) => {
+          this.inView = entries[entries.length - 1]?.isIntersecting !== false;
+          if (this.inView) this.wake();
+        }).observe(this.canvas);
+      }
       document.addEventListener('visibilitychange', this.wake);
 
       this.resize();
@@ -269,7 +300,10 @@
       }
       this.prev = this.cur.slice();
       this.prevKind = this.kind.slice();
+      this.next = new Uint8Array(cols * rows);
+      this.nextKind = new Uint8Array(cols * rows);
       this.recent = [];
+      this.rebuildBuckets();
     }
 
     // Each cursor is rasterised once, bloom included, and stamped from then
@@ -359,15 +393,33 @@
       return distinct === 3 ? missing : 1;
     }
 
+    rebuildBuckets() {
+      const { cols, rows, cur, prev, kind, prevKind, buckets } = this;
+      const speciesCount = SPECIES.length;
+      for (let b = 0; b < buckets.length; b++) buckets[b].length = 0;
+      for (let y = 0; y < rows; y++) {
+        const rowOff = y * cols;
+        for (let x = 0; x < cols; x++) {
+          const i = rowOff + x;
+          const from = prev[i];
+          const to = cur[i];
+          if (!from && !to) continue;
+          const state = from ? (to ? SURVIVOR : DYING) : NEWBORN;
+          const species = state === DYING ? prevKind[i] : kind[i];
+          if (species >= 1 && species <= speciesCount) {
+            buckets[state * speciesCount + species - 1].push(x, y);
+          }
+        }
+      }
+    }
+
     step() {
-      const { cols, rows, cur, kind } = this;
-      const next = new Uint8Array(cur.length);
-      const nextKind = new Uint8Array(cur.length);
-      const tally = [0, 0, 0, 0, 0];
+      const { cols, rows, cur, kind, next, nextKind, tally } = this;
 
       for (let y = 0; y < rows; y++) {
+        const rowOff = y * cols;
         for (let x = 0; x < cols; x++) {
-          const i = y * cols + x;
+          const i = rowOff + x;
           const n = this.neighbours(x, y, tally);
 
           if (cur[i]) {
@@ -386,18 +438,27 @@
             // the board from reaching a state it has been in before
             next[i] = 1;
             nextKind[i] = this.randomSpecies();
+          } else {
+            next[i] = 0;
+            nextKind[i] = 0;
           }
         }
       }
 
+      // Rotate pre-allocated double buffers to avoid per-generation typed-array GC.
+      const recycled = this.prev;
+      const recycledKind = this.prevKind;
       this.prev = cur;
       this.prevKind = kind;
       this.cur = next;
       this.kind = nextKind;
+      this.next = recycled;
+      this.nextKind = recycledKind;
       this.gen += 1;
 
       const stalled = this.record();
       if (stalled || this.gen % GLIDER_EVERY === 0) this.addGlider();
+      this.rebuildBuckets();
     }
 
     // Still lifes repeat immediately, blinkers every other generation; a short
@@ -430,32 +491,19 @@
       });
     }
 
-    // A frame is painted species by species and state by state: twelve
-    // passes, each with one alpha and one offset, so the only per-cell work
-    // is stamping a pre-rendered sprite. Scanning the board twelve times is
-    // cheaper than it sounds — a few tens of thousands of integer compares —
-    // and it is what lets each species sit at its own distance.
+    // Each generation bins active/transitioning cells into 12 coordinate lists
+    // in step(), so paint() only touches live cells instead of rescanning the
+    // whole lattice twelve times per frame.
     paint(state, species) {
-      const { ctx, cols, rows, cur, prev, kind, prevKind, box } = this;
+      const { ctx, box, pitch, originX, originY, buckets } = this;
       const sprite = state === NEWBORN ? this.newbornSprite : this.sprites[species - 1];
       if (!sprite) return;
-      const { pitch, originX, originY } = this;
+      const coords = buckets[state * SPECIES.length + species - 1];
+      if (!coords.length) return;
       const half = box / 2;
 
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-          const i = y * cols + x;
-          const from = prev[i];
-          const to = cur[i];
-          const match = state === SURVIVOR ? from && to
-            : state === DYING ? from && !to
-              : !from && to;
-          if (!match) continue;
-
-          // A dying cell wears the species it had, not the one it lost
-          if ((state === DYING ? prevKind[i] : kind[i]) !== species) continue;
-          ctx.drawImage(sprite, originX + x * pitch - half, originY + y * pitch - half, box, box);
-        }
+      for (let j = 0; j < coords.length; j += 2) {
+        ctx.drawImage(sprite, originX + coords[j] * pitch - half, originY + coords[j + 1] * pitch - half, box, box);
       }
     }
 
@@ -502,11 +550,15 @@
         ctx.globalAlpha = settled;
         this.paint(SURVIVOR, s + 1);
 
-        ctx.globalAlpha = (1 - ease) * settled;
-        this.paint(DYING, s + 1);
+        if (spark > 0) {
+          ctx.globalAlpha = spark * settled;
+          this.paint(DYING, s + 1);
+        }
 
-        ctx.globalAlpha = bornAlpha;
-        this.paint(NEWBORN, s + 1);
+        if (bornAlpha > 0) {
+          ctx.globalAlpha = bornAlpha;
+          this.paint(NEWBORN, s + 1);
+        }
 
         ctx.restore();
       }
@@ -515,7 +567,7 @@
     }
 
     frame(now) {
-      if (document.hidden) {
+      if (document.hidden || !this.inView) {
         this.running = false;
         return;
       }
@@ -528,9 +580,9 @@
       requestAnimationFrame(this.frame);
     }
 
-    // The fixed background follows every section; pause while the tab is hidden.
+    // The fixed background follows every section; pause while hidden or scrolled off-screen.
     wake() {
-      if (this.running || document.hidden) return;
+      if (this.running || document.hidden || !this.inView) return;
       this.running = true;
       requestAnimationFrame(this.frame);
     }

@@ -2,14 +2,30 @@
 // for the exact upstream revisions. Put the files (including both Whisper
 // .onnx files) in one directory and run node scripts/podcare-languages.mjs DIR.
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 const from = process.argv[2];
+if (!from) {
+  console.error('Usage: node scripts/podcare-languages.mjs <models-dir>');
+  process.exit(1);
+}
+for (const file of [
+  'tokenizer.json', 'encoder_model_quantized.onnx', 'decoder_model_merged_quantized.onnx',
+  'generation_config.json', 'tokens.txt', 'model.int8.onnx',
+]) {
+  const input = join(from, file);
+  if (!existsSync(input)) {
+    console.error(`Missing required input: ${input}`);
+    process.exit(1);
+  }
+}
 const to = fileURLToPath(new URL('../product/podcare/vendor/transcript/', import.meta.url));
 const PART = 20 * 1024 * 1024 - 1;
+const LIMIT = 25 * 1024 * 1024;
 
 async function verified(file, hash) {
   const data = await readFile(join(from, file));
@@ -21,7 +37,9 @@ async function pack(name, data) {
   const packed = gzipSync(data, { level: 9 });
   let parts = 0;
   for (let at = 0; at < packed.length; at += PART) {
-    await writeFile(join(to, name + '.gz.' + ++parts), packed.subarray(at, at + PART));
+    const slice = packed.subarray(at, at + PART);
+    if (slice.length > LIMIT) throw new Error(`${name}.gz.${parts + 1} exceeds 25 MiB limit (${slice.length} bytes)`);
+    await writeFile(join(to, name + '.gz.' + ++parts), slice);
   }
   console.log(name, { packed: packed.length, size: data.length });
 }

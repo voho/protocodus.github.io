@@ -541,7 +541,13 @@ function onDown(event) {
   lastTap = null;
   hover = null;
   brief.hidden = true;
-  if (event.pointerType !== 'keys') canvas.setPointerCapture?.(event.pointerId);
+  if (event.pointerType !== 'keys') {
+    try {
+      canvas.setPointerCapture?.(event.pointerId);
+    } catch {
+      if (event.isTrusted) return;
+    }
+  }
   pointer = { id: event.pointerId, x, y, moved: false, previous };
   if (tool === 'erase') return;
   if (tool === 'move') { grabJoint(x, y); return; }
@@ -1400,6 +1406,7 @@ window.addEventListener('resize', resize);
 reducedMotion.addEventListener('change', requestFrame);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    cancelDrag();
     cancelAnimationFrame(frameId);
     frameId = null;
     sound.engine(false);

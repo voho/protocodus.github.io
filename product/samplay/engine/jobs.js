@@ -36,7 +36,7 @@ export function condCacheKey({ promptText = '', baseText, tagsText, seconds = 0 
 
 /** Bounded LRU cache for conditioning embeddings (8 entries < 1.6 MB). */
 export function createCondCache(maxEntries = 8) {
-  const limit = Math.max(1, maxEntries);
+  const limit = Number.isFinite(maxEntries) ? Math.max(1, Math.floor(maxEntries)) : 8;
   const map = new Map();
   return {
     get(key) {

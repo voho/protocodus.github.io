@@ -153,7 +153,10 @@ export class Strips {
     host.classList.add('strip');
     host.dataset.key = key;
     host.replaceChildren(button, text, paper, tail);
-    const strip = { options, key, label, inks, span, shared, host, button, paper, canvas, head, sub, note: t(note), prepare, print: null };
+    const strip = {
+      options, key, label, inks, span, shared, host, button, paper, canvas, head, sub,
+      note: t(note), prepare, print: null, lastNow: -1, lastMax: -1, lastLeft: '', lastSub: '', lastValueText: '',
+    };
     this.strips.set(key, strip);
 
     const timeAt = (x) => {
@@ -217,18 +220,22 @@ export class Strips {
 
   setNote(key, note) {
     const strip = this.strips.get(key);
-    strip.note = strip.sub.textContent = t(note);
+    if (!strip) return;
+    strip.note = strip.sub.textContent = strip.lastSub = t(note);
   }
 
   /** Uses a print that was made earlier, for sounds that are not loaded yet. */
   setPrint(key, print) {
-    this.strips.get(key).print = print;
-    this._draw(this.strips.get(key));
+    const strip = this.strips.get(key);
+    if (!strip) return;
+    strip.print = print;
+    this._draw(strip);
   }
 
   /** Plays or pauses a sound, and loads it first if it has to be. */
   go(key) {
-    this._go(this.strips.get(key));
+    const strip = this.strips.get(key);
+    if (strip) this._go(strip);
   }
 
   async _go(strip, time) {
@@ -278,17 +285,27 @@ export class Strips {
       const active = this._holdsActive(strip);
       const playing = this.player.active === strip.key && this.player.playing;
       strip.host.classList.toggle('is-active', active);
-      if (!active) strip.sub.textContent = strip.note;
+      if (!active && strip.lastSub !== strip.note) {
+        strip.sub.textContent = strip.lastSub = strip.note;
+      }
       strip.host.classList.toggle('is-playing', playing);
       strip.button.setAttribute('aria-label', t(playing ? 'Pause {name}' : 'Play {name}', { name: strip.label }));
       const { pick } = strip.options;
-      strip.paper.setAttribute('aria-valuemax', String(Math.round(pick?.total() ?? this.player.duration(strip.key))));
+      const maxSec = Math.round(pick?.total() ?? this.player.duration(strip.key));
+      strip.paper.setAttribute('aria-valuemax', String(maxSec));
+      strip.lastMax = maxSec;
       if (pick) {
-        strip.paper.setAttribute('aria-valuenow', String(Math.round(pick.at())));
-        strip.paper.setAttribute('aria-valuetext', formatTime(pick.at()));
+        const atSec = Math.round(pick.at());
+        const atText = formatTime(pick.at());
+        strip.paper.setAttribute('aria-valuenow', String(atSec));
+        strip.paper.setAttribute('aria-valuetext', atText);
+        strip.lastNow = atSec;
+        strip.lastValueText = atText;
       } else if (!active) {
         strip.paper.setAttribute('aria-valuenow', '0');
         strip.paper.removeAttribute('aria-valuetext');
+        strip.lastNow = -1;
+        strip.lastValueText = '';
       }
     }
     this.moveHeads();
@@ -298,6 +315,7 @@ export class Strips {
    * It runs through both strips of a pair. */
   moveHeads() {
     const { active } = this.player;
+    const activeSource = this.player.sources.get(active);
     const inPair = this.strips.get(active)?.shared;
     for (const strip of this.strips.values()) {
       const span = this._span(strip);
@@ -307,12 +325,32 @@ export class Strips {
       if (strip.head.hidden) continue;
       const t = this.player.time();
       const at = strip.shared ? this.player.toShared(active, t) : t;
-      strip.head.style.left = `${Math.min(100, (at / span) * 100)}%`;
+      const left = `${Math.min(100, (at / span) * 100)}%`;
+      if (strip.lastLeft !== left) {
+        strip.lastLeft = left;
+        strip.head.style.left = left;
+      }
       if (!holds || strip.options.pick) continue;
-      if (!this.player.sources.get(active).loops) strip.sub.textContent = `${formatTime(t)} / ${formatTime(this.player.duration())}`;
-      strip.paper.setAttribute('aria-valuemax', String(Math.round(this.player.duration())));
-      strip.paper.setAttribute('aria-valuenow', String(Math.round(t)));
-      strip.paper.setAttribute('aria-valuetext', formatTime(t));
+      const dur = this.player.duration();
+      const tStr = formatTime(t);
+      if (!activeSource?.loops) {
+        const label = `${tStr} / ${formatTime(dur)}`;
+        if (strip.lastSub !== label) strip.sub.textContent = strip.lastSub = label;
+      }
+      const maxRound = Math.round(dur);
+      if (strip.lastMax !== maxRound) {
+        strip.paper.setAttribute('aria-valuemax', String(maxRound));
+        strip.lastMax = maxRound;
+      }
+      const nowRound = Math.round(t);
+      if (strip.lastNow !== nowRound) {
+        strip.paper.setAttribute('aria-valuenow', String(nowRound));
+        strip.lastNow = nowRound;
+      }
+      if (strip.lastValueText !== tStr) {
+        strip.paper.setAttribute('aria-valuetext', tStr);
+        strip.lastValueText = tStr;
+      }
     }
   }
 }
