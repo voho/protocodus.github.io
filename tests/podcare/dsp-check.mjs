@@ -5498,6 +5498,12 @@ await checkAsync('bh-r5a: button-focused KeyB, download restoreFocus, strength a
   assert.equal(captured.has(7), false, 'leaked mouse capture must release when buttons === 0');
   assert.deepEqual(moves, [], 'leaked mouse capture with buttons === 0 must not scrub');
 
+  // Synthetic PointerEvent sequence where buttons defaults to 0 on pointerdown must still scrub
+  handlers.get('pointerdown')({ button: 0, pointerId: 8, pointerType: 'mouse', clientX: 20, buttons: 0 });
+  handlers.get('pointermove')({ pointerId: 8, pointerType: 'mouse', clientX: 60, buttons: 0 });
+  assert.equal(captured.has(8), true, 'synthetic mouse drag with buttons: 0 must stay captured');
+  assert.deepEqual(moves, [0.6], 'synthetic mouse drag with buttons: 0 must still scrub');
+
   // 2. Button-focused KeyB allowed (Space stays native on buttons) & downloadResult restores focus
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /if \(e\.target\.closest\('input, textarea, select, a, summary, \[contenteditable\]'\)\) return;/);
