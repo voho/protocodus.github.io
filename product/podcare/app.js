@@ -943,10 +943,10 @@ function liveRequest() {
  * so only the first changed step and those after it run again. */
 function scheduleLive() {
   const { live } = state;
-  if (state.step !== 2 || state.job) return;
+  if (state.step !== 2 || state.job || !state.tracks.length) return;
   if (liveRequest().settings === live.settings) return;
   clearTimeout(live.timer);
-  if (live.jobId) getWorker().postMessage({ type: 'stopLive' });
+  if (live.jobId) state.worker?.postMessage({ type: 'stopLive' });
   live.jobId = null;
   live.settings = null;
   showLiveUpdating(true);
@@ -957,6 +957,7 @@ function runLive() {
   const { live } = state;
   clearTimeout(live.timer);
   live.timer = null;
+  if (state.step !== 2 || state.job || !state.tracks.length) return;
   const { config, passage, settings } = liveRequest();
   if (settings === live.settings) return;
   live.settings = settings;
@@ -1048,7 +1049,7 @@ function getWorker() {
 }
 
 /** Ends the worker and everything waiting for it. The next job starts a fresh one. */
-function dropWorker(reason, outcome = 'error') {
+function dropWorker(reason, outcome = 'error', nextStep = 2) {
   state.worker?.terminate();
   state.worker = null;
   for (const { reject } of state.encodeWaiting.values()) reject(new Error(t(reason)));
@@ -1057,7 +1058,7 @@ function dropWorker(reason, outcome = 'error') {
   if (state.job) {
     finishJob(outcome);
     clearEpisode();
-    goToStep(2);
+    if (nextStep !== null) goToStep(nextStep);
   }
 }
 
@@ -1072,6 +1073,8 @@ function finishJob(result) {
 
 function clearEpisode() {
   transcript.drop();
+  for (const { reject } of state.encodeWaiting.values()) reject(new Error(t('Cancelled')));
+  state.encodeWaiting.clear();
   for (const key of [...strips.strips.keys()]) if (/^(original|final|stage:)/.test(key)) strips.unmount(key);
   player.remove((key) => /^(original|final|stage:|removed:)/.test(key));
   player.setTimeMap({ cuts: [], introS: 0 });
@@ -1362,10 +1365,14 @@ function encode(format) {
     const jobId = `encode-${++state.jobSeq}`;
     const promise = new Promise((resolve, reject) => {
       state.encodeWaiting.set(jobId, { resolve, reject });
-      getWorker().postMessage({
-        type: 'encode', jobId, audio: result.outputAudio, sr: result.outputSr, outFormat: format, config: JSON.parse(result.settings),
-        metadata: { title: result.name },
-      });
+      try {
+        getWorker().postMessage({
+          type: 'encode', jobId, audio: result.outputAudio, sr: result.outputSr, outFormat: format, config: JSON.parse(result.settings),
+          metadata: { title: result.name },
+        });
+      } catch (err) {
+        reject(err);
+      }
     });
     promise.catch(() => {
       state.encodeWaiting.delete(jobId);
@@ -1380,6 +1387,7 @@ function encode(format) {
 
 async function downloadResult(button) {
   const { result } = state;
+  if (!result || button.disabled) return;
   const format = FORMATS.find((f) => f.value === button.dataset.format);
   const buttons = [...$('downloads').querySelectorAll('.format')];
   for (const each of buttons) each.disabled = true;
@@ -1414,6 +1422,7 @@ function reportText() {
 }
 
 function downloadReport() {
+  if (!state.result) return;
   triggerDownload(reportText(), `${state.result.name}-report.json`, 'application/json');
 }
 
@@ -1489,8 +1498,13 @@ function renderWizard() {
 
 /** Going back drops what the later steps made, so nothing on the page is ever out of date. */
 function goToStep(step) {
-  if (step < 3 && state.job) cancelJob(); // ends on Settings
-  if (!canOpen(step) || step === state.step) return;
+  if (!canOpen(step)) return;
+  if (step < 3 && state.job) {
+    // Avoid bouncing through Step 2 when cancelling directly to Step 1.
+    dropWorker('Cancelled', 'cancelled', null);
+    showToast(t('Cleanup cancelled. Your recordings and settings are still here.'));
+  }
+  if (step === state.step) return;
   if (state.step === 2) stopLive();
   stopPlaying();
   state.step = step;
@@ -1828,7 +1842,10 @@ window.addEventListener('pagehide', (event) => {
   clearTimeout(state.live.timer);
   state.live.timer = null;
   player.pause();
-  if (event.persisted) return;
+  if (event.persisted) {
+    if (strips.strips.has('live-after') && !state.live.jobId) showLiveUpdating(false);
+    return;
+  }
   if (state.job) {
     clearInterval(state.job.timer);
     state.job.timer = null;
@@ -1840,6 +1857,10 @@ window.addEventListener('pagehide', (event) => {
   transcript.dispose();
   strips.dispose();
   player.dispose();
+});
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  if (state.step === 2 && state.tracks.length && !state.job) scheduleLive();
 });
 
 // ---------------------------------------------------------------------------

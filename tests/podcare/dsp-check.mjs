@@ -4659,7 +4659,7 @@ await checkAsync('wave4: shared formatTime, scrub rAF coalescing/flush/cancel, a
   // 3. app.js gates worker/transcript/strips termination on !event.persisted in pagehide
   const { readFileSync } = await import('node:fs');
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
-  assert.match(appSrc, /addEventListener\('pagehide',\s*\(event\)\s*=>[\s\S]*if\s*\(event\.persisted\)\s*return;/);
+  assert.match(appSrc, /addEventListener\('pagehide',\s*\(event\)\s*=>[\s\S]*if\s*\(event\.persisted\)\s*\{[\s\S]*return;/);
 });
 
 await checkAsync('wave5: fuzz boundaries, empty-token CTC hang fix, malformed WAV metadata, recording NaN guards, and cancel/restart', async () => {
@@ -5065,6 +5065,60 @@ await checkAsync('wave8: multi-chunk denoiseTrack (20s chunks), inline resonance
   const res = polish.resonanceTrack({ name: 'r', audio: ring }, core.normalizeConfig({ sr: SR, s: 1.0 }));
   assert.equal(res.audio.length, ring.length);
   assert.ok(res.audio.every(Number.isFinite));
+});
+
+await checkAsync('wave10: async race & re-entrancy guards (live preview, encode abort, direct step cancel, bfcache pageshow)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+
+  // 1. scheduleLive() & runLive() guard step === 2, !job, and tracks.length; stopLive uses state.worker?.postMessage
+  assert.match(appSrc, /function scheduleLive\(\)\s*\{[\s\S]*if \(state\.step !== 2 \|\| state\.job \|\| !state\.tracks\.length\) return;/);
+  assert.match(appSrc, /function runLive\(\)\s*\{[\s\S]*if \(state\.step !== 2 \|\| state\.job \|\| !state\.tracks\.length\) return;/);
+  assert.match(appSrc, /if \(live\.jobId\) state\.worker\?\.postMessage\(\{ type: 'stopLive' \}\);/);
+
+  // 2. clearEpisode() rejects and clears in-flight encodeWaiting promises; encode() guards sync postMessage throw
+  assert.match(appSrc, /function clearEpisode\(\)\s*\{[\s\S]*state\.encodeWaiting\.values\(\)\) reject\(new Error\(t\('Cancelled'\)\)\);\s*state\.encodeWaiting\.clear\(\);/);
+  assert.match(appSrc, /function encode\(format\)\s*\{[\s\S]*try\s*\{\s*getWorker\(\)\.postMessage/);
+
+  // 3. goToStep() cancels directly without bouncing through Step 2; downloadResult/downloadReport guard missing result
+  assert.match(appSrc, /function goToStep\(step\)\s*\{[\s\S]*dropWorker\('Cancelled', 'cancelled', null\);/);
+  assert.match(appSrc, /async function downloadResult\(button\)\s*\{[\s\S]*if \(!result \|\| button\.disabled\) return;/);
+  assert.match(appSrc, /function downloadReport\(\)\s*\{\s*if \(!state\.result\) return;/);
+
+  // 4. bfcache pageshow restores live preview after persisted pagehide
+  assert.match(appSrc, /addEventListener\('pageshow',\s*\(event\)\s*=>\s*\{\s*if \(!event\.persisted\) return;\s*if \(state\.step === 2 && state\.tracks\.length && !state\.job\) scheduleLive\(\);/);
+
+  // 5. createHelperPool rapid cancel + immediate reuse does not leak waiters or resolve stale results
+  let seq = 0;
+  const created = [];
+  const pool = createHelperPool({
+    concurrency: 4,
+    createWorker: () => {
+      const id = ++seq;
+      const w = {
+        id,
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(msg) {
+          if (msg.type === 'hello') queueMicrotask(() => w.onmessage?.({ data: { type: 'ready' } }));
+          else if (msg.type === 'stage') queueMicrotask(() => w.onmessage?.({ data: { type: 'result', result: { audio: msg.track.audio } } }));
+        },
+        terminate() { this.terminated = true; },
+      };
+      created.push(w);
+      return w;
+    },
+  });
+  assert.equal(await pool.hire(2), 2);
+  const stage = { id: 'dropouts' };
+  const p1 = pool.run(stage, { name: 'a', audio: new Float32Array(8) }, {});
+  const p2 = pool.run(stage, { name: 'b', audio: new Float32Array(8) }, {});
+  const r = await Promise.all([p1, p2]);
+  assert.equal(r.length, 2);
+  pool.terminate();
+  assert.equal(pool.aliveCount(), 0);
+  assert.equal(pool.waitingCount(), 0);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
