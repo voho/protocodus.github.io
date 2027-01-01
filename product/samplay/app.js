@@ -1325,6 +1325,7 @@ async function saveZip(format) {
       entries.push({ name: sanitizeFilename(sample.slug, 'sample', { suffix: `-${index + 1}.${ext}` }), data: bytes });
     }
     const zipBlob = createZipBlob(entries);
+    entries.length = 0;
     triggerDownload(zipBlob, `${ready[0].sample.slug}-samples.zip`, 'application/zip');
     track('samplay_download', { file_extension: 'zip', method });
   } catch (error) {
@@ -1403,7 +1404,8 @@ if (crashed) {
   state.light = true;
   keepLight();
   showError(explainCrash(crashed));
-  const event = crashed === 'downloading' || crashed === 'preparing' ? 'samplay_model' : 'samplay_generate';
+  const event = crashed === 'downloading' || crashed === 'preparing' ? 'samplay_model'
+    : crashed === 'export' ? 'samplay_export_error' : 'samplay_generate';
   track(event, { result: 'error', error_code: 'crash', action: crashed });
 }
 if (IN_APP && !crashed) {
