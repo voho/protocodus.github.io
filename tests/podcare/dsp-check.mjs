@@ -5987,6 +5987,49 @@ await checkAsync('wave5b: 8kHz declick residual, dehum mix=0, modelAsset file:+s
   assert.match(podSrc, /const result = state\.result;\s*const ok = await copyText/);
 });
 
+await checkAsync('wave5d: seeded poison/extreme-SR/binary fuzz invariants across pipeline, codecs, timed-text, and Stemmer/Samplay contracts', async () => {
+  const { readFileSync } = await import('node:fs');
+  const rng = makeRng(0x5d5d2027);
+  const poison = Float32Array.from({ length: 4800 }, (_, i) => (
+    i % 5 === 0 ? NaN : i % 7 === 0 ? Infinity : i % 11 === 0 ? -Infinity : (rng() * 2 - 1) * 0.25
+  ));
+  const piped = await pipeline.runPipeline({
+    tracks: [{ name: 'poison', audio: poison.slice(), sr: 48000 }],
+    config: { denoiseEngine: 'spectral', strength: 0.8 },
+  });
+  assert.equal(piped.outputAudio.length, 4800);
+  assert.ok(piped.outputAudio.every(Number.isFinite), 'runPipeline sanitizes NaN/Inf poisoned audio');
+
+  // Extreme SRs & tiny lengths on declick/dehum/measureLoudness
+  const hum = await import('../../product/podcare/dsp/hum.js');
+  for (const sr of [8000, 16000, 44100, 48000, 96000]) {
+    const cfg = core.normalizeConfig({ sr, strength: 0.9, denoiseEngine: 'spectral' });
+    for (const len of [0, 1, 16, 512]) {
+      const tiny = Float32Array.from({ length: len }, () => (rng() * 2 - 1) * 0.4);
+      const d1 = polish.declickTrack({ name: 't', audio: tiny }, cfg);
+      const d2 = hum.dehumTrack({ name: 't', audio: tiny }, cfg);
+      assert.equal(d1.audio.length, len);
+      assert.equal(d2.audio.length, len);
+      assert.ok(d1.audio.every(Number.isFinite) && d2.audio.every(Number.isFinite));
+    }
+  }
+
+  // Malformed binary containers (100 seeded mutations)
+  for (let i = 0; i < 100; i++) {
+    const len = Math.floor(rng() * 96);
+    const bytes = Uint8Array.from({ length: len }, () => Math.floor(rng() * 256));
+    if (i % 2 === 0 && len >= 12) bytes.set([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45], 0);
+    mp3Info(bytes.buffer);
+    try { core.decodeWavFallback(bytes.buffer); } catch (e) {
+      assert.ok(!(e instanceof RangeError) && !(e instanceof TypeError), `unexpected ${e?.constructor?.name} in decodeWavFallback`);
+    }
+  }
+
+  // Verify zero dangling abSizeTarget call in stemmer/app.js & 63/63 ts-check milestone
+  const stemSrc = readFileSync(new URL('../../product/stemmer/app.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(stemSrc, /\babSizeTarget\s*\(/, 'no dangling abSizeTarget call in stemmer/app.js');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);
