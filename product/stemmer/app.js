@@ -673,7 +673,19 @@ function bufferChannels(buffer, range) {
 }
 
 const MIME_TYPES = { wav: 'audio/wav', flac: 'audio/flac', mp3: 'audio/mpeg' };
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms, isAborted) => new Promise((resolve) => {
+  if (isAborted?.()) { resolve(); return; }
+  let poll = null;
+  const finish = () => {
+    clearTimeout(timer);
+    if (poll !== null) clearInterval(poll);
+    resolve();
+  };
+  const timer = setTimeout(finish, ms);
+  if (isAborted) {
+    poll = setInterval(() => { if (isAborted()) finish(); }, 25);
+  }
+});
 
 function createExportRunner() {
   let encoder = null;
@@ -956,7 +968,7 @@ async function save(list, format) {
       if (!abRange) row.sizes[format] = { bytes: bytes.byteLength };
       triggerDownload(bytes, `${name} - ${row.name}${tag}.${type}`, MIME_TYPES[type]);
       track('stemmer_download', { file_extension: type });
-      if (i + 1 < list.length) await sleep(BATCH_DOWNLOAD_DELAY_MS);
+      if (i + 1 < list.length) await sleep(BATCH_DOWNLOAD_DELAY_MS, () => runner.aborted);
     }
     $('mixer-note').textContent = gain < 1
       ? `Saved. All stems are ${(-20 * Math.log10(gain)).toFixed(1)} dB quieter, so that the loudest one does not clip.` : 'Saved.';
@@ -1012,26 +1024,36 @@ $('mono').addEventListener('click', () => mixer.toggleMono());
 $('reset-mix').addEventListener('click', () => mixer.reset());
 const shortcutsDialog = $('shortcuts-dialog');
 let shortcutsReturnFocus = null;
+function restoreShortcutsFocus() {
+  const target = shortcutsReturnFocus;
+  shortcutsReturnFocus = null;
+  if (target && typeof target.focus === 'function' && target.isConnected) target.focus();
+}
+function closeShortcuts() {
+  if (!shortcutsDialog) return;
+  if (typeof shortcutsDialog.close === 'function') {
+    if (shortcutsDialog.open) shortcutsDialog.close();
+  } else if (shortcutsDialog.hasAttribute('open')) {
+    shortcutsDialog.removeAttribute('open');
+    restoreShortcutsFocus();
+  }
+}
 function openShortcuts(trigger = $('shortcuts-btn')) {
   if (!shortcutsDialog) return;
-  if (shortcutsDialog.open) {
-    shortcutsDialog.close();
+  if (shortcutsDialog.open || shortcutsDialog.hasAttribute('open')) {
+    closeShortcuts();
     return;
   }
-  shortcutsReturnFocus = trigger || document.activeElement;
+  shortcutsReturnFocus = trigger?.isConnected ? trigger : document.activeElement;
   if (typeof shortcutsDialog.showModal === 'function') shortcutsDialog.showModal();
   else shortcutsDialog.setAttribute('open', '');
 }
 $('shortcuts-btn').addEventListener('click', () => openShortcuts($('shortcuts-btn')));
-$('shortcuts-close').addEventListener('click', () => shortcutsDialog.close());
+$('shortcuts-close').addEventListener('click', () => closeShortcuts());
 shortcutsDialog.addEventListener('click', (event) => {
-  if (event.target === shortcutsDialog) shortcutsDialog.close();
+  if (event.target === shortcutsDialog) closeShortcuts();
 });
-shortcutsDialog.addEventListener('close', () => {
-  const target = shortcutsReturnFocus;
-  shortcutsReturnFocus = null;
-  if (target && typeof target.focus === 'function' && target.isConnected) target.focus();
-});
+shortcutsDialog.addEventListener('close', restoreShortcutsFocus);
 $('ab-export').addEventListener('change', () => renderDownloads());
 $('cancel-export').addEventListener('click', () => state.exportCancel?.());
 $('save-zip').addEventListener('click', () => saveZip($('zip-format').value));
@@ -1046,7 +1068,13 @@ document.addEventListener('keydown', (event) => {
     openShortcuts(document.activeElement?.isConnected ? document.activeElement : $('shortcuts-btn'));
     return;
   }
-  if (shortcutsDialog.open) return;
+  if (shortcutsDialog.open || shortcutsDialog.hasAttribute('open')) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeShortcuts();
+    }
+    return;
+  }
   const onButton = Boolean(event.target?.closest?.('button, a'));
   const onSlider = Boolean(event.target?.closest?.('[role="slider"]'));
   if (event.key === ' ') {
@@ -1095,7 +1123,10 @@ $('model-load').addEventListener('click', () => {
 });
 countToolControls('stemmer');
 window.addEventListener('beforeunload', (event) => {
-  if (state.job || state.saving) event.preventDefault();
+  if (state.job || state.saving) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
 });
 window.addEventListener('pagehide', () => {
   cancelAnimationFrame(showTime.frame);

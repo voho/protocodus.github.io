@@ -200,7 +200,12 @@ export class Mixer {
 
   _syncGains() {
     const now = this.context.currentTime;
-    for (const track of this.tracks) track.gain.gain.setTargetAtTime(this.targetGain(track), now, FADE_S);
+    for (const track of this.tracks) {
+      const param = track.gain.gain;
+      if (typeof param.cancelAndHoldAtTime === 'function') param.cancelAndHoldAtTime(now);
+      else param.cancelScheduledValues?.(now);
+      param.setTargetAtTime(this.targetGain(track), now, FADE_S);
+    }
   }
 
   toggle(track, what) {

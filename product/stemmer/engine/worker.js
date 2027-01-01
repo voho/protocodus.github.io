@@ -228,6 +228,13 @@ export async function loadWeights(meta, onBytes, signal, { concurrency = prefetc
     }
   };
   const wait = () => new Promise((resolve) => { wakeFn = resolve; });
+  pumpOut.catch((err) => {
+    if (!failed) {
+      failed = err;
+      localAbort.abort(err);
+    }
+    wake();
+  });
 
   const fill = () => {
     while (
@@ -499,11 +506,15 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
       const srcStart = Math.max(0, f0 - 1);
       const srcEnd = Math.min(FRAMES, f0 + SEG + 1);
       const dstFrame = srcStart - (f0 - 1);
-      const segLen = (srcEnd - srcStart) * BINS;
+      const segFrames = srcEnd - srcStart;
+      const segLen = segFrames * BINS;
+      const copyOff = dstFrame * BINS;
       for (let c = 0; c < 4; c++) {
         const dstOff = c * SEG_PAD * BINS;
-        specSeg.fill(0, dstOff, dstOff + SEG_PAD * BINS);
-        specSeg.set(specData.subarray(c * PLANE + srcStart * BINS, c * PLANE + srcStart * BINS + segLen), dstOff + dstFrame * BINS);
+        // Zero only the unfilled halo frames instead of clearing all 66 frames before overwriting.
+        if (copyOff > 0) specSeg.fill(0, dstOff, dstOff + copyOff);
+        if (copyOff + segLen < SEG_PAD * BINS) specSeg.fill(0, dstOff + copyOff + segLen, dstOff + SEG_PAD * BINS);
+        specSeg.set(specData.subarray(c * PLANE + srcStart * BINS, c * PLANE + srcStart * BINS + segLen), dstOff + copyOff);
       }
       const spT = new ort.Tensor('float32', specSeg, [1, 4, SEG_PAD, BINS]);
       let bT;
@@ -624,10 +635,12 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
         const srcEnd = Math.min(FRAMES, f0 + SEG + 1);
         const dstFrame = srcStart - (f0 - 1);
         const segLen = (srcEnd - srcStart) * BANDS;
+        const copyOff = dstFrame * BANDS;
         for (let c = 0; c < SPEC_DIM; c++) {
           const dstOff = c * SEG_PAD * BANDS;
-          hSeg.fill(0, dstOff, dstOff + SEG_PAD * BANDS);
-          hSeg.set(hData.subarray(c * allFrameStride + srcStart * BANDS, c * allFrameStride + srcStart * BANDS + segLen), dstOff + dstFrame * BANDS);
+          if (copyOff > 0) hSeg.fill(0, dstOff, dstOff + copyOff);
+          if (copyOff + segLen < SEG_PAD * BANDS) hSeg.fill(0, dstOff + copyOff + segLen, dstOff + SEG_PAD * BANDS);
+          hSeg.set(hData.subarray(c * allFrameStride + srcStart * BANDS, c * allFrameStride + srcStart * BANDS + segLen), dstOff + copyOff);
         }
         const hT = new ort.Tensor(type, hSeg, [1, SPEC_DIM, SEG_PAD, BANDS]);
         let mT;
@@ -715,6 +728,9 @@ let inFlight = Promise.resolve();
 const loading = () => (engine ||= start().then((sessions) => {
   postMessage({ type: 'ready' });
   return sessions;
+}, (error) => {
+  engine = null;
+  throw error;
 }));
 
 function makeBuffers() {

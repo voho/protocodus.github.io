@@ -833,6 +833,30 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(fallbackVals.length, 2, 'post-fade-in fallback fires once per track');
   assert.ok(fallbackVals.every((v) => Math.abs(v - 1.0) < 1e-6), `post-fade-in fallback after setRate holds 1.0 (got ${fallbackVals})`);
   fMixer.dispose();
+  // _syncGains() uses cancelAndHoldAtTime when available (and falls back cleanly to cancelScheduledValues).
+  let syncHeld = 0;
+  class SyncHoldCtx extends MockAudioContext {
+    close() { closed++; return Promise.resolve(); }
+    createGain() {
+      return {
+        gain: {
+          value: 1,
+          setValueAtTime() {},
+          linearRampToValueAtTime() {},
+          cancelScheduledValues() {},
+          cancelAndHoldAtTime() { syncHeld++; },
+          setTargetAtTime(v) { this.lastTarget = v; },
+        },
+        connect() {},
+        disconnect() { disconnects++; },
+      };
+    }
+  }
+  const sMixer = new Mixer(() => {}, SyncHoldCtx);
+  sMixer.load([{ duration: 10 }, { duration: 10 }]);
+  sMixer.toggle(sMixer.tracks[0], 'muted');
+  assert.equal(syncHeld, 2, '_syncGains calls cancelAndHoldAtTime on every track');
+  sMixer.dispose();
   if (origSession) Object.defineProperty(globalThis.navigator, 'audioSession', origSession);
 }
 
@@ -859,13 +883,37 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(weighted.gain, 1, 'quiet mixdown stays unattenuated');
   assert.ok(Math.abs(weighted.channels[0][0] - 0.35) < 1e-6, 'per-stem gain weighting is exact');
 
-  // Non-finite samples must not silence mixdown or leak NaN/Infinity into output or true-peak estimate.
+  // Non-finite samples must not silence mixdown or leak NaN/Infinity into output (center and panned paths).
   const dirty = [Float32Array.of(NaN, Infinity, -Infinity, 0.5), Float32Array.of(0.5, NaN, Infinity, -Infinity)];
   assert.equal(estimateTruePeak(dirty), 0.5, 'estimateTruePeak skips non-finite samples and windows');
   const cleanMix = mixStems([{ channels: dirty, gain: 1 }], 'wav_24');
   assert.equal(cleanMix.gain, 1, 'non-finite samples never collapse mixdown gain to 0');
   assert.deepEqual(Array.from(cleanMix.channels[0]), [0, 0, 0, 0.5], 'mixStems sanitizes non-finite samples to 0');
   assert.deepEqual(Array.from(cleanMix.channels[1]), [0.5, 0, 0, 0], 'mixStems sanitizes non-finite right channel to 0');
+  const cleanCompanion = [Float32Array.of(0.2, 0.2, 0.2, 0.2), Float32Array.of(0.1, 0.1, 0.1, 0.1)];
+  const dirtyPanL = mixStems([
+    { channels: cleanCompanion, gain: 1, pan: 0 },
+    { channels: dirty, gain: 0.8, pan: -0.5 },
+  ], 'wav_32');
+  const c45 = Math.SQRT1_2 * 0.8;
+  assert.ok(Math.abs(dirtyPanL.channels[0][0] - (0.2 + 0.5 * c45)) < 1e-6, 'dirty fallback preserves clean companion + valid left-pan R->L sample');
+  assert.ok(Math.abs(dirtyPanL.channels[1][0] - (0.1 + 0.5 * c45)) < 1e-6, 'dirty fallback preserves clean companion + valid left-pan R sample');
+  assert.ok(Math.abs(dirtyPanL.channels[0][3] - (0.2 + 0.5 * 0.8)) < 1e-6, 'dirty fallback preserves clean companion + valid left-pan L sample');
+  assert.ok(Math.abs(dirtyPanL.channels[1][3] - 0.1) < 1e-6);
+  const dirtyPanR = mixStems([
+    { channels: cleanCompanion, gain: 1, pan: 0 },
+    { channels: dirty, gain: 0.8, pan: 0.5 },
+  ], 'wav_32');
+  assert.ok(Math.abs(dirtyPanR.channels[0][3] - (0.2 + 0.5 * c45)) < 1e-6, 'dirty fallback preserves clean companion + valid right-pan L sample');
+  assert.ok(Math.abs(dirtyPanR.channels[1][3] - (0.1 + 0.5 * c45)) < 1e-6, 'dirty fallback preserves clean companion + valid right-pan L->R sample');
+  assert.ok(Math.abs(dirtyPanR.channels[0][0] - 0.2) < 1e-6);
+  assert.ok(Math.abs(dirtyPanR.channels[1][0] - (0.1 + 0.5 * 0.8)) < 1e-6);
+  // Mono single-channel buffer uses exact W3C mono-to-stereo equal-power pan law (no +6 dB boost on hard pan).
+  const monoStem = [Float32Array.of(0.5, -0.5)];
+  const monoPanR = mixStems([{ channels: monoStem, gain: 1, pan: 1 }], 'wav_32');
+  assert.ok(Math.abs(monoPanR.channels[0][0]) < 1e-6 && Math.abs(monoPanR.channels[1][0] - 0.5) < 1e-6, 'mono hard-pan right stays at 0.5 (no +6 dB boost)');
+  const monoPanL = mixStems([{ channels: monoStem, gain: 1, pan: -1 }], 'wav_32');
+  assert.ok(Math.abs(monoPanL.channels[0][0] - 0.5) < 1e-6 && Math.abs(monoPanL.channels[1][0]) < 1e-6, 'mono hard-pan left stays at 0.5');
 
   // Constant-power pan law in mixStems() matches W3C Web Audio StereoPannerNode (stereo->stereo).
   const monoIn = [Float32Array.of(0.4), Float32Array.of(0.2)];
@@ -927,6 +975,9 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.equal(tinySlice[0][50], 1, 'tiny slice interior stays untouched');
   const nanSlice = sliceWithFades(dcSrc, 44100, NaN, Infinity, 5);
   assert.equal(nanSlice[0].length, 44100, 'non-finite slice bounds clamp safely to full length');
+  const nanFade = sliceWithFades(dcSrc, 44100, 0, 0.1, NaN);
+  assert.equal(nanFade[0].length, 4410, 'non-finite fadeMs safely disables fade');
+  assert.ok(Math.abs(nanFade[0][0] - 0.8) < 1e-6);
 
   // RIFF LIST/INFO metadata chunk on WAV exports (even-byte padding, offsets 0..43 untouched).
   const parseRiffChunks = (bytes) => {

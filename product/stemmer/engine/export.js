@@ -92,7 +92,8 @@ export function sliceWithFades(channels, sr, startS, endS, fadeMs = 5) {
   const i0 = Number.isFinite(startS) ? Math.max(0, Math.min(srcLen, Math.floor(startS * sr))) : 0;
   const i1 = Number.isFinite(endS) ? Math.max(i0, Math.min(srcLen, Math.ceil(endS * sr))) : srcLen;
   const outLen = i1 - i0;
-  const fadeLen = Math.min(Math.floor((sr * Math.max(0, fadeMs)) / 1000), outLen >> 2);
+  const safeFadeMs = Number.isFinite(fadeMs) ? Math.max(0, fadeMs) : 0;
+  const fadeLen = Math.min(Math.floor((sr * safeFadeMs) / 1000), outLen >> 2);
   const scale = fadeLen > 1 ? Math.PI / (fadeLen - 1) : 0;
   return channels.map((src) => {
     const out = src.slice(i0, i1);
@@ -119,54 +120,127 @@ export function effectiveGain(format, gain = 1) {
   return type === 'mp3' ? gain * mp3ScaleForBitrate(detail) : gain;
 }
 
+function accumulateStem(out, channels, gain, p, len, sanitize) {
+  const isMono = !channels[1];
+  const srcL = channels[0];
+  const srcR = isMono ? srcL : channels[1];
+  const dstL = out[0];
+  const dstR = out[1];
+  if (p === 0) {
+    if (sanitize) {
+      if (gain === 1) {
+        for (let i = 0; i < len; i++) {
+          const l = srcL[i]; const r = srcR[i];
+          if (Number.isFinite(l)) dstL[i] += l;
+          if (Number.isFinite(r)) dstR[i] += r;
+        }
+      } else {
+        for (let i = 0; i < len; i++) {
+          const l = srcL[i]; const r = srcR[i];
+          if (Number.isFinite(l)) dstL[i] += l * gain;
+          if (Number.isFinite(r)) dstR[i] += r * gain;
+        }
+      }
+    } else if (gain === 1) {
+      for (let i = 0; i < len; i++) {
+        dstL[i] += srcL[i];
+        dstR[i] += srcR[i];
+      }
+    } else {
+      for (let i = 0; i < len; i++) {
+        dstL[i] += srcL[i] * gain;
+        dstR[i] += srcR[i] * gain;
+      }
+    }
+    return;
+  }
+  if (isMono) {
+    // Exact W3C Web Audio StereoPannerNode mono-to-stereo equal-power pan law (no +6 dB hard-pan boost).
+    const x = (p + 1) * (Math.PI / 4);
+    const gL = Math.cos(x) * gain;
+    const gR = Math.sin(x) * gain;
+    if (sanitize) {
+      for (let i = 0; i < len; i++) {
+        const s = srcL[i];
+        if (!Number.isFinite(s)) continue;
+        dstL[i] += s * gL;
+        dstR[i] += s * gR;
+      }
+    } else {
+      for (let i = 0; i < len; i++) {
+        const s = srcL[i];
+        dstL[i] += s * gL;
+        dstR[i] += s * gR;
+      }
+    }
+    return;
+  }
+  // Exact W3C Web Audio StereoPannerNode stereo-to-stereo equal-power pan law with gain pre-multiplied.
+  const x = (p <= 0 ? p + 1 : p) * (Math.PI / 2);
+  const cosX = Math.cos(x) * gain;
+  const sinX = Math.sin(x) * gain;
+  if (p <= 0) {
+    if (sanitize) {
+      for (let i = 0; i < len; i++) {
+        const l = Number.isFinite(srcL[i]) ? srcL[i] * gain : 0;
+        const r = Number.isFinite(srcR[i]) ? srcR[i] : 0;
+        dstL[i] += l + r * cosX;
+        dstR[i] += r * sinX;
+      }
+    } else {
+      for (let i = 0; i < len; i++) {
+        const l = srcL[i] * gain;
+        const r = srcR[i];
+        dstL[i] += l + r * cosX;
+        dstR[i] += r * sinX;
+      }
+    }
+  } else if (sanitize) {
+    for (let i = 0; i < len; i++) {
+      const l = Number.isFinite(srcL[i]) ? srcL[i] : 0;
+      const r = Number.isFinite(srcR[i]) ? srcR[i] * gain : 0;
+      dstL[i] += l * cosX;
+      dstR[i] += r + l * sinX;
+    }
+  } else {
+    for (let i = 0; i < len; i++) {
+      const l = srcL[i];
+      const r = srcR[i] * gain;
+      dstL[i] += l * cosX;
+      dstR[i] += r + l * sinX;
+    }
+  }
+}
+
 /** Sums audible stem buffers with optional per-stem linear gains and WebAudio constant-power pan. */
 export function mixStems(stemList, format = 'wav_24') {
   if (!stemList.length) throw new Error('No audible stems to mix.');
   const len = stemList[0].channels[0].length;
   const out = [new Float32Array(len), new Float32Array(len)];
+  // Optimistic branch-free pass; falls back to per-sample finite sanitization only if non-finite data appears.
   for (const { channels, gain = 1, pan = 0 } of stemList) {
     if (!Number.isFinite(gain) || gain === 0) continue;
     const p = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
-    if (p === 0) {
-      for (let c = 0; c < 2; c++) {
-        const src = channels[c];
-        const dst = out[c];
-        if (gain === 1) {
-          for (let i = 0; i < len; i++) {
-            const s = src[i];
-            if (Number.isFinite(s)) dst[i] += s;
-          }
-        } else {
-          for (let i = 0; i < len; i++) {
-            const s = src[i];
-            if (Number.isFinite(s)) dst[i] += s * gain;
-          }
-        }
+    accumulateStem(out, channels, gain, p, len, false);
+  }
+  let dirty = false;
+  for (let c = 0; c < 2 && !dirty; c++) {
+    const ch = out[c];
+    for (let i = 0; i < len; i++) {
+      const a = Math.abs(ch[i]);
+      if (a === Infinity || a !== a) {
+        dirty = true;
+        break;
       }
-    } else {
-      // Exact W3C Web Audio StereoPannerNode stereo-to-stereo equal-power pan law.
-      const x = (p <= 0 ? p + 1 : p) * (Math.PI / 2);
-      const cosX = Math.cos(x);
-      const sinX = Math.sin(x);
-      const srcL = channels[0];
-      const srcR = channels[1];
-      const dstL = out[0];
-      const dstR = out[1];
-      if (p <= 0) {
-        for (let i = 0; i < len; i++) {
-          const l = Number.isFinite(srcL[i]) ? srcL[i] * gain : 0;
-          const r = Number.isFinite(srcR[i]) ? srcR[i] * gain : 0;
-          dstL[i] += l + r * cosX;
-          dstR[i] += r * sinX;
-        }
-      } else {
-        for (let i = 0; i < len; i++) {
-          const l = Number.isFinite(srcL[i]) ? srcL[i] * gain : 0;
-          const r = Number.isFinite(srcR[i]) ? srcR[i] * gain : 0;
-          dstL[i] += l * cosX;
-          dstR[i] += r + l * sinX;
-        }
-      }
+    }
+  }
+  if (dirty) {
+    out[0].fill(0);
+    out[1].fill(0);
+    for (const { channels, gain = 1, pan = 0 } of stemList) {
+      if (!Number.isFinite(gain) || gain === 0) continue;
+      const p = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
+      accumulateStem(out, channels, gain, p, len, true);
     }
   }
   if (format !== 'wav_32') {
