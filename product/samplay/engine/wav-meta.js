@@ -53,7 +53,8 @@ export function shiftKeyName(key, semitones = 0) {
  * Returns null when neither `loop` nor a valid `midiNote` is provided.
  */
 export function buildSmplChunk({ sr = 44100, frames = 0, loop = false, midiNote = null } = {}) {
-  const hasLoop = Boolean(loop) && frames > 0;
+  const safeFrames = Number.isFinite(frames) && frames > 0 ? Math.floor(frames) : 0;
+  const hasLoop = Boolean(loop) && safeFrames > 0;
   const hasNote = Number.isInteger(midiNote) && midiNote >= 0 && midiNote <= 127;
   if (!hasLoop && !hasNote) return null;
 
@@ -69,7 +70,8 @@ export function buildSmplChunk({ sr = 44100, frames = 0, loop = false, midiNote 
   view.setUint32(8, 0, true);                                 // dwManufacturer
   view.setUint32(12, 0, true);                                // dwProduct
   const safeSr = Number.isFinite(sr) && sr > 0 ? sr : 44100;
-  view.setUint32(16, Math.round(1e9 / safeSr), true); // dwSamplePeriod (ns)
+  const periodNs = Math.max(1, Math.min(0xffffffff, Math.round(1e9 / safeSr)));
+  view.setUint32(16, periodNs, true);                         // dwSamplePeriod (ns)
   view.setUint32(20, hasNote ? midiNote : 60, true);          // dwMIDIUnityNote (default C4)
   view.setUint32(24, 0, true);                                // dwMIDIPitchFraction
   view.setUint32(28, 0, true);                                // dwSMPTEFormat
@@ -81,7 +83,7 @@ export function buildSmplChunk({ sr = 44100, frames = 0, loop = false, midiNote 
     view.setUint32(44, 0, true);                              // dwIdentifier
     view.setUint32(48, 0, true);                              // dwType (0 = forward loop)
     view.setUint32(52, 0, true);                              // dwStart
-    view.setUint32(56, Math.max(0, frames - 1), true);        // dwEnd (inclusive)
+    view.setUint32(56, Math.max(0, safeFrames - 1), true);    // dwEnd (inclusive)
     view.setUint32(60, 0, true);                              // dwFraction
     view.setUint32(64, 0, true);                              // dwPlayCount (0 = infinite)
   }
@@ -96,9 +98,11 @@ export function buildAcidChunk({ bpm = null, bars = null, seconds = 0, loop = fa
   if (!Number.isFinite(bpm) || bpm < 40 || bpm > 240) return null;
   const hasNote = Number.isInteger(midiNote) && midiNote >= 0 && midiNote <= 127;
   const flags = (loop ? 0x00 : 0x01) | (hasNote ? 0x02 : 0x00);
-  const numBeats = Number.isFinite(bars) && bars > 0
-    ? Math.max(1, Math.round(bars * 4))
-    : Math.max(1, Math.round((Math.max(0, seconds) * bpm) / 60));
+  const safeSeconds = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  const rawBeats = Number.isFinite(bars) && bars > 0
+    ? Math.round(bars * 4)
+    : Math.round((safeSeconds * bpm) / 60);
+  const numBeats = Math.max(1, Math.min(0xffffffff, Number.isFinite(rawBeats) ? rawBeats : 1));
 
   const buf = new Uint8Array(32);
   const view = new DataView(buf.buffer);

@@ -272,6 +272,7 @@ function setChannelsMode(mode) {
 }
 
 function setPitch(semitones) {
+  if (state.saving) return;
   const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, Math.round(semitones))) : 0;
   const changed = st !== player.semitones;
   $('pitch').value = String(st);
@@ -391,6 +392,10 @@ function syncStereoBuffers({ activeOnly = false } = {}) {
 function prepareSampleBuffer(index) {
   const sample = state.samples[index];
   if (!sample || sample.buffer.numberOfChannels !== 2) return;
+  if (player.loop && player.buffers[index]) {
+    player.loopBuffers[index] = getRenderedBuffer(sample, { forLoop: true });
+    return;
+  }
   player.buffers[index] = getRenderedBuffer(sample);
   player.loopBuffers[index] = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
 }
@@ -403,7 +408,9 @@ function cancelWidthRaf() {
 }
 
 function setWidth(percent, { commit = true } = {}) {
+  if (state.saving) return;
   const w = Number.isFinite(percent) ? Math.max(0, Math.min(150, Math.round(percent))) : 100;
+  const changed = w !== state.width;
   state.width = w;
   $('width').value = String(w);
   $('width').setAttribute('aria-valuetext', formatWidthText(w));
@@ -413,6 +420,10 @@ function setWidth(percent, { commit = true } = {}) {
     : `Reset stereo width from ${formatWidthText(w)} to 100%`);
   const hasStereo = state.samples.some((s) => s?.buffer?.numberOfChannels === 2);
   $('width-reset').disabled = !hasStereo || w === 100;
+  if (changed) {
+    for (const sample of state.samples) if (sample && sample.buffer.numberOfChannels === 2) sample.sizes = {};
+    updateActions();
+  }
   cancelWidthRaf();
   if (commit) {
     syncStereoBuffers({ activeOnly: false });
@@ -425,6 +436,7 @@ function setWidth(percent, { commit = true } = {}) {
 }
 
 function setTrimStart(enabled) {
+  if (state.saving) return;
   cancelWidthRaf();
   state.trimStart = Boolean(enabled);
   $('trim-start').setAttribute('aria-pressed', String(state.trimStart));
@@ -439,13 +451,19 @@ function setTrimStart(enabled) {
 }
 
 function setLoopMode(enabled) {
-  if (enabled) {
-    state.samples.forEach((sample, i) => {
-      if (sample) player.loopBuffers[i] = getRenderedBuffer(sample, { forLoop: true });
-    });
-  }
+  if (state.saving) return;
+  const changed = Boolean(enabled) !== player.loop;
+  state.samples.forEach((sample, i) => {
+    if (!sample) return;
+    if (enabled) player.loopBuffers[i] = getRenderedBuffer(sample, { forLoop: true });
+    else if (sample.buffer.numberOfChannels === 2) player.buffers[i] = getRenderedBuffer(sample);
+  });
   player.setLoop(enabled);
   $('loop').setAttribute('aria-pressed', String(player.loop));
+  if (changed) {
+    for (const sample of state.samples) if (sample) sample.sizes = {};
+    updateActions();
+  }
 }
 
 function readSpec() {
@@ -584,11 +602,13 @@ function loadModel() {
 const receive = {
   download({ loaded, total }) {
     if (state.model !== 'downloading') return;
+    const safeTotal = Number.isFinite(total) && total > 0 ? total : 0;
+    const safeLoaded = Number.isFinite(loaded) ? Math.max(0, Math.min(loaded, safeTotal)) : 0;
     setModel(
       'downloading',
       'Loading the model',
-      `${mb(Math.min(loaded, total))} of ${mb(total)} MB · Saved for next time`,
-      Math.min(100, (100 * loaded) / total),
+      safeTotal > 0 ? `${mb(safeLoaded)} of ${mb(safeTotal)} MB · Saved for next time` : 'Saved for next time',
+      safeTotal > 0 ? Math.min(100, (100 * safeLoaded) / safeTotal) : 0,
     );
   },
   preparing() {
@@ -675,8 +695,10 @@ const receive = {
     } else if (state.job) {
       track('samplay_generate', { result: 'error', error_code: code, action: state.job.stage, duration_seconds: (performance.now() - state.job.startedAt) / 1000, method: state.job.channelsMode });
       endJob();
+      for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
     }
     worker?.terminate();
+    worker = null;
     setModel('failed', message === 'no-gpu' ? 'This browser cannot run the model' : 'The model is not loaded', '', 0);
     showError(explain(message));
     updateActions();
@@ -800,6 +822,7 @@ function ensureRows() {
     });
     paper.addEventListener('pointerup', (event) => endDrag(event, false));
     paper.addEventListener('pointercancel', (event) => endDrag(event, true));
+    paper.addEventListener('lostpointercapture', (event) => endDrag(event, true));
     paper.addEventListener('click', (event) => {
       if (suppressClick) {
         suppressClick = false;
@@ -1007,6 +1030,7 @@ function restorePreviousTake() {
   ensureRows();
   for (let i = 0; i < SAMPLE_COUNT; i++) {
     const sample = state.samples[i];
+    if (sample) sample.sizes = {};
     player.setBuffer(i, getRenderedBuffer(sample), sample && player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null);
     renderRow(i);
   }
@@ -1054,7 +1078,7 @@ function updatePlayheads() {
       return;
     }
     const duration = getActiveBuffer(sample).duration;
-    const t = active ? player.timeOf(i) : 0;
+    const t = active ? Math.max(0, Math.min(duration, player.timeOf(i))) : 0;
     const tText = t.toFixed(1);
     const dText = duration.toFixed(1);
     const label = `${tText} / ${dText} s`;
@@ -1098,12 +1122,12 @@ function updateActions() {
   updateForm();
   const ready = state.samples.filter(Boolean);
   const hasStereo = ready.some((s) => s.buffer.numberOfChannels === 2);
-  $('loop').disabled = !ready.length;
-  $('trim-start').disabled = !ready.length;
-  $('pitch').disabled = !ready.length;
-  $('pitch-reset').disabled = !ready.length || player.semitones === 0;
-  $('width').disabled = !hasStereo;
-  $('width-reset').disabled = !hasStereo || state.width === 100;
+  $('loop').disabled = !ready.length || state.saving;
+  $('trim-start').disabled = !ready.length || state.saving;
+  $('pitch').disabled = !ready.length || state.saving;
+  $('pitch-reset').disabled = !ready.length || player.semitones === 0 || state.saving;
+  $('width').disabled = !hasStereo || state.saving;
+  $('width-reset').disabled = !hasStereo || state.width === 100 || state.saving;
   $('undo-take').hidden = !state.history.length;
   $('undo-take').disabled = Boolean(state.job) || state.saving;
   const rate = player.rate || 1;
@@ -1203,6 +1227,7 @@ function encodeSample(sample, format) {
       exporter.postMessage({ id, channels, sr: sample.sr || SR, format, meta }, channels.map((c) => c.buffer));
     } catch (error) {
       pendingExports.delete(id);
+      if (pendingExports.size === 0) scheduleExporterIdle();
       reject(error);
     }
   });

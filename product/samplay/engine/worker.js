@@ -83,6 +83,9 @@ async function loadWeights(meta, onBytes, concurrency = 3, signal = null) {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      if (writeAt + value.byteLength > rawSize) {
+        throw new Error(`Unexpected weights size: exceeded ${rawSize} bytes`);
+      }
       out.set(value, writeAt);
       writeAt += value.byteLength;
     }
@@ -299,8 +302,9 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
   if (activeJob !== id) return;
   const { ort, dit, dec, batched, piece } = ctx;
   const schedule = pingpongSchedule(STEPS);
+  const hasLevel = typeof level === 'number' && Number.isFinite(level) && level > 0 && level <= 1;
   const tt = from
-    ? (typeof level === 'number' ? [level, ...schedule.filter((t) => t < level)] : schedule.slice(resolveSimilarStep(similarStrength)))
+    ? (hasLevel ? [level, ...schedule.filter((t) => t < level)] : schedule.slice(resolveSimilarStep(similarStrength)))
     : schedule;
   const totalSteps = tt.length - 1;
   const initial = (rng) => {

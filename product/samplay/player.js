@@ -92,6 +92,14 @@ export class SamplePlayer {
         if (this.playing) this.startedAt = this.ctx.currentTime;
         this.onChange();
       }
+    } else if (state === 'closed') {
+      this._interrupted = false;
+      if (this.playing || this.node) {
+        this.playing = false;
+        this.position = 0;
+        this._stopNode(true);
+        this.onChange();
+      }
     }
   }
 
@@ -124,7 +132,11 @@ export class SamplePlayer {
   setBuffer(index, buffer, loopBuffer = null) {
     this.buffers[index] = buffer;
     this.loopBuffers[index] = loopBuffer;
-    if (this.activeIndex === index && this.playing) this.stop();
+    if (this.activeIndex === index) {
+      if (this.playing) this.stop();
+      else if (!buffer || !(buffer.duration > 0)) this.position = 0;
+      else this.position = Math.min(this.position, buffer.duration);
+    }
     this.onChange();
   }
 
@@ -183,11 +195,13 @@ export class SamplePlayer {
 
   toggle(index) {
     if (this._disposed) return;
-    this.env.prepareBuffer?.(index);
-    if (!this.buffers[index]) return;
     if (this.activeIndex === index && this.playing) {
       this.pause();
-    } else if (this.activeIndex === index) {
+      return;
+    }
+    this.env.prepareBuffer?.(index);
+    if (!this.buffers[index]) return;
+    if (this.activeIndex === index) {
       this.play(index, this.position);
     } else {
       this.play(index, 0);
@@ -207,7 +221,9 @@ export class SamplePlayer {
     this.activeIndex = index;
     const safeFrom = Number.isFinite(from) ? from : 0;
     const endGuard = Math.max(0, buffer.duration - 0.03);
-    this.position = safeFrom >= endGuard && !this.loop ? 0 : Math.max(0, Math.min(buffer.duration, safeFrom));
+    this.position = this.loop
+      ? (safeFrom >= buffer.duration ? 0 : Math.max(0, safeFrom))
+      : (safeFrom >= endGuard ? 0 : Math.max(0, safeFrom));
     this.startedAt = context.currentTime + 0.015;
 
     const fade = context.createGain();

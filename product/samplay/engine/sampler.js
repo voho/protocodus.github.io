@@ -263,9 +263,18 @@ export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs 
     return channels.map((ch) => new Float32Array(ch.length));
   }
   const n = channels[0].length;
+  if (n < 2) {
+    return channels.map((ch) => {
+      const out = ch.slice();
+      for (let i = 0; i < out.length; i++) {
+        if (!Number.isFinite(out[i])) out[i] = 0;
+      }
+      return out;
+    });
+  }
   const safeSr = Number.isFinite(sr) && sr > 0 ? sr : SR;
   const effMs = Number.isFinite(xfadeMs) && xfadeMs >= 0 ? xfadeMs : adaptiveLoopXfadeMs(n / safeSr);
-  const xfade = Math.max(2, Math.min(Math.round((effMs / 1000) * safeSr), Math.floor(n / 4)));
+  const xfade = Math.min(n, Math.max(2, Math.min(Math.round((effMs / 1000) * safeSr), Math.floor(n / 4))));
   const hasTail = extraTail && extraTail.length === channels.length && extraTail.every((t) => t.length >= xfade);
 
   const outputs = channels.map((ch, c) => {
@@ -297,29 +306,30 @@ export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs 
 /** Computes exact-length processed audio plus a tiny optional loop crossfade patch (~3–14 KB). */
 export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR, xfadeMs) {
   const safeSr = Number.isFinite(sr) && sr > 0 ? sr : SR;
-  const base = postprocessCore(rawStereo, targetFrames, channelsMode, safeSr);
+  const frames = Number.isFinite(targetFrames) && targetFrames > 0 ? Math.floor(targetFrames) : 0;
+  const base = postprocessCore(rawStereo, frames, channelsMode, safeSr);
   const channels = base.channels;
-  if (targetFrames <= 0) return { channels, loopPatch: null };
+  if (frames < 2) return { channels, loopPatch: null };
   const decodedLen = Math.floor(rawStereo.length / 2);
-  const effMs = Number.isFinite(xfadeMs) && xfadeMs >= 0 ? xfadeMs : adaptiveLoopXfadeMs(targetFrames / safeSr);
-  const xfade = Math.max(2, Math.min(Math.round((effMs / 1000) * safeSr), Math.floor(targetFrames / 4)));
-  if (decodedLen < targetFrames + xfade) return { channels, loopPatch: null };
+  const effMs = Number.isFinite(xfadeMs) && xfadeMs >= 0 ? xfadeMs : adaptiveLoopXfadeMs(frames / safeSr);
+  const xfade = Math.min(frames, Math.max(2, Math.min(Math.round((effMs / 1000) * safeSr), Math.floor(frames / 4))));
+  if (decodedLen < frames + xfade) return { channels, loopPatch: null };
 
-  // Process targetFrames + xfade and align using exact peak-leveling gain ratio (works even on silent-end decays).
+  // Process frames + xfade and align using exact peak-leveling gain ratio (works even on silent-end decays).
   // Reuse base's mono fold-down mode so a boundary L/R correlation never splices summed mono with a single channel.
-  const ext = postprocessCore(rawStereo, targetFrames + xfade, channelsMode, safeSr, base.monoMode);
+  const ext = postprocessCore(rawStereo, frames + xfade, channelsMode, safeSr, base.monoMode);
   const extended = ext.channels;
   const fadeOut = base.fadeOut;
   const scale = ext.gain > 0 ? base.gain / ext.gain : 1;
   const clamp = (v) => (!Number.isFinite(v) ? 0 : v > TARGET_PEAK ? TARGET_PEAK : v < -TARGET_PEAK ? -TARGET_PEAK : v);
   const scaledTail = extended.map((ch) => {
     const out = new Float32Array(xfade);
-    for (let i = 0; i < xfade; i++) out[i] = clamp(ch[targetFrames + i] * scale);
+    for (let i = 0; i < xfade; i++) out[i] = clamp(ch[frames + i] * scale);
     return out;
   });
   const unFadedEnd = extended.map((ch) => {
     const end = new Float32Array(fadeOut);
-    for (let i = 0; i < fadeOut; i++) end[i] = clamp(ch[targetFrames - fadeOut + i] * scale);
+    for (let i = 0; i < fadeOut; i++) end[i] = clamp(ch[frames - fadeOut + i] * scale);
     return end;
   });
   const wrapHead = channels.map((ch, c) => {
@@ -390,11 +400,12 @@ export function findLeadingSilenceEnd(channels, sr = SR, { thresholdDb = -42, pr
 
 /** Non-destructively trims leading silence while preserving stereo alignment and click-free onset. */
 export function trimLeadingSilence(channels, sr = SR, options) {
-  const offset = findLeadingSilenceEnd(channels, sr, options);
+  const safeSr = Number.isFinite(sr) && sr > 0 ? sr : SR;
+  const offset = findLeadingSilenceEnd(channels, safeSr, options);
   if (offset <= 0) return channels;
   return channels.map((ch) => {
     const out = ch.slice(offset);
-    const fadeIn = Math.min(Math.round(0.0005 * sr), Math.floor(out.length / 8));
+    const fadeIn = Math.min(Math.round(0.0005 * safeSr), Math.floor(out.length / 8));
     if (fadeIn > 0 && Math.abs(out[0]) > 0.005) {
       for (let i = 0; i < fadeIn; i++) out[i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / fadeIn);
     }
@@ -618,7 +629,8 @@ export function postprocessAudio(rawStereo, targetFrames, channelsMode = 'stereo
 }
 
 function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR, forcedMonoMode = null) {
-  if (targetFrames <= 0) {
+  const frames = Number.isFinite(targetFrames) && targetFrames > 0 ? Math.floor(targetFrames) : 0;
+  if (frames <= 0) {
     return {
       channels: channelsMode === 'mono' ? [new Float32Array(0)] : [new Float32Array(0), new Float32Array(0)],
       gain: 1,
@@ -626,11 +638,11 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
       monoMode: null,
     };
   }
-  const decodedLen = Math.floor(rawStereo.length / 2);
-  const copyLen = Math.min(decodedLen, targetFrames);
+  const decodedLen = Math.floor((rawStereo?.length || 0) / 2);
+  const copyLen = Math.min(decodedLen, frames);
 
-  const left = new Float32Array(targetFrames);
-  const right = new Float32Array(targetFrames);
+  const left = new Float32Array(frames);
+  const right = new Float32Array(frames);
   for (let i = 0; i < copyLen; i++) {
     const l = rawStereo[i];
     const r = rawStereo[decodedLen + i];
@@ -653,7 +665,7 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
     }
     let prevX = 0;
     let prevY = 0;
-    for (let i = 0; i < targetFrames; i++) {
+    for (let i = 0; i < frames; i++) {
       const x = ch[i];
       const y = x - prevX + dcR * prevY;
       prevX = x;
@@ -673,8 +685,8 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
       channels = [right];
     } else if (forcedMonoMode === 'sum') {
       monoMode = 'sum';
-      const mono = new Float32Array(targetFrames);
-      for (let i = 0; i < targetFrames; i++) mono[i] = 0.5 * (left[i] + right[i]);
+      const mono = new Float32Array(frames);
+      for (let i = 0; i < frames; i++) mono[i] = 0.5 * (left[i] + right[i]);
       channels = [mono];
     } else {
       // Phase-safe fold-down: if L/R are strongly out of phase, summing cancels the signal.
@@ -682,7 +694,7 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
       let eR = 0;
       let eLR = 0;
       let midE = 0;
-      for (let i = 0; i < targetFrames; i++) {
+      for (let i = 0; i < frames; i++) {
         const l = left[i];
         const r = right[i];
         eL += l * l;
@@ -698,8 +710,8 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
         channels = [monoMode === 'left' ? left : right];
       } else {
         monoMode = 'sum';
-        const mono = new Float32Array(targetFrames);
-        for (let i = 0; i < targetFrames; i++) mono[i] = 0.5 * (left[i] + right[i]);
+        const mono = new Float32Array(frames);
+        for (let i = 0; i < frames; i++) mono[i] = 0.5 * (left[i] + right[i]);
         channels = [mono];
       }
     }
@@ -708,7 +720,7 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
   }
 
   // Short 1 ms cosine fade-in only if start has a non-zero step (preserves drum transients).
-  const fadeIn = Math.min(Math.round(0.001 * sr), Math.floor(targetFrames / 8));
+  const fadeIn = Math.min(Math.round(0.001 * safeSr), Math.floor(frames / 8));
   if (fadeIn > 0 && channels.some((ch) => Math.abs(ch[0]) > 0.01)) {
     for (const ch of channels) {
       for (let i = 0; i < fadeIn; i++) {
@@ -718,11 +730,11 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
   }
 
   // Gentle 5 ms cosine fade-out so exact bar trims never click.
-  const fadeOut = Math.min(Math.round(0.005 * sr), Math.floor(targetFrames / 4));
+  const fadeOut = Math.min(Math.round(0.005 * safeSr), Math.floor(frames / 4));
   if (fadeOut > 0) {
     for (const ch of channels) {
       for (let i = 0; i < fadeOut; i++) {
-        const idx = targetFrames - fadeOut + i;
+        const idx = frames - fadeOut + i;
         ch[idx] *= 0.5 + 0.5 * Math.cos((Math.PI * (i + 1)) / fadeOut);
       }
     }
@@ -735,7 +747,7 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
   for (const ch of channels) {
     let chPeak = 0;
     let chDirty = false;
-    for (let i = 0; i < targetFrames; i++) {
+    for (let i = 0; i < frames; i++) {
       const a = Math.abs(ch[i]);
       if (a > chPeak) {
         if (a === Infinity) chDirty = true;
@@ -746,7 +758,7 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
     }
     if (chDirty) {
       chPeak = 0;
-      for (let i = 0; i < targetFrames; i++) {
+      for (let i = 0; i < frames; i++) {
         const v = ch[i];
         if (!Number.isFinite(v)) {
           ch[i] = 0;
@@ -769,7 +781,7 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
   }
   if (gain !== 1) {
     for (const ch of channels) {
-      for (let i = 0; i < targetFrames; i++) ch[i] *= gain;
+      for (let i = 0; i < frames; i++) ch[i] *= gain;
     }
   }
 

@@ -36,10 +36,12 @@ export function compactSampleSnapshot(sample) {
 
 /** Pushes a non-empty take snapshot onto the bounded history stack, releasing derived caches for GC. */
 export function pushTake(history, samples, limit = 2) {
-  if (limit <= 0 || !Array.isArray(samples) || !samples.some(Boolean)) return history.slice(-Math.max(0, limit));
+  const cap = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+  if (cap <= 0) return [];
+  if (!Array.isArray(samples) || !samples.some(Boolean)) return history.slice(-cap);
   const compacted = samples.map((sample) => compactSampleSnapshot(sample));
   const next = [...history, compacted];
-  return next.length > limit ? next.slice(next.length - limit) : next;
+  return next.length > cap ? next.slice(next.length - cap) : next;
 }
 
 /** Pops the most recent take snapshot from history. */
@@ -58,7 +60,7 @@ export function popTake(history) {
  */
 export function resolveShortcutAction(event, { samples = [], activeIndex = -1, playing = false, loopDisabled = false } = {}) {
   if (!event || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return null;
-  if (event.target?.closest?.('input, textarea, select, button, [contenteditable="true"]')) return null;
+  if (event.target?.closest?.('input, textarea, select, button, [contenteditable]:not([contenteditable="false"])')) return null;
 
   if (event.key === '?') {
     return { type: 'help' };

@@ -133,8 +133,8 @@ export async function streamOrderedParts({
   signal = null,
 }) {
   if (!Number.isInteger(parts) || parts <= 0) return;
-  const maxFlight = Math.max(1, Math.floor(concurrency));
-  const capBuffer = Math.max(maxFlight, Math.floor(maxBuffered));
+  const maxFlight = Number.isFinite(concurrency) ? Math.max(1, Math.floor(concurrency)) : 1;
+  const capBuffer = Number.isFinite(maxBuffered) ? Math.max(maxFlight, Math.floor(maxBuffered)) : maxFlight;
   const localAbort = typeof AbortController === 'function' ? new AbortController() : null;
   let failed = null;
   let wake = null;

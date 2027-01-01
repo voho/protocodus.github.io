@@ -140,31 +140,32 @@ export function createTokenizer(json) {
    * `baseText` via binary search so the musical conditioning tags are never silently dropped.
    */
   tokenize.withTags = function tokenizeWithTags(baseText, tagsText = '', maxLength = MAX_LENGTH) {
+    const cap = Number.isFinite(maxLength) && maxLength >= 1 ? Math.floor(maxLength) : MAX_LENGTH;
     const base = String(baseText ?? '').trim().replace(/\s+/g, ' ');
     const tags = String(tagsText ?? '').trim().replace(/\s+/g, ' ');
     const full = base ? (tags ? `${base}, ${tags}` : base) : tags;
     const fullIds = encodeIds(full);
-    if (fullIds.length < maxLength || !tags || !base) {
-      return packIds(fullIds, maxLength);
+    if (fullIds.length < cap || !tags || !base) {
+      return packIds(fullIds, cap);
     }
 
     const words = base.split(' ');
     let lo = 0;
-    let hi = words.length;
+    let hi = words.length - 1;
     let bestIds = encodeIds(tags);
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
       const prefix = words.slice(0, mid).join(' ').replace(/[,;\s]+$/, '');
       const candidate = prefix ? `${prefix}, ${tags}` : tags;
       const candIds = encodeIds(candidate);
-      if (candIds.length < maxLength) {
+      if (candIds.length < cap) {
         bestIds = candIds;
         lo = mid + 1;
       } else {
         hi = mid - 1;
       }
     }
-    const packed = packIds(bestIds, maxLength);
+    const packed = packIds(bestIds, cap);
     return { ...packed, truncated: true };
   };
 

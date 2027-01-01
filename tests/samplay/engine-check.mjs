@@ -2009,4 +2009,121 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(throwChanges, afterDisposeChanges, 'seek is a no-op after dispose');
 }
 
+// 28. Wave 1 audit regressions: safeSr fades, 1-sample loop guards, pushTake(limit=0/NaN),
+// contenteditable shortcut guard, tokenize.withTags NaN maxLength, streamOrderedParts NaN concurrency,
+// wav-meta bounds clamping, and SamplePlayer paused clamp / loop-end wrap / toggle skip / closed context.
+{
+  // postprocessCore & trimLeadingSilence use safeSr for edge fades when sr <= 0 or NaN.
+  const rawFade = new Float32Array(2 * 4000);
+  for (let i = 0; i < 4000; i++) {
+    const v = 0.5 * Math.sin((2 * Math.PI * 220 * i) / 44100);
+    rawFade[i] = v;
+    rawFade[4000 + i] = v;
+  }
+  const fadedZeroSr = postprocessAudio(rawFade, 4000, 'stereo', 0);
+  assert.ok(Math.abs(fadedZeroSr[0][3999]) < 1e-3, 'postprocessAudio still applies fade-out when sr=0');
+  const fadedNaNSr = postprocessWithLoop(rawFade, 3500, 'stereo', NaN);
+  assert.ok(fadedNaNSr.loopPatch && fadedNaNSr.loopPatch.unFadedEnd[0].length > 0, 'postprocessWithLoop builds unFadedEnd when sr=NaN');
+  const trimIn = [new Float32Array(3000)];
+  for (let i = 1000; i < 3000; i++) trimIn[0][i] = 0.6;
+  const trimOut = trimLeadingSilence(trimIn, 0, { preRollMs: 0, searchZeroMs: 0 });
+  assert.ok(trimOut[0].length < trimIn[0].length && Math.abs(trimOut[0][0]) < 0.05, 'trimLeadingSilence fades onset even when sr=0');
+
+  // 1-sample audio in makeSeamlessLoop and postprocessWithLoop does not OOB or emit NaN.
+  const oneLoop = makeSeamlessLoop([new Float32Array([NaN])], 44100, { extraTail: [new Float32Array([0.5, 0.5])] });
+  assert.equal(oneLoop[0].length, 1);
+  assert.equal(oneLoop[0][0], 0, '1-sample makeSeamlessLoop sanitizes NaN without OOB');
+  const onePp = postprocessWithLoop(new Float32Array([0.5, 0.5, 0.5, 0.5, 0.5, 0.5]), 1, 'stereo', 44100);
+  assert.equal(onePp.channels[0].length, 1);
+  assert.equal(onePp.loopPatch, null, '1-sample postprocessWithLoop skips loopPatch');
+  const fracPp = postprocessAudio(rawFade, 100.9, 'stereo', 44100);
+  assert.equal(fracPp[0].length, 100, 'fractional targetFrames floored safely');
+
+  // pushTake with limit=0 or NaN returns [] instead of slice(-0) returning entire history.
+  const sampleTake = [{ seed: 1 }, null, null, null];
+  assert.deepEqual(pushTake([sampleTake], sampleTake, 0), [], 'pushTake limit=0 empties history');
+  assert.deepEqual(pushTake([sampleTake], sampleTake, NaN), [], 'pushTake limit=NaN empties history');
+  assert.deepEqual(pushTake([sampleTake], [null, null, null, null], 0), [], 'pushTake empty samples with limit=0 returns []');
+
+  // resolveShortcutAction ignores [contenteditable] variants other than exact "true".
+  const cePlain = { closest: (sel) => sel.includes('contenteditable') ? {} : null };
+  assert.equal(resolveShortcutAction({ code: 'Space', target: cePlain }, { samples: sampleTake }), null);
+
+  // tokenize.withTags normalizes NaN/0 maxLength instead of dropping entire baseText.
+  const tokJson2 = JSON.parse(gunzipSync(await readFile(new URL('../../product/samplay/model/v2/tokenizer.json.gz', import.meta.url))).toString('utf8'));
+  const tok2 = createTokenizer(tokJson2);
+  const wtNaN = tok2.withTags('warm analog pad', '120 BPM', NaN);
+  const wtDefault = tok2.withTags('warm analog pad', '120 BPM', 64);
+  assert.equal(wtNaN.truncated, false, 'withTags NaN maxLength uses default cap');
+  assert.deepEqual(wtNaN.inputIds, wtDefault.inputIds, 'withTags NaN maxLength matches default 64');
+  const wtZero = tok2.withTags('warm analog pad', '120 BPM', 0);
+  assert.deepEqual(wtZero.inputIds, wtDefault.inputIds, 'withTags 0 maxLength matches default 64');
+
+  // streamOrderedParts does not deadlock on NaN concurrency/maxBuffered.
+  const streamed = [];
+  await streamOrderedParts({
+    parts: 3,
+    concurrency: NaN,
+    maxBuffered: NaN,
+    fetchPart: async (i) => i,
+    writePart: async (chunk) => { streamed.push(chunk); },
+  });
+  assert.deepEqual(streamed, [0, 1, 2], 'streamOrderedParts finishes with NaN concurrency');
+
+  // wav-meta clamps extreme sr / Infinity frames / Infinity bars safely.
+  const smplInf = buildSmplChunk({ sr: 1e-6, frames: Infinity, loop: true, midiNote: 60 });
+  const smplDv = new DataView(smplInf.buffer);
+  assert.equal(smplDv.getUint32(16, true), 0xffffffff, 'buildSmplChunk clamps dwSamplePeriod to uint32 max');
+  assert.equal(smplDv.getUint32(36, true), 0, 'buildSmplChunk ignores Infinity frames for loop');
+  const acidInf = buildAcidChunk({ bpm: 120, bars: Infinity, seconds: Infinity, loop: true });
+  assert.equal(new DataView(acidInf.buffer).getUint32(20, true), 1, 'buildAcidChunk guards Infinity beats');
+
+  // SamplePlayer: paused setBuffer clamps position, toggle pause skips prepareBuffer,
+  // loop play wraps end position to 0, and closed AudioContext stops stuck playback.
+  let stateChangeFn = null;
+  let prepareCalls = 0;
+  let startedOffset = -1;
+  let mockChanges = 0;
+  const mockCtx = {
+    state: 'running',
+    currentTime: 0,
+    destination: {},
+    addEventListener(type, fn) { if (type === 'statechange') stateChangeFn = fn; },
+    removeEventListener() {},
+    close() {},
+    async resume() {},
+    createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} }; },
+    createBufferSource() {
+      return {
+        buffer: null, loop: false, loopEnd: 0, playbackRate: { value: 1 },
+        connect() {}, start(_when, offset) { startedOffset = offset; }, stop() {}, disconnect() {}, onended: null,
+      };
+    },
+  };
+  const w1Player = new SamplePlayer(() => { mockChanges += 1; }, {
+    createContext: () => mockCtx,
+    document: { addEventListener() {}, removeEventListener() {} },
+    prepareBuffer: () => { prepareCalls += 1; },
+  });
+  w1Player.setBuffer(0, { duration: 4.0 });
+  w1Player.seek(0, 3.0);
+  w1Player.setBuffer(0, { duration: 1.5 });
+  assert.equal(w1Player.position, 1.5, 'paused setBuffer clamps position to shortened duration');
+  w1Player.setLoop(true);
+  w1Player.play(0, 1.5);
+  assert.equal(startedOffset, 0, 'loop play wraps offset==duration to 0');
+  const prepBeforePause = prepareCalls;
+  w1Player.toggle(0);
+  assert.equal(w1Player.playing, false);
+  assert.equal(prepareCalls, prepBeforePause, 'toggle pause does not wastefully call prepareBuffer');
+  w1Player.play(0, 0);
+  assert.equal(w1Player.playing, true);
+  mockCtx.state = 'closed';
+  const chBeforeClose = mockChanges;
+  stateChangeFn?.();
+  assert.equal(w1Player.playing, false, 'AudioContext close stops playing state');
+  assert.ok(mockChanges > chBeforeClose, 'AudioContext close notifies listener');
+  w1Player.dispose();
+}
+
 console.log('Samplay engine checks passed.');
