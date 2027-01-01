@@ -24,6 +24,13 @@ export const bohemianMeadow = {
 // Grass under trees never dries to straw: it stays a dull, dark green.
 export const woodrush = new THREE.Color(0x4a5530);
 
+// Water and soil gather in the gullies, where the growth is rank and dark. The
+// spurs between them are thin, dry ground. `spur` comes from geology/erosion.js.
+export function drained(pigment, spur, { hay, damp, earth }, share) {
+  if (spur > 0) return pigment.lerp(hay, 0.75 * spur * share).lerp(earth, 0.6 * smooth(0.55, 1, spur) * share);
+  return pigment.lerp(damp, -0.6 * spur * share).multiplyScalar(1 + 0.36 * spur * share);
+}
+
 // Linear diffuse albedo shared by the terrain material and the base of every
 // blade. Lighting and canopy shade are applied by their respective materials.
 export function meadowAlbedo(x, z, out, crop, palette, moisture = meadowMoisture(x, z)) {

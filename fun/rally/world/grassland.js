@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { groundWear, hash, noise, smooth, swardHeight } from './geology/surface.js';
 import { fieldEdge, fieldPigment, packPigment, swardPattern, tramlines, tuftRoots } from './geology/fields.js';
-import { meadowAlbedo, meadowMoisture, woodrush } from './meadow.js';
+import { drained, meadowAlbedo, meadowMoisture, woodrush } from './meadow.js';
 import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
 import { layFarmDrives } from './architecture/driveways.js';
 import { stageAir, stageLight, stageUniforms, weather } from './daylight.js';
@@ -605,6 +605,9 @@ export function* placeGrasslandSteps(ctx) {
     if (lawn < 5) h = THREE.MathUtils.lerp(Math.min(h, .086 + .069 * patch), h, smooth(.93, 4.65, lawn));
     h *= smooth(0, 0.42, clearance) * outerFeather;
     meadowAlbedo(x, z, tint, crop, land.meadow, moisture);
+    const spur = land.spur(x, z) * smooth(14, 52, p.offset);
+    drained(tint, spur, land.meadow, 1 - crop.weight * .6);
+    h *= 1 - .45 * spur * (1 - crop.weight);
     if (h > 0) fieldPigment(crop, tint, moisture, land.height, x, z);
     tint.lerp(woodrush, wooded * .84).multiplyScalar(1 - shade * .15);
     return { y, h, pigment: packPigment(tint), wooded, margin: rim, fence, offset: p.offset };

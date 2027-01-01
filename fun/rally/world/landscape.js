@@ -8,7 +8,7 @@ import { sampleRoadside, roadsideEnvironment } from './roadside-probes.js';
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { fieldMargins } from './grass-surface.js';
-import { meadowAlbedo } from './meadow.js';
+import { drained, meadowAlbedo } from './meadow.js';
 import { groundWear, noise, tilth } from './geology/surface.js';
 import { placeRoadDebrisSteps } from './geology/debris.js';
 
@@ -57,12 +57,19 @@ function terrainColor(ctx, x, z, p, offset, land, colors, meadow, plots) {
   if (country.paddy) plots.push(country.paddy(x, z), 0, 0, 0);
   else cropSurface(ctx.cropRows, crop, x, z, plots);
   meadowAlbedo(x, z, fieldColor, crop, country.meadow);
-  if (country.bare) fieldColor.lerp(country.meadow.rock, country.bare(x, z) * (1 - crop.weight));
-  const wet = offset < 268 ? fieldPigment(crop, fieldColor, habitat.wet, country.height, x, z) : habitat.wet;
+  const spur = country.spur(x, z) * THREE.MathUtils.smoothstep(offset, 14, 52);
+  drained(fieldColor, spur, country.meadow, 1 - crop.weight * .6);
+  // The soil washes off the spurs first and leaves the rock showing.
+  if (country.bare) fieldColor.lerp(country.meadow.rock, Math.min(1, country.bare(x, z) * (1 + .6 * spur)) * (1 - crop.weight));
+  const damp = THREE.MathUtils.clamp(habitat.wet - .35 * spur, 0, 1);
+  const wet = offset < 268 ? fieldPigment(crop, fieldColor, damp, country.height, x, z) : damp;
   meadow.push(fieldColor.r, fieldColor.g, fieldColor.b, wet);
-  colors.push(1 - shade * 0.75, 1 - shade * 0.68, 1 - shade * 0.51);
+  // The photograph of the far slopes is too coarse to show their gullies.
+  const tone = spur * THREE.MathUtils.smoothstep(offset, 110, 230);
+  colors.push((1 - shade * 0.75) * (1 + tone * .24), (1 - shade * 0.68) * (1 + tone * .16), (1 - shade * 0.51) * (1 + tone * .1));
   // Tilled land is bare or closed, never patchy like a pasture. Wear above 1 draws furrows.
-  return THREE.MathUtils.lerp(groundWear(x, z), tilth[crop.kind] ?? 0, crop.weight);
+  const wear = Math.max(groundWear(x, z), .9 * THREE.MathUtils.smoothstep(Math.abs(spur), .62, 1));
+  return THREE.MathUtils.lerp(wear, tilth[crop.kind] ?? 0, crop.weight);
 }
 
 export function buildGround(ctx) {
@@ -103,6 +110,23 @@ void scatterStones(vec2 m, float amount, float near, inout vec3 colour, inout ve
     colour = mix(colour * (1. - .4 * near * (1. - smoothstep(.9, 1.6, q))), stone, on);
     slope += d / size * on * .9;
   }
+}`;
+
+// Joints split a bedded face into blocks. Returns how near the joint is, a tone
+// for the block and the way it leans. `p` runs along the face and up it.
+const blocks = `
+vec4 jointed(vec2 p) {
+  vec2 cell = floor(p), at = p - cell;
+  float first = 9., second = 9.;
+  vec3 kind = vec3(0.);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 o = vec2(i, j), id = cell + o;
+    vec3 r = fract(sin(vec3(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)), dot(id, vec2(419.2, 371.9)))) * 43758.5453);
+    vec2 d = abs(o + .12 + .76 * r.xy - at);
+    float far = max(d.x, d.y) * .7 + (d.x + d.y) * .3;
+    if (far < first) { second = first; first = far; kind = r; } else second = min(second, far);
+  }
+  return vec4(second - first, kind);
 }`;
 
 export function* buildGroundSteps(ctx) {
@@ -161,7 +185,7 @@ export function* buildGroundSteps(ctx) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform vec4 plantRange; varying vec4 vPlot;\n' + scatteredTexture + hillside + (route.land.ocean ? headland : '') + distantCrop + looseStones + (route.land.terraces ? terraces(route.land.terraces) : '') + '\nuniform float surfaceRange, uWindTime; uniform vec3 uEarth[3]; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
+        '#include <common>\nuniform vec4 plantRange; varying vec4 vPlot;\n' + scatteredTexture + hillside + (route.land.ocean ? headland : '') + distantCrop + looseStones + (route.land.strata ? blocks : '') + (route.land.terraces ? terraces(route.land.terraces) : '') + '\nuniform float surfaceRange, uWindTime; uniform vec3 uEarth[3]; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
       )
       .replace(
         '#include <map_fragment>',
@@ -211,6 +235,12 @@ export function* buildGroundSteps(ctx) {
                         soil*vec3(.73,.65,.51),duff*.39);
         damp=smoothstep(.40,.78,vMeadow.w+(.5-field.b)*.20);
         litter*=mix(vec3(1.10,1.02,.93),vec3(.65,.77,.71),damp);
+        ${route.land.sand ? '' : `// Black humus shows between drifts of fresh leaves, and moss and low
+        // ivy spread over the damper half of the floor.
+        float drifts=smoothstep(.36,.64,field2.b*.5+fine.r*.3+field.g*.2);
+        litter*=mix(vec3(.50,.47,.45),vec3(1.34,1.22,1.02),drifts);
+        float moss=smoothstep(.47,.60,field2.g*.42+field.b*.26+fine.b*.32+.10*(damp-.5))*(1.-.35*drifts);
+        litter=mix(litter,vec3(.088,.122,.036)*(.45+1.5*fine.g)*(.6+2.4*leaves.g),moss*.82);`}
         vec3 covered=mix(mix(grass,soil*.93,bare*mix(.06,.66,wooded)),litter,wooded);
         float tilled=clamp(vWear-1.,0.,1.);
         // Broken turf: the texture grain tears the edge of each patch.
@@ -239,7 +269,25 @@ export function* buildGroundSteps(ctx) {
         vec3 bankNormal=abs(inverseTransformDirection(normalize(vNormal),viewMatrix));
         float steepness=1.-bankNormal.y;
         float tear=(field.r-.5)*.084+(field2.g-.5)*.076+(fine.b-.5)*.058;
+        ${route.land.strata && !route.land.sand ? `// Rock breaks through the thin soil of the spurs first.
+        tear+=.13*(1.-smoothstep(0.,.17,vMeadow.w))*(1.-smoothstep(.1,.4,abs(vPlot.w)))*smoothstep(.015,.06,steepness);` : ''}
         outcrop=smoothstep(.105,.32,steepness+tear)*smoothstep(.35,2.4,vMargin);
+        ${route.land.sand ? `// Floods leave pale grit in the washes and a pavement of dark,
+        // varnished stones on the ground between them.
+        float wash=smoothstep(.34,.66,vMeadow.w+(field2.g-.5)*.34+(fine.r-.5)*.14);
+        float pavement=smoothstep(.45,.57,field.b*.5+field2.r*.35+fine.b*.15)*(1.-wash);
+        covered=mix(covered,covered*vec3(1.30,1.36,1.42)+vec3(.035,.032,.03),wash*.75);
+        covered=mix(covered,covered*vec3(.60,.55,.56),pavement*(.45+.4*fine.g));
+        // The wind draws ripples across the loose sand between them.
+        float ripple=dot(vWorldPos.xz,vec2(23.,9.))+(field2.b-.5)*26.+(fine.g-.5)*5.;
+        float loose=(1.-pavement)*(1.-smoothstep(.06,.2,steepness))*(1.-smoothstep(.5,2.,fwidth(ripple)))*smoothstep(3.,7.,vMargin);
+        covered*=1.+.2*loose*sin(ripple);` : `// Stock walk a steep pasture along its contours and wear it into
+        // narrow steps, which join, part and fade out.
+        float ledge=vWorldPos.y/.7+(field.g-.5)*7.+(field2.r-.5)*2.6+(fine.b-.5)*.9, blur=fwidth(ledge);
+        float walked=smoothstep(.04,.12,steepness)*(1.-smoothstep(.22,.34,steepness))*(1.-wooded)*(1.-smoothstep(.1,.4,abs(vPlot.w)))
+          *smoothstep(.38,.62,field.b*.4+field2.g*.35+fine.r*.25)*smoothstep(3.,9.,vMargin)*(1.-smoothstep(.22,.75,blur));
+        float stepped=fract(ledge);
+        covered*=mix(vec3(1.),mix(vec3(.68,.62,.54),vec3(1.11,1.09,1.02),smoothstep(.16,.52,stepped)*(1.-smoothstep(.88,1.,stepped))),walked*.8);`}
         if(outcrop>.001){
           vec3 weights=bankNormal*bankNormal*bankNormal;
           weights/=max(dot(weights,vec3(1.)),1e-16);
@@ -263,7 +311,16 @@ export function* buildGroundSteps(ctx) {
           float layer=texture2D(groundMixMap,bed).g*.6+texture2D(groundMixMap,bed*vec2(4.3,3.)+.4).b*.4;
           exposed=${route.land.strata}*(.34+1.24*layer)*(.74+.52*fine.g);
           exposed*=mix(.53+.47*crack,crack,mass);
-          exposed*=.79+.21*clamp(bankGrain.g/.111,.35,1.75);` : `
+          exposed*=.79+.21*clamp(bankGrain.g/.111,.35,1.75);
+          float along=weights.x>weights.z?vWorldPos.z:vWorldPos.x;
+          vec2 face=vec2(along,vWorldPos.y+.07*along)+(field.rg-.5)*3.6+(field2.gb-.5)*1.5+(fine.rg-.5)*.35;
+          float clear=1.-smoothstep(.10,.45,fwidth(face.y));
+          vec4 slab=jointed(face*vec2(.17,.31)), stone=jointed(face*vec2(.52,1.15)+slab.yz*3.);
+          float joint=max(1.-smoothstep(.01,.10,slab.x),(.35+.6*slab.w)*(1.-smoothstep(.02,.13,stone.x))*clear);
+          exposed*=(.74+.52*slab.y)*mix(1.,.72+.56*stone.y,clear)*(1.-.66*joint);
+          stoneSlope+=((slab.zw-.5)*.9+(stone.zw-.5)*.8*clear)*outcrop;
+          // Turf roots on the ledges that hold some soil.
+          outcrop*=1.-.9*smoothstep(.50,.62,.45*slab.w+.3*field2.g+.25*fine.g+.28*(.3-steepness));` : `
           float grit=smoothstep(.08,.42,steepness)*(.54+.45*mass);
           exposed*=mix(1.,crack,grit)*(.75+.46*field2.r+.22*(fine.g-.5));
           exposed*=mix(vec3(1.),vec3(.75,.82,.67),mass);`}
@@ -300,6 +357,10 @@ export function* buildGroundSteps(ctx) {
             covered=mix(covered,verge,swept);
             float closeUp=(1.-smoothstep(12.,26.,vViewPosition.z))*(1.-.6*wooded);
             if(closeUp*swept>.1) scatterStones(vWorldPos.xz,.45*swept,closeUp,covered,stoneSlope);
+          } else if (vViewPosition.z < 30.) {
+            // Stones lie where the turf is broken and below the rocks.
+            float strewn=.28*worn+.3*rockSkirt+.3*outcrop+${route.land.strata ? '.08' : '.02'}*smoothstep(.5,.7,field2.r)${route.land.sand ? '+.4*pavement+.25*wash' : ''};
+            if(strewn>.02) scatterStones(vWorldPos.xz,strewn*(1.-.7*wooded),1.-smoothstep(16.,30.,vViewPosition.z),covered,stoneSlope);
           }
         }
         soilCover=max(max(max(wooded*(.69+.28*duff),worn),outcrop),max(max(bare*.47,swept),max(drip,rockSkirt*.76)));

@@ -1,25 +1,38 @@
-import { sample } from '../relief.js';
-import { YARD, noise, smooth } from '../geology/surface.js';
+import { sample, sampleSmooth } from '../relief.js';
+import { carveGullies } from '../geology/erosion.js';
+import { HEATH, YARD, noise, smooth } from '../geology/surface.js';
 
 // A region's surveyed land. Its grids run north-up in the metres of the stage,
 // so east is +x and north is -z. Heights are relative to the region's datum.
 // `yards` are parcels of our own, which lie over the surveyed fields. A survey
 // from the air sees water as level ground: below `lake` metres it is dug out.
-export function openSurvey({ near, far, cover, photo, location, datum, fields }, { headland = [4.5, 6.5], yards = [], lake = -Infinity } = {}) {
+export function openSurvey({ near, far, cover, photo, location, datum, fields }, { headland = [4.5, 6.5], yards = [], lake = -Infinity, gullies } = {}) {
   const [latitude, longitude, perLatitude, perLongitude] = location;
   const at = (grid, x, z) => sample(grid, (x - grid.x) / grid.step, (grid.north + z) / grid.step);
   for (const grid of [near, far, cover]) Object.assign(grid, { col: 0, row: 0, stride: 1 });
 
-  const height = (x, z) => {
-    const h = ground(x, z);
-    return h > lake + 0.8 ? h : h - 4 * (1 - smooth(lake - 0.2, lake + 0.8, h));
-  };
-  function ground(x, z) {
+  const { height, spur } = carveGullies(ground, { calm: lake, ...gullies, hold: farmed });
+  const inner = {};
+  function ground(x, z, out) {
     const col = (x - near.x) / near.step, row = (near.north + z) / near.step;
     const edge = Math.min(col, row, near.width - 1 - col, near.height - 1 - row);
-    if (edge >= 4) return at(near, x, z);
-    const background = at(far, x, z);
-    return edge <= 0 ? background : background + (at(near, x, z) - background) * smooth(0, 4, edge);
+    survey(edge >= 4 ? near : far, x, z, out);
+    if (edge > 0 && edge < 4) {
+      survey(near, x, z, inner);
+      for (const key in out) out[key] += (inner[key] - out[key]) * smooth(0, 4, edge);
+    }
+    if (out.h < lake + 0.8) out.h -= 4 * (1 - smooth(lake - 0.2, lake + 0.8, out.h));
+  }
+  function survey(grid, x, z, out) {
+    sampleSmooth(grid, (x - grid.x) / grid.step, (grid.north + z) / grid.step, out);
+    out.dx /= grid.step;
+    out.dz /= grid.step;
+  }
+  // The plough has filled in most of the gullies of a field.
+  const plot = {};
+  function farmed(x, z) {
+    crop(x, z, 1e3, 0, plot);
+    return 1 - plot.weight * (plot.kind === YARD ? 0.9 : plot.kind === HEATH ? 0.2 : 0.45);
   }
 
   // One byte per cell: trees in the high half, bare rock or scree in the low half.
@@ -91,7 +104,7 @@ export function openSurvey({ near, far, cover, photo, location, datum, fields },
     // Mist fills the valleys and the peaks rise from it. Its edge is soft, or
     // it would lie below a mountain road like a sea.
     mistTop: 40, mistLayer: [-60, 140],
-    datum, height, lake, trees, bare, parcels, depth, crop, habitat, surveyUV,
+    datum, height, spur, lake, trees, bare, parcels, depth, crop, habitat, surveyUV,
     // Outside the survey the interpolator repeats the last texel. Do not
     // stretch a thin belt of trees over the far hills or across a bay.
     surveyed: (x, z) => x >= cover.x && x <= cover.x + (cover.width - 1) * cover.step

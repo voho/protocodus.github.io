@@ -66,10 +66,12 @@ export function roadsideRelief(x, z, distance, lateral, outside, route, { wild }
   if (outside <= 0 || outside >= 95) return 0;
   const side = Math.sign(lateral);
   const drainage = noise(distance / 41, side * 4, 93);
+  // The ditch silts up in one place and its bank has slumped in another.
+  const slump = 0.5 + 0.8 * noise(distance / 8.5, side * 7, 1187);
   const width = 1.25 + drainage * 2.3;
   const channel = Math.sin(Math.PI * Math.min(outside / width, 1)) ** 2;
   const bank = smooth(width * 0.63, width + 1.5, outside) * (1 - smooth(width + 1.5, width + 5, outside));
-  const hollow = -(0.09 + drainage * 0.46) * channel + bank * (0.04 + drainage * 0.29);
+  const hollow = -(0.09 + drainage * 0.42) * slump * channel + bank * (0.08 + drainage * 0.36) * slump;
   const hummocks =
     (noise(x * 0.065, z * 0.065, 15) - 0.5) * 1.31 + (noise(x * 0.19, z * 0.19, 42) - 0.5) * 0.48;
   const t = route.character(distance);
@@ -90,7 +92,8 @@ export function roadsideRelief(x, z, distance, lateral, outside, route, { wild }
     const crown = smooth(1.2, 5.1, u) * (1 - smooth(breadth - 1.6, breadth + 7, u));
     local += blend * rise * (cross * 0.79 + crown * 0.21);
   }
-  return (hollow + (smooth(1.5, 7.5, outside) * (hummocks + roughGround(x, z)) + pasture) * wild + shelf + local) * (1 - smooth(44, 95, outside));
+  // Even in tidy country a verge is rougher than the hills behind it.
+  return (hollow + (smooth(1.5, 7.5, outside) * (hummocks + roughGround(x, z)) + pasture) * wild ** 0.7 + shelf + local) * (1 - smooth(44, 95, outside));
 }
 
 // Some of the open land is farmed, in plots with straight edges: ripe wheat,

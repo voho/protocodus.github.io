@@ -6,7 +6,7 @@ import { landmarks } from './landmarks.js';
 import { planting } from './planting.js';
 
 export const land = {
-  ...openSurvey(survey, { headland: [0.8, 1.8], lake: 0.2 }),
+  ...openSurvey(survey, { headland: [0.8, 1.8], lake: 0.2, gullies: { strength: 1.4, swell: 3 } }),
   name: 'Slea Head · Copernicus GLO-30',
   datumName: 'm a.s.l.',
   photo: 'regions/ireland/ortho',
@@ -24,6 +24,8 @@ export const land = {
     centreLine: '0.', sideLine: '0.', tint: 'vec3(1.06,1.07,1.08)',
     edgeWear: .74, shoulder: 'vec3(.8,.87,.82)',
   },
+  // Old red sandstone, grey with lichen.
+  strata: 'vec3(.235,.225,.205)',
   wild: 0.45,
   sward: 0.7,
   clarity: 0.7,

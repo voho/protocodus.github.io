@@ -3,6 +3,7 @@
 import * as THREE from '../../../assets/vendor/three/three.core.min.js';
 import { district, rockTown } from './relief-samples.js';
 import { addFarDetail } from './regions/far-detail.js';
+import { carveGullies } from './geology/erosion.js';
 
 const originLat = 50.5615,
   originLon = 15.1662;
@@ -81,7 +82,44 @@ export function sample(field, col, row) {
   return THREE.MathUtils.lerp(top, bottom, v - y) * 0.25;
 }
 
-export function reliefHeight(x, z) {
+// The same grid through a Catmull-Rom surface, with its slope per cell. The
+// flat facets between the survey points would otherwise show as creases.
+const wx = new Float64Array(4), wz = new Float64Array(4), gx = new Float64Array(4), gz = new Float64Array(4);
+function weigh(t, w, g) {
+  w[0] = ((2 - t) * t - 1) * t * 0.5;
+  w[1] = ((3 * t - 5) * t * t + 2) * 0.5;
+  w[2] = ((4 - 3 * t) * t + 1) * t * 0.5;
+  w[3] = (t - 1) * t * t * 0.5;
+  g[0] = ((4 - 3 * t) * t - 1) * 0.5;
+  g[1] = (9 * t - 10) * t * 0.5;
+  g[2] = ((8 - 9 * t) * t + 1) * 0.5;
+  g[3] = (3 * t - 2) * t * 0.5;
+}
+export function sampleSmooth(field, col, row, out) {
+  const heights = unpack(field), { width, height } = field;
+  const u = clamp((col - field.col) / field.stride, 0, width - 1);
+  const v = clamp((row - field.row) / field.stride, 0, height - 1);
+  const x = Math.min(width - 2, Math.floor(u)), y = Math.min(height - 2, Math.floor(v));
+  weigh(u - x, wx, gx);
+  weigh(v - y, wz, gz);
+  out.h = out.dx = out.dz = 0;
+  for (let j = 0; j < 4; j++) {
+    const line = clamp(y + j - 1, 0, height - 1) * width;
+    let h = 0, d = 0;
+    for (let i = 0; i < 4; i++) {
+      const value = heights[line + clamp(x + i - 1, 0, width - 1)];
+      h += value * wx[i];
+      d += value * gx[i];
+    }
+    out.h += h * wz[j] * 0.25;
+    out.dx += d * wz[j] * 0.25 / field.stride;
+    out.dz += h * gz[j] * 0.25 / field.stride;
+  }
+  return out;
+}
+
+const inner = {};
+function measured(x, z, out) {
   const { u, v } = reliefUV(x, z);
   const col = 641 * u - 0.5,
     row = 641 * (1 - v) - 0.5;
@@ -91,11 +129,19 @@ export function reliefHeight(x, z) {
     rockTown.col + rockTown.width - 1 - col,
     rockTown.row + rockTown.height - 1 - row
   );
-  if (edge >= 4) return sample(rockTown, col, row);
-  const background = sample(district, col, row);
-  if (edge <= 0) return background;
-  return THREE.MathUtils.lerp(background, sample(rockTown, col, row), THREE.MathUtils.smoothstep(edge, 0, 4));
+  sampleSmooth(edge >= 4 ? rockTown : district, col, row, out);
+  if (edge > 0 && edge < 4) {
+    const t = THREE.MathUtils.smoothstep(edge, 0, 4);
+    sampleSmooth(rockTown, col, row, inner);
+    for (const key in out) out[key] = THREE.MathUtils.lerp(out[key], inner[key], t);
+  }
+  // From the axes of the survey to those of the stage, per metre.
+  const east16 = out.dx * 641 / (metersPerLon * (east - west)), south16 = out.dz * 641 / (metersPerLat * (north - south));
+  out.dx = east16 * cos + south16 * sin;
+  out.dz = -east16 * sin + south16 * cos;
+  return out;
 }
+export const { height: reliefHeight, spur: reliefSpur } = carveGullies(measured, { strength: 0.8 });
 
 // The hills beyond the terrain tiles, out to where the haze takes over.
 export function* buildFarReliefSteps(ctx) {
@@ -109,7 +155,7 @@ export function* buildFarReliefSteps(ctx) {
     maxZ: Math.ceil((route.bounds.maxZ + 210) / 128) * 128
   };
   const { minX, maxX, minZ, maxZ } = bounds;
-  const material = new THREE.MeshLambertMaterial({ map: texture(land.photo, true) });
+  const material = new THREE.MeshLambertMaterial({ map: texture(land.photo, true), vertexColors: true });
   if (route.site.region) addFarDetail(material, ctx);
   const corners = [
     [minX, minZ],
@@ -146,6 +192,7 @@ export function* buildFarReliefSteps(ctx) {
         columns = steps + 1;
       const positions = [],
         uv = [],
+        colors = [],
         indices = [];
       // Clip the far ends of rays to the photographed area. This matters at
       // the diagonal corners because the survey is north-up and the road is rotated.
@@ -183,6 +230,8 @@ export function* buildFarReliefSteps(ctx) {
           current.push({ column: j, index: positions.length / 3 });
           positions.push(x, y, z);
           uv.push(image.u, image.v);
+          const spur = land.spur(x, z);
+          colors.push(1 + spur * .24, 1 + spur * .16, 1 + spur * .1);
           if (j === steps) break;
         }
         // Stitch the two rows one triangle at a time so that every fine
@@ -207,6 +256,7 @@ export function* buildFarReliefSteps(ctx) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       geometry.setIndex(indices);
       geometry.computeVertexNormals();
       geometry.computeBoundingSphere();
