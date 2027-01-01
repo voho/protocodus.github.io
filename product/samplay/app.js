@@ -87,9 +87,12 @@ let jobs = 0;
 // Analytics (privacy-safe: never sends prompt text or filenames)
 // ---------------------------------------------------------------------------
 const NETWORK_ERROR_RE = /fetch|network|HTTP|Incomplete|stalled|Load failed|input stream/i;
-const errorCode = (message) => (/no-gpu/.test(message) ? 'no_webgpu'
-  : /memory|allocat|device.*lost|lost.*device|instance reference/i.test(message) ? 'graphics'
-    : NETWORK_ERROR_RE.test(message) ? 'network' : 'other');
+const errorCode = (message) => {
+  const text = String(message || 'unknown error');
+  return (/no-gpu/.test(text) ? 'no_webgpu'
+    : /memory|allocat|device.*lost|lost.*device|instance reference/i.test(text) ? 'graphics'
+      : NETWORK_ERROR_RE.test(text) ? 'network' : 'other');
+};
 
 // ---------------------------------------------------------------------------
 // Controls setup
@@ -632,9 +635,10 @@ const FAILURES = [
   [NETWORK_ERROR_RE, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
 ];
 function explain(message) {
-  const known = FAILURES.find(([pattern]) => pattern.test(message))?.[1] || 'Something went wrong. Try again, or reload the page.';
+  const text = String(message || 'unknown error');
+  const known = FAILURES.find(([pattern]) => pattern.test(text))?.[1] || 'Something went wrong. Try again, or reload the page.';
   // The first line is enough to report a problem from a screenshot.
-  return message === 'no-gpu' ? known : `${known} Details: ${message.split('\n')[0].slice(0, 160)}`;
+  return text === 'no-gpu' ? known : `${known} Details: ${text.split('\n')[0].slice(0, 160)}`;
 }
 
 function explainCrash(stage) {

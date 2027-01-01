@@ -62,8 +62,13 @@ export function crashWatch(tool) {
     /** Names the work in progress, or null when there is none. */
     working(name) {
       if (disposed || name === stage) return;
+      const prev = stage;
       stage = name;
-      store(KEY, doc?.hidden ? null : stage);
+      if (!stage || doc?.hidden) {
+        if (prev && read(KEY) === prev) store(KEY, null);
+      } else {
+        store(KEY, stage);
+      }
     },
     /** The stage the previous page crashed at, or null. Call once, before `working`. */
     async lastCrash() {
@@ -71,6 +76,8 @@ export function crashWatch(tool) {
       // The mark is shared by all tabs, and the same tool in another tab may be the one working.
       let locks;
       try { locks = globalThis.navigator?.locks; } catch { locks = undefined; }
+      const shouldRequestLock = !lockRequested && !disposed && typeof locks?.request === 'function';
+      if (shouldRequestLock) lockRequested = true;
       let snapshot = null;
       if (typeof locks?.query === 'function') {
         try {
@@ -80,8 +87,7 @@ export function crashWatch(tool) {
         }
       }
       const others = Boolean(snapshot?.held?.some(({ name }) => name === KEY));
-      if (!lockRequested && !disposed && typeof locks?.request === 'function') {
-        lockRequested = true;
+      if (shouldRequestLock && !disposed) {
         try {
           Promise.resolve(locks.request(KEY, { mode: 'shared' }, () => (
             disposed ? Promise.resolve() : new Promise(resolve => { releaseLock = resolve; })

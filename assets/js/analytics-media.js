@@ -220,7 +220,10 @@
             sample(lastState === 1);
             stop(); state.watched.suspend();
             if (next === 2 && lastState !== 2) state.pause(position, duration);
-            if (next === 0) state.finish(position, duration);
+            if (next === 0) {
+              state.finish(position, duration);
+              previous = null;
+            }
           }
           lastState = next;
         } catch { suspend(); }

@@ -398,7 +398,7 @@
         observer.unobserve(element);
         if (pending <= 0) observer.disconnect();
       });
-    }, { threshold: 0.25 });
+    }, { threshold: 0 });
     document.querySelectorAll('section[id], footer[id], .product-card, a.game, a.fun-link').forEach(element => {
       pending++;
       observer.observe(element);

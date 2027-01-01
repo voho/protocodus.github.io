@@ -10,6 +10,7 @@ export async function modelAsset(url, onBytes, expectedSize, { signal } = {}) {
   const checkAbort = () => { if (signal?.aborted) throw abortError(signal); };
   checkAbort();
   const valid = (bytes) => bytes.length > 0 && (!expectedSize || bytes.length === expectedSize);
+  // Skip the Node file: fast path when an AbortSignal is supplied so fetch-abort tests exercise fetch().
   if (url.protocol === 'file:' && globalThis.process?.versions?.node && !signal) {
     const { readFile } = await import('node:fs/promises');
     const bytes = new Uint8Array(await readFile(url));
@@ -39,7 +40,10 @@ export async function modelAsset(url, onBytes, expectedSize, { signal } = {}) {
   }
   checkAbort();
   const response = await fetch(url, signal ? { signal } : undefined);
-  checkAbort();
+  if (signal?.aborted) {
+    await response.body?.cancel?.().catch(() => {});
+    throw abortError(signal);
+  }
   if (!response.ok) {
     await response.body?.cancel?.().catch(() => {});
     throw new Error(`${url.pathname.split('/').pop()}: HTTP ${response.status}`);

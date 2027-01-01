@@ -14,7 +14,7 @@ export function timedWords(pieces, language) {
   }
   const spans = [];
   let segments;
-  if (UNSEGMENTED.test(text) && Intl.Segmenter) {
+  if (UNSEGMENTED.test(text) && typeof Intl !== 'undefined' && Intl.Segmenter) {
     try {
       segments = new Intl.Segmenter(language, { granularity: 'word' }).segment(text);
     } catch {

@@ -244,6 +244,7 @@
       if (window.matchMedia('(pointer: fine)').matches) {
         // Recording only — the value is read once per frame in draw()
         window.addEventListener('pointermove', (e) => {
+          if (!window.innerWidth || !window.innerHeight) return;
           this.pointerX = (e.clientX / window.innerWidth) * 2 - 1;
           this.pointerY = (e.clientY / window.innerHeight) * 2 - 1;
         }, { passive: true });
@@ -569,7 +570,7 @@
     }
 
     frame(now) {
-      if (document.hidden || !this.inView) {
+      if (document.hidden || !this.inView || !this.cur) {
         this.running = false;
         return;
       }

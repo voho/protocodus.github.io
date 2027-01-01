@@ -518,7 +518,7 @@ function dcInterpolateGapClick(out, k0, k1, mix, hop = DC_HOP) {
   }
   y0 /= 8;
   y1 /= 8;
-  const fade = Math.min(12, len >> 2);
+  const fade = Math.min(Math.max(2, Math.round(12 * (hop / DC_HOP))), len >> 2);
   for (let i = 0; i < len; i++) {
     const t = i / (len - 1);
     const target = y0 + (y1 - y0) * t;

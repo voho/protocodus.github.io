@@ -5076,7 +5076,7 @@ await checkAsync('wave10: async race & re-entrancy guards (live preview, encode 
   // 1. scheduleLive() & runLive() guard step === 2, !job, and tracks.length; stopLive uses state.worker?.postMessage
   assert.match(appSrc, /function scheduleLive\(\)\s*\{[\s\S]*if \(state\.step !== 2 \|\| state\.job \|\| !state\.tracks\.length\) return;/);
   assert.match(appSrc, /function runLive\(\)\s*\{[\s\S]*if \(state\.step !== 2 \|\| state\.job \|\| !state\.tracks\.length\) return;/);
-  assert.match(appSrc, /if \(live\.jobId\) state\.worker\?\.postMessage\(\{ type: 'stopLive' \}\);/);
+  assert.match(appSrc, /if \(hadLiveJob\) \{\s*try \{ state\.worker\?\.postMessage\(\{ type: 'stopLive' \}\); \} catch \{ \/\* ignore \*\/ \}/);
 
   // 2. clearEpisode() rejects and clears in-flight encodeWaiting promises; encode() guards sync postMessage throw
   assert.match(appSrc, /function clearEpisode\(\)\s*\{[\s\S]*state\.encodeWaiting\.values\(\)\) reject\(new Error\(t\('Cancelled'\)\)\);\s*state\.encodeWaiting\.clear\(\);/);
@@ -5720,7 +5720,7 @@ await checkAsync('wave3c: Podcare app.js/strips.js lifecycle guards, LAME CRC Xi
   assert.match(appSrc, /function canOpen\(step\) \{\s*if \(state\.reading\) return step === state\.step;/, 'canOpen locks to active step during reading');
   assert.match(appSrc, /function clearEpisode\(\) \{\s*transcript\.drop\(\);[\s\S]{0,280}cancelEncode[\s\S]{0,120}state\.encodeWaiting\.clear\(\);/, 'clearEpisode cancels pending encodes without terminating the offline-capable worker');
   assert.match(appSrc, /if \(!state\.tracks\.length\) \{\s*strips\.unmount\('live-before'\);\s*strips\.unmount\('live-after'\);/, 'resetLive unmounts orphaned live strips');
-  assert.match(appSrc, /if \(live\.jobId\) \{\s*live\.settings = null;\s*state\.worker\?\.postMessage\(\{ type: 'stopLive' \}\);/, 'stopLive notifies worker');
+  assert.match(appSrc, /if \(hadLiveJob\) \{\s*live\.settings = null;\s*try \{ state\.worker\?\.postMessage\(\{ type: 'stopLive' \}\); \} catch \{ \/\* ignore \*\/ \}/, 'stopLive notifies worker');
   assert.match(appSrc, /if \(!own\.length\) \{\s*renderPresets\(\);\s*return;/, 'preset export skips empty export');
   assert.match(appSrc, /if \(state\.reading \|\| state\.job \|\| state\.step !== 1\) \{\s*if \(btn\.isConnected\) renderTracks\(\);/, 'deferred Remove re-syncs row on bail-out');
   assert.match(appSrc, /function startOver\(\) \{\s*if \(state\.reading\) return;/, 'startOver guards state.reading');
@@ -5894,6 +5894,97 @@ await checkAsync('wave5a: denoiseTrack 60s carryState continuous-tone seam stabi
   const stemmerSrc = readFileSync(new URL('../../product/stemmer/app.js', import.meta.url), 'utf8');
   assert.match(stemmerSrc, /splitRestoreFocus = document\.activeElement\?\.isConnected \? document\.activeElement : null;/);
   assert.match(stemmerSrc, /if \(isComposingKey\(event\) \|\| hasShortcutModifier\(event\)\) return;/);
+});
+
+await checkAsync('wave5b: 8kHz declick residual, dehum mix=0, modelAsset file:+signal, presets sanitize/dedupe, crash/analytics/app contracts', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { modelAsset } = await import('../../product/podcare/dsp/model-assets.js');
+  const presets = await import('../../product/podcare/presets.js');
+  const hum = await import('../../product/podcare/dsp/hum.js');
+
+  // 1. 8 kHz isolated single-sample click leaves minimal residual (< 0.05) instead of 0.225
+  const sr8 = 8000;
+  const clk = new Float32Array(sr8 * 2);
+  clk[sr8] = 0.9;
+  const clkOut = polish.declickTrack({ name: 'clk8k', audio: clk }, core.normalizeConfig({ sr: sr8, strength: 1.0 }));
+  assert.ok(Math.abs(clkOut.audio[sr8]) < 0.05, `8 kHz click residual too high: ${clkOut.audio[sr8]}`);
+
+  // 2. dehumTrack on clear track with mix=0 returns identity metrics (no phantom harmonics logged)
+  const humSig = Float32Array.from({ length: sr8 * 2 }, (_, i) => 0.1 * Math.sin(2 * Math.PI * 50 * i / sr8) + 0.05 * Math.sin(2 * Math.PI * 220 * i / sr8));
+  const humRes = hum.dehumTrack({ name: 'clear0', audio: humSig, clear: true }, core.normalizeConfig({ sr: sr8, strength: 0 }));
+  assert.equal(humRes.metrics.harmonics.length, 0, 'mix=0 clear track must report zero harmonics');
+
+  // 3. modelAsset cancels response.body if signal aborts right after fetch() resolves
+  const origFetch = globalThis.fetch;
+  let bodyCancelled = false;
+  const ctrl = new AbortController();
+  globalThis.fetch = async () => {
+    ctrl.abort(new Error('boom'));
+    return {
+      ok: true,
+      body: { cancel: async () => { bodyCancelled = true; } },
+      arrayBuffer: async () => new ArrayBuffer(0),
+    };
+  };
+  try {
+    await assert.rejects(() => modelAsset(new URL('https://example.com/m.bin'), null, 0, { signal: ctrl.signal }), /boom/);
+    assert.equal(bodyCancelled, true, 'response.body cancelled when aborted right after fetch');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // 4. updateUserPreset returns sanitized preset & loadUserPresets rejects factory/duplicate IDs
+  const prevWin = globalThis.window;
+  const map = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => { map.set(k, String(v)); },
+      removeItem: (k) => { map.delete(k); },
+    },
+  };
+  try {
+    const created = presets.createUserPreset('Test', core.normalizeConfig({}));
+    const updated = presets.updateUserPreset(created.id, null, { name: '  Clean  ', description: 'x'.repeat(300), extraBad: 123 });
+    assert.equal(updated.description.length, 180, 'updateUserPreset returns sanitized description');
+    assert.equal('extraBad' in updated, false, 'updateUserPreset strips extra properties');
+    const factoryId = presets.FACTORY_PRESETS[0].id;
+    map.set(presets.USER_PRESETS_KEY, JSON.stringify([
+      { id: factoryId, name: 'Spoof', config: {} },
+      created,
+      { ...created, name: 'Dup' },
+    ]));
+    const loaded = presets.loadUserPresets();
+    assert.equal(loaded.length, 1, 'loadUserPresets drops factory collision and duplicate IDs');
+    assert.equal(loaded[0].id, created.id);
+  } finally {
+    globalThis.window = prevWin;
+  }
+
+  // 5. Key Wave 5B source contracts
+  const crashSrc = readFileSync(new URL('../../assets/js/crash.js', import.meta.url), 'utf8');
+  assert.match(crashSrc, /if \(prev && read\(KEY\) === prev\) store\(KEY, null\);/);
+  assert.match(crashSrc, /const shouldRequestLock = !lockRequested && !disposed && typeof locks\?\.request === 'function';\s*if \(shouldRequestLock\) lockRequested = true;/);
+  const amSrc = readFileSync(new URL('../../assets/js/analytics-media.js', import.meta.url), 'utf8');
+  assert.match(amSrc, /if \(next === 0\) \{\s*state\.finish\(position, duration\);\s*previous = null;/);
+  const toolsSrc = readFileSync(new URL('../../assets/js/audio-tools.js', import.meta.url), 'utf8');
+  assert.match(toolsSrc, /if \(session\) abortSession\(event, true\);\s*else cancelRaf\(\);/);
+  const mainSrc = readFileSync(new URL('../../assets/js/main.js', import.meta.url), 'utf8');
+  assert.match(mainSrc, /if \(!window\.innerWidth \|\| !window\.innerHeight\) return;/);
+  assert.match(mainSrc, /if \(document\.hidden \|\| !this\.inView \|\| !this\.cur\)/);
+  const sbSrc = readFileSync(new URL('../../assets/js/samplibro.js', import.meta.url), 'utf8');
+  assert.match(sbSrc, /try \{ url = new URL\(store\); \} catch \{ return; \}/);
+  const anSrc = readFileSync(new URL('../../assets/js/analytics.js', import.meta.url), 'utf8');
+  assert.match(anSrc, /\}, \{ threshold: 0 \}\);/);
+  const ttSrc = readFileSync(new URL('../../product/podcare/dsp/timed-text.js', import.meta.url), 'utf8');
+  assert.match(ttSrc, /typeof Intl !== 'undefined' && Intl\.Segmenter/);
+  const stemSrc = readFileSync(new URL('../../product/stemmer/app.js', import.meta.url), 'utf8');
+  assert.match(stemSrc, /function abSizeEntry\(row, idx, abRange, abKey\)/);
+  assert.match(stemSrc, /if \(worker !== nextWorker\) return;/);
+  assert.match(stemSrc, /disposeScrub\?\.\(\);/);
+  const podSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(podSrc, /totalBytes <= 128 \* 1024 \* 1024/);
+  assert.match(podSrc, /const result = state\.result;\s*const ok = await copyText/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

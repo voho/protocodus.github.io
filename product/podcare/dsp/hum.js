@@ -481,7 +481,7 @@ export function dehumTrack(track, cfg, ctx = {}) {
       peak = Math.max(peak, Math.abs(track.audio[i]));
       removal = Math.max(removal, Math.abs(audio[i] - track.audio[i]));
     }
-    if (removal < 0.005 * mix * peak) return empty;
+    if (!mix || removal < 0.005 * mix * peak) return empty;
   }
   const harmonics = [...found].sort((a, b) => a - b);
   return {

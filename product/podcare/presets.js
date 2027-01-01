@@ -173,7 +173,15 @@ export function loadUserPresets() {
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map(sanitizePreset).filter(Boolean);
+    const seen = new Set(FACTORY_PRESETS.map((p) => p.id));
+    const out = [];
+    for (const item of parsed) {
+      const clean = sanitizePreset(item);
+      if (!clean || seen.has(clean.id)) continue;
+      seen.add(clean.id);
+      out.push(clean);
+    }
+    return out;
   } catch {
     return [];
   }
@@ -224,8 +232,8 @@ export function updateUserPreset(id, config, patch = {}) {
     updatedAt: new Date().toISOString(),
     config: config ? plainConfig(config) : list[idx].config,
   };
-  saveUserPresets(list);
-  return list[idx];
+  const saved = saveUserPresets(list);
+  return saved[idx];
 }
 
 export function renameUserPreset(id, newName) {

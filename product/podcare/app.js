@@ -1003,11 +1003,12 @@ function stopLive() {
   const { live } = state;
   clearTimeout(live.timer);
   live.timer = null;
-  if (live.jobId) {
-    live.settings = null;
-    state.worker?.postMessage({ type: 'stopLive' });
-  }
+  const hadLiveJob = Boolean(live.jobId);
   live.jobId = null;
+  if (hadLiveJob) {
+    live.settings = null;
+    try { state.worker?.postMessage({ type: 'stopLive' }); } catch { /* ignore */ }
+  }
   for (const { resolve } of live.waiting.splice(0)) resolve();
   if (strips.strips.has('live-after')) showLiveUpdating(false);
 }
@@ -1031,8 +1032,11 @@ function scheduleLive() {
   if (state.step !== 2 || state.job || !state.tracks.length) return;
   if (liveRequest().settings === live.settings) return;
   clearTimeout(live.timer);
-  if (live.jobId) state.worker?.postMessage({ type: 'stopLive' });
+  const hadLiveJob = Boolean(live.jobId);
   live.jobId = null;
+  if (hadLiveJob) {
+    try { state.worker?.postMessage({ type: 'stopLive' }); } catch { /* ignore */ }
+  }
   live.settings = null;
   showLiveUpdating(true);
   live.timer = setTimeout(runLive, player.playing || live.waiting.length ? 120 : LIVE_WAIT_MS);
@@ -1061,12 +1065,15 @@ function runLive() {
   showLiveUpdating(true);
   try {
     const worker = getWorker();
-    if (config.protectClear && config.strength > 0) {
-      const sent = ensureWorkerProfiles(worker);
-      for (const { id, audio, sr } of state.tracks) {
-        if (sent.has(id)) continue;
-        worker.postMessage({ type: 'profile', id, audio, sr });
-        sent.add(id);
+    if (config.protectClear && config.strength > 0 && !isLight()) {
+      const totalBytes = state.tracks.reduce((sum, tr) => sum + (tr.audio?.byteLength || 0), 0);
+      if (totalBytes <= 128 * 1024 * 1024) {
+        const sent = ensureWorkerProfiles(worker);
+        for (const { id, audio, sr } of state.tracks) {
+          if (sent.has(id)) continue;
+          worker.postMessage({ type: 'profile', id, audio, sr });
+          sent.add(id);
+        }
       }
     }
     worker.postMessage({
@@ -1941,7 +1948,9 @@ async function copyText(text) {
   finally { field.remove(); }
 }
 $('transcript-copy').addEventListener('click', async () => {
+  const result = state.result;
   const ok = await copyText(transcript.exportText('txt'));
+  if (state.result !== result) return;
   if (!ok) {
     showError(t('Could not copy the text.'));
     return;

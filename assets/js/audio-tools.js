@@ -551,7 +551,8 @@ export function bindWaveformScrub(paper, {
     if (isBlocked() || (event.button ?? 0) !== 0 || (event.isTrusted === true && event.isPrimary === false) || !canStart(event)) return;
     const isMouse = event.pointerType === 'mouse';
     if (immediateMouse && isMouse) {
-      cancelRaf();
+      if (session) abortSession(event, true);
+      else cancelRaf();
       sawButtons = Boolean(event.buttons);
       const captured = capture(event.pointerId);
       session = {
@@ -566,7 +567,7 @@ export function bindWaveformScrub(paper, {
       setActiveClass(true);
       const startX = at(event) ?? 0;
       onPress?.(startX, event);
-      onStart?.(startX, event);
+      if (session) onStart?.(startX, event);
       return;
     }
     if (session) abortSession(event, true);

@@ -84,10 +84,16 @@ const FAILURES = [
   ['graphics', /memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics card ran out of memory or stopped. Close other tabs and apps, then try again.'],
   ['network', /fetch|network|HTTP|Incomplete|stalled|load failed|input stream/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
 ];
-const failure = (message) => FAILURES.find(([, pattern]) => pattern.test(message)) || ['other', null, 'Something went wrong. Try again, or reload the page.'];
+const failure = (message) => {
+  const text = String(message || 'unknown error');
+  return FAILURES.find(([, pattern]) => pattern.test(text)) || ['other', null, 'Something went wrong. Try again, or reload the page.'];
+};
 // The first line is enough to report a problem from a screenshot.
-const explain = (message) => (message === 'no-gpu' ? failure(message)[2]
-  : `${failure(message)[2]} Details: ${message.split('\n')[0].slice(0, 160)}`);
+const explain = (message) => {
+  const text = String(message || 'unknown error');
+  return text === 'no-gpu' ? failure(text)[2]
+    : `${failure(text)[2]} Details: ${text.split('\n')[0].slice(0, 160)}`;
+};
 
 function activeModelStage() {
   return state.model === 'downloading' || state.model === 'preparing' ? state.model : null;
@@ -112,16 +118,29 @@ function isLowRamDevice() {
 
 function loadModel() {
   worker?.terminate();
+  worker = null;
   state.loadingSince = performance.now();
   setModel('downloading', 'Loading the model', '', 0);
   // Pass low-ram via Worker.name so iPadOS 13+ (desktop UA) is capped at concurrency 3 before worker start.
-  worker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: isLowRamDevice() ? 'low-ram' : '' });
-  worker.onmessage = ({ data }) => receive[data?.type]?.(data);
-  worker.onmessageerror = (event) => {
+  let nextWorker;
+  try {
+    nextWorker = new Worker(new URL('./engine/worker.js', import.meta.url), { type: 'module', name: isLowRamDevice() ? 'low-ram' : '' });
+  } catch (err) {
+    receive.error({ loading: true, message: err?.message || 'the model could not start' });
+    return;
+  }
+  worker = nextWorker;
+  nextWorker.onmessage = ({ data }) => {
+    if (worker !== nextWorker) return;
+    receive[data?.type]?.(data);
+  };
+  nextWorker.onmessageerror = (event) => {
+    if (worker !== nextWorker) return;
     event.preventDefault?.();
     receive.error({ loading: !state.job, message: 'worker message could not be read' });
   };
-  worker.onerror = (event) => {
+  nextWorker.onerror = (event) => {
+    if (worker !== nextWorker) return;
     event.preventDefault();
     receive.error({ loading: !state.job, message: event.message || 'the model could not start' });
   };
@@ -133,6 +152,7 @@ const receive = {
     setModel('downloading', 'Loading the model', `${mb(Math.min(loaded, total))} of ${mb(total)} MB · Saved for next time`, Math.min(100, (100 * loaded) / total));
   },
   preparing() {
+    if (state.model !== 'downloading' && state.model !== 'preparing') return;
     setModel('preparing', 'Preparing the model', 'Loading onto your graphics card…', 100);
   },
   ready() {
@@ -384,8 +404,8 @@ function split() {
     if (state.song?.buffer) {
       showSong();
     } else {
-      for (const { wave, cancelScrub } of rows) {
-        cancelScrub?.();
+      for (const { wave, disposeScrub } of rows) {
+        disposeScrub?.();
         wave.remove();
       }
       rows = [];
@@ -497,8 +517,8 @@ function cancel() {
 const mixer = new Mixer(mixerChanged);
 
 function showRows(list) {
-  for (const { wave, cancelScrub } of rows) {
-    cancelScrub?.();
+  for (const { wave, disposeScrub } of rows) {
+    disposeScrub?.();
     wave.remove();
   }
   showTime.lastRows = null;
@@ -996,14 +1016,36 @@ function mixInfo(list) {
   return { summary: labels.join(' + '), suffix: plainNames.join(' + ') };
 }
 
-function abSizeTarget(buffer, abRange) {
+function abSizeEntry(row, idx, abRange, abKey) {
   if (!abRange) return null;
-  const views = abSubarrays(buffer, abRange);
+  const source = rows[0]?.buffer || null;
+  if (abTargetsCache.excerptKey !== abKey || abTargetsCache.excerptSource !== source) {
+    abTargetsCache.excerptKey = abKey;
+    abTargetsCache.excerptSource = source;
+    abTargetsCache.excerpts = rows.map((r) => extractMixExcerptFromBuffer(r.buffer, abRange));
+  }
+  const ex = abTargetsCache.excerpts[idx];
+  const sizes = {};
+  if (ex && ex.totalLen > 0) {
+    const res = audioSize('flac_16', {
+      length: ex.channels[0].length,
+      numberOfChannels: 2,
+      sampleRate: SR,
+      getChannelData: (c) => ex.channels[c],
+    }, SR);
+    sizes.flac_16 = !ex.sampled
+      ? res
+      : res.bytes
+        ? { bytes: Math.max(42, Math.round(42 + (res.bytes - 42) * ex.totalLen / ex.channels[0].length)), estimated: true }
+        : { bytes: 0, estimated: true };
+  }
   return {
-    length: views[0].length,
-    numberOfChannels: 2,
-    sampleRate: SR,
-    getChannelData: (c) => views[c],
+    buffer: {
+      length: ex ? ex.totalLen : 0,
+      numberOfChannels: 2,
+      sampleRate: SR,
+    },
+    sizes,
   };
 }
 
@@ -1042,8 +1084,10 @@ function estimateMixFlacSize(list, abRange) {
       return row.mixExcerpt;
     }
     const abKey = abKeyFor(abRange);
-    if (abTargetsCache.excerptKey !== abKey || abTargetsCache.source !== rows[0]?.buffer) {
+    const source = rows[0]?.buffer || null;
+    if (abTargetsCache.excerptKey !== abKey || abTargetsCache.excerptSource !== source) {
       abTargetsCache.excerptKey = abKey;
+      abTargetsCache.excerptSource = source;
       abTargetsCache.excerpts = rows.map((r) => extractMixExcerptFromBuffer(r.buffer, abRange));
     }
     return abTargetsCache.excerpts[idx];
@@ -1169,13 +1213,16 @@ function renderDownloads() {
     if (abTargetsCache.source !== rows[0]?.buffer || abTargetsCache.key !== abKey) {
       abTargetsCache.source = rows[0]?.buffer || null;
       abTargetsCache.key = abKey;
-      abTargetsCache.targets = rows.map((row) => ({ buffer: abSizeTarget(row.buffer, abRange), sizes: {} }));
+      abTargetsCache.targets = rows.map((row, idx) => abSizeEntry(row, idx, abRange, abKey));
     }
     targets = abTargetsCache.targets;
   } else {
     abTargetsCache.source = null;
     abTargetsCache.key = '';
     abTargetsCache.targets = null;
+    abTargetsCache.excerptKey = '';
+    abTargetsCache.excerptSource = null;
+    abTargetsCache.excerpts = null;
     targets = rows;
   }
   rows.forEach((row, i) => {

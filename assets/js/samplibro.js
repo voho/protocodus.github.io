@@ -15,7 +15,8 @@
   }
 
   function update(inventory) {
-    const url = new URL(store);
+    let url;
+    try { url = new URL(store); } catch { return; }
     const offers = Array.isArray(inventory?.offers) ? inventory.offers : null;
     const current = offers?.find(isAvailableOffer);
     rows.forEach((row, index) => {
