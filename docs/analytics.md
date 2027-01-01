@@ -119,6 +119,7 @@ a loss. The games hub records card impressions and navigation separately.
 | `fortress` | The first shot of a siege | Victory or defeat in a skirmish, daily fort, campaign or raid |
 | `rally` | The end of the countdown | Crossing the finish line, including practice and time trials |
 | `alpen` | Drop-in or restart | Race finish. Endless freeride has no finish |
+| `alpenjump` | Not recorded yet: the page view only | Not recorded yet |
 | `ashline` | Starting a playable operation | The operation's win or loss and final score |
 | `meteora` | Starting a mission | Mission outcome. Automated benchmark runs are excluded |
 | `tyran` | Starting a sector | Sector outcome. Opening a saved report does not count again |
