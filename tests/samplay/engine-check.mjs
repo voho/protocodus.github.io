@@ -3106,7 +3106,7 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const appSrcR4 = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
   assert.match(appSrcR4, /NETWORK_ERROR_RE\s*=\s*\/.*Load failed.*\/i/, 'NETWORK_ERROR_RE classifies Safari Load failed as network');
   assert.match(appSrcR4, /if \(event\.pointerType === 'mouse' && !event\.buttons\) \{\s*endDrag\(event, true\);\s*return;\s*\}/, 'pointermove cancels orphan mouse drag when no button is held');
-  assert.match(appSrcR4, /const usedSeeds = new Set\(state\.samples\.filter\(Boolean\)\.map\(\(s\) => s\.seed\)\);/, 'generate() excludes kept/pinned seeds');
+  assert.match(appSrcR4, /const usedSeeds = new Set\([\s\S]{0,320}\.map\(\(s\) => s\.seed\)/, 'generate() excludes kept/pinned seeds');
   assert.match(appSrcR4, /function calcDoneUnits\(job\)/, 'showWork uses unified calcDoneUnits for batched and sequential diffusion');
   assert.match(appSrcR4, /state\.job\.steadyUnits = calcDoneUnits\(state\.job\);/, 'ETA anchors steadyUnits from calcDoneUnits');
 }
@@ -3271,6 +3271,37 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(gainInit, 0, 'fade.gain.value initialized to 0 before scheduling ramp');
   assert.deepEqual(gainEvents[0], ['set', 0, 5], 'fade.gain pinned to 0 at now during start delay');
   gPlayer.dispose();
+}
+
+// Round 6b diff-review regressions (#308): all 5 Samplay findings.
+{
+  // 1. Single-word deduped modifier suffixes (warm/analog/tight/punchy) toggle off cleanly.
+  for (const [base, modIdx] of [
+    ['synth analog and saturation pad', 2],
+    ['synth punchy and decay pad', 3],
+    ['warm analog synth pad', 2],
+    ['tight punchy drum loop', 3],
+    ['wide ambient wash', 1],
+    ['dry vocal chop', 0],
+  ]) {
+    const on = toggleModifier(base, MODIFIERS[modIdx].phrase);
+    assert.equal(hasModifier(on, MODIFIERS[modIdx].phrase), true, `${MODIFIERS[modIdx].id} on "${base}"`);
+    const off = toggleModifier(on, MODIFIERS[modIdx].phrase);
+    assert.equal(off, base, `${MODIFIERS[modIdx].id} round-trip restores "${base}" (got "${off}")`);
+  }
+
+  // 2. stripPhrase preserves decimal point space and avoids "(," / ";," artifacts.
+  assert.equal(toggleModifier('hit with .5 s tail, dry close-miked', 'dry close-miked'), 'hit with .5 s tail');
+  assert.equal(toggleModifier('(dry close-miked, roomy)', 'dry close-miked'), '(roomy)');
+  assert.equal(toggleModifier('pad; dry close-miked, roomy', 'dry close-miked'), 'pad; roomy');
+  assert.equal(toggleModifier('; dry close-miked, roomy', 'dry close-miked'), 'roomy');
+
+  // 3. app.js invariants: pinLabel guarded write, drag.resume scrub recovery, spec-scoped usedSeeds.
+  const appSrcR6b = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(appSrcR6b, /if \(row\.pinLabel\.textContent !== nextPinText\) row\.pinLabel\.textContent = nextPinText;/, 'pinLabel writes only when changed (Safari blur/click fix)');
+  assert.match(appSrcR6b, /drag\.resume = player\.playing && player\.activeIndex === i;/, 'scrub drag captures drag.resume when scrubbing starts');
+  assert.match(appSrcR6b, /if \(drag\?\.scrubbing && drag\.resume && !player\.playing && !player\.loop && pos < Math\.max\(0, dur - 0\.03\)\) \{\s*player\.play\(i, pos\);/, 'dragging back from EOF resumes playback');
+  assert.match(appSrcR6b, /s\.prompt === spec\.baseText && s\.seconds === spec\.seconds[\s\S]{0,120}s\.channelsMode === spec\.channelsMode/, 'usedSeeds only skips kept samples with matching spec');
 }
 
 console.log('Samplay engine checks passed.');

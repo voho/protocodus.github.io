@@ -534,7 +534,8 @@ function updateForm() {
     const isPinned = Boolean(state.samples[i] && state.pinned[i]);
     row.pin.setAttribute('aria-pressed', String(isPinned));
     row.pin.setAttribute('aria-label', `${isPinned ? 'Unpin' : 'Pin'} sample ${i + 1}`);
-    row.pinLabel.textContent = isPinned ? 'Pinned' : 'Pin';
+    const nextPinText = isPinned ? 'Pinned' : 'Pin';
+    if (row.pinLabel.textContent !== nextPinText) row.pinLabel.textContent = nextPinText;
     row.node.classList.toggle('is-pinned', isPinned);
   });
 
@@ -840,7 +841,13 @@ function ensureRows() {
       const rect = paper.getBoundingClientRect();
       if (!(rect.width > 0)) return;
       const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      player.seek(i, frac * getActiveBuffer(sample).duration);
+      const dur = getActiveBuffer(sample).duration;
+      const pos = frac * dur;
+      if (drag?.scrubbing && drag.resume && !player.playing && !player.loop && pos < Math.max(0, dur - 0.03)) {
+        player.play(i, pos);
+      } else {
+        player.seek(i, pos);
+      }
     };
     const endDrag = (event, cancelled) => {
       if (!drag || (event && event.pointerId !== drag.pointerId)) return;
@@ -876,6 +883,7 @@ function ensureRows() {
         if (dy > 8 && dy >= dx) { drag = null; return; }
         if (dx <= 8) return;
         drag.scrubbing = true;
+        drag.resume = player.playing && player.activeIndex === i;
         try { paper.setPointerCapture?.(event.pointerId); } catch {}
         paper.classList.add('is-scrubbing');
       }
@@ -994,7 +1002,12 @@ function generate(sourceIndex, noise, { fromKeyboard = false } = {}) {
   }
   ensureRows();
   $('results').hidden = false;
-  const usedSeeds = new Set(state.samples.filter(Boolean).map((s) => s.seed));
+  const usedSeeds = new Set(
+    state.samples
+      .filter((s) => s && s.prompt === spec.baseText && s.seconds === spec.seconds
+        && s.bpm === spec.bpm && s.key === spec.key && s.note === spec.note && s.channelsMode === spec.channelsMode)
+      .map((s) => s.seed),
+  );
   const seeds = seedSpec.seed !== null
     ? resolveSeeds(slots.length + usedSeeds.size, seedSpec.seed).filter((s) => !usedSeeds.has(s)).slice(0, slots.length)
     : resolveSeeds(slots.length, null);

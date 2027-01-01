@@ -38,8 +38,10 @@ function stripPhrase(text, phrase) {
     .replace(new RegExp(`(?:\\s*,\\s*|\\s+[—–-]\\s*|\\s*[—–]\\s*)${esc}(?=$|[^a-z0-9-])`, 'gi'), '')
     .replace(new RegExp(`^\\s*${esc}\\s*[,;]\\s*`, 'gi'), '')
     .replace(new RegExp(`(?:^|(?<=[^a-z0-9-]))${esc}(?=$|[^a-z0-9-])`, 'gi'), '')
+    .replace(/\(\s*,\s*/g, '(')
+    .replace(/;\s*,\s*/g, '; ')
     .replace(/\s*,\s*(?:,\s*)+/g, ', ')
-    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\s+([,;:!?]|\.(?!\d))/g, '$1')
     .replace(/^[,\s;]+|[,\s;]+$/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -80,7 +82,7 @@ export function toggleModifier(prompt, phrase) {
     for (let i = 1; i < mod.words.length; i++) {
       candidates.push(mod.words.filter((__, j) => j !== i).join(' '));
     }
-    candidates.push('wide', 'dry', 'close-miked', 'punchy decay', 'warm analog', 'warm saturation', 'analog saturation');
+    candidates.push(...mod.words, 'punchy decay', 'warm analog', 'warm saturation', 'analog saturation');
     let best = null;
     for (const tail of candidates) {
       const tailRe = new RegExp(`,\\s*${escapeRegExp(tail)}(?=\\s*(?:,|$))`, 'gi');
