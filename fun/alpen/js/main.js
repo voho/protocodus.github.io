@@ -647,8 +647,10 @@ const letters = race ? null : createLetters(THREE, shading, (x, z, r) => world.b
     spray.sparks(letterBurst, rider.vel.x * 0.1, rider.vel.z * 0.1, 26);
     goal('letter');
   },
-  word() {
-    award(SCORE.word * game.combo, LETTERS.word.split('').join(' '), 'near', { kicker: 'Whole word', hold: 3 });
+  word(run) {
+    award(SCORE.word * Math.min(run.row, SCORE.wordRowMax) * game.combo, LETTERS.word.split('').join(' '), 'near', {
+      kicker: run.row > 1 ? `Whole word · ${run.row} in a row` : 'Whole word', hold: 3,
+    });
     feedFlow(game, SCORE.flowWord);
     syncCombo();
     audio.cheer(1);

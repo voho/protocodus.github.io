@@ -81,8 +81,16 @@ for (const kind of ['line', 'wide', 'powder', 'hit', 'hop']) assert.ok(kinds[kin
   e = pass(next[4]);
   assert.deepEqual(e.map((x) => !!x.word), [false, true], 'the fifth of five is the word');
   assert.equal(run.words, 1);
+  assert.equal(run.row, 1, 'a missed letter in the word before does not count against this one');
+  for (const l of wordAt(2)) pass(l);
+  assert.equal(run.row, 2, 'two whole words in a row');
+  const broken = wordAt(3)[0];
+  run.update(broken.x + 20, 0, broken.z + 1, broken.x + 20, 0, broken.z - LETTERS.gone - 1);
+  assert.equal(run.row, 0, 'and a missed letter ends the row');
+  run.reset(wordAt(2)[0].z + 50);
   // Not collecting (the title's demo, a rider who is down): only missed
   const third = wordAt(2);
+  assert.equal(run.k, 2);
   assert.equal(run.update(third[0].x, LETTERS.up, third[0].z + 1, third[0].x, LETTERS.up, third[0].z - 1, false), null);
   // A restart part of the way down starts on the next whole word
   run.reset(third[1].z);

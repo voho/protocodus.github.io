@@ -112,7 +112,8 @@ export function letterCue(letter, z) {
 
 /* The rules, with nothing drawn. `got` and `missed` are bits, one a letter. */
 export function createLetterRun() {
-  const run = { k: 0, letters: [], got: 0, missed: 0, words: 0 };
+  // `row` is how many whole words have been taken one after another
+  const run = { k: 0, letters: [], got: 0, missed: 0, words: 0, row: 0 };
   const all = (1 << LETTERS.word.length) - 1;
 
   function open(k) {
@@ -128,6 +129,7 @@ export function createLetterRun() {
     while (wordAt(k)[0].z > z - 20) k++;
     open(k);
     run.words = 0;
+    run.row = 0;
   }
 
   /* One step of riding from (x0, z0) to (x1, z1), with the rider's middle
@@ -144,10 +146,12 @@ export function createLetterRun() {
         (events ||= []).push({ letter, got: true });
         if (run.got === all) {
           run.words++;
+          run.row++;
           events.push({ word: true });
         }
       } else if (z1 < letter.z - LETTERS.gone) {
         run.missed |= bit;
+        run.row = 0;
         (events ||= []).push({ letter, got: false });
       }
     }

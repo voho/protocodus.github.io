@@ -2146,7 +2146,8 @@ export const SCORE = {
      few metres adds to that. */
   rival: 1500,           // for beating one to the arch
   letter: 150,           // for each letter of the word picked up
-  word: 2500,            // and for all five of one word
+  word: 2500,            // and for all five of one word, times how many
+  wordRowMax: 3,         // words in a row, up to this
   flowLetter: 0.04,
   flowWord: 0.3,
   snowman: 120,          // for riding through one, times how many in a row
