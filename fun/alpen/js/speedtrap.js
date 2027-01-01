@@ -91,10 +91,19 @@ export function createSpeedTraps(THREE, shading, storage, on) {
   const inflated = shading.apply(new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.55, emissive: '#3c8cff', emissiveIntensity: 0,
   }));
-  const map = bannerTexture(THREE, 'SPEED  TRAP');
   const printed = shading.apply(new THREE.MeshLambertMaterial({
-    map, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0,
+    side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0,
   }));
+  // The banner carries the number to beat, once there is one
+  let printedBest = -1;
+  function print() {
+    printedBest = run.best;
+    printed.map?.dispose();
+    printed.map = printed.emissiveMap = bannerTexture(THREE,
+      run.best ? `SPEED  TRAP  ·  BEAT  ${run.best}` : 'SPEED  TRAP');
+    printed.needsUpdate = true;
+  }
+  print();
   // The arch of the park and of the rivals, in blue bands so that it is
   // neither of them from as far off as it can be seen
   const geometry = archGeometry(THREE);
@@ -114,6 +123,8 @@ export function createSpeedTraps(THREE, shading, storage, on) {
 
   function place() {
     placed = run.slot.k;
+    // Out of sight here, so the new record is on the next one
+    if (printedBest !== run.best) print();
     const { z } = run.slot;
     const x = guideAt(z);
     arch.position.set(x, heightAt(x, z), z);
