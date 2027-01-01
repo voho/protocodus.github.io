@@ -2100,6 +2100,27 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
     });
     assert.equal(asyncGain, syncGain, 'stemsTruePeakGainAsync matches stemsTruePeakGain bit-for-bit');
     assert.ok(yields > 4, 'stemsTruePeakGainAsync yields between slices');
+    // Wave 13e: AudioBuffer copyFromChannel() path never touches getChannelData() (immune to Firefox 157 detach).
+    const makeAudioBuf = (channels) => ({
+      numberOfChannels: channels.length,
+      length: channels[0].length,
+      getChannelData() { throw new Error('getChannelData must not be called by stemsTruePeakGainAsync'); },
+      copyFromChannel(dst, chIdx, startInChannel = 0) {
+        dst.set(channels[chIdx].subarray(startInChannel, startInChannel + dst.length));
+      },
+    });
+    const bufGain = await stemsTruePeakGainAsync([makeAudioBuf(stemA), makeAudioBuf(stemB)], 'wav_24', {
+      sliceSamples: 512,
+      yieldFn: async () => {},
+    });
+    assert.equal(bufGain, syncGain, 'copyFromChannel AudioBuffer path matches stemsTruePeakGain bit-for-bit');
+    const abSync = stemsTruePeakGain([stemA.map((c) => c.subarray(200, 1500)), stemB.map((c) => c.subarray(200, 1500))], 'wav_24');
+    const abBuf = await stemsTruePeakGainAsync([makeAudioBuf(stemA), makeAudioBuf(stemB)], 'wav_24', {
+      sliceSamples: 512,
+      yieldFn: async () => {},
+      range: { startSample: 200, endSample: 1500 },
+    });
+    assert.equal(abBuf, abSync, 'copyFromChannel A-B range matches sliced subarray true peak bit-for-bit');
     let abortFlag = false;
     await assert.rejects(
       () => stemsTruePeakGainAsync([stemA, stemB], 'wav_24', {

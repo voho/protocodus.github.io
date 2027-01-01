@@ -283,30 +283,51 @@ export function stemsTruePeakGain(stemChannelsList, format = 'wav_24') {
   return maxTp > MIX_TRUE_PEAK_CEIL ? MIX_TRUE_PEAK_CEIL / maxTp : 1;
 }
 
-/** Yielding, abortable 4x polyphase true-peak scan (bit-exact with stemsTruePeakGain, zero extra buffer copy). */
-export async function stemsTruePeakGainAsync(stemChannelsList, format = 'wav_24', {
+/** Yielding, abortable 4x polyphase true-peak scan (bit-exact with stemsTruePeakGain).
+ * Reads AudioBuffer slices via copyFromChannel() into one reusable scratch buffer so Firefox
+ * detaching getChannelData() views during playback/seek can never interrupt or corrupt the scan. */
+export async function stemsTruePeakGainAsync(sources, format = 'wav_24', {
   isAborted = () => false,
   sliceSamples = 44100 * 4,
   yieldFn = () => new Promise((resolve) => setTimeout(resolve, 0)),
+  range = null,
 } = {}) {
-  if (format === 'wav_32' || !stemChannelsList?.length) return 1;
+  if (format === 'wav_32' || !sources?.length) return 1;
   const pad = TP_HALF;
   const step = Math.max(256, Math.floor(sliceSamples) || 44100 * 4);
   let maxTp = 0;
-  for (const channels of stemChannelsList) {
-    for (let c = 0; c < channels.length; c++) {
-      const ch = channels[c];
-      const n = ch?.length || 0;
-      if (!n) continue;
-      for (let start = 0; start < n; start += step) {
+  let scratch = null;
+  for (const src of sources) {
+    if (!src) continue;
+    const isAudioBuffer = typeof src.copyFromChannel === 'function';
+    const chCount = isAudioBuffer ? (src.numberOfChannels || 0) : (src.length || 0);
+    for (let c = 0; c < chCount; c++) {
+      const totalLen = isAudioBuffer ? (src.length || 0) : (src[c]?.length || 0);
+      if (!totalLen) continue;
+      const rStart = range ? Math.max(0, Math.min(totalLen, Math.floor(range.startSample || 0))) : 0;
+      const rEnd = range ? Math.max(rStart, Math.min(totalLen, Math.ceil(range.endSample ?? totalLen))) : totalLen;
+      const spanLen = rEnd - rStart;
+      if (!spanLen) continue;
+      const ch = isAudioBuffer ? null : src[c];
+      for (let off = 0; off < spanLen; off += step) {
         if (isAborted()) throw new DOMException('Export cancelled', 'AbortError');
-        const end = Math.min(n, start + step);
-        const view = start === 0 && end === n
-          ? ch
-          : ch.subarray(Math.max(0, start - pad), Math.min(n, end + pad));
+        const end = Math.min(spanLen, off + step);
+        const winStart = Math.max(0, off - pad);
+        const winEnd = Math.min(spanLen, end + pad);
+        const winLen = winEnd - winStart;
+        let view;
+        if (isAudioBuffer) {
+          if (!scratch || scratch.length < winLen) scratch = new Float32Array(Math.min(spanLen, step + 2 * pad));
+          view = winLen === scratch.length ? scratch : scratch.subarray(0, winLen);
+          src.copyFromChannel(view, c, rStart + winStart);
+        } else {
+          view = winStart === 0 && winEnd === totalLen
+            ? ch
+            : ch.subarray(rStart + winStart, rStart + winEnd);
+        }
         const tp = estimateTruePeak([view], maxTp > 0 ? maxTp : -1);
         if (Number.isFinite(tp) && tp > maxTp) maxTp = tp;
-        if (end < n) await yieldFn();
+        if (end < spanLen) await yieldFn();
       }
       if (isAborted()) throw new DOMException('Export cancelled', 'AbortError');
       await yieldFn();

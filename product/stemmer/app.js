@@ -14,6 +14,7 @@ const MIN_SECONDS = 0.05;
 // and the page itself already need about 1.3 GB (estimate).
 const MAX_MINUTES = IOS ? 5 : 15;
 const MAX_FILE_BYTES = (IOS ? 200 : 600) * 1024 * 1024;
+const MAX_MP3_BYTES = MAX_MINUTES * 60 * 40000 + 8_000_000; // 320 kbps max + 8 MB artwork slack
 const LOW_RAM_WARN_MINUTES = 6; // warn mobile / <=4 GB devices before hitting browser tab watchdogs
 const { lastCrash, working } = crashWatch('stemmer');
 const showDuration = durationScale(MAX_MINUTES, 'min');
@@ -216,9 +217,13 @@ async function openSong(file, sampleKey = '') {
   try {
     const isVideo = /^video\//i.test(file.type || '') || /\.(mp4|webm|mov|mkv|m4v|avi)$/i.test(file.name || '');
     // VBR MP3 without Xing header (and raw ADTS AAC) can probe wildly wrong media.duration in Chromium.
-    const isVbrProne = /^audio\/(mpeg|mp3|aac|x-aac)$/i.test(file.type || '') || /\.(mp3|aac)$/i.test(file.name || '');
-    if (Number.isFinite(file.size) && file.size > MAX_FILE_BYTES) {
-      throw new Error(`“${file.name}” is ${mb(file.size)} MB. Stemmer takes files up to ${mb(MAX_FILE_BYTES)} MB${IOS ? ' on this device' : ''}. Extract the audio or try a compressed format (MP3 or FLAC).`);
+    const isMp3 = /^audio\/(mpeg|mp3)$/i.test(file.type || '') || /\.mp3$/i.test(file.name || '');
+    const isVbrProne = isMp3 || /^audio\/(aac|x-aac)$/i.test(file.type || '') || /\.aac$/i.test(file.name || '');
+    const maxBytes = isMp3 ? Math.min(MAX_FILE_BYTES, MAX_MP3_BYTES) : MAX_FILE_BYTES;
+    if (Number.isFinite(file.size) && file.size > maxBytes) {
+      throw new Error(isMp3
+        ? `“${file.name}” is ${mb(file.size)} MB, which is too large for ${MAX_MINUTES} minutes of MP3 audio${IOS ? ' on this device' : ''}. Trim the song or choose a shorter file.`
+        : `“${file.name}” is ${mb(file.size)} MB. Stemmer takes files up to ${mb(MAX_FILE_BYTES)} MB${IOS ? ' on this device' : ''}. Extract the audio or try a compressed format (MP3 or FLAC).`);
     }
     // Probe duration via media metadata before reading the whole file into RAM / decodeAudioData.
     if (!isVbrProne) {
@@ -777,14 +782,17 @@ function showTime() {
 // ---------------------------------------------------------------------------
 // Saving
 // ---------------------------------------------------------------------------
-/** True-peak gain (-0.1 dBTP) shared across all four stems (yielding & abortable so Cancel stays responsive). */
+/** True-peak gain (-0.1 dBTP) shared across all four stems (copyFromChannel-safe, yielding & abortable). */
 async function headroomAsync(format, isAborted) {
   if (!state.stems?.length) return 1;
-  return stemsTruePeakGainAsync(
-    state.stems.map((buffer) => [0, 1].map((c) => buffer.getChannelData(c))),
-    format,
-    { isAborted },
-  );
+  return stemsTruePeakGainAsync(state.stems, format, { isAborted });
+}
+
+function abSampleRange(buffer, range) {
+  if (!buffer || !range) return null;
+  const startSample = Math.max(0, Math.min(buffer.length, Math.floor(range.start * SR)));
+  const endSample = Math.max(startSample, Math.min(buffer.length, Math.ceil(range.end * SR)));
+  return { startSample, endSample };
 }
 
 function activeAbRange() {
@@ -1165,9 +1173,12 @@ async function saveZip(format) {
     // Let Cancel export paint before scanning peaks across all stems.
     await yieldToPaint();
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
-    // Zero-copy yielding scan keeps all stems sum-coherent without holding 4 sliced copies or freezing Cancel.
+    // Copy-from-channel yielding scan keeps all stems sum-coherent without detaching views during Firefox playback.
     const gain = format === 'wav_32' ? 1
-      : abRange ? await stemsTruePeakGainAsync(rows.map((row) => abSubarrays(row.buffer, abRange)), format, { isAborted: () => runner.aborted })
+      : abRange ? await stemsTruePeakGainAsync(rows.map((row) => row.buffer), format, {
+        isAborted: () => runner.aborted,
+        range: abSampleRange(rows[0].buffer, abRange),
+      })
       : (state.gain ??= await headroomAsync(format, () => runner.aborted));
     for (let i = 0; i < rows.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
@@ -1245,9 +1256,12 @@ async function save(list, format) {
   try {
     await yieldToPaint();
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
-    // Always compute A-B headroom across all 4 stems (zero-copy, yielding) so single-stem A-B exports stay sum-coherent.
+    // Always compute A-B headroom across all 4 stems (copyFromChannel-safe, yielding) so single-stem A-B exports stay sum-coherent.
     const gain = format === 'wav_32' ? 1
-      : abRange ? await stemsTruePeakGainAsync(rows.map((row) => abSubarrays(row.buffer, abRange)), format, { isAborted: () => runner.aborted })
+      : abRange ? await stemsTruePeakGainAsync(rows.map((row) => row.buffer), format, {
+        isAborted: () => runner.aborted,
+        range: abSampleRange(rows[0].buffer, abRange),
+      })
       : (state.gain ??= await headroomAsync(format, () => runner.aborted));
     for (let i = 0; i < list.length; i++) {
       if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
