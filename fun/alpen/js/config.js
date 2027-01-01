@@ -177,11 +177,12 @@ export const GRADE = {
      seventy. It is airborne-agnostic by construction: the input is the whole
      velocity, so a jump keeps whatever the takeoff earned and loses it again
      with the landing. */
-  blurSpan: 10,
-  /* Down a third: at a hundred and forty kilometres an hour the old strength
-     smeared the whole forest either side into grey, and the forest going by
-     sharp is a better speed cue than the forest gone. */
-  blurAmount: 0.0045,
+  blurSpan: 16,
+  /* Up by two thirds, over a longer span: much the same as before up to a
+     hundred kilometres an hour, where the forest going by sharp is the
+     better speed cue, and a third stronger by a hundred and sixty, where
+     the edges of the picture should streak. */
+  blurAmount: 0.0075,
 };
 
 /* The only sky colour anything outside `weather.js` needs: the haze the
@@ -1840,11 +1841,11 @@ export const RIDER = {
      than two metres right of its own arc. */
   airSteer: 1.2,
   /* The storm leaning on an airborne rider. Multiplied by the weather's own
-     surface wind (roughly ±1.5 m/s calm, ±17 m/s in a blizzard), so a calm
+     surface wind (under 1 m/s calm, ±17 m/s and gusting in a gale or a blizzard), so a calm
      day is imperceptible and a whiteout genuinely pushes a long air off its
      line — the one place the wind can grab a board with no edge in the
      snow. Grounded riding stays wind-free: grip owns the ground. */
-  windAir: 0.055,
+  windAir: 0.075,
   /* The air's drag, as shares of `drag` — the same coefficient the snow
      charges an upright rider at the same speed. Upright is the whole of it:
      leaving the ground takes away snow friction and nothing else. A tuck in

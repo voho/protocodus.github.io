@@ -6,7 +6,7 @@ beside a piste, for decoration only (the game gives them no collision).
 
 Run from the repository root; writes `alpine-flora.glb`, one node per plant.
 
-Six of them, each a thing you actually see on a ski run in the Alps in
+Each is a thing you actually see on a ski run in the Alps in
 January:
 
   * seed grass — a tuft of reed grass (Calamagrostis) gone to straw, its
@@ -24,7 +24,13 @@ January:
   * juniper (Juniperus communis subsp. nana) — the low dark mat that
     creeps over boulders at the treeline;
   * stones — a few small rocks of the moraine the piste was cut through,
-    shouldering out of the snow.
+    shouldering out of the snow;
+  * rowan (Sorbus aucuparia) — a leafless sapling still hung with bunches
+    of red berries;
+  * yellow gentian (Gentiana lutea) — the stout dead stalks with their
+    tiers of seed capsules;
+  * alpine rose (Rosa pendulina) — bare arching canes and scarlet hips;
+  * fern (Dryopteris) — last summer's fronds, rust-brown and broken down.
 
 Built with the same kit as the riders (`riders.py`), in the game's
 coordinates: +Y up, the plant's foot at the origin on the snow line. Colour
@@ -226,6 +232,102 @@ def juniper(rnd):
     return [loft(st, 'juniper', n=16, dome=(0, 0.06), sub=1)]
 
 
+def _berry(at, r, role, n=3):
+    return loft([{'y': -r, 'rx': r * 0.55}, {'y': 0, 'rx': r}, {'y': r * 0.8, 'rx': r * 0.6}],
+                role, n=n, dome=(0, r * 0.2), sub=0).xf(pos=tuple(at))
+
+
+def rowan(rnd):
+    """A rowan sapling (Sorbus aucuparia), leafless, still hung with the
+    bunches of red berries the thrushes have not found, each under a cap of
+    snow: the one spot of red on a January hillside."""
+    parts = []
+    trunk = arc(-UP * 0.06, (UP * 8 + Vector((0.6, 0, 0.3))).normalized(), 0.82, 0.2, steps=3)
+    parts.append(stem(trunk, 0.016, 0.006, 'twig', sides=4))
+    for k in range(4):
+        base = Vector(trunk[1 + k % 3])
+        a = k * 2.39996 + rnd.uniform(-0.3, 0.3)
+        out = Vector((math.cos(a), 0, math.sin(a)))
+        path = arc(base, (UP * 1.1 + out).normalized(), rnd.uniform(0.22, 0.36), rnd.uniform(0.5, 0.9), steps=2)
+        parts.append(stem(path, 0.007, 0.0035, 'twig', sides=3))
+        tip = Vector(path[-1])
+        # the bunch hangs under the twig's end: a few berries run together
+        for j in range(2):
+            o = Vector((rnd.uniform(-1, 1), rnd.uniform(-1.2, -0.2), rnd.uniform(-1, 1))) * 0.022
+            parts.append(_berry(tip + o, rnd.uniform(0.024, 0.03), 'berry'))
+        parts.append(loft([{'y': 0.0, 'rx': 0.05, 'rz': 0.045}, {'y': 0.012, 'rx': 0.044, 'rz': 0.04}],
+                          'snowcap', n=5, dome=(0, 0.02), sub=0).xf(pos=(tip.x, tip.y + 0.012, tip.z)))
+    return parts
+
+
+def gentian(rnd):
+    """The winter skeleton of yellow gentian (Gentiana lutea): stout straight
+    stalks as high as a child, the dried seed capsules still in their tiers
+    of whorls, a cap of snow on each tier."""
+    parts = []
+    for k in range(2):
+        a = rnd.random() * TAU
+        out = Vector((math.cos(a), 0, math.sin(a)))
+        H = rnd.uniform(0.6, 0.9)
+        base = out * rnd.uniform(0.0, 0.1) - UP * 0.05
+        path = arc(base, (UP * 9 + out).normalized(), H, rnd.uniform(0.05, 0.2), steps=2)
+        parts.append(stem(path, 0.011, 0.007, 'stalk', sides=4))
+        p0, p1 = Vector(path[1]), Vector(path[2])
+        for t, r in ((0.15, 0.05), (0.55, 0.043), (0.98, 0.036)):
+            at = p0.lerp(p1, t)
+            # a tier: a knot of capsules round the stalk, and its withered bracts
+            parts.append(loft([{'y': -0.022, 'rx': r * 0.5}, {'y': 0.0, 'rx': r,
+                               'wob': [(0.25, 5, rnd.random() * TAU)]}, {'y': 0.03, 'rx': r * 0.55}],
+                              'seed', n=4, sub=0).xf(pos=tuple(at)))
+            for j in range(1):
+                b = rnd.random() * TAU
+                o = Vector((math.cos(b), 0, math.sin(b)))
+                parts.append(blade(arc(at, (o - UP * 0.4).normalized(), 0.1, 0.5, steps=1), 0.016, 'strawDark'))
+            parts.append(loft([{'y': 0.0, 'rx': r * 0.95}, {'y': 0.01, 'rx': r * 0.8}],
+                              'snowcap', n=5, dome=(0, 0.018), sub=0).xf(pos=(at.x, at.y + 0.03, at.z)))
+    return parts
+
+
+def rosehip(rnd):
+    """Alpine rose (Rosa pendulina) in winter: thin red-brown canes arching
+    out of the drift, bare but for the long scarlet hips hanging from them."""
+    parts = []
+    for k in range(5):
+        a = k / 5 * TAU + rnd.uniform(-0.4, 0.4)
+        out = Vector((math.cos(a), 0, math.sin(a)))
+        path = arc(out * 0.03 - UP * 0.06, (UP * 3.4 + out).normalized(), rnd.uniform(0.55, 0.8),
+                   rnd.uniform(0.5, 0.95), steps=3)
+        parts.append(stem(path, 0.006, 0.003, 'cane', sides=3))
+        for j in (2, 3):
+            at = Vector(path[j])
+            side = Vector((rnd.uniform(-1, 1), 0, rnd.uniform(-1, 1))) * 0.03
+            end = at + side - UP * 0.045
+            parts.append(stem([tuple(at), tuple(end)], 0.0022, 0.0018, 'cane', sides=3))
+            # the hip: bottle-shaped, hanging
+            parts.append(loft([{'y': -0.034, 'rx': 0.006}, {'y': -0.02, 'rx': 0.013},
+                               {'y': 0.0, 'rx': 0.009}], 'hip', n=4, sub=0).xf(pos=tuple(end)))
+    return parts
+
+
+def fern(rnd):
+    """Last summer's fern (Dryopteris), rust-brown and broken down by the
+    first snow: fronds lying out from the crown in a ring, a few still arched
+    clear of the drift."""
+    parts = []
+    for k in range(7):
+        a = k / 7 * TAU + rnd.uniform(-0.25, 0.25)
+        out = Vector((math.cos(a), 0, math.sin(a)))
+        lift = rnd.uniform(0.8, 2.0)
+        L = rnd.uniform(0.42, 0.62)
+        path = arc(out * 0.03 - UP * 0.02, (UP * lift + out).normalized(), L, rnd.uniform(0.6, 1.0), steps=3)
+        # the frond: a long leaf broadest a third of the way out, folded a
+        # little along its rib
+        parts.append(sweep(path, [(0.075, 0.012), (0, -0.01), (-0.075, 0.012)], 'frond' if k % 3 else 'frondDark',
+                           up=UP, scale=lambda t: (0.2 + 0.8 * math.sin(math.pi * min(1, t * 0.8 + 0.18)), 1), sub=0))
+        parts.append(stem(path, 0.004, 0.002, 'stalk', sides=3))
+    return parts
+
+
 def stones(rnd):
     """Three to five small stones, partly buried: lumpy rounded blocks of
     the same grey as the moraine, the biggest knee-high at most."""
@@ -296,6 +398,10 @@ PLANTS = [
     ('flora_bilberry', bilberry, None),
     ('flora_juniper', juniper, 280),
     ('flora_stones', stones, 260),
+    ('flora_rowan', rowan, None),
+    ('flora_gentian', gentian, None),
+    ('flora_rosehip', rosehip, None),
+    ('flora_fern', fern, None),
     ('flora_grassTuft', grass_tuft, None),
     ('flora_bilberrySprig', bilberry_sprig, None),
 ]
@@ -305,6 +411,7 @@ PALETTE_PREVIEW = {
     'bract': '#e6e0cc', 'disc': '#a8813f', 'leaf': '#2f4a2a', 'leafRust': '#7a4a2a',
     'twig': '#5a4636', 'twigGreen': '#5f8a3a', 'juniper': '#2b4434', 'snowcap': '#eef3fa',
     'stone': '#7a7570',
+    'berry': '#b5301c', 'hip': '#a3211b', 'cane': '#6b3b2e', 'frond': '#8a5a30', 'frondDark': '#6b4424',
 }
 
 

@@ -721,14 +721,14 @@ function makeCasts(THREE) {
    `floraMat`). The snow the umbels have caught is the props' snow and owns
    nothing, so the shader leaves it as it is. */
 export const FLORA_PLANTS = ['seedGrass', 'silverThistle', 'umbels', 'alpenrose', 'bilberry', 'juniper',
-  'stones', 'grassTuft', 'bilberrySprig'];
+  'stones', 'rowan', 'gentian', 'rosehip', 'fern', 'grassTuft', 'bilberrySprig'];
 // The last two are the ground cover's: lighter cuts of the grass and the
 // bilberry, drawn in their hundreds (see the cover loop in `place`).
-const COVER_FIRST = 7;
+const COVER_FIRST = 11;
 /* How many of each a clump may hold: grass, thistles, bilberry and stones
    come in little groups; a stand of umbels, an alpenrose or a juniper mat is
    already a group on its own. */
-const DECOR_CLUMP = [3, 3, 1, 1, 2, 1, 3];
+const DECOR_CLUMP = [3, 3, 1, 1, 2, 1, 3, 1, 2, 2, 3];
 const DECOR_CLUMP_MAX = 3;
 const COVER_CLUMP_MAX = 4;
 /* Drawn for the nearest four rings of bands only — at least 160 m ahead —
@@ -749,6 +749,9 @@ const FLORA_LOOKS = {
   twigGreen: ['#59552f', 0.15], juniper: ['#2b4434', 0.9], snowcap: ['#d6e3f4', 0],
   // stone owns most of itself: the flora grain reads as rock, and its tops hold snow
   stone: ['#7a7570', 0.8],
+  // Berries and hips keep their red: they are the colour on the hill
+  berry: ['#b5301c', 0.05], hip: ['#a3211b', 0.05], cane: ['#6b3b2e', 0.3],
+  frond: ['#8a5a30', 0.25], frondDark: ['#6b4424', 0.25],
 };
 export function floraGeometry(THREE, node) {
   let verts = 0;
@@ -2012,8 +2015,16 @@ function avalancheFenceGeometry(THREE) {
    `aGrain` says. These two stand-ins wear it everywhere, as they always
    have; the modelled ones that replace them (see `roleGeometry`) say per
    role — all of it on timber, a little on painted steel, none on snow. */
-function grained(THREE, geometry, amount = 1, bareSnow = false) {
+function grained(THREE, geometry, amount = 1, bareSnow = false, stone = null) {
   const grain = new Float32Array(geometry.attributes.position.count).fill(amount);
+  // Negative is stone: those faces take the slate photograph, not the planks
+  if (stone) {
+    const colour = geometry.attributes.color;
+    const c = new THREE.Color(stone);
+    for (let i = 0; i < grain.length; i++) {
+      if (Math.abs(colour.getX(i) - c.r) + Math.abs(colour.getZ(i) - c.b) < 0.01) grain[i] = -1;
+    }
+  }
   // Snow has no grain: without this a roof's cap is drawn as planks
   if (bareSnow) {
     const colour = geometry.attributes.color;
@@ -2121,7 +2132,7 @@ function hayBarnGeometry(THREE) {
   parts.push({ geo: box, color: SNOW, pos: [0, 3.96, 0], scale: [0.9, 0.34, 4.5] });
   const geometry = compose(THREE, parts);
   box.dispose();
-  return grained(THREE, geometry, 1, true);
+  return grained(THREE, geometry, 1, true, stone);
 }
 
 /* A cairn, stacked by whoever came by: flat stones narrowing to one on top,
@@ -2141,7 +2152,7 @@ function cairnGeometry(THREE) {
   const geometry = compose(THREE, parts);
   rock.dispose();
   box.dispose();
-  return grained(THREE, geometry, 0);
+  return grained(THREE, geometry, -1, true);
 }
 
 /* The marker faces uphill in its local +Z direction, which is where the rider
@@ -4134,7 +4145,7 @@ export function createProps(THREE, shading) {
   const alpineMat = (() => {
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: false });
     m.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, { uWoodTex: woodPlanksTex });
+      Object.assign(shader.uniforms, { uWoodTex: woodPlanksTex, uRockTex: rockTex });
       // `aGrain`: how much of the plank grain a surface takes — see `grained`
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
@@ -4152,10 +4163,13 @@ export function createProps(THREE, shading) {
         .replace('#include <common>', `#include <common>
         varying vec3 vAlpineWorldPos;
         varying float vAlpineGrain;
-        uniform sampler2D uWoodTex;`)
+        uniform sampler2D uWoodTex;
+        uniform sampler2D uRockTex;`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 woodSample = texture2D(uWoodTex, vAlpineWorldPos.xy * 0.45 + vAlpineWorldPos.yz * 0.45).rgb;
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * woodSample * 5.9, 0.65 * vAlpineGrain);`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * woodSample * 5.9, 0.65 * max(vAlpineGrain, 0.0));
+        vec3 rockSample = texture2D(uRockTex, vAlpineWorldPos.xy * 0.7 + vAlpineWorldPos.yz * 0.7).rgb;
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * rockSample * 12.0, 0.8 * max(-vAlpineGrain, 0.0));`);
     };
     return shading.apply(m, { streamFade: true });
   })();
@@ -4905,7 +4919,8 @@ export function createProps(THREE, shading) {
        little over life size, because the point of them is to be seen from
        the board. Which plant grows where follows the
        ground: alpenrose, bilberry and juniper in the heath and under trees,
-       the thistle and the umbels on open alpine meadow, stones where the
+       with rowan saplings, rose canes and fern; the thistle, the umbels and
+       the gentian's stalks on open alpine meadow, stones where the
        rock comes near the surface, the grass nearly everywhere.
 
        None of it is a solid. These are for the eye: a rider runs through a
@@ -4931,9 +4946,11 @@ export function createProps(THREE, shading) {
       if (hash2(b, 4700 + i, 276) > soft * (0.3 + 0.7 * runs) * density) continue;
       const open = clamp01(0.25 + Math.max(eco.alpine, eco.exposure * 0.8));
       const sheltered = clamp01(0.2 + Math.max(eco.heath, eco.understory));
-      // seed grass, silver thistle, umbels, alpenrose, bilberry, juniper, stones
+      // seed grass, silver thistle, umbels, alpenrose, bilberry, juniper, stones,
+      // rowan, gentian, rosehip, fern
       const weights = [0.9, 0.45 * open, 0.55 * open, 0.5 * sheltered, 0.45 * sheltered,
-        0.4 * Math.max(sheltered, eco.exposure), 0.35 + 1.4 * rocky];
+        0.4 * Math.max(sheltered, eco.exposure), 0.35 + 1.4 * rocky,
+        0.3 * sheltered, 0.4 * open, 0.3 * sheltered, 0.5 * eco.understory];
       let pick = hash2(b, 4700 + i, 277) * weights.reduce((a, w) => a + w, 0);
       let v = 0;
       while (v < weights.length - 1 && pick > weights[v]) pick -= weights[v++];

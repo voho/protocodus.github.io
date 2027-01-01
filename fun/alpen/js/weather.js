@@ -295,6 +295,10 @@ const GUST = {
   band: [0.34, 0.70],
 };
 
+/* Fair-weather wind: below the band it is calm, above it it blows at `reach`
+   of a storm's strength. */
+const BREEZE = { period: 150, seed: 91, band: [0.38, 0.74], reach: 0.8 };
+
 /* How fast the horizon is allowed to move, in metres of draw distance per
    second.
 
@@ -307,6 +311,10 @@ const GUST = {
    share of it, because the near curtain is small and a slow one reads as
    lag rather than as weather. */
 const FOG_RATE = 120;
+// Visibility in a full whiteout, in metres: where the fog starts and where
+// it closes. Enough to read the next bend at speed.
+const STORM_NEAR = 24;
+const STORM_FAR = 140;
 /* Menu/debug time presets are camera moves through the day, not cuts.  This
    rate takes roughly five seconds to settle after a large request, slow
    enough that the sun, fog line and kilometer-scale mountain shadows travel
@@ -733,10 +741,12 @@ export function createWeather(THREE) {
 
     // Clear air is whatever the renderer's draw distance currently is, so
     // the curtain moves when that number moves. Both ends of the storm are
-    // absolute: a whiteout is seventy metres of visibility whether the
-    // engine is drawing three hundred or four.
-    const wantNear = lerp(RENDER.fogNear, 10, s * s);
-    const wantFar = lerp(RENDER.fogFar, 68, overcast);
+    // absolute: a whiteout is a hundred and forty metres of visibility
+    // whether the engine is drawing three hundred or four. It was seventy,
+    // which at speed is two seconds of hill: a bend or a fork arrived
+    // unseen. This is the next gate and the one after it, and no further.
+    const wantNear = lerp(RENDER.fogNear, STORM_NEAR, s * s);
+    const wantFar = lerp(RENDER.fogFar, STORM_FAR, overcast);
     // Rate-limited rather than assigned: see `FOG_RATE`. The first frame
     // takes the target whole, so a fresh run opens on the sky it should.
     if (!fogSettled) {
@@ -793,8 +803,15 @@ export function createWeather(THREE) {
       (gustField - GUST.band[0]) / (GUST.band[1] - GUST.band[0]))));
     const gustDepth = (1 - GUST.floor) * (1 - s * 0.55);
     state.gust = 1 - gustDepth + gustDepth * GUST.reach * gustRaw;
-    state.windX = swing * (1.5 + s * 16) * state.gust;
-    state.windZ = (noise2(weatherClock / 31, 2.5, 6) * 2 - 1) * (1 + s * 6)
+    /* Wind has a dial of its own as well as the storm's: a clear day can be
+       dead calm or blowing hard, over a few minutes. It used to be the
+       storm alone, so fair weather never moved a tree or a rider in the air. */
+    const breeze = smooth(Math.min(1, Math.max(0,
+      (noise2(weatherClock / BREEZE.period, 4.5, BREEZE.seed) - BREEZE.band[0])
+        / (BREEZE.band[1] - BREEZE.band[0]))));
+    const blow = Math.max(s, breeze * BREEZE.reach);
+    state.windX = swing * (0.4 + blow * 17) * state.gust;
+    state.windZ = (noise2(weatherClock / 31, 2.5, 6) * 2 - 1) * (0.3 + blow * 6.5)
       * state.gust;
 
     /* THE DECK. How much cloud is overhead, and where the wind has taken it.

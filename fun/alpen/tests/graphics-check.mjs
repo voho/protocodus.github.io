@@ -447,7 +447,7 @@ for (const tod of [0, 0.09, 0.17, 0.30, 0.48, 0.66, 0.79, 0.86, 0.95]) {
       if (value?.isColor) assert.ok(value.toArray().every(Number.isFinite));
     }
     assert.ok(mode.fogFar <= previousFar && mode.keyI <= previousKey);
-    assert.ok(mode.fogFar >= 68 && mode.fogNear >= 10 && mode.fogNear < mode.fogFar);
+    assert.ok(mode.fogFar >= 140 && mode.fogNear >= 24 && mode.fogNear < mode.fogFar);
     assert.equal(mode.snow, storm * 1.06, 'atmospheric tuning keeps every authored flake');
     previousFar = mode.fogFar; previousKey = mode.keyI;
     sky.update(skyPosition, mode, 1 / 60);
@@ -721,7 +721,7 @@ for (let i = 0; i < 240; i++) retro.updateEffects(1 / 60, false);
       lastPassedGate: { x: 4, z: -153 }, hadStep: true, rearmProps: false, chapterCheck: 0,
       guideAt: () => 0, nearestCenter: () => 0, corridorHalfAt: () => 24, chapterNameAt: () => 'Piste',
       chase: { ...resettable, kick: noop }, spray: { ...resettable, burst: noop },
-      trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, session: null, traps: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, groomer: { reset() {}, solids: [] }, mountainLife: resettable,
+      trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, pisteLights: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, session: null, traps: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, groomer: { reset() {}, solids: [] }, mountainLife: resettable,
       model: resettable, shading: resettable, terrain: resettable,
       props: { ...resettable, reopenGatesBelow: noop },
       hud: { resetScore: noop, showGoals: noop, clearBanner: noop, banner: noop },

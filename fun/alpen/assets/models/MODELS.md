@@ -204,9 +204,12 @@ The small things that still show above the snow beside an Alpine piste in
 winter, one node each (`flora_<name>`): seed grass gone to straw, the dried
 rosette of a silver thistle (*Carlina acaulis*), dead umbellifer stalks
 holding caps of snow, alpenrose (*Rhododendron ferrugineum*), bilberry's
-green winter twigs, a low juniper mat, a cluster of moraine stones, and two
-lighter cuts — a grass tuft and a bilberry sprig — for the ground cover.
-84–480 triangles each. Materials are roles; `props.js#floraGeometry` paints
+green winter twigs, a low juniper mat, a cluster of moraine stones, a
+leafless rowan sapling (*Sorbus aucuparia*) still hung with red berries, the
+dead stalks of yellow gentian (*Gentiana lutea*) with their tiers of seed
+capsules, the bare canes and scarlet hips of alpine rose (*Rosa pendulina*),
+last summer's fern broken down rust-brown, and two lighter cuts — a grass
+tuft and a bilberry sprig — for the ground cover. 84–480 triangles each. Materials are roles; `props.js#floraGeometry` paints
 them for the shared flora material, which adds the procedural snow and bark
 grain each role asks for.
 
