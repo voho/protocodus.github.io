@@ -116,15 +116,22 @@ export async function loadWeights(meta, onBytes, signal, { concurrency = prefetc
   const writer = inflator.writable.getWriter();
   const reader = inflator.readable.getReader();
 
+  let pumpError = null;
   const pumpOut = (async () => {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (writeAt + value.byteLength > rawSize) {
-        throw new Error(`Model weights exceed expected size (${writeAt + value.byteLength} > ${rawSize} bytes).`);
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (writeAt + value.byteLength > rawSize) {
+          throw new Error(`Model weights exceed expected size (${writeAt + value.byteLength} > ${rawSize} bytes).`);
+        }
+        out.set(value, writeAt);
+        writeAt += value.byteLength;
       }
-      out.set(value, writeAt);
-      writeAt += value.byteLength;
+    } catch (err) {
+      pumpError = err;
+      await reader.cancel(err).catch(() => {});
+      throw err;
     }
   })();
 
@@ -210,7 +217,7 @@ export async function loadWeights(meta, onBytes, signal, { concurrency = prefetc
     await writer.abort(err).catch(() => {});
     await reader.cancel(err).catch(() => {});
     await pumpOut.catch(() => {});
-    throw err;
+    throw pumpError || err;
   } finally {
     signal?.removeEventListener?.('abort', onExternalAbort);
   }

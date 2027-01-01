@@ -1497,33 +1497,50 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       () => loadWeights({ path: 'x.z', parts: 1, size: 4, rawSize: -1, encoding: 'deflate-raw' }),
       /Invalid weights size/i,
     );
-    globalThis.DecompressionStream = class {
-      constructor() {
-        let outChunks = [];
-        let closed = false;
-        let wake = null;
-        this.writable = {
-          getWriter: () => ({
-            write: async () => { outChunks.push(new Uint8Array(10)); wake?.(); },
-            close: async () => { closed = true; wake?.(); },
-            abort: async () => { closed = true; wake?.(); },
-          }),
-        };
-        this.readable = {
-          getReader: () => ({
-            read: async () => {
-              while (!outChunks.length && !closed) await new Promise((r) => { wake = r; });
-              return outChunks.length ? { done: false, value: outChunks.shift() } : { done: true, value: undefined };
-            },
-            cancel: async () => { closed = true; wake?.(); },
-          }),
-        };
-      }
-    };
-    await assert.rejects(
-      () => loadWeights({ path: 'x.z', parts: 1, size: 4, rawSize: 5, encoding: 'deflate-raw' }, null, undefined, { partSize: 4 }),
-      /exceed expected size/i,
-    );
+    let cancelCount = 0;
+    const unhandled = [];
+    const onUnhandled = (e) => unhandled.push(e);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      globalThis.DecompressionStream = class {
+        constructor() {
+          let outChunks = [];
+          let closed = false;
+          let wake = null;
+          this.writable = {
+            getWriter: () => ({
+              write: async () => {
+                outChunks.push(new Uint8Array(10));
+                wake?.();
+                // Simulate backpressure where writer.write fails after reader.cancel().
+                await new Promise((r) => setTimeout(r, 5));
+                if (cancelCount > 0) throw new Error('writer aborted by backpressure');
+              },
+              close: async () => { closed = true; wake?.(); },
+              abort: async () => { closed = true; wake?.(); },
+            }),
+          };
+          this.readable = {
+            getReader: () => ({
+              read: async () => {
+                while (!outChunks.length && !closed) await new Promise((r) => { wake = r; });
+                return outChunks.length ? { done: false, value: outChunks.shift() } : { done: true, value: undefined };
+              },
+              cancel: async () => { cancelCount++; closed = true; wake?.(); },
+            }),
+          };
+        }
+      };
+      await assert.rejects(
+        () => loadWeights({ path: 'x.z', parts: 1, size: 4, rawSize: 5, encoding: 'deflate-raw' }, null, undefined, { partSize: 4 }),
+        /exceed expected size/i,
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      assert.ok(cancelCount >= 1, 'pumpOut cancels reader immediately on overflow');
+      assert.equal(unhandled.length, 0, 'overflowing stream emits no unhandledRejection');
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
   } finally {
     globalThis.fetch = origFetch2;
     globalThis.caches = origCaches2;
