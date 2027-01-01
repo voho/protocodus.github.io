@@ -20,7 +20,7 @@ export function computeWavePeaks(channels, columns = COLUMNS) {
       for (let col = 0; col < cols; col++) {
         const idx = Math.min(chLen - 1, Math.floor(col * step));
         const abs = Math.abs(data[idx]);
-        if (abs > peaks[col]) peaks[col] = abs;
+        if (abs > peaks[col] && abs !== Infinity) peaks[col] = abs;
       }
       continue;
     }
@@ -30,7 +30,7 @@ export function computeWavePeaks(channels, columns = COLUMNS) {
       let max = peaks[col];
       for (let i = start; i < end; i++) {
         const abs = Math.abs(data[i]);
-        if (abs > max) max = abs;
+        if (abs > max && abs !== Infinity) max = abs;
       }
       peaks[col] = max;
     }
@@ -77,6 +77,7 @@ export class Wave {
     this.lastW = width;
     this.lastH = height;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     ctx.clearRect(0, 0, width, height);
     if (!peaks) return;
     ctx.fillStyle = this.color;

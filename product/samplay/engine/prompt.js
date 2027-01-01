@@ -232,7 +232,8 @@ export function composePrompt({
   channels = 'stereo',
 } = {}) {
   const raw = String(prompt).trim().replace(/\s+/g, ' ');
-  const bpmNum = bpm === '' || bpm === null || bpm === undefined ? null : Number(bpm);
+  const bpmClean = typeof bpm === 'string' ? bpm.trim() : bpm;
+  const bpmNum = bpmClean === '' || bpmClean === null || bpmClean === undefined ? null : Number(bpmClean);
   const channelsMode = channels === 'mono' ? 'mono' : 'stereo';
 
   if (bpmNum !== null && (!Number.isFinite(bpmNum) || bpmNum < 40 || bpmNum > 240)) {

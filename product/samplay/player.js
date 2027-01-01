@@ -33,6 +33,9 @@ export class SamplePlayer {
     this.node = null;
     this.ctx = null;
     this._interrupted = false;
+    this._disposed = false;
+    this._pendingTimers = new Set();
+    this._pendingNodes = new Set();
     this._onVisibility = () => this._handleVisibility();
     this._onStateChange = () => this._handleStateChange();
     const doc = this.env.document ?? globalThis.document;
@@ -74,7 +77,7 @@ export class SamplePlayer {
   }
 
   _handleStateChange() {
-    if (!this.ctx) return;
+    if (this._disposed || !this.ctx) return;
     const state = this.ctx.state;
     if (state === 'interrupted') {
       if (!this._interrupted && this.playing) {
@@ -93,11 +96,13 @@ export class SamplePlayer {
   }
 
   async _handleVisibility() {
+    if (this._disposed) return;
     const doc = this.env.document ?? globalThis.document;
     if (doc?.visibilityState !== 'visible' || !this.ctx) return;
     if (this.ctx.state !== 'suspended' && this.ctx.state !== 'interrupted') return;
     if (!this.playing && !this._interrupted) return;
     await this._resumeSafe();
+    if (this._disposed || !this.ctx) return;
     if (this.ctx.state !== 'running' && this.playing) {
       this.position = this.timeOf(this.activeIndex);
       this.playing = false;
@@ -112,6 +117,7 @@ export class SamplePlayer {
   setBuffers(buffers) {
     this.stop();
     this.buffers = buffers;
+    this.loopBuffers = [];
     this.onChange();
   }
 
@@ -147,16 +153,17 @@ export class SamplePlayer {
 
   setPitch(semitones) {
     const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, semitones)) : 0;
+    if (Math.abs(st - this.semitones) === 0) return;
     const nextRate = semitonesToRate(st);
     if (this.playing && this.ctx && !this._interrupted) {
       this.position = this._elapsedPosition(this.activeIndex);
-      this.startedAt = this.ctx.currentTime;
+      this.startedAt = Math.max(this.startedAt, this.ctx.currentTime);
     }
     this.semitones = st;
     this.rate = nextRate;
     if (this.node?.source?.playbackRate) {
       if (typeof this.node.source.playbackRate.setValueAtTime === 'function' && this.ctx) {
-        this.node.source.playbackRate.setValueAtTime(nextRate, this.ctx.currentTime);
+        this.node.source.playbackRate.setValueAtTime(nextRate, Math.max(this.startedAt, this.ctx.currentTime));
       } else {
         this.node.source.playbackRate.value = nextRate;
       }
@@ -175,6 +182,7 @@ export class SamplePlayer {
   }
 
   toggle(index) {
+    if (this._disposed) return;
     this.env.prepareBuffer?.(index);
     if (!this.buffers[index]) return;
     if (this.activeIndex === index && this.playing) {
@@ -187,9 +195,10 @@ export class SamplePlayer {
   }
 
   play(index, from = 0) {
+    if (this._disposed) return;
     this.env.prepareBuffer?.(index);
     const buffer = this._bufferFor(index);
-    if (!buffer) return;
+    if (!buffer || !(buffer.duration > 0)) return;
     setPlaybackAudioSession(this.env.navigator ?? globalThis.navigator);
     const { context } = this;
     this._resumeSafe();
@@ -214,12 +223,12 @@ export class SamplePlayer {
     source.connect(fade);
     source.start(this.startedAt, this.position);
 
-    const node = { source, fade, timer: null };
+    const node = { source, fade, fadeStart: this.startedAt };
     this.node = node;
     source.onended = () => {
+      source.onended = null;
       try { source.disconnect(); } catch {}
       try { fade.disconnect(); } catch {}
-      if (node.timer) clearTimeout(node.timer);
       if (this.node !== node) return;
       this.node = null;
       this.playing = false;
@@ -259,29 +268,68 @@ export class SamplePlayer {
     }
   }
 
-  _stopNode() {
+  _disconnectNode({ source, fade }) {
+    source.onended = null;
+    try { source.disconnect(); } catch {}
+    try { fade.disconnect(); } catch {}
+  }
+
+  _stopNode(immediate = false) {
     if (!this.node) return;
-    const now = this.context.currentTime;
     const node = this.node;
-    const { source, fade } = node;
+    const { source, fade, fadeStart } = node;
     this.node = null;
+    const ctx = this.ctx;
+    if (immediate || !ctx || (ctx.state && ctx.state !== 'running')) {
+      try { source.stop(0); } catch {}
+      this._disconnectNode(node);
+      return;
+    }
+    const now = ctx.currentTime;
     try {
-      fade.gain.cancelScheduledValues(now);
+      if (typeof fade.gain.cancelAndHoldAtTime === 'function') {
+        fade.gain.cancelAndHoldAtTime(now);
+      } else {
+        fade.gain.cancelScheduledValues(now);
+        const cur = Math.max(0, Math.min(1, (now - fadeStart) / FADE_S));
+        fade.gain.setValueAtTime(cur, now);
+      }
       fade.gain.setTargetAtTime(0, now, FADE_S / 3);
       source.stop(now + 2 * FADE_S);
     } catch {
       // Source may have already stopped.
     }
-    node.timer = setTimeout(() => {
-      try { source.disconnect(); } catch {}
-      try { fade.disconnect(); } catch {}
+    this._pendingNodes.add(node);
+    const timer = setTimeout(() => {
+      this._pendingTimers.delete(timer);
+      this._pendingNodes.delete(node);
+      this._disconnectNode(node);
     }, Math.ceil((2 * FADE_S + 0.05) * 1000));
+    this._pendingTimers.add(timer);
+    timer?.unref?.();
   }
 
   dispose() {
-    this.stop();
+    this._disposed = true;
+    this.playing = false;
+    this.position = 0;
+    this.activeIndex = -1;
+    this._stopNode(true);
+    for (const timer of this._pendingTimers) clearTimeout(timer);
+    this._pendingTimers.clear();
+    for (const node of this._pendingNodes) {
+      try { node.source.stop(0); } catch {}
+      this._disconnectNode(node);
+    }
+    this._pendingNodes.clear();
     const doc = this.env.document ?? globalThis.document;
     doc?.removeEventListener?.('visibilitychange', this._onVisibility);
-    this.ctx?.removeEventListener?.('statechange', this._onStateChange);
+    const ctx = this.ctx;
+    this.ctx = null;
+    ctx?.removeEventListener?.('statechange', this._onStateChange);
+    try {
+      const closed = ctx?.close?.();
+      if (closed && typeof closed.catch === 'function') closed.catch(() => {});
+    } catch {}
   }
 }

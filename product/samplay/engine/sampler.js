@@ -86,7 +86,11 @@ export function pingpongSchedule(steps = 8) {
 
 /** Mixes a finished latent with noise as the model expects at level `t`: 0 keeps the latent, 1 is only noise. */
 export function addNoise(latent, noise, t) {
-  return noise.map((n, i) => (1 - t) * latent[i] + t * n);
+  const n = noise.length;
+  const out = new Float32Array(n);
+  const keep = 1 - t;
+  for (let i = 0; i < n; i++) out[i] = keep * latent[i] + t * noise[i];
+  return out;
 }
 
 /**
@@ -144,29 +148,57 @@ export function sliceLatent(latent, latlen, start = 0, channels = LATENT_CHANNEL
 }
 
 /** Estimates 4x inter-sample true peak using Catmull-Rom cubic interpolation near hot peaks. */
-export function estimateTruePeak(channel) {
+export function estimateTruePeak(channel, knownSamplePeak) {
   const n = channel.length;
   let samplePeak = 0;
-  for (let i = 0; i < n; i++) {
-    const a = Math.abs(channel[i]);
-    if (a > samplePeak) samplePeak = a;
+  let hasNonFinite = false;
+  if (Number.isFinite(knownSamplePeak) && knownSamplePeak >= 0) {
+    samplePeak = knownSamplePeak;
+  } else {
+    for (let i = 0; i < n; i++) {
+      const a = Math.abs(channel[i]);
+      if (a > samplePeak) {
+        if (a === Infinity) hasNonFinite = true;
+        else samplePeak = a;
+      } else if (a !== a) {
+        hasNonFinite = true;
+      }
+    }
   }
   if (n < 4 || samplePeak < 1e-5) return samplePeak;
 
   let truePeak = samplePeak;
   const gate = samplePeak * 0.6;
-  for (let i = 1; i < n - 2; i++) {
-    const s1 = channel[i];
-    const s2 = channel[i + 1];
-    if (Math.abs(s1) < gate && Math.abs(s2) < gate) continue;
-    const s0 = channel[i - 1];
-    const s3 = channel[i + 2];
-    const p25 = Math.abs((-9 * s0 + 111 * s1 + 29 * s2 - 3 * s3) * 0.0078125);
-    const p50 = Math.abs((-s0 + 9 * s1 + 9 * s2 - s3) * 0.0625);
-    const p75 = Math.abs((-3 * s0 + 29 * s1 + 111 * s2 - 9 * s3) * 0.0078125);
-    if (p25 > truePeak) truePeak = p25;
-    if (p50 > truePeak) truePeak = p50;
-    if (p75 > truePeak) truePeak = p75;
+  const limit = n - 2;
+  if (hasNonFinite) {
+    for (let i = 1; i < limit; i++) {
+      const s1 = channel[i];
+      const s2 = channel[i + 1];
+      if (Math.abs(s1) < gate && Math.abs(s2) < gate) continue;
+      const s0 = channel[i - 1];
+      const s3 = channel[i + 2];
+      if (!Number.isFinite(s0) || !Number.isFinite(s1) || !Number.isFinite(s2) || !Number.isFinite(s3)) continue;
+      const p25 = Math.abs((-9 * s0 + 111 * s1 + 29 * s2 - 3 * s3) * 0.0078125);
+      const p50 = Math.abs((-s0 + 9 * s1 + 9 * s2 - s3) * 0.0625);
+      const p75 = Math.abs((-3 * s0 + 29 * s1 + 111 * s2 - 9 * s3) * 0.0078125);
+      if (p25 > truePeak && p25 !== Infinity) truePeak = p25;
+      if (p50 > truePeak && p50 !== Infinity) truePeak = p50;
+      if (p75 > truePeak && p75 !== Infinity) truePeak = p75;
+    }
+  } else {
+    for (let i = 1; i < limit; i++) {
+      const s1 = channel[i];
+      const s2 = channel[i + 1];
+      if (Math.abs(s1) < gate && Math.abs(s2) < gate) continue;
+      const s0 = channel[i - 1];
+      const s3 = channel[i + 2];
+      const p25 = Math.abs((-9 * s0 + 111 * s1 + 29 * s2 - 3 * s3) * 0.0078125);
+      const p50 = Math.abs((-s0 + 9 * s1 + 9 * s2 - s3) * 0.0625);
+      const p75 = Math.abs((-3 * s0 + 29 * s1 + 111 * s2 - 9 * s3) * 0.0078125);
+      if (p25 > truePeak) truePeak = p25;
+      if (p50 > truePeak) truePeak = p50;
+      if (p75 > truePeak) truePeak = p75;
+    }
   }
   return truePeak;
 }
@@ -202,7 +234,9 @@ function capOverlapPeak(channels, len, ceil = TARGET_PEAK) {
   for (let i = 0; i < len; i++) {
     let peak = 0;
     for (let c = 0; c < channels.length; c++) {
-      const a = Math.abs(channels[c][i]);
+      const v = channels[c][i];
+      if (!Number.isFinite(v)) { channels[c][i] = 0; continue; }
+      const a = v < 0 ? -v : v;
       if (a > peak) peak = a;
     }
     if (peak > ceil) {
@@ -300,7 +334,9 @@ export function findLeadingSilenceEnd(channels, sr = SR, { thresholdDb = -42, pr
   let peak = 0;
   for (const ch of channels) {
     for (let i = 0; i < n; i++) {
-      const a = Math.abs(ch[i]);
+      const v = ch[i];
+      if (!Number.isFinite(v)) continue;
+      const a = v < 0 ? -v : v;
       if (a > peak) peak = a;
     }
   }
@@ -309,7 +345,9 @@ export function findLeadingSilenceEnd(channels, sr = SR, { thresholdDb = -42, pr
   let firstHit = -1;
   for (let i = 0; i < n; i++) {
     for (let c = 0; c < channels.length; c++) {
-      if (Math.abs(channels[c][i]) >= threshold) {
+      const v = channels[c][i];
+      if (!Number.isFinite(v)) continue;
+      if (Math.abs(v) >= threshold) {
         firstHit = i;
         break;
       }
@@ -363,15 +401,40 @@ export function applyStereoWidth(channels, width = 1) {
   const outL = new Float32Array(n);
   const outR = new Float32Array(n);
   let peak = 0;
+  let dirty = false;
   for (let i = 0; i < n; i++) {
-    const mid = 0.5 * (left[i] + right[i]);
-    const side = 0.5 * (left[i] - right[i]) * w;
-    const l = mid + side;
-    const r = mid - side;
-    outL[i] = l;
-    outR[i] = r;
-    const a = Math.max(Math.abs(l), Math.abs(r));
-    if (a > peak) peak = a;
+    const l = left[i];
+    const r = right[i];
+    const mid = 0.5 * (l + r);
+    const side = 0.5 * (l - r) * w;
+    const ol = mid + side;
+    const or = mid - side;
+    outL[i] = ol;
+    outR[i] = or;
+    const al = Math.abs(ol);
+    const ar = Math.abs(or);
+    const a = al > ar ? al : ar;
+    if (a > peak) {
+      if (a === Infinity) dirty = true;
+      else peak = a;
+    } else if (a !== a) {
+      dirty = true;
+    }
+  }
+  if (dirty) {
+    peak = 0;
+    for (let i = 0; i < n; i++) {
+      const l = Number.isFinite(left[i]) ? left[i] : 0;
+      const r = Number.isFinite(right[i]) ? right[i] : 0;
+      const mid = 0.5 * (l + r);
+      const side = 0.5 * (l - r) * w;
+      const ol = mid + side;
+      const or = mid - side;
+      outL[i] = ol;
+      outR[i] = or;
+      const a = Math.max(Math.abs(ol), Math.abs(or));
+      if (a > peak) peak = a;
+    }
   }
   if (peak > TARGET_PEAK) {
     const gain = TARGET_PEAK / peak;
@@ -383,27 +446,18 @@ export function applyStereoWidth(channels, width = 1) {
   return [outL, outR];
 }
 
-/**
- * Band-limited Blackman-windowed sinc pitch resampler (-12..+12 semitones).
- * Preserves identity at 0 st, attenuates frequencies above the new Nyquist when
- * pitching up (preventing harsh aliasing), preserves stereo L/R balance, and
- * guards output peaks under -0.5 dBFS against sinc overshoot clipping.
- */
-export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, loop = false } = {}) {
-  if (!channels?.length || !channels[0]?.length) return channels;
-  const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, semitones)) : 0;
-  if (Math.abs(st) < 1e-6) return channels;
+const SINC_CACHE_MAX = 4;
+const sincCache = new Map();
 
-  const rate = 2 ** (st / 12);
-  const inLen = channels[0].length;
-  const outLen = Math.max(1, Math.round(inLen / rate));
-  const halfLobes = 12;
-  const cutoff = rate > 1 ? 0.92 / rate : 1.0;
-  const halfSupport = Math.min(64, Math.ceil(halfLobes / cutoff));
+function getSincTable(phases, halfSupport, cutoff) {
+  const key = `${phases}:${halfSupport}:${cutoff.toFixed(6)}`;
+  const cached = sincCache.get(key);
+  if (cached) {
+    sincCache.delete(key);
+    sincCache.set(key, cached);
+    return cached;
+  }
   const taps = halfSupport * 2 + 1;
-  const phases = 256;
-
-  // Build unit-DC-gain polyphase Blackman-windowed sinc table once per call.
   const table = new Float32Array(phases * taps);
   for (let p = 0; p < phases; p++) {
     const frac = p / phases;
@@ -425,11 +479,48 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
     const inv = sum !== 0 ? 1 / sum : 1;
     for (let j = 0; j < taps; j++) table[rowOff + j] *= inv;
   }
+  if (sincCache.size >= SINC_CACHE_MAX) {
+    sincCache.delete(sincCache.keys().next().value);
+  }
+  sincCache.set(key, table);
+  return table;
+}
+
+/**
+ * Band-limited Blackman-windowed sinc pitch resampler (-12..+12 semitones).
+ * Preserves identity at 0 st, attenuates frequencies above the new Nyquist when
+ * pitching up (preventing harsh aliasing), preserves stereo L/R balance, and
+ * guards output peaks under -0.5 dBFS against sinc overshoot clipping.
+ */
+export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, loop = false } = {}) {
+  if (!channels?.length || !channels[0]?.length) return channels;
+  const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, semitones)) : 0;
+  if (Math.abs(st) < 1e-6) return channels;
+
+  const rate = 2 ** (st / 12);
+  const inLen = channels[0].length;
+  const outLen = Math.max(1, Math.round(inLen / rate));
+  const halfLobes = 12;
+  const cutoff = rate > 1 ? 0.92 / rate : 1.0;
+  const halfSupport = Math.min(64, Math.ceil(halfLobes / cutoff));
+  const taps = halfSupport * 2 + 1;
+  const phases = 256;
+  const table = getSincTable(phases, halfSupport, cutoff);
 
   let peak = 0;
-  const outputs = channels.map((input) => {
-    const n = input.length;
+  const outputs = channels.map((rawInput) => {
+    const n = rawInput.length;
+    // Sanitize only if any non-finite sample is present so the hot loop stays branch-free.
+    let input = rawInput;
+    for (let i = 0; i < n; i++) {
+      if (!Number.isFinite(rawInput[i])) {
+        input = new Float32Array(n);
+        for (let j = 0; j < n; j++) input[j] = Number.isFinite(rawInput[j]) ? rawInput[j] : 0;
+        break;
+      }
+    }
     const out = new Float32Array(outLen);
+    const maxInteriorIdx = n - 1 - halfSupport;
     for (let i = 0; i < outLen; i++) {
       const pos = i * rate;
       let idx = Math.floor(pos);
@@ -440,7 +531,11 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
       }
       const rowOff = phase * taps;
       let acc = 0;
-      if (loop) {
+      if (idx >= halfSupport && idx <= maxInteriorIdx) {
+        // Interior fast path: zero bounds checks or modulo wraps.
+        let si = idx - halfSupport;
+        for (let k = 0; k < taps; k++) acc += input[si + k] * table[rowOff + k];
+      } else if (loop) {
         for (let k = -halfSupport; k <= halfSupport; k++) {
           let sIdx = idx + k;
           if (sIdx < 0 || sIdx >= n) sIdx = ((sIdx % n) + n) % n;
@@ -454,7 +549,7 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
         }
       }
       out[i] = acc;
-      const a = Math.abs(acc);
+      const a = acc < 0 ? -acc : acc;
       if (a > peak) peak = a;
     }
     return out;
@@ -603,15 +698,36 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
   }
 
   // Peak safety / leveling with 4x inter-sample true-peak guard and max boost cap.
+  // Re-check for non-finite values in case extreme finite inputs (e.g. 1e38) overflowed the HPF.
   let samplePeak = 0;
   let truePeak = 0;
   for (const ch of channels) {
+    let chPeak = 0;
+    let chDirty = false;
     for (let i = 0; i < targetFrames; i++) {
       const a = Math.abs(ch[i]);
-      if (a > samplePeak) samplePeak = a;
+      if (a > chPeak) {
+        if (a === Infinity) chDirty = true;
+        else chPeak = a;
+      } else if (a !== a) {
+        chDirty = true;
+      }
     }
-    const tp = estimateTruePeak(ch);
-    if (tp > truePeak) truePeak = tp;
+    if (chDirty) {
+      chPeak = 0;
+      for (let i = 0; i < targetFrames; i++) {
+        const v = ch[i];
+        if (!Number.isFinite(v)) {
+          ch[i] = 0;
+          continue;
+        }
+        const a = Math.abs(v);
+        if (a > chPeak) chPeak = a;
+      }
+    }
+    if (chPeak > samplePeak) samplePeak = chPeak;
+    const tp = estimateTruePeak(ch, chPeak);
+    if (tp > truePeak && tp !== Infinity) truePeak = tp;
   }
   const effectivePeak = Math.max(samplePeak, truePeak);
   let gain = 1;

@@ -4,7 +4,7 @@
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
 import { condCacheKey, createCondCache, createJobQueue } from './jobs.js';
-import { bindDeviceLost, createDitSession, isOomError, loadWithRetry, prefetchConcurrency, requestWebGpuAdapter, shouldBatchDit, streamOrderedParts } from './runtime.js';
+import { bindDeviceLost, createDitSession, isOomError, loadWithRetry, prefetchConcurrency, releaseSessions, requestWebGpuAdapter, shouldBatchDit, streamOrderedParts } from './runtime.js';
 import {
   addNoise,
   DOWNSAMPLING_RATIO,
@@ -35,31 +35,97 @@ async function loadOrt(useJspi) {
     : '../../stemmer/vendor/ort.webgpu.bundle.min.mjs');
 }
 
-/** Wraps modelAsset with retry backoff, rolling back reported byte deltas on failed attempts. */
-function fetchAsset(url, onBytes, expectedSize) {
+/** Streams an asset with AbortSignal support so abandoned downloads cancel immediately. */
+async function fetchAssetWithSignal(url, onBytes, expectedSize, signal) {
+  if (!signal) return modelAsset(url, onBytes, expectedSize);
+  const checkAbort = () => {
+    if (signal.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+  };
+  checkAbort();
+  const valid = (bytes) => bytes.length > 0 && (!expectedSize || bytes.length === expectedSize);
+  let cache;
+  try {
+    cache = await globalThis.caches?.open('podcare-models-v1');
+    const hit = await cache?.match(url.href);
+    if (hit?.ok) {
+      const bytes = new Uint8Array(await hit.arrayBuffer());
+      checkAbort();
+      if (valid(bytes)) {
+        onBytes?.(bytes.length);
+        return bytes;
+      }
+    }
+  } catch (err) {
+    if (signal.aborted) throw signal.reason ?? err;
+    cache = null;
+  }
+  checkAbort();
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error(`${url.pathname.split('/').pop()}: HTTP ${response.status}`);
+  const hasExpectedSize = Number.isInteger(expectedSize) && expectedSize > 0;
+  let bytes;
+  if (response.body && typeof response.body.getReader === 'function' && hasExpectedSize) {
+    const out = new Uint8Array(expectedSize);
+    const reader = response.body.getReader();
+    let offset = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        checkAbort();
+        const len = value.byteLength;
+        if (!len) continue;
+        if (offset + len > expectedSize) throw new Error('Incomplete model file');
+        out.set(value, offset);
+        offset += len;
+        onBytes?.(len);
+      }
+    } catch (err) {
+      reader.cancel(err).catch(() => {});
+      throw err;
+    } finally {
+      reader.releaseLock?.();
+    }
+    if (offset !== expectedSize) throw new Error('Incomplete model file');
+    bytes = out;
+  } else {
+    bytes = new Uint8Array(await response.arrayBuffer());
+    checkAbort();
+    if (!valid(bytes)) throw new Error('Incomplete model file');
+    onBytes?.(bytes.length);
+  }
+  if (!signal.aborted) {
+    try { cache?.put(url.href, new Response(bytes))?.catch?.(() => {}); } catch {}
+  }
+  return bytes;
+}
+
+/** Wraps fetchAssetWithSignal with retry backoff, rolling back reported byte deltas on failed attempts. */
+function fetchAsset(url, onBytes, expectedSize, signal) {
   return loadWithRetry(async () => {
     let attemptBytes = 0;
     try {
-      return await modelAsset(url, (n) => {
+      return await fetchAssetWithSignal(url, (n) => {
         attemptBytes += n;
         onBytes?.(n);
-      }, expectedSize);
+      }, expectedSize, signal);
     } catch (err) {
       if (attemptBytes > 0) onBytes?.(-attemptBytes);
       throw err;
     }
-  });
+  }, { signal });
 }
 
-async function load({ path, parts = 1, size }, onBytes) {
+async function load({ path, parts = 1, size }, onBytes, signal) {
   const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
-  if (parts === 1) return fetchAsset(url(0), onBytes, size);
+  if (parts === 1) return fetchAsset(url(0), onBytes, size, signal);
   const bytes = new Uint8Array(size);
   let next = 0;
   const fetchParts = async () => {
     while (next < parts) {
+      if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
       const part = next++;
-      bytes.set(await fetchAsset(url(part), onBytes, Math.min(PART, size - part * PART)), part * PART);
+      bytes.set(await fetchAsset(url(part), onBytes, Math.min(PART, size - part * PART), signal), part * PART);
     }
   };
   await Promise.all([fetchParts(), fetchParts(), fetchParts()]);
@@ -67,9 +133,9 @@ async function load({ path, parts = 1, size }, onBytes) {
 }
 
 /** Downloads gzipped external weights without head-of-line blocking and inflates straight into one Uint8Array. */
-async function loadWeights(meta, onBytes, concurrency = 3) {
+async function loadWeights(meta, onBytes, concurrency = 3, signal = null) {
   const { path, parts = 1, size, rawSize, encoding } = meta;
-  if (!encoding) return load(meta, onBytes);
+  if (!encoding) return load(meta, onBytes, signal);
   const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
   const out = new Uint8Array(rawSize);
   let writeAt = 0;
@@ -92,7 +158,8 @@ async function loadWeights(meta, onBytes, concurrency = 3) {
       parts,
       concurrency,
       maxBuffered: concurrency,
-      fetchPart: (p) => fetchAsset(url(p), onBytes, Math.min(PART, size - p * PART)),
+      signal,
+      fetchPart: (p, partSignal) => fetchAsset(url(p), onBytes, Math.min(PART, size - p * PART), partSignal),
       writePart: (bytes) => writer.write(bytes),
     });
     await writer.close();
@@ -140,7 +207,9 @@ async function start() {
       postMessage({ type: 'preparing' });
     }
   };
+  const loadAbort = new AbortController();
   const onBytes = (count) => {
+    if (loadAbort.signal.aborted) return;
     loaded += count;
     postMessage({ type: 'download', loaded, total });
     if (loaded >= total) markPreparing();
@@ -156,73 +225,85 @@ async function start() {
   const extra = { ep: { webgpuexecutionprovider: { maxNumPendingDispatches: '4' } } };
 
   const loadCondAssets = () => suppressEarlyReject(Promise.all([
-    load(FILES.cond, onBytes),
-    loadWeights(FILES.condWeights, onBytes, concurrency),
+    load(FILES.cond, onBytes, loadAbort.signal),
+    loadWeights(FILES.condWeights, onBytes, concurrency, loadAbort.signal),
   ]));
   const loadDitAssets = () => suppressEarlyReject(Promise.all([
-    load(wide ? FILES.ditWide : FILES.dit, onBytes),
-    loadWeights(FILES.ditWeights, onBytes, concurrency),
+    load(wide ? FILES.ditWide : FILES.dit, onBytes, loadAbort.signal),
+    loadWeights(FILES.ditWeights, onBytes, concurrency, loadAbort.signal),
   ]));
   const loadDecAssets = () => suppressEarlyReject(Promise.all([
-    load(FILES.decWide, onBytes),
-    loadWeights(FILES.decWeights, onBytes, concurrency),
+    load(FILES.decWide, onBytes, loadAbort.signal),
+    loadWeights(FILES.decWeights, onBytes, concurrency, loadAbort.signal),
   ]));
 
   // Start cond alongside runtime + tokenizer so its download does not wait behind unzip().
-  const condPromise = loadCondAssets();
-  let [ort, runtimeGz, tokenizerGz] = await Promise.all([
-    loadOrt(useJspi),
-    load(runtimeMeta, onBytes),
-    load(FILES.tokenizer, onBytes),
-  ]);
-  ort.env.wasm.numThreads = 1;
-  ort.env.wasm.wasmBinary = await unzip(runtimeGz);
-  runtimeGz = null;
-  ort.env.webgpu.powerPreference = 'high-performance';
+  let cond = null;
+  let dit = null;
+  let dec = null;
+  let tokenize;
+  let ort;
+  try {
+    const condPromise = loadCondAssets();
+    let [loadedOrt, runtimeGz, tokenizerGz] = await Promise.all([
+      loadOrt(useJspi),
+      load(runtimeMeta, onBytes, loadAbort.signal),
+      load(FILES.tokenizer, onBytes, loadAbort.signal),
+    ]);
+    ort = loadedOrt;
+    ort.env.wasm.numThreads = 1;
+    ort.env.wasm.wasmBinary = await unzip(runtimeGz);
+    runtimeGz = null;
+    ort.env.webgpu.powerPreference = 'high-performance';
 
-  const tokenizerJson = JSON.parse(new TextDecoder().decode(await unzip(tokenizerGz)));
-  tokenizerGz = null;
-  const tokenize = createTokenizer(tokenizerJson);
+    const tokenizerJson = JSON.parse(new TextDecoder().decode(await unzip(tokenizerGz)));
+    tokenizerGz = null;
+    tokenize = createTokenizer(tokenizerJson);
 
-  // Drop raw JS weight buffers right after InferenceSession.create() to minimize peak mobile/low-RAM memory.
-  // On desktop (useBatched), overlap the next model's download with WebGPU shader compilation.
-  let [condGraph, condData] = await condPromise;
-  const ditPromise = useBatched ? loadDitAssets() : null;
-  // Benchmarked on WebGPU: cond runs ~25x faster than WASM (17 ms vs 420 ms) with exact 1.000 cosine.
-  // Its graph is FP16 only, so a graphics card without shader-f16 has to take the WASM one.
-  const cond = await ort.InferenceSession.create(condGraph, {
-    externalData: [{ path: 'cond.data', data: condData }],
-    executionProviders: wide ? ['wasm'] : webgpuEp,
-    extra,
-  });
-  condGraph = null;
-  condData = null;
+    // Drop raw JS weight buffers right after InferenceSession.create() to minimize peak mobile/low-RAM memory.
+    // On desktop (useBatched), overlap the next model's download with WebGPU shader compilation.
+    let [condGraph, condData] = await condPromise;
+    const ditPromise = useBatched ? loadDitAssets() : null;
+    // Benchmarked on WebGPU: cond runs ~25x faster than WASM (17 ms vs 420 ms) with exact 1.000 cosine.
+    // Its graph is FP16 only, so a graphics card without shader-f16 has to take the WASM one.
+    cond = await ort.InferenceSession.create(condGraph, {
+      externalData: [{ path: 'cond.data', data: condData }],
+      executionProviders: wide ? ['wasm'] : webgpuEp,
+      extra,
+    });
+    condGraph = null;
+    condData = null;
 
-  let [ditGraph, ditData] = await (ditPromise || loadDitAssets());
-  const decPromise = useBatched ? loadDecAssets() : null;
-  const { session: dit } = await createDitSession(ort, {
-    wide,
-    initialGraph: ditGraph,
-    loadGraph: (meta) => load(meta, onBytes),
-    ditData,
-    webgpuEp,
-    extra,
-    files: FILES,
-  });
-  ditGraph = null;
-  ditData = null;
+    let [ditGraph, ditData] = await (ditPromise || loadDitAssets());
+    const decPromise = useBatched ? loadDecAssets() : null;
+    ({ session: dit } = await createDitSession(ort, {
+      wide,
+      initialGraph: ditGraph,
+      loadGraph: (meta) => load(meta, onBytes, loadAbort.signal),
+      ditData,
+      webgpuEp,
+      extra,
+      files: FILES,
+    }));
+    ditGraph = null;
+    ditData = null;
 
-  // Keep the Oobleck VAE decoder on FP32 compute: FP16 ConvTranspose drifts in phase across
-  // the 2048x upsampling stack on WebGPU (measured cos=0.71 vs FP32's 1.00).
-  let [decGraph, decData] = await (decPromise || loadDecAssets());
-  markPreparing();
-  const dec = await ort.InferenceSession.create(decGraph, {
-    externalData: [{ path: 'dec.data', data: decData }],
-    executionProviders: webgpuEp,
-    extra,
-  });
-  decGraph = null;
-  decData = null;
+    // Keep the Oobleck VAE decoder on FP32 compute: FP16 ConvTranspose drifts in phase across
+    // the 2048x upsampling stack on WebGPU (measured cos=0.71 vs FP32's 1.00).
+    let [decGraph, decData] = await (decPromise || loadDecAssets());
+    markPreparing();
+    dec = await ort.InferenceSession.create(decGraph, {
+      externalData: [{ path: 'dec.data', data: decData }],
+      executionProviders: webgpuEp,
+      extra,
+    });
+    decGraph = null;
+    decData = null;
+  } catch (err) {
+    loadAbort.abort(err);
+    await releaseSessions(cond, dit, dec);
+    throw err;
+  }
   bindDeviceLost(ort.env?.webgpu?.device, (msg) => {
     engine = null;
     modelReady = false;
@@ -243,6 +324,9 @@ const loading = () => (engine ||= start().then((sessions) => {
   modelReady = true;
   postMessage({ type: 'ready' });
   return sessions;
+}, (error) => {
+  engine = null;
+  throw error;
 }));
 
 async function getConditioning({ ort, cond, tokenize }, promptText, seconds, baseText, tagsText) {

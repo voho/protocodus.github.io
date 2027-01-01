@@ -139,14 +139,24 @@ export function appendWavChunks(wavBytes, chunks) {
 
 const INFO_ENCODER = new TextEncoder();
 
+function utf8ByteLength(str) {
+  let bytes = 0;
+  for (const ch of str) {
+    const cp = ch.codePointAt(0);
+    bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
 export function cleanInfoText(value, maxBytes = 255) {
   const s = String(value ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!s) return '';
-  if (INFO_ENCODER.encode(s).byteLength <= maxBytes) return s;
+  if (utf8ByteLength(s) <= maxBytes) return s;
   let out = '';
   let used = 0;
   for (const ch of s) {
-    const n = INFO_ENCODER.encode(ch).byteLength;
+    const cp = ch.codePointAt(0);
+    const n = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
     if (used + n > maxBytes) break;
     out += ch;
     used += n;

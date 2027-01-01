@@ -10,7 +10,7 @@ import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
 import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, midiToNoteName, noteToMidi, shiftKeyName, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
 import { encodeFlac16, encodeWav } from '../../product/podcare/dsp/master-codec.js';
-import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, prefetchConcurrency, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit, streamOrderedParts } from '../../product/samplay/engine/runtime.js';
+import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, prefetchConcurrency, releaseSessions, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit, streamOrderedParts } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
 import {
   LATENT_CHANNELS,
@@ -591,6 +591,7 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   await listeners.get('visibilitychange')();
   assert.equal(player.playing, false, 'failed resume resets playing=false');
   assert.ok(Math.abs(player.position - 2.0) < 1e-6, 'failed resume preserves playhead');
+  assert.equal(disconnected, 2, 'interrupted stop disconnects old source and gain immediately');
 
   // Seeking NaN clamps to 0.
   player.seek(0, NaN);
@@ -601,7 +602,7 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   player.play(0, 0.5);
   const src = player.node.source;
   src.onended();
-  assert.equal(disconnected, 2, 'source and gain nodes disconnect on end');
+  assert.equal(disconnected, 4, 'source and gain nodes disconnect on end');
   assert.equal(player.playing, false);
   assert.ok(changes > 0);
   player.dispose();
@@ -800,11 +801,11 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   pitchPlayer.play(0, 0);
   pitchPlayer.setPitch(12);
   assert.equal(rateSet, 2.0);
-  pitchCtx.currentTime = 0.5;
+  pitchCtx.currentTime = 0.515; // 0.5 s elapsed after 0.015 s start lookahead
   assert.ok(Math.abs(pitchPlayer.timeOf(0) - 1.0) < 1e-6, 'playhead advances at 2x when pitched +12 st');
   pitchPlayer.setPitch(-12);
   assert.equal(rateSet, 0.5);
-  pitchCtx.currentTime = 1.5;
+  pitchCtx.currentTime = 1.515; // 1.0 s elapsed after re-anchor
   assert.ok(Math.abs(pitchPlayer.timeOf(0) - 1.5) < 1e-6, 'playhead re-anchors cleanly when pitch changes mid-playback');
   pitchPlayer.dispose();
 
@@ -1561,6 +1562,260 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(shouldBatchDit({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }), false, 'iPadOS 13+ uses sequential batch=1');
   assert.equal(shouldBatchDit({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 0 }), true, 'desktop Mac keeps batching');
   assert.equal(maxHistoryLimit({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 }), 1, 'iPadOS 13+ caps history at 1');
+}
+
+// 27. Batch 2 DSP/resilience overhaul: non-finite guards, blank BPM, abortable retries, SamplePlayer cleanup.
+{
+  // Whitespace-only BPM treated as unset (no false "40 and 240" validation error).
+  const blankBpm = composePrompt({ prompt: 'snare hit', bpm: '   ', durationMode: 'seconds', seconds: 2 });
+  assert.equal(blankBpm.error, '');
+  assert.equal(blankBpm.bpm, null);
+
+  // estimateTruePeak ignores NaN/Infinity without poisoning peak to Infinity.
+  const dirtyPeak = Float32Array.of(0.1, NaN, Infinity, -Infinity, 0.7, 0.2, -0.3);
+  const tp = estimateTruePeak(dirtyPeak);
+  assert.ok(Number.isFinite(tp) && tp >= Math.fround(0.7) && tp < 1.0, `estimateTruePeak stays finite (got ${tp})`);
+
+  // applyStereoWidth sanitizes non-finite samples so peak cap never collapses to 0.
+  const dirtyWide = applyStereoWidth([Float32Array.of(NaN, 0.8, 0.4), Float32Array.of(Infinity, 0.2, 0.4)], 1.4);
+  assert.ok(dirtyWide[0].every((v) => Number.isFinite(v)) && dirtyWide[1].every((v) => Number.isFinite(v)));
+  assert.ok(dirtyWide[0][1] > 0.5, 'valid stereo samples preserved alongside non-finite input');
+
+  // resamplePitch sanitizes non-finite input so one bad sample never spreads NaN across 129 taps.
+  const dirtyTone = Float32Array.from({ length: 4000 }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 440 * i) / 44100));
+  dirtyTone[2000] = NaN;
+  dirtyTone[2001] = Infinity;
+  const resampledDirty = resamplePitch([dirtyTone], 5);
+  assert.ok(resampledDirty[0].every((v) => Number.isFinite(v)), 'resamplePitch emits zero non-finite samples');
+
+  // addNoise loop returns Float32Array matching (1 - t) * latent + t * noise.
+  const an = addNoise(Float32Array.of(1.0, -2.0), Float32Array.of(0.0, 2.0), 0.25);
+  assert.ok(an instanceof Float32Array);
+  assert.ok(Math.abs(an[0] - 0.75) < 1e-6 && Math.abs(an[1] + 1.0) < 1e-6);
+
+  // computeWavePeaks skips NaN/Infinity samples cleanly (both long and short paths).
+  const dirtyPeaksLong = computeWavePeaks([Float32Array.from({ length: 2000 }, (_, i) => (i === 5 ? NaN : i === 6 ? Infinity : 0.4))], 100);
+  assert.ok(dirtyPeaksLong.every((v) => Number.isFinite(v) && v <= 0.41));
+  const dirtyPeaksShort = computeWavePeaks([Float32Array.of(NaN, -0.6, Infinity)], 12);
+  assert.ok(dirtyPeaksShort.every((v) => Number.isFinite(v) && v <= 0.61));
+
+  // runtime.js: AbortError is non-retryable; loadWithRetry honors AbortSignal; releaseSessions tolerates failures.
+  assert.equal(isRetryableDownloadError(new DOMException('Aborted', 'AbortError')), false);
+  const ac = new AbortController();
+  let abortedTries = 0;
+  await assert.rejects(() => loadWithRetry(async () => {
+    abortedTries += 1;
+    ac.abort(new Error('cancelled'));
+    throw new Error('HTTP 503');
+  }, { signal: ac.signal, delays: [500, 1500] }), /cancelled|HTTP 503/);
+  assert.equal(abortedTries, 1, 'loadWithRetry stops retrying on AbortSignal');
+
+  const ac2 = new AbortController();
+  let seenSignal = null;
+  await assert.rejects(() => streamOrderedParts({
+    parts: 4,
+    concurrency: 2,
+    signal: ac2.signal,
+    fetchPart: async (idx, sig) => {
+      seenSignal = sig;
+      if (idx === 0) ac2.abort(new Error('stop stream'));
+      return idx;
+    },
+    writePart: async () => {},
+  }), /stop stream/);
+  assert.ok(seenSignal?.aborted, 'streamOrderedParts passes abortable signal to fetchPart');
+
+  // External abort also unblocks a stalled writePart immediately.
+  const ac3 = new AbortController();
+  const stalledWrite = streamOrderedParts({
+    parts: 2,
+    concurrency: 1,
+    signal: ac3.signal,
+    fetchPart: async (idx) => idx,
+    writePart: () => new Promise(() => {}),
+  });
+  setTimeout(() => ac3.abort(new Error('write cancelled')), 5);
+  await assert.rejects(() => stalledWrite, /write cancelled/);
+
+  // postprocessWithLoop sanitizes NaN/±Infinity and extreme HPF-overflowing finite inputs (never zeros whole clip).
+  const dirtyRaw = new Float32Array(2 * 4000);
+  for (let i = 0; i < 4000; i++) {
+    const s = 0.5 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+    dirtyRaw[i] = s;
+    dirtyRaw[4000 + i] = s;
+  }
+  dirtyRaw[100] = NaN;
+  dirtyRaw[200] = Infinity;
+  dirtyRaw[300] = -Infinity;
+  const dirtyOut = postprocessWithLoop(dirtyRaw, 3500, 'stereo', 44100);
+  assert.ok(dirtyOut.channels[0].every((v) => Number.isFinite(v)));
+  assert.ok(dirtyOut.channels[0].some((v) => Math.abs(v) > 0.3), 'dirty raw still preserves healthy audio');
+
+  const overflowRaw = new Float32Array(2 * 2000);
+  overflowRaw[10] = 1e38;
+  overflowRaw[11] = -1e38;
+  overflowRaw[500] = 0.5;
+  overflowRaw[2000 + 500] = 0.5;
+  const overflowOut = postprocessWithLoop(overflowRaw, 2000, 'stereo', 44100);
+  assert.ok(overflowOut.channels[0].every((v) => Number.isFinite(v)), 'extreme finite HPF overflow emits only finite samples (huge peak still scales gain near 0)');
+
+  // capOverlapPeak (via makeSeamlessLoop extraTail) & findLeadingSilenceEnd non-finite guards.
+  const dirtyHead = [new Float32Array(1000).fill(0.5), new Float32Array(1000).fill(0.5)];
+  const dirtyTail = [new Float32Array(1000).fill(0.5), new Float32Array(1000).fill(0.5)];
+  dirtyTail[0][10] = NaN;
+  dirtyTail[1][12] = Infinity;
+  const dirtyLoop = makeSeamlessLoop(dirtyHead, 44100, { extraTail: dirtyTail, xfadeMs: 10 });
+  assert.ok(dirtyLoop[0].every((v) => Number.isFinite(v)) && dirtyLoop[1].every((v) => Number.isFinite(v)));
+  const dirtyLead = [new Float32Array(10000)];
+  dirtyLead[0][50] = Infinity;
+  dirtyLead[0][51] = NaN;
+  for (let i = 6000; i < 10000; i++) dirtyLead[0][i] = 0.8 * Math.sin((2 * Math.PI * 440 * i) / 44100);
+  const dirtyCut = findLeadingSilenceEnd(dirtyLead, 44100);
+  assert.ok(dirtyCut > 5000 && dirtyCut < 6000, `findLeadingSilenceEnd ignores non-finite spikes (cut=${dirtyCut})`);
+
+  // resamplePitch interior fast-path matches circular/general path across exact boundary transitions.
+  const boundarySrc = [Float32Array.from({ length: 400 }, (_, i) => Math.sin(i * 0.13) * 0.6)];
+  const resUp = resamplePitch(boundarySrc, 7, { loop: false });
+  const resLoop = resamplePitch(boundarySrc, 7, { loop: true });
+  assert.ok(Math.abs(resUp[0][120] - resLoop[0][120]) < 1e-6, 'interior fast path matches loop path strictly inside bounds');
+  for (const idx of [40, 80, 180, 220]) {
+    assert.ok(Number.isFinite(resUp[0][idx]) && Number.isFinite(resLoop[0][idx]));
+  }
+
+  // SamplePlayer: cancelAndHoldAtTime branch and dispose() during pending visibility resume.
+  let holdCalls = 0;
+  let createCalls = 0;
+  let resolveVisResume;
+  const visListeners = new Map();
+  const visDoc = {
+    visibilityState: 'visible',
+    addEventListener(type, fn) { visListeners.set(type, fn); },
+    removeEventListener(type, fn) { if (visListeners.get(type) === fn) visListeners.delete(type); },
+  };
+  let lateCtxChanges = 0;
+  const holdPlayer = new SamplePlayer(() => { lateCtxChanges += 1; }, {
+    document: visDoc,
+    createContext: () => {
+      createCalls += 1;
+      return {
+        state: 'running',
+        currentTime: 0.5,
+        destination: {},
+        addEventListener() {},
+        removeEventListener() {},
+        close() { return Promise.resolve(); },
+        resume() { return new Promise((resolve) => { resolveVisResume = resolve; }); },
+        createGain() {
+          return {
+            gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, cancelAndHoldAtTime() { holdCalls += 1; }, setTargetAtTime() {} },
+            connect() {}, disconnect() {},
+          };
+        },
+        createBufferSource() {
+          return { buffer: null, loop: false, loopEnd: 0, playbackRate: { value: 1 }, connect() {}, start() {}, stop() {}, disconnect() {}, onended: null };
+        },
+      };
+    },
+  });
+  holdPlayer.setBuffer(0, { duration: 4.0 });
+  holdPlayer.play(0, 0);
+  holdPlayer.pause();
+  assert.equal(holdCalls, 1, 'pause uses cancelAndHoldAtTime when available');
+  holdPlayer.ctx.state = 'suspended';
+  holdPlayer.playing = true;
+  const visTask = visListeners.get('visibilitychange')();
+  const changesAtDispose = lateCtxChanges;
+  holdPlayer.dispose();
+  resolveVisResume?.();
+  await visTask;
+  assert.equal(createCalls, 1, 'dispose during pending resume never recreates AudioContext');
+  assert.equal(lateCtxChanges, changesAtDispose, 'dispose during pending resume emits no stale onChange');
+  holdPlayer.play(0, 0);
+  assert.equal(createCalls, 1, 'play after dispose is a safe no-op');
+
+  const released = [];
+  await releaseSessions(
+    { release: async () => { released.push('cond'); } },
+    { release: async () => { throw new Error('already freed'); } },
+    null,
+    { release: async () => { released.push('dec'); } },
+  );
+  assert.deepEqual(released, ['cond', 'dec']);
+
+  // SamplePlayer: setBuffers clears stale loopBuffers, zero-duration play no-op, lookahead setPitch,
+  // fallback fade clamp during 8 ms fade-in (Firefox/no cancelAndHoldAtTime), and full dispose/close.
+  let closed = 0;
+  let fallbackSetVal = null;
+  let fallbackSetCount = 0;
+  let spChanges = 0;
+  const spCtx = {
+    state: 'running',
+    currentTime: 1.0,
+    destination: {},
+    addEventListener() {},
+    removeEventListener() {},
+    close() { closed += 1; return Promise.resolve(); },
+    async resume() {},
+    createGain() {
+      return {
+        gain: {
+          value: 1,
+          setValueAtTime(v) { fallbackSetVal = v; fallbackSetCount += 1; },
+          linearRampToValueAtTime() {},
+          cancelScheduledValues() {},
+          setTargetAtTime() {},
+        },
+        connect() {},
+        disconnect() {},
+      };
+    },
+    createBufferSource() {
+      return {
+        buffer: null,
+        loop: false,
+        loopEnd: 0,
+        playbackRate: { value: 1, setValueAtTime(v) { this.value = v; } },
+        connect() {},
+        start() {},
+        stop() {},
+        disconnect() {},
+        onended: null,
+      };
+    },
+  };
+  const sp = new SamplePlayer(() => { spChanges += 1; }, {
+    createContext: () => spCtx,
+    document: { addEventListener() {}, removeEventListener() {} },
+  });
+  sp.setBuffer(0, { duration: 4.0 }, { duration: 4.0, isLoop: true });
+  assert.ok(sp.loopBuffers[0]?.isLoop);
+  sp.setBuffers([{ duration: 0 }]);
+  assert.equal(sp.loopBuffers.length, 0, 'setBuffers clears stale loopBuffers');
+  sp.play(0, 0);
+  assert.equal(sp.playing, false, 'zero-duration play is a safe no-op');
+
+  sp.setBuffers([{ duration: 4.0 }]);
+  const cBefore = spChanges;
+  sp.setPitch(0);
+  assert.equal(spChanges, cBefore, 'unchanged setPitch skips redundant onChange');
+
+  sp.play(0, 0.5);
+  const startLookahead = sp.startedAt;
+  spCtx.currentTime = startLookahead - 0.01;
+  sp.setPitch(3);
+  assert.equal(sp.startedAt, startLookahead, 'setPitch preserves pending lookahead startedAt');
+
+  // Stop mid-fade-in (4 ms into 8 ms ramp) -> fallback must hold ~0.5, NOT base gain.value 1.
+  spCtx.currentTime = startLookahead + 0.004;
+  const setsBeforePause = fallbackSetCount;
+  sp.pause();
+  assert.ok(fallbackSetCount > setsBeforePause, 'pause calls fallback setValueAtTime when cancelAndHoldAtTime is absent');
+  assert.ok(Math.abs(fallbackSetVal - 0.5) < 0.05, `fallback fade-in hold estimates ~0.5 (got ${fallbackSetVal})`);
+  assert.ok(sp._pendingTimers.size > 0);
+  sp.dispose();
+  assert.equal(sp._pendingTimers.size, 0, 'dispose cancels pending node disconnect timers');
+  assert.equal(closed, 1, 'dispose closes AudioContext');
+  assert.equal(sp.ctx, null);
 }
 
 console.log('Samplay engine checks passed.');

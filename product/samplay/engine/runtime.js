@@ -59,8 +59,9 @@ export function bindDeviceLost(device, onLost) {
 
 const DEFAULT_RETRY_DELAYS = [500, 1500];
 
-/** Returns true for transient network/5xx/408/429/incomplete download errors; false for 4xx client errors. */
+/** Returns true for transient network/5xx/408/429/incomplete download errors; false for AbortError or 4xx client errors. */
 export function isRetryableDownloadError(error) {
+  if (error?.name === 'AbortError') return false;
   const msg = error?.message || String(error || '');
   const http = msg.match(/\bHTTP\s+(\d{3})\b/i);
   if (http) {
@@ -70,19 +71,45 @@ export function isRetryableDownloadError(error) {
   return true;
 }
 
+function abortReason(signal) {
+  return signal?.reason ?? new DOMException('Aborted', 'AbortError');
+}
+
+function abortableDelay(ms, signal) {
+  if (!signal) return new Promise((r) => setTimeout(r, ms));
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortReason(signal));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener?.('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener?.('abort', onAbort, { once: true });
+  });
+}
+
 /**
- * Retries transient model asset download failures with backoff without skipping 4xx errors.
+ * Retries transient model asset download failures with backoff without skipping 4xx or AbortError.
  * `fn` receives `(attempt)` where attempt is 0..delays.length.
  */
-export async function loadWithRetry(fn, { delays = DEFAULT_RETRY_DELAYS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+export async function loadWithRetry(fn, { delays = DEFAULT_RETRY_DELAYS, sleep, signal } = {}) {
+  const wait = sleep || ((ms) => abortableDelay(ms, signal));
   let lastError;
   for (let attempt = 0; attempt <= delays.length; attempt++) {
+    if (signal?.aborted) throw abortReason(signal);
     try {
       return await fn(attempt);
     } catch (error) {
+      if (signal?.aborted) throw abortReason(signal);
       lastError = error;
       if (attempt >= delays.length || !isRetryableDownloadError(error)) throw error;
-      await sleep(delays[attempt]);
+      await wait(delays[attempt]);
     }
   }
   throw lastError;
@@ -103,16 +130,18 @@ export async function streamOrderedParts({
   maxBuffered = concurrency,
   fetchPart,
   writePart,
+  signal = null,
 }) {
   if (!Number.isInteger(parts) || parts <= 0) return;
   const maxFlight = Math.max(1, Math.floor(concurrency));
   const capBuffer = Math.max(maxFlight, Math.floor(maxBuffered));
+  const localAbort = typeof AbortController === 'function' ? new AbortController() : null;
+  let failed = null;
+  let wake = null;
   const ready = new Map();
   let nextFetch = 0;
   let nextWrite = 0;
   let inFlight = 0;
-  let failed = null;
-  let wake = null;
 
   const notify = () => {
     if (wake) {
@@ -126,15 +155,18 @@ export async function streamOrderedParts({
   const fail = (err) => {
     if (failed) return;
     failed = err || new Error('streamOrderedParts failed');
+    localAbort?.abort(failed);
     ready.clear();
     notify();
   };
+  const onExternalAbort = () => fail(signal.reason || new DOMException('Aborted', 'AbortError'));
+  signal?.addEventListener?.('abort', onExternalAbort, { once: true });
 
   const pump = () => {
-    while (!failed && nextFetch < parts && inFlight < maxFlight && (inFlight + ready.size) < capBuffer) {
+    while (!failed && !localAbort?.signal?.aborted && nextFetch < parts && inFlight < maxFlight && (inFlight + ready.size) < capBuffer) {
       const index = nextFetch++;
       inFlight += 1;
-      Promise.resolve().then(() => fetchPart(index)).then(
+      Promise.resolve().then(() => fetchPart(index, localAbort?.signal)).then(
         (chunk) => {
           inFlight -= 1;
           if (failed) return;
@@ -150,26 +182,57 @@ export async function streamOrderedParts({
     }
   };
 
-  pump();
-  while (nextWrite < parts) {
-    if (failed) throw failed;
-    if (!ready.has(nextWrite)) {
-      await wait();
-      continue;
-    }
-    const chunk = ready.get(nextWrite);
-    ready.delete(nextWrite);
-    nextWrite += 1;
-    // Refill the freed slot BEFORE awaiting writePart so HTTP downloads never stall on decompression.
+  try {
+    if (signal?.aborted) fail(signal.reason || new DOMException('Aborted', 'AbortError'));
     pump();
-    try {
-      await writePart(chunk, nextWrite - 1);
-    } catch (err) {
-      fail(err);
-      throw failed;
+    while (nextWrite < parts) {
+      if (failed) throw failed;
+      if (!ready.has(nextWrite)) {
+        await wait();
+        continue;
+      }
+      const chunk = ready.get(nextWrite);
+      ready.delete(nextWrite);
+      nextWrite += 1;
+      // Refill the freed slot BEFORE awaiting writePart so HTTP downloads never stall on decompression.
+      pump();
+      try {
+        const writePromise = Promise.resolve().then(() => writePart(chunk, nextWrite - 1));
+        if (localAbort?.signal) {
+          let onAbort;
+          await Promise.race([
+            writePromise,
+            new Promise((_, reject) => {
+              if (localAbort.signal.aborted) {
+                reject(abortReason(localAbort.signal));
+                return;
+              }
+              onAbort = () => reject(abortReason(localAbort.signal));
+              localAbort.signal.addEventListener?.('abort', onAbort, { once: true });
+            }),
+          ]).finally(() => {
+            if (onAbort) localAbort.signal.removeEventListener?.('abort', onAbort);
+          });
+        } else {
+          await writePromise;
+        }
+      } catch (err) {
+        fail(err);
+        throw failed;
+      }
     }
+    if (failed) throw failed;
+  } finally {
+    signal?.removeEventListener?.('abort', onExternalAbort);
   }
-  if (failed) throw failed;
+}
+
+/** Safely releases ORT InferenceSessions so partial initialization failures do not leak VRAM. */
+export async function releaseSessions(...sessions) {
+  for (const session of sessions) {
+    if (!session || typeof session.release !== 'function') continue;
+    try { await session.release(); } catch {}
+  }
 }
 
 /**
