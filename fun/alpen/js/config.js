@@ -350,6 +350,27 @@ export const TERRAIN = {
      all — below that the two corridors simply overlap and the run is briefly
      twice as wide, which is a perfectly good thing for it to be and is what
      the opening and closing of every fork looks like from inside. */
+  /* Doglegs: the run steps sideways between one stretch and the next, so
+     there are real corners on it and not only the long drift above. Each
+     stretch of `period` metres has its own offset, left on odd ones and right
+     on even ones, and the run eases from one to the next over the last
+     `ease` metres. Two full offsets facing each other move the piste 40 m
+     across in 240 m, a quarter metre sideways for every metre down at the
+     steepest: a bend that has to be turned for. `reach` plus the wander's
+     amplitudes stays under the 140 m the far mountains allow for. */
+  dogleg: { period: 640, ease: 240, reach: 20, chance: 0.75 },
+
+  /* Terraces: a stretch that lies back into a shelf and then rolls over a
+     steeper headwall, giving back exactly what the shelf held, so the height
+     stays a closed form. `drop` is the metres held back, over `period` metres
+     of hill whose last `wall` share is the headwall: at 9 m the shelf is
+     0.04 flatter and the headwall 0.2 steeper than the grade. A stretch
+     whose grade is already under `from` gets none, and one under `full` a
+     smaller one, so the gentlest chapters are never laid back further; and a
+     headwall that would stand where the grade is already near `over` is
+     made smaller over `ease` of grade, and not built at `over`. */
+  terrace: { period: 410, wall: 0.2, drop: [5, 9], chance: 0.65, from: 0.24, full: 0.34, over: 0.5, ease: 0.1 },
+
   route: {
     period: 520,
     chance: 0.80,
@@ -2174,17 +2195,7 @@ export const SCORE = {
   /* Outrunning an avalanche: the flat sum, and what letting it get within a
      few metres adds to that. */
   rival: 1500,           // for beating one to the arch
-  letter: 150,           // for each letter of the word picked up
-  word: 2000,            // and for all five of one word
-  wordRowStep: 0.5,      // more of that for each whole word before it in a row,
-  wordDouble: 12,        // seconds everything pays double after a whole word
-  wordRowMax: 3,         // up to this many words
-  flowLetter: 0.04,
-  flowWord: 0.3,
   ownWay: 600,           // for a way of a grand fork that is not the racing line's, times the combo
-  snowman: 120,          // for riding through one, times how many in a row
-  snowmanRowMax: 5,
-  snowmanGold: 5,        // times as much for a gold one
   groomer: 1200,         // for clearing the piste groomer's cab in the air
   avalanche: 1400,
   avalancheNerve: 1000,

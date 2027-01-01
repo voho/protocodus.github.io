@@ -1,7 +1,7 @@
 // Run with: node tests/ways-check.mjs
 import assert from 'node:assert/strict';
 import {
-  waysAt, centersAt, grandForkAt, outsideAt, nearestCenter, corridorHalfAt, guideAt, heightAt, wanderAt,
+  waysAt, centersAt, grandForkAt, nearestCenter, corridorHalfAt, guideAt, heightAt, wanderAt, gradeAt,
 } from '../js/terrain.js';
 import { setWorldSeed } from '../js/noise.js';
 import { TERRAIN } from '../js/config.js';
@@ -59,11 +59,6 @@ for (const seed of [0x1EE9566, 0xA11CE, 0x5EED5, 'matterhorn']) {
       const own = nearestCenter(g, z);
       assert.ok(ways.some((w) => w === own));
       assert.ok(Math.abs(g - own) < corridorHalfAt(z), 'the racing line stays inside its way');
-      const outside = outsideAt(g, z);
-      if (ways.length === 1) assert.equal(outside, 0);
-      else if (own === ways[0]) assert.equal(outside, -1);
-      else if (own === ways[ways.length - 1]) assert.equal(outside, 1);
-      else assert.equal(outside, null, 'a middle way has no open side');
       // An island's ridge stands above the ways either side of it, clear of both corridors
       if (fork) {
         const half = corridorHalfAt(z);
@@ -84,3 +79,28 @@ assert.ok(steepest < 1.5, `a way moves ${steepest.toFixed(2)} m across per metre
 assert.ok(tallest > 3, `the tallest island ridge stands ${tallest.toFixed(1)} m over its ways`);
 console.log(`ways: ${grand} grand forks in 120 km, ${three} of three ways and ${four} of four; `
   + `a way crosses the hill at up to ${steepest.toFixed(2)} m per metre; island ridges up to ${tallest.toFixed(1)} m`);
+
+/* Doglegs and terraces. The run turns real corners without ever leaving the
+   reach the far mountains allow for, and its pitch has shelves and headwalls
+   without a stretch that lies flatter than the gentlest plain grade. */
+{
+  setWorldSeed('ALPEN01');
+  let bend = 0;
+  let reach = 0;
+  let flattest = Infinity;
+  let headwall = 0;
+  for (let z = 0; z > -40000; z -= 2) {
+    bend = Math.max(bend, Math.abs(wanderAt(z) - wanderAt(z - 2)) / 2);
+    reach = Math.max(reach, Math.abs(wanderAt(z)));
+    const grade = gradeAt(z);
+    flattest = Math.min(flattest, grade);
+    headwall = Math.max(headwall, grade);
+  }
+  assert.ok(bend > 0.2 && bend < 0.42, `the sharpest bend crosses ${bend.toFixed(2)} m per metre`);
+  assert.ok(reach <= 140, `the run reaches ${reach.toFixed(0)} m to one side`);
+  assert.ok(flattest > 0.17, `the flattest shelf is ${flattest.toFixed(3)}`);
+  assert.ok(headwall > 0.56 && headwall < 0.66, `the steepest headwall is ${headwall.toFixed(3)}`);
+  for (let z = 0; z > -1000; z -= 10) assert.equal(gradeAt(z) > 0.17, true);
+  console.log(`bends up to ${bend.toFixed(2)} m per metre, ${reach.toFixed(0)} m to one side; `
+    + `grade ${flattest.toFixed(3)} to ${headwall.toFixed(3)}`);
+}

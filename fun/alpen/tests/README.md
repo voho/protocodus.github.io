@@ -22,8 +22,6 @@ node tests/groomer-check.mjs
 node tests/goals-check.mjs
 node tests/race-check.mjs
 node tests/rivals-check.mjs
-node tests/letters-check.mjs
-node tests/snowmen-check.mjs
 node tests/session-check.mjs
 node tests/days-check.mjs
 node tests/speedtrap-check.mjs
@@ -52,13 +50,6 @@ The big-air check does the same for the built kickers: each has room to land
 the whole flight, and a straight air never bails. The avalanche check rides
 the slide's rules at four speeds: a steady line escapes, a tuck gains metres
 and a stop is buried. The goals check covers their sums, unlocks and saves.
-The letters check reads where the words hang on three seeds: in order down
-the hill, each where its kind says, never in a halfpipe, a kicker's flight or
-a hut's yard. It then rides them with the real rider: the line alone takes
-the letters on it and never a whole word, and a rider who goes for each one
-and jumps for the high ones takes most of them and whole words. The snowmen
-check does the same for the snowmen: beside the corduroy, clear of huts and
-built features, and knocked down once by a rider who rides through one.
 The session check runs the trick session's clock: two minutes counted down,
 the score at the end as the result, its medal, a best kept for the day, the
 next medal to ride for and the pace against the best attempt second by second.

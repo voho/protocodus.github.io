@@ -92,17 +92,17 @@ export function createTrapRun(storage = null) {
 export function createSpeedTraps(THREE, shading, storage, on) {
   const run = createTrapRun(storage);
   const inflated = shading.apply(new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.55, emissive: '#3c8cff', emissiveIntensity: 0,
+    vertexColors: true, roughness: 0.55,
   }));
   const printed = shading.apply(new THREE.MeshLambertMaterial({
-    side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0,
+    side: THREE.DoubleSide,
   }));
   // The banner carries the number to beat, once there is one
   let printedBest = -1;
   function print() {
     printedBest = run.best;
     printed.map?.dispose();
-    printed.map = printed.emissiveMap = bannerTexture(THREE,
+    printed.map = bannerTexture(THREE,
       run.best ? `SPEED  TRAP  ·  BEAT  ${run.best}` : 'SPEED  TRAP');
     printed.needsUpdate = true;
   }
@@ -138,7 +138,7 @@ export function createSpeedTraps(THREE, shading, storage, on) {
     place();
   }
 
-  function update(rider, night, playing) {
+  function update(rider, playing) {
     // Read only through the opening: round the outside of the arch is not a reading
     const through = Math.abs(rider.pos.x - guideAt(run.slot.z)) < TRAP.opening;
     const event = playing ? run.update(rider.pos.z, rider.speed, through && rider.state !== 'fall') : null;
@@ -152,8 +152,6 @@ export function createSpeedTraps(THREE, shading, storage, on) {
     if (run.slot.k !== placed && rider.pos.z < arch.position.z - 160) place();
     const to = rider.pos.z - arch.position.z;
     arch.visible = to < 900 && to > -170;
-    inflated.emissiveIntensity = 0.55 * night;
-    printed.emissiveIntensity = 0.7 * night;
   }
 
   place();

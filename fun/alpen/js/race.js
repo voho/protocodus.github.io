@@ -199,11 +199,11 @@ export function createRace(THREE, shading, storage, day) {
 
   const x = guideAt(end);
   const inflated = shading.apply(new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.55, emissive: '#ff7a3c',
+    vertexColors: true, roughness: 0.55,
   }));
   const map = bannerTexture(THREE, 'FINISH');
   const printed = shading.apply(new THREE.MeshLambertMaterial({
-    map, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: map,
+    map, side: THREE.DoubleSide,
   }));
   const arch = new THREE.Mesh(archGeometry(THREE), inflated);
   arch.name = 'race-finish';
@@ -248,13 +248,13 @@ export function createRace(THREE, shading, storage, day) {
 
   const at = { x: 0, y: 0, z: 0, yaw: 0, flip: 0 };
 
-  function update(dt, rider, night) {
+  function update(dt, rider) {
     const event = clock.update(dt, rider.pos, rider.yaw, rider.flip);
-    place(rider, night);
+    place(rider);
     return event;
   }
 
-  function place(rider, night) {
+  function place(rider) {
     ghost.visible = clock.ghost(at);
     if (ghost.visible) {
       ghost.position.set(at.x, at.y, at.z);
@@ -265,8 +265,6 @@ export function createRace(THREE, shading, storage, day) {
     }
     const near = rider.pos.z < end + 900 && rider.pos.z > end - 200;
     arch.visible = line.visible = near;
-    inflated.emissiveIntensity = 0.55 * night;
-    printed.emissiveIntensity = 0.7 * night;
   }
 
   /* One line for the pause screen, and one to send to a friend. */

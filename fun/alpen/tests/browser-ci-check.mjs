@@ -652,8 +652,7 @@ try {
           // …and its forks have two ways, which the newer questions can be answered from
           if (baseline && file === 'terrain.js') {
             body += '\nexport const waysAt = (z, out = []) => { centersAt(z, out); out.length = out[1] - out[0] < 1e-6 ? 1 : 2; return out; };'
-              + ' export const grandForkAt = () => null;'
-              + ' export const outsideAt = (x, z) => { const [l, r] = centersAt(z); return r - l < 1e-6 ? 0 : nearestCenter(x, z) === l ? -1 : 1; };\n';
+              + ' export const grandForkAt = () => null;\n';
           }
           // …and its snow is not relit as the sun moves
           if (baseline && file === 'terrain.js') {

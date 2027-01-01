@@ -199,18 +199,16 @@ export function createBigAir(THREE, shading) {
 
   const cloth = shading.apply(new THREE.MeshLambertMaterial({ vertexColors: true }));
   const inflated = shading.apply(new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.55, emissive: '#ff7a3c', emissiveIntensity: 0,
+    vertexColors: true, roughness: 0.55,
   }));
   const printed = shading.apply(new THREE.MeshLambertMaterial({
-    map: bannerTexture(THREE), side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0,
+    map: bannerTexture(THREE), side: THREE.DoubleSide,
   }));
-  printed.emissiveMap = printed.map;
   const numbers = shading.apply(new THREE.MeshLambertMaterial({
-    map: boardTexture(THREE), emissive: '#ffffff', emissiveIntensity: 0,
+    map: boardTexture(THREE),
   }));
-  numbers.emissiveMap = numbers.map;
   const pipePrinted = printed.clone();
-  pipePrinted.map = pipePrinted.emissiveMap = bannerTexture(THREE, 'HALFPIPE');
+  pipePrinted.map = bannerTexture(THREE, 'HALFPIPE');
   const dyeMat = shading.apply(new THREE.MeshLambertMaterial({
     color: '#1766c9', transparent: true, opacity: 0.72, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
@@ -597,8 +595,6 @@ export function createBigAir(THREE, shading) {
     clock += dt;
     cheer = Math.max(cheer - dt * 0.3, excited ? 1 : 0);
     const lit = clamp01(night * 2.5);
-    inflated.emissiveIntensity = lit * 0.55;
-    printed.emissiveIntensity = pipePrinted.emissiveIntensity = numbers.emissiveIntensity = lit * 0.7;
     lampMat.color.copy(lampWhite).multiplyScalar(0.25 + lit * 4.5);
 
     poolMat.opacity = lit * 0.5;
