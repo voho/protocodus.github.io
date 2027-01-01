@@ -6,7 +6,7 @@ import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationFo
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from '../../product/samplay/engine/history.js';
 import { Wave, computeWavePeaks } from '../../product/samplay/wave.js';
-import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
+import { audioSize, createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
 import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, cleanInfoText, formatWavComment, midiToNoteName, noteToMidi, shiftKeyName, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
 import { encodeFlac16, encodeWav } from '../../product/podcare/dsp/master-codec.js';
@@ -2813,7 +2813,15 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.match(appSrc12, /restoreGenFocus\(\)/, 'restores keyboard focus after generate finishes/cancels');
   assert.match(appSrc12, /pointer: coarse\) and \(hover: none/, 'gates auto-download on mobile touch browsers');
   assert.match(appSrc12, /working\('export'\)/, 'sets crashWatch working(export) during saves');
-  assert.match(appSrc12, /audioSize\(getActiveBuffer\(sample\), 'flac_16'\)/, 'estimates pitched FLAC size from unpitched buffer');
+  assert.match(appSrc12, /audioSize\('flac_16', getActiveBuffer\(sample\)\)/, 'estimates pitched FLAC size with correct audioSize arg order');
+  const pitchBuf = {
+    numberOfChannels: 1,
+    sampleRate: 44100,
+    length: 8820,
+    getChannelData: () => Float32Array.from({ length: 8820 }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 220 * i) / 44100)),
+  };
+  const flacEst = audioSize('flac_16', pitchBuf);
+  assert.ok(flacEst.bytes > 42, `audioSize('flac_16', buf) returns positive estimate (got ${flacEst.bytes})`);
   const workerSrc12 = await readFile(new URL('../../product/samplay/engine/worker.js', import.meta.url), 'utf8');
   assert.match(workerSrc12, /STALL_TIMEOUT_MS/, 'worker fetchAsset enforces no-progress stall timeout');
 }

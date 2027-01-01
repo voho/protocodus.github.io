@@ -733,6 +733,7 @@ const receive = {
       track('samplay_generate', { result: 'error', error_code: code, action: state.job.stage, duration_seconds: (performance.now() - state.job.startedAt) / 1000, method: state.job.channelsMode });
       endJob();
       for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
+      restoreGenFocus();
     }
     worker?.terminate();
     worker = null;
@@ -1204,7 +1205,7 @@ function updateActions() {
   };
   const viewSizes = (sample) => {
     if (Math.abs(rate - 1) < 1e-6 || sample.sizes?.flac_16) return sample.sizes;
-    const baseEst = audioSize(getActiveBuffer(sample), 'flac_16');
+    const baseEst = audioSize('flac_16', getActiveBuffer(sample));
     if (!baseEst?.bytes) return sample.sizes;
     const scaled = Math.max(42, Math.round(42 + (baseEst.bytes - 42) / rate));
     return { ...sample.sizes, flac_16: { bytes: scaled, estimated: true } };
