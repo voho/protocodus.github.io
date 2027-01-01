@@ -3372,4 +3372,22 @@ fuzzParser(
   assert.match(samAppSrc, /sample\.appliedStereoKey === appliedKey && !sample\.widthShotDirty/, 'syncStereoBuffers skips redundant re-render/restart');
 }
 
+// Wave 3C regressions: decodePieces(0.5), makeSeamlessLoop n=2 seam, postprocessWithLoop unFadedHead, toggleModifier punct.
+{
+  assert.deepEqual(decodePieces(0.5, 64), [], 'decodePieces(0.5) returns [] instead of zero-length piece');
+  const pair = makeSeamlessLoop([Float32Array.of(0.5, 0)], 44100);
+  assert.ok(Math.abs(pair[0][0] - pair[0][1]) < 1e-6, `makeSeamlessLoop n=2 closes seam cleanly (got ${pair[0][0]} vs ${pair[0][1]})`);
+  const len = 4410;
+  const raw = new Float32Array((len + 64) * 2);
+  for (let i = 0; i < len + 64; i++) {
+    const v = 0.8 * Math.cos((2 * Math.PI * 100 * i) / 44100);
+    raw[i * 2] = v;
+    raw[i * 2 + 1] = v;
+  }
+  const looped = postprocessWithLoop(raw, len, 'stereo', 44100, 0);
+  assert.ok(looped.loopPatch && Math.abs(looped.loopPatch.wrapHead[0][0]) > 0.5, 'postprocessWithLoop preserves un-faded head at loop wrap');
+  assert.equal(toggleModifier('warm synth, analog saturation.', 'warm analog saturation'), 'warm synth.');
+  assert.equal(toggleModifier('warm synth, analog saturation; drums', 'warm analog saturation'), 'warm synth; drums');
+}
+
 console.log('Samplay engine checks passed.');

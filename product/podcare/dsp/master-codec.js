@@ -1848,7 +1848,11 @@ function bestRiceParam(resU, start, count) {
  * (plus constant/verbatim fallbacks), CRC-8 frame headers and CRC-16 footers.
  */
 export function encodeFlac16(audio, sr, inspectPcm) {
-  const channels = channelsOf(audio).map((c) => quantizePcm16TpdfHp(c));
+  const inputChannels = channelsOf(audio);
+  if (inputChannels.length > 8) {
+    throw new RangeError(`FLAC supports at most 8 channels (got ${inputChannels.length}).`);
+  }
+  const channels = inputChannels.map((c) => quantizePcm16TpdfHp(c));
   const nSamples = channels[0].length;
   inspectPcm?.(...channels);
 
@@ -2046,6 +2050,7 @@ export function effectiveMp3SampleRate(sr, bitrateKbps = 320) {
   const rate = Math.round(Number(sr) || 44100);
   const br = Math.round(Number(bitrateKbps) || 320);
   if (br > 160 && rate < 32000) return 44100;
+  if (br > 64 && rate < 16000) return 16000;
   const supported = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000];
   if (supported.includes(rate)) return rate;
   return rate >= 46000 ? 48000 : 44100;

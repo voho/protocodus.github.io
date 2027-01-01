@@ -5285,7 +5285,7 @@ await checkAsync('wave13c: worker-offloaded profile, DN_CHUNK_S=60 continuity, r
   assert.match(appSrc, /state\.result\.action !== 'sample' && !state\.downloaded/);
 
   // Deferred per-row track removal
-  assert.match(appSrc, /setTimeout\(\(\) => \{\s*if \(state\.reading \|\| state\.job\) return;\s*const idx = state\.tracks\.indexOf\(targetTrack\);/);
+  assert.match(appSrc, /setTimeout\(\(\) => \{\s*if \(state\.reading \|\| state\.job \|\| state\.step !== 1\) \{[\s\S]{0,180}const idx = state\.tracks\.indexOf\(targetTrack\);/);
 });
 
 await checkAsync('bh-r2: reading-state guards on moveTrack/clear/relabel, normalized deess bounds, paused KeyB sync, preset import catch', async () => {
@@ -5294,7 +5294,7 @@ await checkAsync('bh-r2: reading-state guards on moveTrack/clear/relabel, normal
   assert.match(appSrc, /function moveTrack\(index, delta\)\s*\{\s*if \(state\.reading \|\| state\.job\) return;/);
   assert.match(appSrc, /\$\('clear-tracks'\)\.addEventListener\('click', \(\) => \{\s*if \(state\.reading \|\| state\.job\) return;/);
   assert.match(appSrc, /const mark = \(disabled\) => \(state\.reading && !disabled \? \{ reading: '' \} : \{\}\);/);
-  assert.match(appSrc, /if \(state\.reading\) \{\s*for \(const control of \[\$\('transcript-language'\), \$\('transcript-write'\)\]\)/);
+  assert.match(appSrc, /if \(state\.reading\) \{\s*for \(const control of \[\$\('transcript-language'\), \$\('transcript-write'\), \$\('transcript-edit'\), \$\('transcript-copy'\),/);
   assert.match(appSrc, /const value = isSetting \? normalizeConfig\(config\)\[p\.key\] : p\.autoFn\(normalizeConfig\(config\)\);/);
   assert.match(appSrc, /if \(p\.key === 'deessLoHz' \|\| p\.key === 'deessHiHz'\)/);
   assert.match(appSrc, /player\.active = peer;\s*player\.position = at;\s*player\.onChange\(\);/);
@@ -5679,6 +5679,52 @@ await checkAsync('wave3a: i18n prototype guard, player EOF/stale-unlock/null-ctx
   const transcriptSrc = readFileSync(new URL('../../product/podcare/transcript.js', import.meta.url), 'utf8');
   assert.match(transcriptSrc, /text\.match\(\/\^\.\/u\)\?\.\[0\] \?\? ''/);
   assert.match(transcriptSrc, /this\.activeEditor\?\.cancel\?\.\(\)/);
+});
+
+await checkAsync('wave3c: Podcare app.js/strips.js lifecycle guards, LAME CRC Xing, and 5 core DSP/codec edge fixes', async () => {
+  const { readFileSync } = await import('node:fs');
+  // 1. LAME-style CRC-protected frame with unshifted Xing tag at offset 4 + 17 = 21
+  const frameSize = 104;
+  const f128 = 417;
+  const out = new Uint8Array(frameSize + f128 * 2);
+  out[0] = 0xff; out[1] = 0xfa; out[2] = 0x10; out[3] = 0xc0; // protection_bit = 0 (CRC)
+  out.set([88, 105, 110, 103], 21); // unshifted Xing
+  for (const off of [frameSize, frameSize + f128]) {
+    out[off] = 0xff; out[off + 1] = 0xfb; out[off + 2] = 0x90; out[off + 3] = 0xc0;
+  }
+  assert.equal(mp3Info(out)?.kbps, 128, 'LAME unshifted Xing header skipped when CRC bit is set');
+
+  // 2. MPEG-2.5 (<16 kHz) at >64 kbps promotes to MPEG-2 16 kHz; <=64 kbps stays native
+  assert.equal(masterCodec.effectiveMp3SampleRate(8000, 160), 16000);
+  assert.equal(masterCodec.effectiveMp3SampleRate(11025, 128), 16000);
+  assert.equal(masterCodec.effectiveMp3SampleRate(12000, 96), 16000);
+  assert.equal(masterCodec.effectiveMp3SampleRate(8000, 64), 8000);
+
+  // 3. encodeFlac16 rejects >8 channels with RangeError instead of wrapping 3-bit STREAMINFO field
+  const nineCh = Array.from({ length: 9 }, () => new Float32Array(16));
+  assert.throws(() => masterCodec.encodeFlac16(nineCh, 48000), RangeError);
+
+  // 4. normalizeConfig keeps deessHiHz <= sr * 0.49 at low sample rates (e.g. 8 kHz)
+  const lowCfg = core.normalizeConfig({ sr: 8000, deessLoHz: 3900, deessHiHz: 3000 });
+  assert.ok(lowCfg.deessHiHz <= lowCfg.sr * 0.49, `deessHiHz ${lowCfg.deessHiHz} exceeds Nyquist guard`);
+  assert.ok(lowCfg.deessHiHz >= lowCfg.deessLoHz + 100);
+
+  // 5. quietestEdge bounds window centers (not starts) and voice-detail clamps interpolation blend
+  const polishSrc = readFileSync(new URL('../../product/podcare/dsp/stages-polish.js', import.meta.url), 'utf8');
+  assert.match(polishSrc, /const iLo = Math\.max\(0, Math\.ceil\(loS \/ blockS - 1\.5\)\);\s*const iHi = Math\.min\(n - win, Math\.floor\(hiS \/ blockS - 1\.5\)\);/);
+  const detailSrc = readFileSync(new URL('../../product/podcare/dsp/voice-detail.js', import.meta.url), 'utf8');
+  assert.match(detailSrc, /const blend = Math\.max\(0, Math\.min\(1, \(k - CENTERS\[b\]\) \/ \(CENTERS\[b \+ 1\] - CENTERS\[b\]\)\)\);/);
+
+  // 6. Strips.relabel() preserves in-flight loading state and skips redundant refresh via _preservePrint
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /function canOpen\(step\) \{\s*if \(state\.reading\) return step === state\.step;/, 'canOpen locks to active step during reading');
+  assert.match(appSrc, /const hadEncode = state\.encodeWaiting\.size > 0;[\s\S]{0,260}if \(hadEncode && state\.worker\)/, 'clearEpisode terminates worker on abandoned encode');
+  assert.match(appSrc, /if \(!state\.tracks\.length\) \{\s*strips\.unmount\('live-before'\);\s*strips\.unmount\('live-after'\);/, 'resetLive unmounts orphaned live strips');
+  assert.match(appSrc, /if \(live\.jobId\) \{\s*live\.settings = null;\s*state\.worker\?\.postMessage\(\{ type: 'stopLive' \}\);/, 'stopLive notifies worker');
+  assert.match(appSrc, /if \(!own\.length\) \{\s*renderPresets\(\);\s*return;/, 'preset export skips empty export');
+  const stripsSrc = readFileSync(new URL('../../product/podcare/strips.js', import.meta.url), 'utf8');
+  assert.match(stripsSrc, /if \(!options\._preservePrint && this\.player\.has\(key\)\) this\.refresh\(key\);/, 'mount respects _preservePrint');
+  assert.match(stripsSrc, /for \(const \{ host, options, print, loading \} of \[\.\.\.this\.strips\.values\(\)\]\)/, 'relabel preserves loading flag');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

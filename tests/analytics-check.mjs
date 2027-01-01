@@ -483,6 +483,17 @@ for (let i = 0; i < 8; i++) errors.window.dispatchEvent({
 assert.equal(errors.gaEvents('exception').length, 5, 'Error reporting has a per-page volume cap');
 assert.doesNotMatch(JSON.stringify(errors.window.dataLayer), /private-token|private@example.com|Private error message/, 'Error reports omit messages, stacks, and source query strings');
 
+const customError = browser();
+customError.window.dispatchEvent({
+  type: 'error', filename: 'https://protocodus.cz/assets/js/main.js',
+  error: { name: 'custom_internal_tag' },
+});
+assert.equal(customError.gaEvents('exception')[0][2].error_type, 'Error', 'Unknown error.name is normalized to Error');
+const upperTel = browser();
+const telLink = upperTel.document.body.appendChild(new upperTel.Element('a', { href: 'TEL:+420123456789' }));
+upperTel.click(telLink);
+assert.equal(upperTel.gaEvents('contact_click')[0][2].method, 'phone', 'Uppercase TEL: scheme is classified as phone');
+
 const broken = browser();
 broken.window.dataLayer.push = () => { throw new Error('Analytics transport failed'); };
 assert.doesNotThrow(() => broken.window.protocodusAnalytics.track('game_start', { game_name: 'zipper' }), 'Analytics transport failures must not break gameplay');

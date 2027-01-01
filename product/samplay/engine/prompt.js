@@ -86,7 +86,7 @@ export function toggleModifier(prompt, phrase) {
     candidates.push(...mod.words, 'punchy decay', 'warm analog', 'warm saturation', 'analog saturation');
     let best = null;
     for (const tail of candidates) {
-      const tailRe = new RegExp(`,\\s*${escapeRegExp(tail)}(?=\\s*(?:,|$))`, 'gi');
+      const tailRe = new RegExp(`,\\s*${escapeRegExp(tail)}(?=\\s*(?:[,.;!?]|$))`, 'gi');
       for (const m of current.matchAll(tailRe)) {
         const rest = (current.slice(0, m.index) + current.slice(m.index + m[0].length))
           .replace(/\s*,\s*(?:,\s*)+/g, ', ')

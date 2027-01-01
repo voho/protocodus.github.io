@@ -295,7 +295,7 @@
     const href = link.getAttribute('href');
     const base = { section_id: sectionOf(link), link_id: link.id || '', ...ctaContext(link) };
     if (/^(mailto|tel):/i.test(href)) {
-      track('contact_click', { ...base, method: href.startsWith('tel:') ? 'phone' : 'email' });
+      track('contact_click', { ...base, method: /^tel:/i.test(href) ? 'phone' : 'email' });
       return;
     }
     let url;
@@ -461,7 +461,11 @@
     const source = safeUrl(event.filename || event.target?.src || '');
     if (!source || new URL(source).origin !== location.origin || /analytics(?:-[\w]+)?\.js/.test(source)) return;
     errorCount++;
-    track('exception', { error_type: event.error?.name || 'resource_error', error_source: source, fatal: false });
+    const errName = event.error?.name;
+    const errorType = event.error
+      ? (ERROR_TYPES.has(errName) ? errName : 'Error')
+      : 'resource_error';
+    track('exception', { error_type: errorType, error_source: source, fatal: false });
   }, true);
   window.addEventListener('unhandledrejection', event => {
     if (errorCount >= 5 || !isEnabled()) return;

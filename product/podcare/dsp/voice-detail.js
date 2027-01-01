@@ -241,7 +241,7 @@ export function restoreDetail(dry, wet, { sr, edge, strength, echo, checkAbort, 
       let b = 0;
       for (let k = kStart; k < kEnd; k++) {
         while (b < BANDS - 2 && k > CENTERS[b + 1]) b++;
-        const blend = (k - CENTERS[b]) / (CENTERS[b + 1] - CENTERS[b]);
+        const blend = Math.max(0, Math.min(1, (k - CENTERS[b]) / (CENTERS[b + 1] - CENTERS[b])));
         const gain = (gains[b] + (gains[b + 1] - gains[b]) * blend) * fade((k - kStart) / 15) * fade((kEnd - k) / 75);
         if (gain < 0.001) continue;
         re[k] = gain * f.diffRe[k];

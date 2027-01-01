@@ -2140,8 +2140,8 @@ function quietestEdge(rms, blockS, nominalS, loS, hiS) {
   if (nomE <= 1e-12) return nominalS;
   let bestS = nominalS;
   let bestE = nomE;
-  const iLo = Math.max(0, Math.ceil(loS / blockS));
-  const iHi = Math.min(n - win, Math.floor(hiS / blockS));
+  const iLo = Math.max(0, Math.ceil(loS / blockS - 1.5));
+  const iHi = Math.min(n - win, Math.floor(hiS / blockS - 1.5));
   for (let i = iLo; i <= iHi; i++) {
     let s = 0.0;
     for (let j = 0; j < win; j++) s += rms[i + j] * rms[i + j];

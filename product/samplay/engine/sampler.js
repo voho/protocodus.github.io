@@ -128,6 +128,7 @@ const DECODER_REACH = 10;
 export function decodePieces(latlen, size) {
   if (!Number.isFinite(latlen) || latlen <= 0) return [];
   const total = Math.floor(latlen);
+  if (total <= 0) return [];
   const winSize = Number.isFinite(size) && size > 0 ? Math.max(2 * DECODER_REACH + 1, Math.floor(size)) : total;
   if (total <= winSize) return [{ first: 0, length: total, start: 0, end: total }];
   const pieces = [];
@@ -201,9 +202,9 @@ export function estimateTruePeak(channel, knownSamplePeak) {
       const p25 = Math.abs((-9 * s0 + 111 * s1 + 29 * s2 - 3 * s3) * 0.0078125);
       const p50 = Math.abs((-s0 + 9 * s1 + 9 * s2 - s3) * 0.0625);
       const p75 = Math.abs((-3 * s0 + 29 * s1 + 111 * s2 - 9 * s3) * 0.0078125);
-      if (p25 > truePeak) truePeak = p25;
-      if (p50 > truePeak) truePeak = p50;
-      if (p75 > truePeak) truePeak = p75;
+      if (p25 > truePeak && p25 !== Infinity) truePeak = p25;
+      if (p50 > truePeak && p50 !== Infinity) truePeak = p50;
+      if (p75 > truePeak && p75 !== Infinity) truePeak = p75;
     }
   }
   return truePeak;
@@ -291,10 +292,11 @@ export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs 
         out[i] = tv * Math.cos(theta) + out[i] * Math.sin(theta);
       }
     } else {
+      const bridge = Math.min(xfade, out.length - 1);
       const gap = out[out.length - 1] - out[0];
-      for (let i = 0; i < xfade; i++) {
-        const w = 0.5 - 0.5 * Math.cos((Math.PI * (i + 1)) / xfade);
-        out[out.length - xfade + i] -= gap * w;
+      for (let i = 0; i < bridge; i++) {
+        const w = 0.5 - 0.5 * Math.cos((Math.PI * (i + 1)) / bridge);
+        out[out.length - bridge + i] -= gap * w;
       }
     }
     return out;
@@ -339,9 +341,13 @@ export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'ste
   const wrapHead = channels.map((ch, c) => {
     const head = new Float32Array(xfade);
     const tail = scaledTail[c];
+    const srcHead = base.unFadedHead?.[c];
     for (let i = 0; i < xfade; i++) {
       const theta = (Math.PI * 0.5 * i) / xfade;
-      head[i] = tail[i] * Math.cos(theta) + ch[i] * Math.sin(theta);
+      const baseSample = srcHead && i < srcHead.length
+        ? (Number.isFinite(srcHead[i] * gain) ? srcHead[i] * gain : 0)
+        : ch[i];
+      head[i] = tail[i] * Math.cos(theta) + baseSample * Math.sin(theta);
     }
     return head;
   });
@@ -866,7 +872,11 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
 
   // Short 1 ms cosine fade-in only if start has a non-zero step (preserves drum transients).
   const fadeIn = Math.min(Math.round(0.001 * safeSr), Math.floor(frames / 8));
-  if (fadeIn > 0 && channels.some((ch) => Math.abs(ch[0]) > 0.01)) {
+  const shouldFadeIn = fadeIn > 0 && channels.some((ch) => Math.abs(ch[0]) > 0.01);
+  const unFadedHead = shouldFadeIn && safeTail > 0
+    ? channels.map((ch) => ch.slice(0, Math.min(fadeIn, safeTail)))
+    : null;
+  if (shouldFadeIn) {
     for (const ch of channels) {
       for (let i = 0; i < fadeIn; i++) {
         ch[i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / fadeIn);
@@ -933,5 +943,5 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
     }
   }
 
-  return { channels, gain, fadeOut, monoMode, tail: tailChannels, unFadedEnd };
+  return { channels, gain, fadeOut, monoMode, tail: tailChannels, unFadedEnd, unFadedHead };
 }

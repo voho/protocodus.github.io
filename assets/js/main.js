@@ -572,11 +572,11 @@
         return;
       }
       if (!this.last) this.last = now;
-      if (now - this.last >= GEN_MS) {
+      if (this.cur && now - this.last >= GEN_MS) {
         this.step();
         this.last = now;
       }
-      this.draw(now);
+      if (this.cur) this.draw(now);
       requestAnimationFrame(this.frame);
     }
 
