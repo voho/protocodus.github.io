@@ -1208,7 +1208,7 @@ export async function runPipeline({
   // Resample tracks and bookends to internal working rate (cfg.sr, default 48 kHz)
   const seenNames = new Set();
   const lowRate = new Set();
-  const workingTracks = tracks.map((t, idx) => {
+  let workingTracks = tracks.map((t, idx) => {
     const baseName = (t.name && String(t.name).trim()) || `track-${idx + 1}`;
     let name = baseName;
     let suffix = 2;
@@ -1282,7 +1282,7 @@ export async function runPipeline({
   }
 
   // Capture dry mono reference before any processing
-  const rawMix48 = sumTracksMono(workingTracks);
+  let rawMix48 = sumTracksMono(workingTracks);
   const inputPeak = applyHeadroomAndGetPeak(rawMix48);
   let inputLen = 0;
   for (const t of workingTracks) {
@@ -1301,6 +1301,8 @@ export async function runPipeline({
   const totalStages = Math.max(1, enabledCount);
 
   let session = { sr: cfg.sr, tracks: workingTracks };
+  // Drop local reference to raw input tracks so Stage 1 outputs can release them immediately.
+  workingTracks = null;
   preview('original');
   const stageLogs = [];
   let stageIndex = 0;
@@ -1432,14 +1434,17 @@ export async function runPipeline({
   checkAbort?.();
 
   // Final single resample to delivery sample rate (cfg.outSr)
-  const final48 = session.tracks[0].audio;
+  let final48 = session.tracks[0].audio;
+  session = null;
   const outputSr = cfg.outSr;
   let rendered = final48, rawMixAudio = rawMix48;
   if (outputSr !== cfg.sr) {
     onDelivery?.(0, `Converting the finished audio to ${outputSr / 1000} kHz`);
     rendered = resampleAudio(final48, cfg.sr, outputSr);
+    final48 = null;
     onDelivery?.(0.5, 'Preparing the original for comparison');
     rawMixAudio = resampleAudio(rawMix48, cfg.sr, outputSr);
+    rawMix48 = null;
   }
 
   onDelivery?.(1, 'Checking final loudness and peaks');

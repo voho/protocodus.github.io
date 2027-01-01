@@ -1835,6 +1835,7 @@ window.addEventListener('pagehide', (event) => {
   state.encodeWaiting.clear();
   transcript.dispose();
   strips.dispose();
+  player.dispose();
 });
 
 // ---------------------------------------------------------------------------

@@ -95,7 +95,15 @@ function cleanInfoText(value, maxBytes = 255) {
 
 /** Append an even-aligned RIFF LIST/INFO chunk (INAM/ISFT) after PCM data, keeping offsets 0..43 intact. */
 export function appendWavInfo(wavBytes, info) {
-  if (!info || typeof info !== 'object') return wavBytes;
+  if (!info || typeof info !== 'object' || !(wavBytes instanceof Uint8Array) || wavBytes.byteLength < 44) {
+    return wavBytes;
+  }
+  if (
+    wavBytes[0] !== 0x52 || wavBytes[1] !== 0x49 || wavBytes[2] !== 0x46 || wavBytes[3] !== 0x46 ||
+    wavBytes[8] !== 0x57 || wavBytes[9] !== 0x41 || wavBytes[10] !== 0x56 || wavBytes[11] !== 0x45
+  ) {
+    return wavBytes;
+  }
   const subchunks = [];
   const entries = [
     ['INAM', info.title],
@@ -118,7 +126,9 @@ export function appendWavInfo(wavBytes, info) {
 
   const basePad = wavBytes.byteLength & 1;
   const listBodyLen = 4 + subSize; // 'INFO' + subchunks
-  const out = new Uint8Array(wavBytes.byteLength + basePad + 8 + listBodyLen);
+  const totalLen = wavBytes.byteLength + basePad + 8 + listBodyLen;
+  if (totalLen - 8 > 0xffffffff) return wavBytes;
+  const out = new Uint8Array(totalLen);
   out.set(wavBytes, 0);
   let off = wavBytes.byteLength + basePad;
   out[off++] = 0x4c; // 'L'

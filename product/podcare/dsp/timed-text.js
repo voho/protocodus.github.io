@@ -46,6 +46,7 @@ export function timedWords(pieces, language) {
 /** CTC head trained on characters. Blank is 0, token 4 is a literal
  * space, and each frame after the waveform encoder spans 20 ms. */
 export function readCharacters(scores, tokens) {
+  if (!tokens?.length || !scores?.length) return [];
   let last = 0;
   const pieces = [];
   for (let at = 0; at + tokens.length <= scores.length; at += tokens.length) {

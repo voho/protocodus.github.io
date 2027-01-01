@@ -158,6 +158,11 @@ async function openPage(options) {
     addEventListener('change', () => { window.pressed++; }, true);
   });
   page.on('pageerror', err => issues.push(`${current}: pageerror: ${err.message}`));
+  await page.addInitScript(() => {
+    window.addEventListener('unhandledrejection', e => {
+      console.error(`unhandledrejection: ${e.reason?.message || String(e.reason)}`);
+    });
+  });
   page.on('console', msg => {
     if (msg.type() === 'error' && !/googletagmanager|google-analytics/i.test(msg.text())) {
       issues.push(`${current}: console.error: ${msg.text()}`);
@@ -981,6 +986,81 @@ try {
   await again.locator('#in-app').waitFor();
   check(await again.locator('#error-banner').isHidden(), 'a crash is reported once');
   await again.context().close();
+
+  current = 'Wave 3-5 robustness checks';
+  const w5 = await openPage({ forcedColors: 'active' });
+  await w5.goto(origin + '/product/podcare/', { waitUntil: 'load' });
+  // 1. forced-colors rule targets [aria-selected='true'] on .mode-switch
+  await w5.locator('#track-file-input').setInputFiles(file);
+  await w5.locator('#wizard-next').click();
+  const fcCheck = await w5.evaluate(() => {
+    const activeTab = document.querySelector('.mode-switch button[aria-selected="true"]');
+    const hasRule = [...document.styleSheets].some(sheet => {
+      try {
+        return [...sheet.cssRules].some(rule =>
+          rule.conditionText?.includes('forced-colors') &&
+          [...(rule.cssRules || [])].some(r => r.selectorText?.includes('[aria-selected'))
+        );
+      } catch { return false; }
+    });
+    return { hasTab: Boolean(activeTab), hasRule };
+  });
+  check(fcCheck.hasTab && fcCheck.hasRule, `forced-colors aria-selected rule mismatch: ${JSON.stringify(fcCheck)}`);
+  // 2. strips.js scrub() rAF coalescing, pointerup flush, and pointercancel abort in real Chromium
+  const scrubCheck = await w5.evaluate(async () => {
+    const { scrub } = await import('./strips.js');
+    const paper = document.createElement('div');
+    paper.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:40px;';
+    document.body.appendChild(paper);
+    const moves = [];
+    const origRaf = window.requestAnimationFrame;
+    const origCaf = window.cancelAnimationFrame;
+    const q = new Map();
+    let id = 1;
+    window.requestAnimationFrame = cb => { const k = id++; q.set(k, cb); return k; };
+    window.cancelAnimationFrame = k => { q.delete(k); };
+    try {
+      const cancel = scrub(paper, () => {}, x => moves.push(Math.round(x * 100)));
+      paper.setPointerCapture = () => {};
+      paper.hasPointerCapture = () => true;
+      paper.releasePointerCapture = () => {};
+      paper.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', pointerId: 1, button: 0, clientX: 20 }));
+      paper.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', pointerId: 1, clientX: 60 }));
+      paper.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', pointerId: 1, clientX: 120 }));
+      const queuedBefore = q.size;
+      const beforeFlush = moves.length;
+      for (const [k, cb] of [...q]) { q.delete(k); cb(); }
+      paper.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', pointerId: 1, clientX: 160 }));
+      paper.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'mouse', pointerId: 1, clientX: 160 }));
+      const afterUp = [...moves];
+      paper.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', pointerId: 2, button: 0, clientX: 20 }));
+      paper.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', pointerId: 2, clientX: 180 }));
+      cancel();
+      const queuedAfterCancel = q.size;
+      return { queuedBefore, beforeFlush, afterUp, queuedAfterCancel, finalLen: moves.length };
+    } finally {
+      window.requestAnimationFrame = origRaf;
+      window.cancelAnimationFrame = origCaf;
+      paper.remove();
+    }
+  });
+  check(
+    scrubCheck.queuedBefore === 1 &&
+    scrubCheck.beforeFlush === 0 &&
+    String(scrubCheck.afterUp) === '60,80' &&
+    scrubCheck.queuedAfterCancel === 0 &&
+    scrubCheck.finalLen === 2,
+    `scrub rAF coalescing failed: ${JSON.stringify(scrubCheck)}`,
+  );
+  // 3. pagehide persisted=true keeps UI alive; persisted=false tears down without errors
+  const pagehideCheck = await w5.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    const aliveAfterPersisted = Boolean(document.querySelector('#live-before .strip-play'));
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
+    return { aliveAfterPersisted };
+  });
+  check(pagehideCheck.aliveAfterPersisted, 'persisted pagehide must keep live UI intact');
+  await w5.context().close();
 
   const unexpected = [...externalRequests].filter(o => !/googletagmanager|google-analytics/i.test(o));
   check(unexpected.length === 0, `unexpected external requests: ${unexpected.join(', ')}`);

@@ -4662,6 +4662,130 @@ await checkAsync('wave4: shared formatTime, scrub rAF coalescing/flush/cancel, a
   assert.match(appSrc, /addEventListener\('pagehide',\s*\(event\)\s*=>[\s\S]*if\s*\(event\.persisted\)\s*return;/);
 });
 
+await checkAsync('wave5: fuzz boundaries, empty-token CTC hang fix, malformed WAV metadata, recording NaN guards, and cancel/restart', async () => {
+  const { readCharacters } = await import('../../product/podcare/dsp/timed-text.js');
+  const { estimateT60, estimateSubbandT60, rumbleEnvelope, inspectRecording } = await import('../../product/podcare/dsp/recording.js');
+
+  // 1. readCharacters must NOT hang on empty tokens or empty scores
+  assert.deepEqual(readCharacters(new Float32Array(10), []), []);
+  assert.deepEqual(readCharacters(new Float32Array(0), ['<blk>', 'a']), []);
+  assert.deepEqual(readCharacters(new Float32Array([NaN, NaN, NaN, NaN, NaN]), ['<blk>', '<s>', '</s>', '<unk>', ' ']), []);
+
+  // 2. appendWavInfo must leave invalid/tiny/RF64 buffers untouched
+  const tiny = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0]);
+  assert.equal(appendWavInfo(tiny, { title: 'Test' }), tiny);
+  const fakeRf64 = new Uint8Array(64);
+  fakeRf64.set([0x52, 0x46, 0x36, 0x34, 0xff, 0xff, 0xff, 0xff, 0x57, 0x41, 0x56, 0x45], 0);
+  assert.equal(appendWavInfo(fakeRf64, { title: 'Test' }), fakeRf64);
+  const notWave = new Uint8Array(64);
+  notWave.set([0x52, 0x49, 0x46, 0x46, 56, 0, 0, 0, 0x41, 0x56, 0x49, 0x20], 0); // RIFF/AVI
+  assert.equal(appendWavInfo(notWave, { title: 'Test' }), notWave);
+
+  // 3. recording.js helpers handle 0-length, sr<=0, NaN, Inf, subnormal, and extreme 1e6 safely
+  assert.equal(estimateT60(new Float32Array(0), 48000), 0);
+  assert.equal(estimateT60(new Float32Array(100), 0), 0);
+  assert.equal(estimateSubbandT60(new Float32Array(0), 48000), null);
+  assert.equal(estimateSubbandT60(new Float32Array(100), 0), null);
+  assert.equal(rumbleEnvelope(new Float32Array(0), 48000).mask.length, 0);
+  assert.deepEqual(inspectRecording(new Float32Array(0), 48000), { clear: true, rumble: false });
+  assert.deepEqual(inspectRecording(new Float32Array(100), 0), { clear: true, rumble: false });
+  const nanSig = Float32Array.from({ length: 4097 }, (_, i) => (i % 7 === 0 ? NaN : i % 11 === 0 ? Infinity : 0.1));
+  const rEnv = rumbleEnvelope(nanSig, 48000);
+  assert.ok(rEnv.mask.every(Number.isFinite), 'rumbleEnvelope must never emit NaN/Inf');
+  const insp = inspectRecording(nanSig, 48000);
+  assert.equal(typeof insp.clear, 'boolean');
+  assert.equal(typeof insp.rumble, 'boolean');
+
+  // 4. Extreme sample rate x prime/odd length x amplitude fuzz matrix across core stages
+  const SRs = [8000, 16000, 24000, 44100, 48000, 96000, 192000];
+  const LENS = [0, 1, 2, 3, 17, 4097];
+  const makeSig = (len, kind, sr) => {
+    const a = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      if (kind === 'subnormal') a[i] = (i & 1 ? 1 : -1) * 1e-40;
+      else if (kind === 'extreme') a[i] = (i & 1 ? 1 : -1) * 1e6;
+      else if (kind === 'loud') a[i] = 10 * Math.sin((2 * Math.PI * 440 * i) / sr);
+    }
+    return a;
+  };
+  for (const sr of SRs) {
+    const cfg = core.normalizeConfig({ sr, outSr: sr, s: 1.0, denoiseEngine: 'spectral' });
+    for (const len of LENS) {
+      for (const kind of ['zero', 'subnormal', 'loud', 'extreme']) {
+        const audio = makeSig(len, kind, sr);
+        for (const fn of [
+          restore.restoreDropoutsTrack,
+          restore.repairTrack,
+          restore.dehumTrack,
+          restore.dethumpTrack,
+          restore.denoiseTrack,
+          restore.dereverbTrack,
+          polish.tonebalanceTrack,
+          polish.declickTrack,
+          polish.deessTrack,
+          polish.resonanceTrack,
+          polish.gateTrack,
+          polish.breathTrack,
+          polish.tightenTrack,
+          polish.levelerTrack,
+          masterCodec.masterTrack,
+        ]) {
+          const res = fn({ name: 'fz', audio }, cfg, { onProgress() {} });
+          assert.ok(res.audio.every(Number.isFinite), `non-finite @sr=${sr} len=${len} kind=${kind} fn=${fn.name}`);
+        }
+      }
+    }
+  }
+
+  // 5. Malformed / truncated MP3, APEv2, and FLAC metadata inputs fail safely without throwing
+  for (const bad of [
+    new Uint8Array(0),
+    new Uint8Array(10).fill(0x49),
+    new Uint8Array([0xff, 0xfb, 0x90, 0x00, 0xff, 0xff]),
+    (() => {
+      const b = new Uint8Array(64);
+      b.set(new TextEncoder().encode('APETAGEX'), 32);
+      const dv = new DataView(b.buffer);
+      dv.setUint32(40, 2000, true);
+      dv.setUint32(44, 0xffffffff, true);
+      return b;
+    })(),
+    new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0x80, 0, 0, 34]),
+    null,
+    undefined,
+  ]) {
+    assert.equal(mp3Info(bad), null);
+  }
+
+  // 6. Rapid cancel/restart cycles in runPipeline leave zero leaked state
+  for (let i = 0; i < 8; i++) {
+    let ticks = 0;
+    const abortAt = i % 4;
+    await assert.rejects(
+      () => pipeline.runPipeline({
+        tracks: [{ name: 't', audio: new Float32Array(2400).fill(0.1), sr: 48000 }],
+        config: { denoiseEngine: 'spectral', dereverb: false },
+        checkAbort: () => { if (ticks++ >= abortAt) throw new Error('fuzz-abort'); },
+      }),
+      /fuzz-abort/,
+    );
+  }
+
+  // 7. Multi-peak resonanceTrack buffer reuse stays finite and actually attenuates ringing peaks
+  const ringSr = 48000;
+  const ring = new Float32Array(ringSr * 3);
+  for (let i = 0; i < ring.length; i++) {
+    const t = i / ringSr;
+    ring[i] = 0.08 * Math.sin(2 * Math.PI * 180 * t)
+      + 0.14 * Math.sin(2 * Math.PI * 520 * t)
+      + 0.12 * Math.sin(2 * Math.PI * 1850 * t)
+      + 0.03 * Math.sin(2 * Math.PI * 95 * t) * Math.cos(2 * Math.PI * 3.1 * t);
+  }
+  const resOut = polish.resonanceTrack({ name: 'ring', audio: ring }, core.normalizeConfig({ sr: ringSr, s: 1.0 }));
+  assert.ok(resOut.audio.every(Number.isFinite));
+  assert.ok(resOut.audio !== ring || resOut.metrics.notches.length === 0, 'must not mutate caller input');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

@@ -39,7 +39,9 @@ function decayTime(rms, speechBand) {
 }
 
 export function estimateT60(audio, sr) {
+  if (!audio?.length || !(sr > 0)) return 0.0;
   const hop = Math.round(0.01 * sr);
+  if (hop < 1) return 0.0;
   const broadband = decayTime(blockRms(audio, hop), false);
   if (broadband <= DRY_T60_S) return broadband;
   // A fan hides the fastest fades as soon as the voice falls to the floor.
@@ -55,9 +57,11 @@ export function estimateT60(audio, sr) {
  * Each sub-band is bounded above by the broadband T60 so a noisy band can never
  * over-suppress beyond the room's actual decay. Returns null when dry/unknown. */
 export function estimateSubbandT60(audio, sr, broadbandT60 = null) {
+  if (!audio?.length || !(sr > 0)) return null;
   const broad = broadbandT60 !== null ? broadbandT60 : estimateT60(audio, sr);
-  if (!(broad > 0.0)) return null;
+  if (!(broad > 0.0) || !Number.isFinite(broad)) return null;
   const hop = Math.round(0.01 * sr);
+  if (hop < 1) return null;
   const nyqCap = sr * 0.45;
   const defs = [
     [100, Math.min(400, nyqCap * 0.5)],
@@ -88,10 +92,15 @@ export function estimateSubbandT60(audio, sr, broadbandT60 = null) {
 // user may have moved alignment ahead of it. One gain per 20 ms.
 // A low-pass also picks up DC and subsonic vibration below 19 Hz.
 export function rumbleEnvelope(audio, sr) {
-  const hop = Math.round(sr / 50);
+  if (!audio?.length || !(sr > 0)) return { mask: new Float32Array(0), hop: 1 };
+  const hop = Math.max(1, Math.round(sr / 50));
   const energy = filteredEnergy(butterworthSos(8, 42, 'lowpass', sr), audio, hop, true);
-  const reference = Math.max(1e-8, percentile(blockRms(audio, hop, true), 95));
-  const mask = Float32Array.from(energy, p => Math.max(0, Math.min(1, (Math.sqrt(p / hop) / reference - 0.04) / 0.1)));
+  const rawRef = percentile(blockRms(audio, hop, true), 95);
+  const reference = Number.isFinite(rawRef) ? Math.max(1e-8, rawRef) : 1e-8;
+  const mask = Float32Array.from(energy, (p) => {
+    if (!Number.isFinite(p) || p <= 0) return 0;
+    return Math.max(0, Math.min(1, (Math.sqrt(p / hop) / reference - 0.04) / 0.1));
+  });
   // Open over 120 ms ahead of a burst and close over 300 ms. A finite
   // ramp returns to the exact original samples outside the disturbance.
   for (let j = 1; j < mask.length; j++) mask[j] = Math.max(mask[j], mask[j - 1] - 1 / 15);
@@ -100,14 +109,16 @@ export function rumbleEnvelope(audio, sr) {
 }
 
 export function inspectRecording(audio, sr) {
-  const hop = Math.round(0.02 * sr);
+  if (!audio?.length || !(sr > 0)) return { clear: true, rumble: false };
+  const hop = Math.max(1, Math.round(0.02 * sr));
   const levels = blockRms(audio, hop, true);
   let peak = 0, power = 0;
   for (const v of levels) {
+    if (!Number.isFinite(v)) continue;
     peak = Math.max(peak, v);
     power += v * v;
   }
-  if (peak < 1e-8) return { clear: true, rumble: false };
+  if (!Number.isFinite(peak) || peak < 1e-8) return { clear: true, rumble: false };
   // Ignore digital padding and edits with a dead-silent background when
   // estimating the floor. Otherwise a minute of silence can mask a fan.
   const active = levels.filter(v => v > peak * 1e-4);

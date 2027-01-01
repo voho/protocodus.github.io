@@ -1029,9 +1029,14 @@ export function resonanceTrack(track, cfg, ctx = {}) {
     const smoothed = smoothGain(depth, relBlocks, attBlocks);
     const env = gainToSamples(smoothed, RES_DYN_HOP, y.length);
     const notched = sosfiltfilt([rbjPeaking(p.hz, p.q, -0.5 * p.cutDb, sr)], y, Math.round(sr * 0.04));
-    const next = new Float32Array(y.length);
-    for (let i = 0; i < y.length; i++) next[i] = y[i] + env[i] * (notched[i] - y[i]);
-    y = next;
+    // Reuse a single mutable output buffer after the first peak to halve full-length allocations.
+    if (y === audio) {
+      const next = new Float32Array(y.length);
+      for (let i = 0; i < y.length; i++) next[i] = y[i] + env[i] * (notched[i] - y[i]);
+      y = next;
+    } else {
+      for (let i = 0; i < y.length; i++) y[i] += env[i] * (notched[i] - y[i]);
+    }
     ctx.checkAbort?.();
   }
 
