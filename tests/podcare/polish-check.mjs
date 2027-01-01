@@ -626,15 +626,21 @@ check('bh-r4: tightenTrack uses actual hop/sr at 22.05 kHz without drift', () =>
 check('bh-r6b: declick gapMaxSamples preserves exact 8-hop limit at 16/22.05/88.2 kHz', () => {
   for (const sr of [16000, 22050, 88200]) {
     const hop = Math.max(8, Math.round(32 * (sr / 48000)));
-    const rng = makeRng(862 + sr);
     const x = new Float32Array(sr);
-    // 7.5-hop click burst in digital silence (must match 48 kHz 8-hop limit across SRs)
-    const start = Math.round(0.4 * sr);
-    const len = Math.floor(hop * 7.5);
-    for (let i = 0; i < len; i++) x[start + i] = 0.5 * (rng() * 2 - 1);
-    const res = polish.declickTrack({ name: 'g', audio: x }, core.normalizeConfig({ sr, strength: 0.8 }));
+    // Hop-aligned 6-hop windowed 2.4 kHz click burst spans 8 hops with filter skirts:
+    // gap-interpolated to silence (<-300 dB) with exact 8-hop limit, missed (>-27 dB) with 7-hop rounding.
+    const start = Math.floor((sr * 0.4) / hop) * hop;
+    const len = 6 * hop;
+    for (let i = 0; i < len; i++) {
+      x[start + i] = 0.5 * Math.sin((2 * Math.PI * 2400 * i) / sr) * Math.sin((Math.PI * i) / (len - 1));
+    }
+    const res = polish.declickTrack({ name: 'g', audio: x }, core.normalizeConfig({ sr, strength: 1.0 }));
     assert.ok(allFinite(res.audio));
-    assert.ok(res.metrics.removedClicks >= 1, `expected 7.5-hop click burst caught at sr=${sr}, got ${res.metrics.removedClicks}`);
+    assert.ok(res.metrics.removedClicks >= 1, `expected click caught at sr=${sr}, got ${res.metrics.removedClicks}`);
+    let eIn = 0, eOut = 0;
+    for (let i = start; i < start + len; i++) { eIn += x[i] * x[i]; eOut += res.audio[i] * res.audio[i]; }
+    const db = 10 * Math.log10((eOut + 1e-30) / eIn);
+    assert.ok(db < -60, `expected 8-hop gap interpolation (<-60 dB) at sr=${sr}, got ${db.toFixed(1)} dB`);
   }
 });
 
