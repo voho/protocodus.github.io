@@ -51,7 +51,8 @@ compare('stems', Float32Array.from(applyMasks(masks, spectrum).flat().flatMap((c
       assert.deepEqual(b[s][c], a[s][c], `Uint16 mask path matches float32 exactly (stem ${s} ch ${c})`);
     }
   }
-  // WebGPU FP16 NaN/Infinity mask guard: corrupting any real/imag bin at start/mid/end frames must not leak NaN/Inf into output stems.
+  // WebGPU FP16 NaN/Infinity mask guard: corrupting any real/imag bin at start/mid/end frames must not leak NaN/Inf
+  // AND post-skip OLA output must stay aligned with the clean render outside [f*441-1024, f*441+1024).
   for (const [planeIdx, frameIdx, bin, badVal] of [
     [0, 0, 0, NaN],
     [0, 400, 0, NaN],
@@ -64,23 +65,37 @@ compare('stems', Float32Array.from(applyMasks(masks, spectrum).flat().flatMap((c
     const dirtyF32 = f32Quarter.slice();
     dirtyF32[planeIdx * plane + frameIdx * BINS + bin] = badVal;
     const out = applyMasks(dirtyF32, spectrum);
+    const badStart = Math.max(0, frameIdx * 441 - 1024);
+    const badEnd = Math.min(CHUNK, frameIdx * 441 + 1024);
     for (let s = 0; s < STEMS.length; s++) {
       for (let c = 0; c < 2; c++) {
-        for (let i = 0; i < out[s][c].length; i++) {
-          if (!Number.isFinite(out[s][c][i])) assert.fail(`non-finite leaked for plane=${planeIdx} frame=${frameIdx} bin=${bin} val=${badVal}`);
+        const refCh = a[s][c];
+        const gotCh = out[s][c];
+        for (let i = 0; i < gotCh.length; i++) {
+          if (!Number.isFinite(gotCh[i])) assert.fail(`non-finite leaked for plane=${planeIdx} frame=${frameIdx} bin=${bin} val=${badVal}`);
+          if ((i < badStart || i >= badEnd) && gotCh[i] !== refCh[i]) {
+            assert.fail(`OLA drift outside skipped frame at i=${i} (frame=${frameIdx}): got ${gotCh[i]} vs ${refCh[i]}`);
+          }
         }
       }
     }
   }
-  // Uint16 binary16 NaN (0x7e00) and +Inf (0x7c00) also safely skipped.
+  // Uint16 binary16 NaN (0x7e00) and +Inf (0x7c00) also safely skipped and stay OLA-aligned.
   const dirtyU16 = u16Quarter.slice();
   dirtyU16[8 * plane + 400 * BINS + 500] = 0x7e00;
   dirtyU16[1 * plane + 200 * BINS + 300] = 0x7c00;
   const outU16 = applyMasks(dirtyU16, spectrum);
   for (let s = 0; s < STEMS.length; s++) {
     for (let c = 0; c < 2; c++) {
-      for (let i = 0; i < outU16[s][c].length; i++) {
-        if (!Number.isFinite(outU16[s][c][i])) assert.fail('non-finite leaked in Uint16 mask path');
+      const refCh = a[s][c];
+      const gotCh = outU16[s][c];
+      for (let i = 0; i < gotCh.length; i++) {
+        if (!Number.isFinite(gotCh[i])) assert.fail('non-finite leaked in Uint16 mask path');
+        const inF200 = i >= 200 * 441 - 1024 && i < 200 * 441 + 1024;
+        const inF400 = i >= 400 * 441 - 1024 && i < 400 * 441 + 1024;
+        if (!inF200 && !inF400 && gotCh[i] !== refCh[i]) {
+          assert.fail(`Uint16 OLA drift outside skipped frames at i=${i}: got ${gotCh[i]} vs ${refCh[i]}`);
+        }
       }
     }
   }
@@ -779,6 +794,45 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.ok(rMixer.ctx !== null, 'mixer can reload cleanly after dispose');
   rMixer.dispose();
   assert.equal(closed, 2, 'second dispose closes the reloaded AudioContext');
+  // Firefox/no-cancelAndHoldAtTime fallback computes ramp height from per-node fadeStart (unaffected by setRate).
+  let fallbackVals = [];
+  class FallbackCtx extends MockAudioContext {
+    close() { closed++; return Promise.resolve(); }
+    createGain() {
+      return {
+        gain: {
+          value: 1,
+          setValueAtTime(v) { fallbackVals.push(v); heldFallbackSet++; },
+          linearRampToValueAtTime() {},
+          cancelScheduledValues() {},
+          setTargetAtTime(v) { this.lastTarget = v; },
+        },
+        connect() {},
+        disconnect() { disconnects++; },
+      };
+    }
+  }
+  const fMixer = new Mixer(() => {}, FallbackCtx);
+  fMixer.load([{ duration: 10 }, { duration: 10 }]);
+  fMixer.play(0);
+  const fStart = fMixer.startedAt;
+  latestCtx.currentTime = fStart + 0.006; // 6 ms into 12 ms fade-in -> 0.5
+  fallbackVals = [];
+  fMixer.pause();
+  assert.equal(fallbackVals.length, 2, 'mid-fade-in fallback fires once per track');
+  assert.ok(heldFallbackSet >= 2, 'fallback uses setValueAtTime when cancelAndHoldAtTime is missing');
+  assert.ok(fallbackVals.every((v) => Math.abs(v - 0.5) < 1e-6), `mid-fade-in fallback holds 0.5 (got ${fallbackVals})`);
+  // After setRate shifts startedAt later, post-fade-in pause must still hold 1.0 (uses node.fadeStart).
+  latestCtx.currentTime = 2.0;
+  fMixer.play(1.0);
+  latestCtx.currentTime = 3.0;
+  fMixer.setRate(1.25); // moves fMixer.startedAt to 3.0 while node.fadeStart stays 2.03
+  latestCtx.currentTime = 3.002;
+  fallbackVals = [];
+  fMixer.pause();
+  assert.equal(fallbackVals.length, 2, 'post-fade-in fallback fires once per track');
+  assert.ok(fallbackVals.every((v) => Math.abs(v - 1.0) < 1e-6), `post-fade-in fallback after setRate holds 1.0 (got ${fallbackVals})`);
+  fMixer.dispose();
   if (origSession) Object.defineProperty(globalThis.navigator, 'audioSession', origSession);
 }
 

@@ -96,6 +96,7 @@ export class Wave {
     this._height = height;
     this._dpr = dpr;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;

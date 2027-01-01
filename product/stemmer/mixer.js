@@ -284,7 +284,7 @@ export class Mixer {
       }
       source.connect(fade);
       source.start(this.startedAt, this.position);
-      return { source, fade };
+      return { source, fade, fadeStart: this.startedAt };
     });
     this.nodes = nodes;
     nodes[0].source.onended = () => {
@@ -397,13 +397,14 @@ export class Mixer {
     }
     const now = ctx.currentTime;
     const stopAt = now + 2 * FADE_S;
-    for (const { source, fade } of nodes) {
+    for (const { source, fade, fadeStart } of nodes) {
       source.onended = null;
       if (typeof fade.gain.cancelAndHoldAtTime === 'function') {
         fade.gain.cancelAndHoldAtTime(now);
       } else {
         fade.gain.cancelScheduledValues(now);
-        fade.gain.setValueAtTime(fade.gain.value, now);
+        const cur = Math.max(0, Math.min(1, (now - fadeStart) / FADE_S));
+        fade.gain.setValueAtTime(cur, now);
       }
       fade.gain.setTargetAtTime(0, now, FADE_S / 3);
       try { source.stop(stopAt); } catch {}

@@ -927,8 +927,6 @@ export class Joiner {
       if (!last) {
         const bTailBase = HOP - 1;
         for (let i = bFadeEnd; i < HOP; i++) wb[i] = fadeWin[bTailBase - i];
-      } else if (bFadeEnd < bValidEnd) {
-        for (let i = bFadeEnd; i < bValidEnd; i++) wb[i] = fadeWin[bValidEnd - 1 - i];
       }
       if (last && bValidEnd < HOP) wb.fill(0, bValidEnd);
     }

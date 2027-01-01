@@ -167,7 +167,7 @@ async function openSong(file, sampleKey = '') {
       throw new Error(`“${file.name}” is too short to split. Choose a song at least a fraction of a second long.`);
     }
     if (decoded.duration > MAX_MINUTES * 60) throw new Error(`“${file.name}” is ${clock(decoded.duration)} long. Stemmer takes up to ${MAX_MINUTES} minutes${IOS ? ' on this device. Use a computer for longer songs' : ''}.`);
-    state.song = { name: file.name.replace(/\.[^.]+$/, ''), buffer: decoded };
+    state.song = { name: file.name.replace(/\.[^.]+$/, '') || 'song', buffer: decoded };
     state.stems = null;
     state.gain = null;
     $('song-name').textContent = file.name;
@@ -293,7 +293,6 @@ function addChunk({ done, count, from, stems }) {
   if (done < count) return;
   const seconds = Math.round(since(job.startedAt));
   track('stemmer_split', { result: 'complete', duration_seconds: seconds });
-  const peak = job.peak;
   endJob();
   state.stems = rows.map((row) => row.buffer);
   // Compute exact 4x Catmull-Rom true-peak gain lazily on first non-wav_32 export.
@@ -356,7 +355,14 @@ function showRows(list) {
       return ratio * buffer.duration;
     };
     let drag = null;
+    let scrubRaf = 0;
+    let pendingScrubX = 0;
     let suppressClick = false;
+    const cancelScrub = () => {
+      if (!scrubRaf) return;
+      cancelAnimationFrame(scrubRaf);
+      scrubRaf = 0;
+    };
     paper.addEventListener('pointerdown', (event) => {
       if (state.job || event.button !== 0 || !event.isPrimary) return;
       drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, captured: false };
@@ -376,10 +382,17 @@ function showRows(list) {
           try { paper.setPointerCapture(event.pointerId); drag.captured = true; } catch {}
         }
       }
-      mixer.seek(positionFromClientX(event.clientX));
+      pendingScrubX = event.clientX;
+      if (!scrubRaf) {
+        scrubRaf = requestAnimationFrame(() => {
+          scrubRaf = 0;
+          if (!state.job) mixer.seek(positionFromClientX(pendingScrubX));
+        });
+      }
     });
     const endDrag = (event) => {
       if (!drag || event.pointerId !== drag.id) return;
+      cancelScrub();
       if (drag.captured) {
         try { paper.releasePointerCapture(event.pointerId); } catch {}
       }
@@ -393,6 +406,7 @@ function showRows(list) {
     paper.addEventListener('pointerup', endDrag);
     paper.addEventListener('pointercancel', (event) => {
       if (!drag || event.pointerId !== drag.id) return;
+      cancelScrub();
       if (drag.captured) {
         try { paper.releasePointerCapture(event.pointerId); } catch {}
       }
@@ -444,10 +458,23 @@ function showRows(list) {
       row.level = el('input', { type: 'range', min: '0', max: '150', step: '1', value: '100' });
       row.level.setAttribute('aria-label', `${name} volume`);
       row.level.setAttribute('aria-valuetext', '100%');
+      row.level.title = 'Double-click or press 0 to reset to 100%';
       row.levelOut = el('output', { className: 'num', textContent: '100%' });
       row.level.addEventListener('input', () => {
         const track = state.stems && mixer.tracks[at];
         if (track) mixer.setLevel(track, Number(row.level.value) / 100);
+      });
+      const resetLevel = () => {
+        const track = state.stems && mixer.tracks[at];
+        if (track) mixer.setLevel(track, 1);
+      };
+      row.level.addEventListener('dblclick', resetLevel);
+      row.level.addEventListener('keydown', (event) => {
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (event.key === '0' || event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault();
+          resetLevel();
+        }
       });
       row.levelWrap = el('div', { className: 'row-level' }, el('span', { className: 'row-fader-label', textContent: 'Vol' }), row.level, row.levelOut);
       row.pan = el('input', { type: 'range', min: '-100', max: '100', step: '1', value: '0' });
@@ -465,8 +492,20 @@ function showRows(list) {
       };
       row.pan.addEventListener('dblclick', centerPan);
       let lastPanTap = 0;
+      let panDownX = 0;
+      let panDownY = 0;
+      row.pan.addEventListener('pointerdown', (event) => {
+        if (event.pointerType === 'mouse') return;
+        panDownX = event.clientX;
+        panDownY = event.clientY;
+      });
       row.pan.addEventListener('pointerup', (event) => {
         if (event.pointerType === 'mouse' || row.pan.disabled) return;
+        // Ignore drags so quick consecutive adjustments never snap back to center.
+        if (Math.hypot(event.clientX - panDownX, event.clientY - panDownY) > 8) {
+          lastPanTap = 0;
+          return;
+        }
         const now = performance.now();
         if (now - lastPanTap < 320) {
           lastPanTap = 0;
@@ -476,6 +515,7 @@ function showRows(list) {
         }
       });
       row.pan.addEventListener('keydown', (event) => {
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
         if (event.key === '0' || event.key === 'c' || event.key === 'C' || event.key === 'Delete' || event.key === 'Backspace') {
           event.preventDefault();
           centerPan();
@@ -938,13 +978,28 @@ $('file').addEventListener('change', () => {
   openSong($('file').files[0]);
   $('file').value = '';
 });
-for (const type of ['dragover', 'dragleave', 'drop']) {
-  document.addEventListener(type, (event) => {
-    event.preventDefault();
-    $('dropzone').classList.toggle('is-over', type === 'dragover');
-    if (type === 'drop') openSong(event.dataTransfer.files[0]);
-  });
-}
+let dragDepth = 0;
+document.addEventListener('dragenter', (event) => {
+  event.preventDefault();
+  dragDepth++;
+  $('dropzone').classList.add('is-over');
+});
+document.addEventListener('dragover', (event) => {
+  event.preventDefault();
+  $('dropzone').classList.add('is-over');
+});
+document.addEventListener('dragleave', (event) => {
+  event.preventDefault();
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) $('dropzone').classList.remove('is-over');
+});
+document.addEventListener('drop', (event) => {
+  event.preventDefault();
+  dragDepth = 0;
+  $('dropzone').classList.remove('is-over');
+  const file = event.dataTransfer?.files?.[0];
+  if (file) openSong(file);
+});
 $('split').addEventListener('click', split);
 $('cancel').addEventListener('click', cancel);
 $('play').addEventListener('click', () => (mixer.playing ? mixer.pause() : mixer.play()));
@@ -1041,6 +1096,10 @@ $('model-load').addEventListener('click', () => {
 countToolControls('stemmer');
 window.addEventListener('beforeunload', (event) => {
   if (state.job || state.saving) event.preventDefault();
+});
+window.addEventListener('pagehide', () => {
+  cancelAnimationFrame(showTime.frame);
+  if (mixer.playing) mixer.pause();
 });
 
 $('song-note').textContent = `WAV, MP3, FLAC, M4A or OGG · Up to ${MAX_MINUTES} minutes`;

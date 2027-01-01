@@ -117,6 +117,7 @@
 @media not all and (max-width: 56rem) {
   .mixer .transport { top: var(--header-height, 3.25rem); }
 }
+.row-paper { touch-action: pan-y pinch-zoom; }
 .row-paper.is-dragging { cursor: ew-resize; }
 .row-loop {
   position: absolute;
@@ -203,7 +204,9 @@
   background: #fff;
   color: var(--ink);
   font-weight: 580;
+  cursor: pointer;
 }
+.save-zip button:disabled { opacity: 0.45; cursor: default; }
 
 @media (max-width: 55rem) {
   .row { grid-template-columns: minmax(0, 1fr) auto; }
