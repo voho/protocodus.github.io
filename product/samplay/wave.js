@@ -67,12 +67,14 @@ export class Wave {
 
   clear() {
     const { canvas } = this;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (ctx && canvas.width && canvas.height) ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
 
   draw(fromResize = false) {
     const { canvas, peaks } = this;
+    if (!canvas) return;
     const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1));
     const width = Math.min(4096, Math.round(canvas.clientWidth * dpr));
     const height = Math.min(1024, Math.round(canvas.clientHeight * dpr));
@@ -109,6 +111,7 @@ export class Wave {
     if (this.canvas) {
       this.canvas.width = 0;
       this.canvas.height = 0;
+      this.canvas = null;
     }
   }
 }

@@ -8,7 +8,7 @@ import { shouldAutoLoadModel } from './engine/runtime.js';
 import { DOWNLOAD } from './engine/files.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
-import { BATCH_DOWNLOAD_DELAY_MS, SAMPLE_FORMATS, createZipBlob, downloadGroup, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
+import { BATCH_DOWNLOAD_DELAY_MS, SAMPLE_FORMATS, createZipBlob, downloadGroup, sanitizeFilename, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
 import { BROWSER, IN_APP, crashWatch } from '/assets/js/crash.js';
 import { addIcon, bindShortcutsDialog, countToolControls, durationScale, formatClock, showModel, track } from '/assets/js/audio-tools.js';
 
@@ -878,7 +878,7 @@ function ensureRows() {
     const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, downloads, el('div', { className: 'variations' }, ...variations));
     node.style.setProperty('--ink-row', color);
 
-    return { index: i, node, playBtn, sub, pin, pinLabel, paper, head, time, downloads, variations, wave: new Wave(canvas, color) };
+    return { index: i, node, playBtn, sub, pin, pinLabel, paper, head, time, downloads, variations, cancelScrub, wave: new Wave(canvas, color) };
   });
   $('rows').replaceChildren(...rows.map((r) => r.node));
 }
@@ -1275,7 +1275,7 @@ async function saveZip(format) {
       zipLabel.textContent = `Packing ${idx + 1}/${ready.length}…`;
       const bytes = await encodeSample(sample, format);
       sample.sizes[format] = { bytes: bytes.byteLength };
-      entries.push({ name: `${sample.slug}-${index + 1}.${ext}`, data: bytes });
+      entries.push({ name: sanitizeFilename(`${sample.slug}-${index + 1}.${ext}`), data: bytes });
     }
     const zipBlob = createZipBlob(entries);
     triggerDownload(zipBlob, `${ready[0].sample.slug}-samples.zip`, 'application/zip');
@@ -1333,6 +1333,7 @@ window.addEventListener('beforeunload', (event) => {
 window.addEventListener('pagehide', (event) => {
   cancelAnimationFrame(updatePlayheads.frame);
   cancelWidthRaf();
+  rows.forEach((row) => row.cancelScrub());
   if (player.playing) player.pause();
   if (!event.persisted) {
     if (state.job) {

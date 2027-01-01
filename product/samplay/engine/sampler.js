@@ -176,7 +176,7 @@ export function estimateTruePeak(channel, knownSamplePeak) {
   let truePeak = samplePeak;
   const gate = samplePeak * 0.6;
   const limit = n - 2;
-  if (hasNonFinite) {
+  if (hasNonFinite || samplePeak > 1e305) {
     for (let i = 1; i < limit; i++) {
       const s1 = channel[i];
       const s2 = channel[i + 1];
@@ -184,9 +184,9 @@ export function estimateTruePeak(channel, knownSamplePeak) {
       const s0 = channel[i - 1];
       const s3 = channel[i + 2];
       if (!Number.isFinite(s0) || !Number.isFinite(s1) || !Number.isFinite(s2) || !Number.isFinite(s3)) continue;
-      const p25 = Math.abs((-9 * s0 + 111 * s1 + 29 * s2 - 3 * s3) * 0.0078125);
-      const p50 = Math.abs((-s0 + 9 * s1 + 9 * s2 - s3) * 0.0625);
-      const p75 = Math.abs((-3 * s0 + 29 * s1 + 111 * s2 - 9 * s3) * 0.0078125);
+      const p25 = Math.abs(-9 * (s0 * 0.0078125) + 111 * (s1 * 0.0078125) + 29 * (s2 * 0.0078125) - 3 * (s3 * 0.0078125));
+      const p50 = Math.abs(-(s0 * 0.0625) + 9 * (s1 * 0.0625) + 9 * (s2 * 0.0625) - (s3 * 0.0625));
+      const p75 = Math.abs(-3 * (s0 * 0.0078125) + 29 * (s1 * 0.0078125) + 111 * (s2 * 0.0078125) - 9 * (s3 * 0.0078125));
       if (p25 > truePeak && p25 !== Infinity) truePeak = p25;
       if (p50 > truePeak && p50 !== Infinity) truePeak = p50;
       if (p75 > truePeak && p75 !== Infinity) truePeak = p75;
@@ -439,7 +439,7 @@ export function applyStereoWidth(channels, width = 1) {
     const ar = Math.abs(or);
     const a = al > ar ? al : ar;
     if (a > peak) {
-      if (a === Infinity) dirty = true;
+      if (a > 3.4028234663852886e38) dirty = true;
       else peak = a;
     } else if (a !== a) {
       dirty = true;
@@ -452,10 +452,12 @@ export function applyStereoWidth(channels, width = 1) {
       const r = Number.isFinite(right[i]) ? right[i] : 0;
       const mid = 0.5 * (l + r);
       const side = 0.5 * (l - r) * w;
-      const ol = mid + side;
-      const or = mid - side;
-      outL[i] = ol;
-      outR[i] = or;
+      outL[i] = mid + side;
+      outR[i] = mid - side;
+      let ol = outL[i];
+      let or = outR[i];
+      if (!Number.isFinite(ol)) { outL[i] = 0; ol = 0; }
+      if (!Number.isFinite(or)) { outR[i] = 0; or = 0; }
       const a = Math.max(Math.abs(ol), Math.abs(or));
       if (a > peak) peak = a;
     }

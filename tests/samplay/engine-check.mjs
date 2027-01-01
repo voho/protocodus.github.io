@@ -2512,4 +2512,67 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   }
 }
 
+// 33. Wave 6 peer cross-audit regressions: SamplePlayer closed-context recreation,
+// applyStereoWidth Float32 overflow safety, estimateTruePeak extreme Float64 safety,
+// and Wave post-remove canvas release + null guards.
+{
+  // get context() recreates a fresh AudioContext after the previous one closed.
+  let ctxCount = 0;
+  const ctxs = [];
+  const recPlayer = new SamplePlayer(() => {}, {
+    createContext: () => {
+      const c = {
+        id: ++ctxCount,
+        state: 'running',
+        currentTime: 0,
+        destination: {},
+        addEventListener() {},
+        removeEventListener() {},
+        close() { c.state = 'closed'; },
+        async resume() {},
+        createGain() {
+          return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} };
+        },
+        createBufferSource() {
+          return { buffer: null, loop: false, loopEnd: 0, playbackRate: { value: 1 }, connect() {}, start() {}, stop() {}, disconnect() {}, onended: null };
+        },
+      };
+      ctxs.push(c);
+      return c;
+    },
+    document: { addEventListener() {}, removeEventListener() {} },
+  });
+  recPlayer.setBuffer(0, { duration: 2.0 });
+  recPlayer.play(0, 0);
+  assert.equal(ctxs.length, 1);
+  ctxs[0].state = 'closed';
+  recPlayer.play(0, 0);
+  assert.equal(ctxs.length, 2, 'get context() recreates AudioContext when previous context is closed');
+  assert.equal(recPlayer.playing, true, 'playback recovers on recreated AudioContext');
+  recPlayer.dispose();
+
+  // applyStereoWidth with huge opposite-phase Float32 inputs must not overflow to Infinity -> NaN.
+  const hugeW = applyStereoWidth([new Float32Array([3e38, 1e38]), new Float32Array([-3e38, 1e38])], 1.5);
+  assert.ok(hugeW.every((ch) => ch.every(Number.isFinite)), 'applyStereoWidth avoids Float32 overflow -> NaN');
+
+  // estimateTruePeak handles extreme Float64Array values (> 1e306) without overflowing to Infinity.
+  const hugeF64 = new Float64Array([0, 1e307, -1e307, 0, 1e307]);
+  const hugeTp = estimateTruePeak(hugeF64);
+  assert.ok(Number.isFinite(hugeTp) && hugeTp >= 1e307, `estimateTruePeak extreme Float64 stays finite (${hugeTp})`);
+
+  // Wave.remove() nulls canvas reference and clear()/draw() are safe no-ops afterwards.
+  const savedRO2 = globalThis.ResizeObserver;
+  try {
+    globalThis.ResizeObserver = undefined;
+    const wCanvas = { clientWidth: 100, clientHeight: 40, width: 100, height: 40, getContext: () => ({ clearRect() {}, fillRect() {} }) };
+    const ww = new Wave(wCanvas, '#000');
+    ww.remove();
+    assert.equal(ww.canvas, null, 'Wave.remove() nulls canvas reference');
+    assert.doesNotThrow(() => ww.clear(), 'Wave.clear() safe after remove()');
+    assert.doesNotThrow(() => ww.draw(), 'Wave.draw() safe after remove()');
+  } finally {
+    globalThis.ResizeObserver = savedRO2;
+  }
+}
+
 console.log('Samplay engine checks passed.');

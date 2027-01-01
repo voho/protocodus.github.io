@@ -36,6 +36,11 @@ export class SamplePlayer {
   }
 
   get context() {
+    if (this.ctx?.state === 'closed') {
+      this._unbindRecovery?.();
+      this._unbindRecovery = null;
+      this.ctx = null;
+    }
     if (!this.ctx) {
       const factory = this.env.createContext || (() => createAudioContext());
       this.ctx = factory();
