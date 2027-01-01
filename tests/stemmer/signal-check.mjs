@@ -6,7 +6,7 @@ import {
   BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, mirror, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART, buildYtDlpCommand, extractYouTubeId } from '../../product/stemmer/engine/files.js';
-import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24, sliceWithFades, stemsTruePeakGain } from '../../product/stemmer/engine/export.js';
+import { MIX_TRUE_PEAK_CEIL, appendWavInfo, buildWavInfoTrailer, downmixToStereo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24, sliceWithFades, stemsTruePeakGain } from '../../product/stemmer/engine/export.js';
 import {
   analyzeChunk, bindDeviceLost, checkAdapterLimits, fetchAssetOnce, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, prefetchConcurrency, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
 } from '../../product/stemmer/engine/worker.js';
@@ -962,24 +962,51 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
   assert.ok(sharedGain < 1, 'shared gain catches inter-sample peak overshoot on any stem');
   assert.ok(estimateTruePeak([ispTone.map((v) => v * sharedGain), ispTone.map((v) => v * sharedGain)]) <= MIX_TRUE_PEAK_CEIL + 1e-5, 'shared gain caps true peak at <= -0.1 dBTP');
 
-  // Block-skipping estimateTruePeak matches naive 4x Catmull-Rom scan including NaN/Infinity handling.
+  // Block-skipping estimateTruePeak matches naive 4x polyphase Kaiser-sinc scan including Fs/4 and NaN/Infinity handling.
   const mixedSignal = [
     Float32Array.from({ length: 500 }, (_, i) => (i > 200 && i < 240 ? 0.92 * Math.sin((i + 0.5) * 1.45) : 0.1 * Math.sin(i * 0.1))),
     Float32Array.from({ length: 500 }, (_, i) => 0.15 * Math.cos(i * 0.07)),
   ];
   const tpFast = estimateTruePeak(mixedSignal);
+  const besselI0Ref = (x) => {
+    let sum = 1, term = 1;
+    const y = x * x * 0.25;
+    for (let k = 1; k < 25; k++) { term *= y / (k * k); sum += term; if (term < 1e-16 * sum) break; }
+    return sum;
+  };
+  const tpPhases = [1, 2, 3].map((p) => {
+    const frac = p / 4, h = new Float64Array(12), i0b = besselI0Ref(6.0);
+    let sum = 0;
+    for (let k = 0; k < 12; k++) {
+      const t = (k - 5) - frac, u = t / 6;
+      const w = Math.abs(u) <= 1 ? besselI0Ref(6.0 * Math.sqrt(Math.max(0, 1 - u * u))) / i0b : 0;
+      h[k] = (t === 0 ? 1 : Math.sin(Math.PI * t) / (Math.PI * t)) * w;
+      sum += h[k];
+    }
+    for (let k = 0; k < 12; k++) h[k] /= sum;
+    return h;
+  });
   let tpRef = 0;
   for (const ch of mixedSignal) {
-    for (let i = 0; i < ch.length; i++) if (Math.abs(ch[i]) > tpRef) tpRef = Math.abs(ch[i]);
-    for (let i = 1; i < ch.length - 2; i++) {
-      const p0 = ch[i - 1], p1 = ch[i], p2 = ch[i + 1], p3 = ch[i + 2];
-      const c0 = 2 * p1, c1 = -p0 + p2, c2 = 2 * p0 - 5 * p1 + 4 * p2 - p3, c3 = -p0 + 3 * p1 - 3 * p2 + p3;
-      for (const t of [0.25, 0.5, 0.75]) {
-        tpRef = Math.max(tpRef, Math.abs(0.5 * (c0 + c1 * t + c2 * t * t + c3 * t * t * t)));
+    const n = ch.length;
+    for (let i = 0; i < n; i++) if (Math.abs(ch[i]) > tpRef) tpRef = Math.abs(ch[i]);
+    for (let i = 0; i < n; i++) {
+      for (const h of tpPhases) {
+        let v = 0;
+        for (let k = 0; k < 12; k++) {
+          const idx = i - 5 + k;
+          v += h[k] * ch[idx < 0 ? 0 : idx >= n ? n - 1 : idx];
+        }
+        if (Math.abs(v) > tpRef) tpRef = Math.abs(v);
       }
     }
   }
-  assert.ok(Math.abs(tpFast - tpRef) < 1e-12, `block-skipping true peak matches reference (${tpFast} vs ${tpRef})`);
+  assert.ok(Math.abs(tpFast - tpRef) < 1e-12, `block-skipping true peak matches 4x polyphase reference (${tpFast} vs ${tpRef})`);
+  const fs4 = Float32Array.from({ length: 128 }, (_, i) => ((i >> 1) & 1) ? -1 : 1);
+  const tpFs4 = estimateTruePeak([fs4]);
+  assert.ok(tpFs4 >= 1.40 && tpFs4 <= 1.47, `4x polyphase catches Fs/4 inter-sample peak + edge overshoot (got ${tpFs4})`);
+  assert.ok(Math.abs(estimateTruePeak([fs4.subarray(20, 108)]) - Math.SQRT2) < 0.06, 'Fs/4 slice true peak tracks sqrt(2)');
+  assert.ok(Math.abs(estimateTruePeak([Float32Array.of(0.5, 0.5, 0.5)]) - 0.5) < 1e-12, 'clamped edge extension preserves exact DC peak');
   assert.equal(estimateTruePeak([Float32Array.of(NaN, Infinity, -Infinity)]), 0, 'all non-finite channels return 0');
 
   // sliceWithFades slices [startS, endS] with click-free C¹ Hann micro-fades without mutating source.
@@ -1846,7 +1873,7 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
   // Wave 8: strict YouTube ID extraction & safe fixed-template yt-dlp command builder.
   {
     const id = 'dQw4w9WgXcQ';
-    const expectedCmd = `yt-dlp -x --audio-format wav -- 'https://www.youtube.com/watch?v=${id}'`;
+    const expectedCmd = `yt-dlp -x --audio-format wav -- "https://www.youtube.com/watch?v=${id}"`;
     for (const url of [
       `https://www.youtube.com/watch?v=${id}`,
       `https://www.youtube.com/watch?v=${id}&t=42s&list=PL1234`,
@@ -1957,6 +1984,51 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
     assert.equal(gm._pendingNodes.size, 0, 'gauntlet leaves 0 pending nodes');
     assert.equal(gm.tracks.length, 0, 'gauntlet clears tracks');
     assert.ok(gSources.every((s) => s.buffer === null), 'gauntlet releases all source.buffer refs');
+  }
+
+  // Wave 12: multichannel (>2ch) downmix preserving center/LFE/surround & zero-copy WAV trailer parity.
+  {
+    const z = new Float32Array(4);
+    const mono = downmixToStereo([Float32Array.of(0.5, -0.5, 0.25, 0)]);
+    assert.equal(mono.length, 1, 'mono stays 1ch');
+    const stereo = downmixToStereo([Float32Array.of(0.2, 0.3), Float32Array.of(-0.2, -0.3)]);
+    assert.equal(stereo.length, 2, 'stereo stays 2ch');
+    // 3ch LRC preserves center channel.
+    const lrc = downmixToStereo([z, z, Float32Array.of(0.8, -0.8, 0, 0)]);
+    assert.ok(Math.abs(lrc[0][0] - 0.8 * Math.SQRT1_2) < 1e-6 && Math.abs(lrc[1][0] - 0.8 * Math.SQRT1_2) < 1e-6, '3ch preserves center');
+    // 5.1 preserves center, LFE, and surrounds, and normalizes hot sums to <= 1.0.
+    const dm51 = downmixToStereo([
+      Float32Array.of(0, 0, 0, 0),
+      Float32Array.of(0, 0, 0, 0),
+      Float32Array.of(0.6, 0, 0, 0), // C
+      Float32Array.of(0, 0.6, 0, 0), // LFE
+      Float32Array.of(0, 0, 0.6, 0), // SL
+      Float32Array.of(0, 0, 0, 0.6), // SR
+    ]);
+    assert.ok(Math.abs(dm51[0][0] - 0.6 * Math.SQRT1_2) < 1e-6 && Math.abs(dm51[1][0] - 0.6 * Math.SQRT1_2) < 1e-6, '5.1 preserves center in both L/R');
+    assert.ok(Math.abs(dm51[0][1] - 0.3) < 1e-6 && Math.abs(dm51[1][1] - 0.3) < 1e-6, '5.1 preserves LFE at -6 dB in both L/R');
+    assert.ok(Math.abs(dm51[0][2] - 0.6 * Math.SQRT1_2) < 1e-6 && dm51[1][2] === 0, '5.1 routes SL to L');
+    assert.ok(dm51[0][3] === 0 && Math.abs(dm51[1][3] - 0.6 * Math.SQRT1_2) < 1e-6, '5.1 routes SR to R');
+    const hot51 = downmixToStereo([
+      Float32Array.of(1), Float32Array.of(1), Float32Array.of(1),
+      Float32Array.of(1), Float32Array.of(1), Float32Array.of(1),
+    ]);
+    assert.ok(Math.abs(hot51[0][0] - 1) < 1e-6 && Math.abs(hot51[1][0] - 1) < 1e-6, 'hot 5.1 sum peak-normalizes to 1.0');
+    const dirty51 = downmixToStereo([z, z, Float32Array.of(NaN, 0.5, 0, 0), z, z, z]);
+    assert.ok(dirty51[0].every(Number.isFinite) && dirty51[1].every(Number.isFinite), 'downmixToStereo sanitizes NaN');
+
+    // buildWavInfoTrailer matches appendWavInfo byte-for-byte for even and odd base WAV lengths.
+    for (const len of [44, 47, 100]) {
+      const base = new Uint8Array(len);
+      base.set(Buffer.from('RIFF\x24\x00\x00\x00WAVE', 'latin1'), 0);
+      const meta = { title: 'Píseň - Vocals' };
+      const full = appendWavInfo(base, meta);
+      const built = buildWavInfoTrailer(len, meta);
+      assert.ok(built, `trailer built for len=${len}`);
+      assert.equal(built.riffSize, new DataView(full.buffer).getUint32(4, true), `riffSize matches appendWavInfo for len=${len}`);
+      assert.deepEqual(built.trailer, full.subarray(len), `trailer bytes match appendWavInfo for len=${len}`);
+    }
+    assert.equal(buildWavInfoTrailer(10, { title: 'x' }), null, 'rejects short WAV length');
   }
 }
 console.log('Stemmer signal and model file checks passed.');

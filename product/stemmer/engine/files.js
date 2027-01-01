@@ -91,5 +91,5 @@ export function extractYouTubeId(input) {
 export function buildYtDlpCommand(input) {
   const id = extractYouTubeId(input);
   if (!id) return null;
-  return `yt-dlp -x --audio-format wav -- 'https://www.youtube.com/watch?v=${id}'`;
+  return `yt-dlp -x --audio-format wav -- "https://www.youtube.com/watch?v=${id}"`;
 }

@@ -127,7 +127,7 @@ try {
   assert.ok(await page.locator('#youtube-cmd').isHidden(), 'command hidden for invalid URL');
   assert.match(await page.textContent('#youtube-status'), /valid YouTube link/i);
   await page.fill('#youtube-url', 'https://youtu.be/dQw4w9WgXcQ?si=test123');
-  assert.equal(await page.textContent('#youtube-cmd'), "yt-dlp -x --audio-format wav -- 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'");
+  assert.equal(await page.textContent('#youtube-cmd'), 'yt-dlp -x --audio-format wav -- "https://www.youtube.com/watch?v=dQw4w9WgXcQ"');
   assert.ok(await page.locator('#youtube-copy').isEnabled(), 'Copy command enables on valid YouTube URL');
   assert.ok((await page.locator('#youtube-copy').boundingBox()).height >= 44, '#youtube-copy is >=44px tall');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'zero horizontal overflow at 375px with YouTube helper expanded and command populated');
@@ -319,6 +319,20 @@ try {
   for (let i = 1; i < 4; i++) await page.locator('.row >> text=Mute').nth(i).click();
   await page.waitForFunction(() => /All stems are muted/.test(document.getElementById('mix-summary').textContent));
   assert.equal(await page.locator('#save-mix .file-download:disabled').count(), 6, 'mixdown disables when all stems muted');
+  assert.equal(await page.getAttribute('#mix-summary', 'role'), null, '#mix-summary does not flood screen readers on slider drags');
+  // Wave 12: Space on <summary> toggles #youtube-helper even when mixer is visible; non-file drag does not highlight dropzone.
+  await page.locator('#youtube-helper > summary').focus();
+  const wasOpen = await page.evaluate(() => document.getElementById('youtube-helper').open);
+  await page.keyboard.press('Space');
+  await page.waitForFunction((prev) => document.getElementById('youtube-helper').open === !prev, wasOpen);
+  await page.keyboard.press('Space');
+  await page.waitForFunction((prev) => document.getElementById('youtube-helper').open === prev, wasOpen);
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', 'https://youtu.be/dQw4w9WgXcQ');
+    document.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  assert.equal(await page.evaluate(() => document.getElementById('dropzone').classList.contains('is-over')), false, 'text drag does not trigger file dropzone highlight');
   // Per-stem gain & pan sliders (>=44px touch targets) and one-click Reset mix.
   assert.equal(await page.locator('.row-level input[type="range"]').count(), 4);
   assert.equal(await page.locator('.row-pan input[type="range"]').count(), 4);

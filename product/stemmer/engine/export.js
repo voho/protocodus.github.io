@@ -9,7 +9,50 @@ const MP3_160_HEADROOM = 10 ** (-1 / 20);
 const MP3_320_HEADROOM = 10 ** (-0.5 / 20);
 export const MIX_TRUE_PEAK_CEIL = 10 ** (-0.1 / 20); // -0.1 dBTP
 
-/** Fast 4x Catmull-Rom inter-sample true-peak estimator with per-block bound-skipping and non-finite isolation. */
+// 4x oversampling polyphase Kaiser-sinc FIR (12 taps/phase, beta=6.0, exact 0 dB DC gain per phase).
+// Catches near-Fs/4 inter-sample peaks within <0.01 dB (Catmull-Rom underestimates them by ~1.07 dB).
+const TP_TAPS = 12;
+const TP_HALF = 6;
+const { TP_H1, TP_H2, TP_H3, TP_INV_L1 } = (() => {
+  const besselI0 = (x) => {
+    let sum = 1;
+    let term = 1;
+    const y = x * x * 0.25;
+    for (let k = 1; k < 25; k++) {
+      term *= y / (k * k);
+      sum += term;
+      if (term < 1e-16 * sum) break;
+    }
+    return sum;
+  };
+  const beta = 6.0;
+  const i0Beta = besselI0(beta);
+  const phases = [];
+  let maxL1 = 1;
+  for (let p = 1; p <= 3; p++) {
+    const frac = p / 4;
+    const h = new Float64Array(TP_TAPS);
+    let sum = 0;
+    for (let k = 0; k < TP_TAPS; k++) {
+      const t = (k - (TP_HALF - 1)) - frac;
+      const u = t / TP_HALF;
+      const w = Math.abs(u) <= 1 ? besselI0(beta * Math.sqrt(Math.max(0, 1 - u * u))) / i0Beta : 0;
+      const sinc = t === 0 ? 1 : Math.sin(Math.PI * t) / (Math.PI * t);
+      h[k] = sinc * w;
+      sum += h[k];
+    }
+    let l1 = 0;
+    for (let k = 0; k < TP_TAPS; k++) {
+      h[k] /= sum;
+      l1 += Math.abs(h[k]);
+    }
+    phases.push(h);
+    if (l1 > maxL1) maxL1 = l1;
+  }
+  return { TP_H1: phases[0], TP_H2: phases[1], TP_H3: phases[2], TP_INV_L1: 1 / maxL1 };
+})();
+
+/** Fast 4x polyphase Kaiser-sinc inter-sample true-peak estimator with L1-norm block-skipping and non-finite isolation. */
 export function estimateTruePeak(channels, initialPeak = -1) {
   let peak = initialPeak;
   if (peak < 0) {
@@ -24,23 +67,22 @@ export function estimateTruePeak(channels, initialPeak = -1) {
     }
   }
   if (!peak) return 0;
-  let thresh = peak * 0.8; // exact 1 / 1.25 Catmull-Rom bound
-  const inv128 = 1 / 128;
-  const inv16 = 1 / 16;
-  let peak128 = peak * 128;
-  let peak16 = peak * 16;
+  let thresh = peak * TP_INV_L1;
+  const h1 = TP_H1;
+  const h2 = TP_H2;
+  const h3 = TP_H3;
   const BLOCK = 64;
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
     const n = ch.length;
-    if (n < 4) continue;
-    const limit = n - 2;
-    for (let start = 1; start < limit; start += BLOCK) {
-      const end = start + BLOCK < limit ? start + BLOCK : limit;
+    if (n < 2) continue;
+    for (let start = 0; start < n; start += BLOCK) {
+      const end = start + BLOCK < n ? start + BLOCK : n;
       let hi = 0;
       let blockDirty = false;
-      const jEnd = end + 2 < n ? end + 2 : n;
-      for (let j = start - 1; j < jEnd; j++) {
+      const jStart = start - (TP_HALF - 1) > 0 ? start - (TP_HALF - 1) : 0;
+      const jEnd = end + TP_HALF < n ? end + TP_HALF : n;
+      for (let j = jStart; j < jEnd; j++) {
         const v = ch[j];
         const a = v < 0 ? -v : v;
         if (a > hi) {
@@ -52,80 +94,157 @@ export function estimateTruePeak(channels, initialPeak = -1) {
       }
       if (!blockDirty && hi <= thresh) continue;
       if (!blockDirty) {
-        if (Number.isFinite(peak128)) {
-          // Branch-free sliding window for clean blocks (exact power-of-2 inverse scaling keeps bit-exactness).
-          let p0 = ch[start - 1];
-          let p1 = ch[start];
-          let p2 = ch[start + 1];
-          let a0 = p0 < 0 ? -p0 : p0;
-          let a1 = p1 < 0 ? -p1 : p1;
-          let a2 = p2 < 0 ? -p2 : p2;
-          for (let i = start; i < end; i++) {
-            const p3 = ch[i + 2];
-            const a3 = p3 < 0 ? -p3 : p3;
-            if (a0 > thresh || a1 > thresh || a2 > thresh || a3 > thresh) {
-              let v = -9 * p0 + 111 * p1 + 29 * p2 - 3 * p3;
-              if (v < 0) v = -v;
-              if (v > peak128) {
-                peak = v * inv128; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
-              }
-              v = -p0 + 9 * p1 + 9 * p2 - p3;
-              if (v < 0) v = -v;
-              if (v > peak16) {
-                peak = v * inv16; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
-              }
-              v = -3 * p0 + 29 * p1 + 111 * p2 - 9 * p3;
-              if (v < 0) v = -v;
-              if (v > peak128) {
-                peak = v * inv128; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8;
-              }
-            }
-            p0 = p1; p1 = p2; p2 = p3;
-            a0 = a1; a1 = a2; a2 = a3;
+        const fastStart = start > TP_HALF - 1 ? start : TP_HALF - 1;
+        const fastEnd = end < n - TP_HALF ? end : n - TP_HALF;
+        // Edge samples (clamped extension keeps exact DC gain on short buffers).
+        for (let i = start; i < fastStart && i < end; i++) {
+          const base = i - (TP_HALF - 1);
+          let a = 0, b = 0, d = 0;
+          for (let k = 0; k < TP_TAPS; k++) {
+            const idx = base + k;
+            const s = ch[idx < 0 ? 0 : idx >= n ? n - 1 : idx];
+            a += h1[k] * s;
+            b += h2[k] * s;
+            d += h3[k] * s;
           }
-        } else {
-          // Extreme Float64 fallback (> ~1e306): pre-scale terms before summing so 111 * p1 never overflows to Infinity/NaN.
-          for (let i = start; i < end; i++) {
-            const p0 = ch[i - 1], p1 = ch[i], p2 = ch[i + 1], p3 = ch[i + 2];
-            const q0 = p0 * inv128, q1 = p1 * inv128, q2 = p2 * inv128, q3 = p3 * inv128;
-            let v = -9 * q0 + 111 * q1 + 29 * q2 - 3 * q3;
-            if (v < 0) v = -v;
-            if (Number.isFinite(v) && v > peak) { peak = v; thresh = peak * 0.8; }
-            const r0 = p0 * inv16, r1 = p1 * inv16, r2 = p2 * inv16, r3 = p3 * inv16;
-            v = -r0 + 9 * r1 + 9 * r2 - r3;
-            if (v < 0) v = -v;
-            if (Number.isFinite(v) && v > peak) { peak = v; thresh = peak * 0.8; }
-            v = -3 * q0 + 29 * q1 + 111 * q2 - 9 * q3;
-            if (v < 0) v = -v;
-            if (Number.isFinite(v) && v > peak) { peak = v; thresh = peak * 0.8; }
+          if (a < 0) a = -a;
+          if (b < 0) b = -b;
+          if (d < 0) d = -d;
+          const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
+          if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
+        }
+        // Interior symmetric 6-tap loop (h2 is symmetric, h3 is exact reverse of h1).
+        for (let i = fastStart; i < fastEnd; i++) {
+          const base = i - (TP_HALF - 1);
+          const last = base + TP_TAPS - 1;
+          let a = 0, b = 0, d = 0;
+          for (let j = 0; j < TP_HALF; j++) {
+            const sL = ch[base + j];
+            const sR = ch[last - j];
+            const w1 = h1[j];
+            const w3 = h3[j];
+            a += w1 * sL + w3 * sR;
+            b += h2[j] * (sL + sR);
+            d += w3 * sL + w1 * sR;
           }
+          if (a < 0) a = -a;
+          if (b < 0) b = -b;
+          if (d < 0) d = -d;
+          const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
+          if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
+        }
+        for (let i = fastEnd > start ? fastEnd : start; i < end; i++) {
+          const base = i - (TP_HALF - 1);
+          let a = 0, b = 0, d = 0;
+          for (let k = 0; k < TP_TAPS; k++) {
+            const idx = base + k;
+            const s = ch[idx < 0 ? 0 : idx >= n ? n - 1 : idx];
+            a += h1[k] * s;
+            b += h2[k] * s;
+            d += h3[k] * s;
+          }
+          if (a < 0) a = -a;
+          if (b < 0) b = -b;
+          if (d < 0) d = -d;
+          const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
+          if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
         }
       } else {
         for (let i = start; i < end; i++) {
-          const p0 = ch[i - 1];
-          const p1 = ch[i];
-          const p2 = ch[i + 1];
-          const p3 = ch[i + 2];
-          if (!Number.isFinite(p0) || !Number.isFinite(p1) || !Number.isFinite(p2) || !Number.isFinite(p3)) continue;
-          const a0 = p0 < 0 ? -p0 : p0;
-          const a1 = p1 < 0 ? -p1 : p1;
-          const a2 = p2 < 0 ? -p2 : p2;
-          const a3 = p3 < 0 ? -p3 : p3;
-          if (a0 <= thresh && a1 <= thresh && a2 <= thresh && a3 <= thresh) continue;
-          let v = (-9 * p0 + 111 * p1 + 29 * p2 - 3 * p3) * inv128;
-          if (v < 0) v = -v;
-          if (v > peak) { peak = v; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8; }
-          v = (-p0 + 9 * p1 + 9 * p2 - p3) * inv16;
-          if (v < 0) v = -v;
-          if (v > peak) { peak = v; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8; }
-          v = (-3 * p0 + 29 * p1 + 111 * p2 - 9 * p3) * inv128;
-          if (v < 0) v = -v;
-          if (v > peak) { peak = v; peak128 = peak * 128; peak16 = peak * 16; thresh = peak * 0.8; }
+          const base = i - (TP_HALF - 1);
+          let a = 0, b = 0, d = 0;
+          let clean = true;
+          for (let k = 0; k < TP_TAPS; k++) {
+            const idx = base + k;
+            const s = ch[idx < 0 ? 0 : idx >= n ? n - 1 : idx];
+            if (!Number.isFinite(s)) { clean = false; break; }
+            a += h1[k] * s;
+            b += h2[k] * s;
+            d += h3[k] * s;
+          }
+          if (!clean) continue;
+          if (a < 0) a = -a;
+          if (b < 0) b = -b;
+          if (d < 0) d = -d;
+          const m = a > b ? (a > d ? a : d) : (b > d ? b : d);
+          if (Number.isFinite(m) && m > peak) { peak = m; thresh = peak * TP_INV_L1; }
         }
       }
     }
   }
   return peak;
+}
+
+/** Downmixes multichannel audio (>2ch, e.g. 5.1/7.1/quad/LRC) to stereo preserving center/LFE/surround. */
+export function downmixToStereo(channels) {
+  if (!Array.isArray(channels) || !channels.length) return [new Float32Array(0)];
+  if (channels.length === 1) return [channels[0].slice()];
+  if (channels.length === 2) return [channels[0].slice(), channels[1].slice()];
+  const count = channels.length;
+  let len = 0;
+  for (let c = 0; c < count; c++) {
+    const l = channels[c]?.length || 0;
+    if (l > len) len = l;
+  }
+  const outL = new Float32Array(len);
+  const outR = new Float32Array(len);
+  const sq = Math.SQRT1_2;
+  const add = (dst, src, g) => {
+    if (!src || !g) return;
+    for (let i = 0, n = Math.min(len, src.length); i < n; i++) {
+      const s = src[i];
+      if (Number.isFinite(s)) dst[i] += s * g;
+    }
+  };
+  if (count === 3) {
+    // L, R, C
+    add(outL, channels[0], 1); add(outL, channels[2], sq);
+    add(outR, channels[1], 1); add(outR, channels[2], sq);
+  } else if (count === 4) {
+    // Quad: FL, FR, SL, SR
+    add(outL, channels[0], 1); add(outL, channels[2], sq);
+    add(outR, channels[1], 1); add(outR, channels[3], sq);
+  } else if (count === 5) {
+    // 5.0: FL, FR, C, SL, SR
+    add(outL, channels[0], 1); add(outL, channels[2], sq); add(outL, channels[3], sq);
+    add(outR, channels[1], 1); add(outR, channels[2], sq); add(outR, channels[4], sq);
+  } else if (count === 6) {
+    // 5.1: FL, FR, C, LFE, SL, SR (Web Audio speaker order)
+    add(outL, channels[0], 1); add(outL, channels[2], sq); add(outL, channels[3], 0.5); add(outL, channels[4], sq);
+    add(outR, channels[1], 1); add(outR, channels[2], sq); add(outR, channels[3], 0.5); add(outR, channels[5], sq);
+  } else if (count === 8) {
+    // 7.1: FL, FR, C, LFE, BL, BR, SL, SR
+    add(outL, channels[0], 1); add(outL, channels[2], sq); add(outL, channels[3], 0.5); add(outL, channels[4], sq); add(outL, channels[6], sq);
+    add(outR, channels[1], 1); add(outR, channels[2], sq); add(outR, channels[3], 0.5); add(outR, channels[5], sq); add(outR, channels[7], sq);
+  } else {
+    add(outL, channels[0], 1);
+    add(outR, channels[1], 1);
+    for (let c = 2; c < count; c++) {
+      if (c === count - 1 && (count & 1)) {
+        add(outL, channels[c], sq);
+        add(outR, channels[c], sq);
+      } else if ((c & 1) === 0) {
+        add(outL, channels[c], sq);
+      } else {
+        add(outR, channels[c], sq);
+      }
+    }
+  }
+  let peak = 0;
+  for (let i = 0; i < len; i++) {
+    const aL = Math.abs(outL[i]);
+    const aR = Math.abs(outR[i]);
+    if (Number.isFinite(aL) && aL > peak) peak = aL;
+    if (Number.isFinite(aR) && aR > peak) peak = aR;
+  }
+  if (peak > 1) {
+    const s = 1 / peak;
+    for (let i = 0; i < len; i++) {
+      outL[i] *= s;
+      outR[i] *= s;
+    }
+  }
+  return [outL, outR];
 }
 
 /** Shared -0.1 dBTP gain across stems so individual/batch/ZIP exports never inter-sample clip while staying sum-coherent. */
@@ -456,36 +575,46 @@ function buildInfoSubchunk(id, text) {
   return chunk;
 }
 
-/** Appends a standard RIFF LIST/INFO metadata chunk after `data`, keeping offsets 0..43 untouched. */
-export function appendWavInfo(wavBytes, meta = {}) {
-  if (!(wavBytes instanceof Uint8Array) || wavBytes.buffer?.detached || wavBytes.byteLength < 44) return wavBytes;
-  if (wavBytes[0] !== 0x52 || wavBytes[1] !== 0x49 || wavBytes[2] !== 0x46 || wavBytes[3] !== 0x46) return wavBytes; // 'RIFF'
-  if (wavBytes[8] !== 0x57 || wavBytes[9] !== 0x41 || wavBytes[10] !== 0x56 || wavBytes[11] !== 0x45) return wavBytes; // 'WAVE'
+/** Builds just the optional even-pad byte + RIFF LIST/INFO trailer so callers can avoid copying huge WAV buffers. */
+export function buildWavInfoTrailer(wavByteLength, meta = {}) {
+  if (!Number.isInteger(wavByteLength) || wavByteLength < 44) return null;
   const subchunks = [];
   const title = cleanMetaText(meta?.title, 255);
   const software = cleanMetaText(meta?.software ?? 'Protocodus Stemmer', 128);
   if (title) subchunks.push(buildInfoSubchunk('INAM', title));
   if (software) subchunks.push(buildInfoSubchunk('ISFT', software));
-  if (!subchunks.length) return wavBytes;
+  if (!subchunks.length) return null;
 
   let bodyLen = 4; // 'INFO'
   for (const sc of subchunks) bodyLen += sc.byteLength;
-  const basePad = wavBytes.byteLength & 1; // RIFF chunks start on even offsets
-  const totalLen = wavBytes.byteLength + basePad + 8 + bodyLen;
-  if (totalLen > 0xffffffff) return wavBytes;
-  const out = new Uint8Array(totalLen);
-  out.set(wavBytes, 0);
-  const view = new DataView(out.buffer);
-  let off = wavBytes.byteLength + basePad;
-  out[off] = 0x4c; out[off + 1] = 0x49; out[off + 2] = 0x53; out[off + 3] = 0x54; // 'LIST'
+  const basePad = wavByteLength & 1; // RIFF chunks start on even offsets
+  const totalLen = wavByteLength + basePad + 8 + bodyLen;
+  if (totalLen > 0xffffffff) return null;
+  const trailer = new Uint8Array(basePad + 8 + bodyLen);
+  const view = new DataView(trailer.buffer);
+  let off = basePad;
+  trailer[off] = 0x4c; trailer[off + 1] = 0x49; trailer[off + 2] = 0x53; trailer[off + 3] = 0x54; // 'LIST'
   view.setUint32(off + 4, bodyLen, true);
-  out[off + 8] = 0x49; out[off + 9] = 0x4e; out[off + 10] = 0x46; out[off + 11] = 0x4f; // 'INFO'
+  trailer[off + 8] = 0x49; trailer[off + 9] = 0x4e; trailer[off + 10] = 0x46; trailer[off + 11] = 0x4f; // 'INFO'
   off += 12;
   for (const sc of subchunks) {
-    out.set(sc, off);
+    trailer.set(sc, off);
     off += sc.byteLength;
   }
-  view.setUint32(4, out.byteLength - 8, true);
+  return { riffSize: totalLen - 8, trailer };
+}
+
+/** Appends a standard RIFF LIST/INFO metadata chunk after `data`, keeping offsets 0..43 untouched. */
+export function appendWavInfo(wavBytes, meta = {}) {
+  if (!(wavBytes instanceof Uint8Array) || wavBytes.buffer?.detached || wavBytes.byteLength < 44) return wavBytes;
+  if (wavBytes[0] !== 0x52 || wavBytes[1] !== 0x49 || wavBytes[2] !== 0x46 || wavBytes[3] !== 0x46) return wavBytes; // 'RIFF'
+  if (wavBytes[8] !== 0x57 || wavBytes[9] !== 0x41 || wavBytes[10] !== 0x56 || wavBytes[11] !== 0x45) return wavBytes; // 'WAVE'
+  const built = buildWavInfoTrailer(wavBytes.byteLength, meta);
+  if (!built) return wavBytes;
+  const out = new Uint8Array(wavBytes.byteLength + built.trailer.byteLength);
+  out.set(wavBytes, 0);
+  out.set(built.trailer, wavBytes.byteLength);
+  new DataView(out.buffer).setUint32(4, built.riffSize, true);
   return out;
 }
 
@@ -565,10 +694,30 @@ if (typeof postMessage === 'function') {
       if (!data || typeof data !== 'object' || !Array.isArray(data.channels) || typeof data.format !== 'string') {
         throw new Error('Invalid export request.');
       }
-      const { channels, sr, format, gain, meta } = data;
+      const { channels, sr, format, gain, meta, asParts } = data;
+      // Zero-copy WAV path: patch RIFF size in place and transfer [wav, trailer] without duplicating hundreds of MB.
+      if (asParts && format.startsWith('wav_')) {
+        if (!channels.length || !Number.isFinite(sr) || sr <= 0) throw new Error('Invalid export arguments.');
+        const detail = Number(format.split('_')[1]);
+        const scaled = effectiveGain(format, gain);
+        if (scaled !== 1) for (const channel of channels) for (let i = 0; i < channel.length; i++) channel[i] *= scaled;
+        const wav = encodeWav(channels, sr, detail);
+        const built = buildWavInfoTrailer(wav.byteLength, meta || {});
+        if (built && wav.byteLength >= 44 && wav[0] === 0x52 && wav[1] === 0x49 && wav[2] === 0x46 && wav[3] === 0x46) {
+          new DataView(wav.buffer, wav.byteOffset, wav.byteLength).setUint32(4, built.riffSize, true);
+          const head = wav.byteOffset === 0 && wav.byteLength === wav.buffer.byteLength ? wav : wav.slice();
+          const tail = built.trailer;
+          postMessage({ parts: [head, tail], byteLength: head.byteLength + tail.byteLength }, [head.buffer, tail.buffer]);
+          return;
+        }
+        const out = wav.byteOffset === 0 && wav.byteLength === wav.buffer.byteLength ? wav : wav.slice();
+        postMessage({ parts: [out], byteLength: out.byteLength }, [out.buffer]);
+        return;
+      }
       const bytes = await encodeStem(channels, sr, format, gain, meta);
       const out = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
-      postMessage({ bytes: out }, [out.buffer]);
+      if (asParts) postMessage({ parts: [out], byteLength: out.byteLength }, [out.buffer]);
+      else postMessage({ bytes: out }, [out.buffer]);
     } catch (error) {
       postMessage({ error: error?.message || String(error) });
     }

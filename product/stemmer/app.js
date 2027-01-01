@@ -1,9 +1,9 @@
 // Stemmer's page. The networks load while a song is being chosen; Split waits for both.
 import { DOWNLOAD, buildYtDlpCommand } from './engine/files.js';
-import { mixStems, sliceWithFades, stemsTruePeakGain } from './engine/export.js';
+import { downmixToStereo, mixStems, sliceWithFades, stemsTruePeakGain } from './engine/export.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
-import { BATCH_DOWNLOAD_DELAY_MS, STEM_FORMATS, createZipBlob, downloadGroup, sanitizeFilename, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
+import { BATCH_DOWNLOAD_DELAY_MS, STEM_FORMATS, audioSize, createZipBlob, downloadGroup, sanitizeFilename, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
 import { addIcon, bindShortcutsDialog, countToolControls, durationScale, formatClock, showModel, track } from '/assets/js/audio-tools.js';
 import { BROWSER, IN_APP, IOS, crashWatch } from '/assets/js/crash.js';
 
@@ -73,8 +73,18 @@ const failure = (message) => FAILURES.find(([, pattern]) => pattern.test(message
 const explain = (message) => (message === 'no-gpu' ? failure(message)[2]
   : `${failure(message)[2]} Details: ${message.split('\n')[0].slice(0, 160)}`);
 
+function activeModelStage() {
+  return state.model === 'downloading' || state.model === 'preparing' ? state.model : null;
+}
+
 function explainCrash(stage) {
   const where = `${IN_APP ? `open this page in ${BROWSER} or` : 'open this page'} on a computer`;
+  if (stage === 'reading') {
+    return `The page stopped while reading the song, probably out of memory. Close other tabs and apps, then try a shorter or compressed file (MP3 or FLAC), or ${where}.`;
+  }
+  if (stage === 'export') {
+    return `The page stopped while exporting the file, probably out of memory. Close other tabs and apps, then try exporting one stem at a time or a compressed format (MP3 or FLAC), or ${where}.`;
+  }
   return stage === 'split'
     ? `The page stopped while splitting the song, probably out of memory. Close other tabs and apps, then try a shorter song, or ${where}.`
     : `The page stopped while loading the model, probably out of memory. Close other tabs and apps, then load it again. If it stops again, ${where}.`;
@@ -153,21 +163,67 @@ function showMemoryWarning(durationS = 0) {
 // ---------------------------------------------------------------------------
 // The song
 // ---------------------------------------------------------------------------
+function probeMediaDuration(file, isVideo) {
+  if (typeof document?.createElement !== 'function' || typeof URL?.createObjectURL !== 'function') {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let url = '';
+    const media = document.createElement(isVideo ? 'video' : 'audio');
+    media.preload = 'metadata';
+    media.muted = true;
+    if (isVideo) media.playsInline = true;
+    const finish = (duration) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      media.onloadedmetadata = null;
+      media.onerror = null;
+      try {
+        media.removeAttribute('src');
+        media.load?.();
+      } catch {}
+      if (url) {
+        try { URL.revokeObjectURL(url); } catch {}
+        url = '';
+      }
+      resolve(Number.isFinite(duration) && duration > 0 ? duration : null);
+    };
+    const timer = setTimeout(() => finish(null), 3000);
+    timer?.unref?.();
+    media.onloadedmetadata = () => finish(media.duration);
+    media.onerror = () => finish(null);
+    try {
+      url = URL.createObjectURL(file);
+      media.src = url;
+    } catch {
+      finish(null);
+    }
+  });
+}
+
 async function openSong(file, sampleKey = '') {
   if (!file || state.reading || state.job || state.saving) return;
   showError('');
   showMemoryWarning(0);
   state.reading = true;
   state.sample = sampleKey;
+  working('reading');
   showSplit();
   try {
+    const isVideo = /^video\//i.test(file.type || '') || /\.(mp4|webm|mov|mkv|m4v|avi)$/i.test(file.name || '');
+    // Probe duration via media metadata before reading the whole file into RAM / decodeAudioData.
+    const probedDuration = await probeMediaDuration(file, isVideo);
+    if (probedDuration !== null && probedDuration > MAX_MINUTES * 60) {
+      throw new Error(`“${file.name}” is ${clock(probedDuration)} long. Stemmer takes up to ${MAX_MINUTES} minutes${IOS ? ' on this device. Use a computer for longer songs' : ''}.`);
+    }
     // Decodes at the model's rate, whatever the sound card runs at.
     const decoded = await new OfflineAudioContext(2, 1, SR).decodeAudioData(await file.arrayBuffer())
       .catch((err) => {
         if (/memory|allocat|out of memory|rangeerror/i.test(`${err?.name || ''} ${err?.message || err || ''}`)) {
           throw new Error(`Not enough memory to open “${file.name}”. Close other tabs and apps, or try a shorter or compressed file (MP3 or FLAC).`);
         }
-        const isVideo = /^video\//i.test(file.type || '') || /\.(mp4|webm|mov|mkv|m4v|avi)$/i.test(file.name || '');
         throw new Error(isVideo
           ? `“${file.name}” could not be read. This video may use an unsupported codec or have no audio track. Try extracting the audio as WAV or MP3 (for example with yt-dlp -x --audio-format wav).`
           : `“${file.name}” could not be read. Try exporting it as WAV or MP3.`);
@@ -183,7 +239,10 @@ async function openSong(file, sampleKey = '') {
     state.gain = null;
     clearExportCaches();
     $('song-name').textContent = fileName;
-    $('song-note').textContent = `${clock(decoded.duration)}, ${decoded.numberOfChannels === 1 ? 'mono' : 'stereo'}`;
+    const chLabel = decoded.numberOfChannels === 1 ? 'mono'
+      : decoded.numberOfChannels > 2 ? `${decoded.numberOfChannels} ch → stereo`
+      : 'stereo';
+    $('song-note').textContent = `${clock(decoded.duration)}, ${chLabel}`;
     $('browse-label').textContent = 'Choose another';
     showMemoryWarning(decoded.duration);
     showSong();
@@ -192,9 +251,11 @@ async function openSong(file, sampleKey = '') {
     state.sample = '';
     showError(error.message);
     track('stemmer_import_error');
+  } finally {
+    working(activeModelStage());
+    state.reading = false;
+    showSplit();
   }
-  state.reading = false;
-  showSplit();
 }
 
 async function openSample(key) {
@@ -254,10 +315,13 @@ function split() {
   let channels;
   let buffers;
   try {
-    // Send a single channel for mono songs to halve transfer and worker memory.
+    // Send a single channel for mono songs to halve transfer and worker memory;
+    // downmix >2ch (e.g. 5.1/7.1) preserving center/LFE/surround instead of dropping them.
     channels = buffer.numberOfChannels === 1
       ? [buffer.getChannelData(0).slice()]
-      : [0, 1].map((c) => buffer.getChannelData(c).slice());
+      : buffer.numberOfChannels === 2
+        ? [0, 1].map((c) => buffer.getChannelData(c).slice())
+        : downmixToStereo(Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)));
     buffers = STEMS.map(() => new AudioBuffer({ numberOfChannels: 2, length: buffer.length, sampleRate: SR }));
   } catch (err) {
     showError(`Not enough memory to split this song. Close other tabs and apps, then try a shorter song.`);
@@ -753,6 +817,11 @@ const sleep = (ms, isAborted) => new Promise((resolve) => {
   }
 });
 
+const yieldToPaint = () => new Promise((resolve) => {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(resolve, 0));
+  else setTimeout(resolve, 0);
+});
+
 function createExportRunner() {
   let encoder = null;
   let activeReject = null;
@@ -761,6 +830,38 @@ function createExportRunner() {
     encoder?.terminate();
     encoder = null;
     activeReject = null;
+  };
+  const send = (channels, format, gain, meta = null, asParts = false) => {
+    if (aborted) return Promise.reject(new DOMException('Export cancelled', 'AbortError'));
+    return new Promise((resolve, reject) => {
+      if (!encoder) encoder = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
+      const w = encoder;
+      activeReject = reject;
+      const clear = () => { w.onmessage = null; w.onerror = null; w.onmessageerror = null; activeReject = null; };
+      w.onmessage = ({ data }) => {
+        clear();
+        if (data.error) reject(new Error(data.error));
+        else resolve(data);
+      };
+      w.onerror = (event) => {
+        event.preventDefault();
+        clear();
+        kill();
+        reject(new Error(event.message || 'the encoder could not start'));
+      };
+      w.onmessageerror = () => {
+        clear();
+        kill();
+        reject(new Error('the encoder response could not be read'));
+      };
+      try {
+        w.postMessage({ channels, sr: SR, format, gain, meta, asParts }, channels.map((channel) => channel.buffer));
+      } catch (err) {
+        clear();
+        kill();
+        reject(err);
+      }
+    });
   };
   return {
     get aborted() { return aborted; },
@@ -771,37 +872,14 @@ function createExportRunner() {
       kill();
       if (reject) reject(new DOMException('Export cancelled', 'AbortError'));
     },
-    encode(channels, format, gain, meta = null) {
-      if (aborted) return Promise.reject(new DOMException('Export cancelled', 'AbortError'));
-      return new Promise((resolve, reject) => {
-        if (!encoder) encoder = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
-        const w = encoder;
-        activeReject = reject;
-        const clear = () => { w.onmessage = null; w.onerror = null; w.onmessageerror = null; activeReject = null; };
-        w.onmessage = ({ data }) => {
-          clear();
-          if (data.error) reject(new Error(data.error));
-          else resolve(data.bytes);
-        };
-        w.onerror = (event) => {
-          event.preventDefault();
-          clear();
-          kill();
-          reject(new Error(event.message || 'the encoder could not start'));
-        };
-        w.onmessageerror = () => {
-          clear();
-          kill();
-          reject(new Error('the encoder response could not be read'));
-        };
-        try {
-          w.postMessage({ channels, sr: SR, format, gain, meta }, channels.map((channel) => channel.buffer));
-        } catch (err) {
-          clear();
-          kill();
-          reject(err);
-        }
-      });
+    async encode(channels, format, gain, meta = null) {
+      const data = await send(channels, format, gain, meta, false);
+      return data.bytes;
+    },
+    async encodeBlob(channels, format, gain, meta = null) {
+      const type = format.split('_')[0];
+      const data = await send(channels, format, gain, meta, true);
+      return { blob: new Blob(data.parts, { type: MIME_TYPES[type] }), byteLength: data.byteLength };
     },
     close: kill,
   };
@@ -809,6 +887,7 @@ function createExportRunner() {
 
 function beginExport(runner) {
   state.saving = true;
+  working('export');
   state.exportCancel = () => {
     $('cancel-export').disabled = true;
     runner.abort();
@@ -824,6 +903,7 @@ function endExport(runner) {
   state.exportCancel = null;
   $('cancel-export').hidden = true;
   runner.close();
+  working(activeModelStage());
   state.saving = false;
   renderDownloads();
   showSplit();
@@ -887,19 +967,71 @@ function abSizeTarget(buffer, abRange) {
   };
 }
 
+const MIX_FLAC_BLOCK = 4096;
+const MIX_FLAC_WINDOWS = 3;
+
+function estimateMixFlacSize(list, abRange) {
+  if (!list.length) return null;
+  if (list.length === 1 && (list[0].track.level ?? 1) === 1 && (list[0].track.pan ?? 0) === 0) {
+    const src = abRange ? abSizeTarget(list[0].row.buffer, abRange) : list[0].row.buffer;
+    return audioSize('flac_16', src, SR);
+  }
+  const ref = abRange ? abSubarrays(list[0].row.buffer, abRange)[0] : list[0].row.buffer.getChannelData(0);
+  const totalLen = ref.length;
+  if (!totalLen) return { bytes: 0, estimated: true };
+  const sampleLen = MIX_FLAC_BLOCK * MIX_FLAC_WINDOWS;
+  const sampled = totalLen > sampleLen;
+  const stemInputs = list.map(({ row, track }) => {
+    const views = abRange ? abSubarrays(row.buffer, abRange) : [0, 1].map((c) => row.buffer.getChannelData(c));
+    let channels;
+    if (!sampled) {
+      channels = views;
+    } else {
+      channels = [new Float32Array(sampleLen), new Float32Array(sampleLen)];
+      for (let i = 0; i < MIX_FLAC_WINDOWS; i++) {
+        const start = Math.floor((totalLen - MIX_FLAC_BLOCK) * (i + 0.5) / MIX_FLAC_WINDOWS);
+        const end = start + MIX_FLAC_BLOCK;
+        channels[0].set(views[0].subarray(start, end), i * MIX_FLAC_BLOCK);
+        channels[1].set(views[1].subarray(start, end), i * MIX_FLAC_BLOCK);
+      }
+    }
+    return { channels, gain: track.level ?? 1, pan: track.pan ?? 0 };
+  });
+  const sum = mixStems(stemInputs, 'flac_16');
+  if (sum.gain !== 1) {
+    for (const ch of sum.channels) for (let i = 0; i < ch.length; i++) ch[i] *= sum.gain;
+  }
+  const excerptLen = sum.channels[0].length;
+  const res = audioSize('flac_16', {
+    length: excerptLen,
+    numberOfChannels: 2,
+    sampleRate: SR,
+    getChannelData: (c) => sum.channels[c],
+  }, SR);
+  if (!sampled) return res;
+  if (!res.bytes) return { bytes: 0, estimated: true };
+  return {
+    bytes: Math.max(42, Math.round(42 + (res.bytes - 42) * totalLen / excerptLen)),
+    estimated: true,
+  };
+}
+
 function renderMixDownloads() {
   if (!state.stems || !rows[0]?.buffer) return;
   const list = audibleRows();
   const { summary } = mixInfo(list);
   const abRange = exportAbRange();
   const abKey = abKeyFor(abRange);
+  const refTarget = abRange ? abSizeTarget(rows[0].buffer, abRange) : rows[0].buffer;
   const key = `${list.map(({ row, track }) => `${row.name}:${track.level ?? 1}:${track.pan ?? 0}`).join('|')}|${abKey}`;
   if (mixTrackMeta.source !== rows[0].buffer || key !== lastMixKey) {
     lastMixKey = key;
     mixTrackMeta.source = rows[0].buffer;
     mixTrackMeta.sizes = {};
+    const flacEst = estimateMixFlacSize(list, abRange);
+    if (flacEst) mixTrackMeta.sizes.flac_16 = flacEst;
   }
-  mixTrackMeta.buffer = abRange ? abSizeTarget(rows[0].buffer, abRange) : rows[0].buffer;
+  mixTrackMeta.buffer = { length: refTarget.length, numberOfChannels: 2, sampleRate: SR };
   const plainNames = list.map(({ row }) => row.name);
   const activePreset = plainNames.length === rows.length ? 'full'
     : plainNames.length === 3 && !plainNames.includes('Vocals') ? 'instrumental'
@@ -980,6 +1112,9 @@ async function saveZip(format) {
   const entries = [];
   beginExport(runner);
   try {
+    // Let Cancel export paint before scanning peaks across all stems.
+    await yieldToPaint();
+    if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     // Zero-copy subarray scan keeps all stems sum-coherent without holding 4 sliced copies in RAM.
     const gain = format === 'wav_32' ? 1
       : abRange ? stemsTruePeakGain(rows.map((row) => abSubarrays(row.buffer, abRange)), format)
@@ -1018,16 +1153,18 @@ async function saveMix(format) {
   const runner = createExportRunner();
   beginExport(runner);
   try {
+    await yieldToPaint();
+    if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     $('mixer-note').textContent = `Preparing ${suffix} as ${type.toUpperCase()}…`;
     const sum = mixStems(list.map(({ row, track }) => ({
       channels: abRange ? bufferChannels(row.buffer, abRange) : [0, 1].map((c) => row.buffer.getChannelData(c)),
       gain: track.level ?? 1,
       pan: track.pan ?? 0,
     })), format);
-    const bytes = await runner.encode(sum.channels, format, sum.gain, { title: `${name} - ${suffix}${tag}` });
+    const { blob, byteLength } = await runner.encodeBlob(sum.channels, format, sum.gain, { title: `${name} - ${suffix}${tag}` });
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
-    mixTrackMeta.sizes[format] = { bytes: bytes.byteLength };
-    triggerDownload(bytes, `${name} - ${suffix}${tag}.${type}`, MIME_TYPES[type]);
+    mixTrackMeta.sizes[format] = { bytes: byteLength };
+    triggerDownload(blob, `${name} - ${suffix}${tag}.${type}`, MIME_TYPES[type]);
     track('stemmer_download', { file_extension: type });
     $('mixer-note').textContent = sum.gain < 1
       ? `Saved ${suffix}. Turned down ${(-20 * Math.log10(sum.gain)).toFixed(1)} dB to avoid clipping.` : `Saved ${suffix}.`;
@@ -1047,6 +1184,8 @@ async function save(list, format) {
   const runner = createExportRunner();
   beginExport(runner);
   try {
+    await yieldToPaint();
+    if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     // Always compute A-B headroom across all 4 stems (zero-copy) so single-stem A-B exports stay sum-coherent.
     const gain = format === 'wav_32' ? 1
       : abRange ? stemsTruePeakGain(rows.map((row) => abSubarrays(row.buffer, abRange)), format)
@@ -1057,9 +1196,9 @@ async function save(list, format) {
       const count = list.length > 1 ? ` (${i + 1}/${list.length})` : '';
       $('mixer-note').textContent = `Preparing ${row.name}${count} as ${type.toUpperCase()}…`;
       const channels = bufferChannels(row.buffer, abRange);
-      const bytes = await runner.encode(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
-      if (!abRange) row.sizes[format] = { bytes: bytes.byteLength };
-      triggerDownload(bytes, `${name} - ${row.name}${tag}.${type}`, MIME_TYPES[type]);
+      const { blob, byteLength } = await runner.encodeBlob(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
+      if (!abRange) row.sizes[format] = { bytes: byteLength };
+      triggerDownload(blob, `${name} - ${row.name}${tag}.${type}`, MIME_TYPES[type]);
       track('stemmer_download', { file_extension: type });
       if (i + 1 < list.length) await sleep(BATCH_DOWNLOAD_DELAY_MS, () => runner.aborted);
     }
@@ -1145,7 +1284,12 @@ const clearDropHighlight = () => {
   }
   $('dropzone').classList.remove('is-over');
 };
+const hasDraggedFiles = (event) => {
+  const types = event.dataTransfer?.types;
+  return Boolean(types && Array.from(types).includes('Files'));
+};
 document.addEventListener('dragover', (event) => {
+  if (!hasDraggedFiles(event)) return;
   event.preventDefault();
   $('dropzone').classList.add('is-over');
   if (dragTimer) clearTimeout(dragTimer);
@@ -1153,10 +1297,10 @@ document.addEventListener('dragover', (event) => {
   dragTimer = setTimeout(clearDropHighlight, 650);
 });
 document.addEventListener('dragleave', (event) => {
-  event.preventDefault();
-  if (event.target === document.documentElement) clearDropHighlight();
+  if (dragTimer && event.target === document.documentElement) clearDropHighlight();
 });
 document.addEventListener('drop', (event) => {
+  if (!hasDraggedFiles(event) && !event.dataTransfer?.files?.length) return;
   event.preventDefault();
   clearDropHighlight();
   const file = event.dataTransfer?.files?.[0];
@@ -1201,7 +1345,7 @@ document.addEventListener('keydown', (event) => {
     }
     return;
   }
-  const onButton = Boolean(event.target?.closest?.('button, a'));
+  const onButton = Boolean(event.target?.closest?.('button, a, summary'));
   const onSlider = Boolean(event.target?.closest?.('[role="slider"]'));
   if (event.key === ' ') {
     if (onButton || onSlider) return;
@@ -1283,8 +1427,12 @@ $('song-note').textContent = `WAV, MP3, FLAC, M4A, OGG, MP4 or WebM · Up to ${M
 const crashed = await lastCrash();
 if (crashed) {
   showError(explainCrash(crashed));
-  track(crashed === 'split' ? 'stemmer_split' : 'stemmer_model', {
-    result: 'error', error_code: 'crash', ...(crashed === 'split' ? {} : { action: crashed }),
+  const eventName = crashed === 'split' ? 'stemmer_split'
+    : crashed === 'reading' ? 'stemmer_import_error'
+    : crashed === 'export' ? 'stemmer_export_error'
+    : 'stemmer_model';
+  track(eventName, {
+    result: 'error', error_code: 'crash', ...(eventName === 'stemmer_model' ? { action: crashed } : {}),
   });
 } else if (IN_APP) {
   $('in-app').textContent = `This app's built-in browser may be too small for the model. Use the app's menu to open the page in ${BROWSER}.`;
