@@ -54,6 +54,15 @@
     "product/samplay/player.js",
     "product/samplay/wave.js",
     "product/stemmer/mixer.js",
-    "product/stemmer/wave.js"
+    "product/stemmer/wave.js",
+    "product/podcare/dsp/transcribe-worker.js",
+    "product/stemmer/engine/files.js",
+    "product/samplay/engine/sampler.js",
+    "product/podcare/dsp/denoise-mix.js",
+    "assets/js/demo-player.js",
+    "worker/samplibro.mjs",
+    "product/stemmer/engine/export.js",
+    "product/podcare/dsp/tinyasr.js",
+    "product/podcare/transcript.js"
   ]
 }

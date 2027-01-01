@@ -5736,6 +5736,10 @@ await checkAsync('wave3e: tinyasr OOM/ellipsis guards, quietCut NaN remaining, t
   const silent = new Float32Array(16000 * 6);
   const cut = quietCut(silent, 1, NaN);
   assert.ok(Number.isFinite(cut) && cut > 0, `quietCut must return finite sample index when remaining is NaN (got ${cut})`);
+  const cutNanMin = quietCut(silent, NaN, Infinity);
+  assert.ok(Number.isFinite(cutNanMin) && cutNanMin >= 0 && cutNanMin <= silent.length, `quietCut NaN minSeconds: ${cutNanMin}`);
+  const cutNeg = quietCut(silent, -5, 0);
+  assert.ok(Number.isFinite(cutNeg) && cutNeg >= 0 && cutNeg <= silent.length, `quietCut negative minSeconds: ${cutNeg}`);
 
   const tinySrc = readFileSync(new URL('../../product/podcare/dsp/tinyasr.js', import.meta.url), 'utf8');
   assert.match(tinySrc, /if \(!at\) throw new Error\('TinyASR out of memory'\);/);
@@ -5763,7 +5767,7 @@ await checkAsync('wave3f: __podcareAbort tagging, runLive mid-stage abort & stal
   );
 
   const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
-  assert.match(workerSrc, /\(await helpers\.hire\(tracks\.length\)\) >= 2 \? helpers\.run : undefined;/);
+  assert.match(workerSrc, /if \(\(await helpers\.hire\(tracks\.length\)\) >= 2\) return helpers\.run;\s*helpers\.terminate\(\);/);
   assert.match(workerSrc, /const superseded = Object\.assign\(new Error\('superseded'\), \{ __podcareAbort: true \}\);/);
   assert.match(workerSrc, /checkAbort: checkLiveAbort,/);
   assert.match(workerSrc, /if \(live\.jobId !== jobId\) return;\s*const lead = Math\.round/);

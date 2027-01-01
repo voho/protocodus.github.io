@@ -1,3 +1,4 @@
+// @ts-check
 // Turns speech into timed words, on this computer. The page sends the sound piece by piece and
 // waits for each answer, so memory stays small and stopping means sending no more.
 import { disposeOutputs, disposeTensor, ort } from './ort-session.js';
@@ -265,10 +266,11 @@ export function quietCut(audio, minSeconds = MIN_CUT_S, remaining = Infinity) {
   const step = Math.round(size / 10);
   const chunksPerWin = Math.max(1, Math.round(size / step));
   const winSize = chunksPerWin * step;
-  const startAt = Math.max(0, Math.round(minSeconds * SR));
+  const minS = Number.isFinite(minSeconds) && minSeconds > 0 ? minSeconds : 0;
+  const startAt = Math.round(minS * SR);
   // Avoid leaving an isolated final syllable with no language context.
   const rem = Number.isFinite(remaining) ? remaining : Infinity;
-  const limit = Math.min(audio.length, Math.max(Math.round((minSeconds + 0.3) * SR), Math.round((rem - 3) * SR)));
+  const limit = Math.max(0, Math.min(audio.length, Math.max(Math.round((minS + 0.3) * SR), Math.round((rem - 3) * SR))));
   const fallback = Math.floor(limit);
   if (startAt + winSize > limit) return fallback;
   const numChunks = Math.floor((limit - startAt) / step);

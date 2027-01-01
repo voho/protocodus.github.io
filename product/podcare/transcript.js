@@ -1,3 +1,4 @@
+// @ts-check
 // The transcript under the finished version: writes it, plays from a word, marks the word that is
 // spoken and searches. dsp/transcribe-worker.js does the listening.
 import { fileButton } from '../../assets/js/audio-downloads.js';
@@ -224,7 +225,7 @@ export class Transcript {
 
     fillLanguages();
     $('language').addEventListener('change', () => {
-      if (!this.isSample) this.preference = $('language').value;
+      if (!this.isSample) this.preference = /** @type {HTMLSelectElement} */ ($('language')).value;
       this._render(this.completed ? 'done' : 'idle');
     });
     $('write').addEventListener('click', () => this.write());
@@ -234,7 +235,7 @@ export class Transcript {
       ($('write').hidden ? $('language') : $('write')).focus();
     });
     this.box.addEventListener('click', (event) => {
-      const word = event.target.closest('[data-word]');
+      const word = /** @type {HTMLElement | null} */ (/** @type {Element | null} */ (event.target)?.closest?.('[data-word]'));
       if (!word || !getSelection().isCollapsed) return;
       const index = Number(word.dataset.word);
       if (this.editing) this._editWord(index);
@@ -272,13 +273,14 @@ export class Transcript {
   }
 
   _choose() {
-    $('language').value = this.isSample ? 'en' : this.preference || 'auto';
+    /** @type {HTMLSelectElement} */ ($('language')).value = this.isSample ? 'en' : this.preference || 'auto';
   }
 
   relabel() {
-    const { value } = $('language');
+    const langEl = /** @type {HTMLSelectElement} */ ($('language'));
+    const { value } = langEl;
     fillLanguages();
-    $('language').value = value;
+    langEl.value = value;
     this.exportSizesDirty = true;
     if (this.job) return; // It keeps its language. The next progress message is translated.
     if (!this.completed) this._choose();
@@ -320,7 +322,7 @@ export class Transcript {
     this.focusable = null;
     this.exportSizesDirty = true;
     this.box.replaceChildren();
-    $('query').value = '';
+    /** @type {HTMLInputElement} */ ($('query')).value = '';
     $('count').textContent = '';
     this._render('idle');
   }
@@ -346,7 +348,7 @@ export class Transcript {
     const finalSource = this.player.sources.get('final');
     if (!finalSource) return;
     const { audio, sr } = finalSource;
-    const language = $('language').value;
+    const language = /** @type {HTMLSelectElement} */ ($('language')).value;
     const mb = Math.ceil(downloadBytes(language) / 1e6);
     const secondsPerPiece = usesLongPieces(recognizer(language)) ? 28 : 14;
     const previous = this.completed && { language: this.completed, words: this.words.map(({ node, ...word }) => word) };
@@ -532,7 +534,7 @@ export class Transcript {
         this.paragraph = { node: body, words: 0 };
       }
       const node = document.createElement('span');
-      node.dataset.word = this.words.length;
+      node.dataset.word = String(this.words.length);
       node.textContent = text;
       if (this.paragraph.words && !joined) this.paragraph.node.append(' ');
       this.paragraph.node.append(node);
@@ -549,7 +551,7 @@ export class Transcript {
 
   _render(phase, error = '') {
     const busy = phase === 'busy';
-    const language = $('language').value;
+    const language = /** @type {HTMLSelectElement} */ ($('language')).value;
     const current = this.completed === language;
     const detected = new Set(this.words.map(w => w.language).filter(Boolean));
     const label = current && language === 'auto' && detected.size
@@ -567,13 +569,13 @@ export class Transcript {
       : NOTE_DONE;
     this.section.classList.toggle('is-busy', busy);
     this.section.classList.toggle('is-editing', this.editing && !busy && this.words.length > 0);
-    $('language').disabled = busy;
+    /** @type {HTMLSelectElement} */ ($('language')).disabled = busy;
     $('write').hidden = busy || current;
     $('write').textContent = t(this.completed ? 'Rewrite transcript' : 'Write the transcript');
-    $('edit').disabled = busy || !this.words.length;
+    /** @type {HTMLButtonElement} */ ($('edit')).disabled = busy || !this.words.length;
     $('edit').setAttribute('aria-pressed', String(this.editing));
     $('edit').textContent = t(this.editing ? 'Done editing' : 'Edit text');
-    if ($('copy')) $('copy').disabled = busy || !this.words.length;
+    if ($('copy')) /** @type {HTMLButtonElement} */ ($('copy')).disabled = busy || !this.words.length;
     $('exports').hidden = phase !== 'done' || !this.words.length;
     if (!$('exports').hidden && this.exportSizesDirty) {
       this._renderExportSizes();
@@ -702,7 +704,7 @@ export class Transcript {
     const percent = Math.round(part * 100);
     $('stage').textContent = t(stage);
     $('meta').textContent = t(meta);
-    $('bar').firstChild.style.width = `${percent}%`;
+    /** @type {HTMLElement} */ ($('bar').firstChild).style.width = `${percent}%`;
     $('bar').setAttribute('aria-valuenow', String(percent));
     $('search').hidden = !this.words.length;
   }
@@ -772,7 +774,7 @@ export class Transcript {
     const at = this.matches[this.match]?.from ?? 0;
     this._mark(this.matches, 'is-match', false);
     this._mark(this.matches.slice(this.match, this.match + 1), 'is-current', false);
-    const query = searchable($('query').value);
+    const query = searchable(/** @type {HTMLInputElement} */ ($('query')).value);
     const matches = [];
     for (let pos = query ? flat.indexOf(query) : -1; pos >= 0;) {
       const from = lastUpTo(offsets, pos);
@@ -795,8 +797,8 @@ export class Transcript {
   _renderMatch() {
     const { matches, match } = this;
     this._mark(matches.slice(match, match + 1), 'is-current', true);
-    $('count').textContent = !searchable($('query').value) ? '' : matches.length ? t(`${match + 1} of ${matches.length}`) : t('No matches');
-    $('previous').disabled = $('next').disabled = !matches.length;
+    $('count').textContent = !searchable(/** @type {HTMLInputElement} */ ($('query')).value) ? '' : matches.length ? t(`${match + 1} of ${matches.length}`) : t('No matches');
+    /** @type {HTMLButtonElement} */ ($('previous')).disabled = /** @type {HTMLButtonElement} */ ($('next')).disabled = !matches.length;
   }
 
   _step(delta) {

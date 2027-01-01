@@ -1,3 +1,4 @@
+// @ts-check
 import { DENOISE_NEURAL_MAX_DB, percentile } from './core.js';
 
 // Both 48 kHz networks return a time-aligned estimate. Decide how much
@@ -246,12 +247,13 @@ async function studioMix(dry, wet, gain, { primary, blocks }, ctx) {
   } catch (err) {
     // Fade out any already-committed blend over the buffered diff ring so a
     // mid-stream fallback leaves no hard seam into the untouched suffix.
-    if (!err?.__podcareAbort && previous > 0 && lastCommitted >= 0 && lastReceived > lastCommitted) {
+    const prev = previous ?? 0;
+    if (!err?.__podcareAbort && prev > 0 && lastCommitted >= 0 && lastReceived > lastCommitted) {
       const tail = lastReceived - lastCommitted;
       for (let k = 1; k <= tail; k++) {
         const b = lastCommitted + k;
-        const w0 = previous * (1 - (k - 1) / tail);
-        const w1 = previous * (1 - k / tail);
+        const w0 = prev * (1 - (k - 1) / tail);
+        const w1 = prev * (1 - k / tail);
         const from = b * HOP;
         const n = Math.min(HOP, wet.length - from);
         const ring = from % diff.length;

@@ -1,3 +1,4 @@
+// @ts-check
 // Only public storefront data is needed. Never forward buyer headers or return
 // the raw Gumroad page, which also contains unrelated session and profile data.
 const store = 'https://protocodus.gumroad.com/l/samplibro';
@@ -43,11 +44,11 @@ export function readOffers(html) {
 }
 
 async function get(url, ttl) {
-  const response = await fetch(url, {
+  const response = await fetch(url, /** @type {RequestInit} */ ({
     headers: { 'User-Agent': 'Protocodus-Samplibro' },
     signal: AbortSignal.timeout(5000),
     cf: { cacheEverything: true, cacheTtl: ttl },
-  });
+  }));
   if (!response.ok) {
     await response.body?.cancel?.().catch(() => {});
     throw new Error('Unavailable');

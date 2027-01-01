@@ -995,20 +995,26 @@ function abSizeTarget(buffer, abRange) {
 const MIX_FLAC_BLOCK = 4096;
 const MIX_FLAC_WINDOWS = 3;
 
-function extractMixExcerpt(views) {
-  const totalLen = views[0]?.length || 0;
+function extractMixExcerptFromBuffer(buffer, range) {
+  const srcLen = buffer.length;
+  const i0 = range ? Math.max(0, Math.min(srcLen, Math.floor(range.start * SR))) : 0;
+  const i1 = range ? Math.max(i0, Math.min(srcLen, Math.ceil(range.end * SR))) : srcLen;
+  const totalLen = i1 - i0;
   if (!totalLen) return { channels: [new Float32Array(0), new Float32Array(0)], totalLen: 0, sampled: false };
   const sampleLen = MIX_FLAC_BLOCK * MIX_FLAC_WINDOWS;
   if (totalLen <= sampleLen) {
-    return { channels: [views[0].slice(), views[1].slice()], totalLen, sampled: false };
+    return {
+      channels: [copyChannelSlice(buffer, 0, i0, i1), copyChannelSlice(buffer, 1, i0, i1)],
+      totalLen,
+      sampled: false,
+    };
   }
   const outL = new Float32Array(sampleLen);
   const outR = new Float32Array(sampleLen);
   for (let i = 0; i < MIX_FLAC_WINDOWS; i++) {
-    const start = Math.floor((totalLen - MIX_FLAC_BLOCK) * (i + 0.5) / MIX_FLAC_WINDOWS);
-    const end = start + MIX_FLAC_BLOCK;
-    outL.set(views[0].subarray(start, end), i * MIX_FLAC_BLOCK);
-    outR.set(views[1].subarray(start, end), i * MIX_FLAC_BLOCK);
+    const start = i0 + Math.floor((totalLen - MIX_FLAC_BLOCK) * (i + 0.5) / MIX_FLAC_WINDOWS);
+    outL.set(copyChannelSlice(buffer, 0, start, start + MIX_FLAC_BLOCK), i * MIX_FLAC_BLOCK);
+    outR.set(copyChannelSlice(buffer, 1, start, start + MIX_FLAC_BLOCK), i * MIX_FLAC_BLOCK);
   }
   return { channels: [outL, outR], totalLen, sampled: true };
 }
@@ -1017,13 +1023,13 @@ function estimateMixFlacSize(list, abRange) {
   if (!list.length) return null;
   const getExcerpt = (row, idx) => {
     if (!abRange) {
-      if (!row.mixExcerpt) row.mixExcerpt = extractMixExcerpt([0, 1].map((c) => copyChannelSlice(row.buffer, c, 0, row.buffer.length)));
+      if (!row.mixExcerpt) row.mixExcerpt = extractMixExcerptFromBuffer(row.buffer, null);
       return row.mixExcerpt;
     }
     const abKey = abKeyFor(abRange);
     if (abTargetsCache.excerptKey !== abKey || abTargetsCache.source !== rows[0]?.buffer) {
       abTargetsCache.excerptKey = abKey;
-      abTargetsCache.excerpts = rows.map((r) => extractMixExcerpt(abSubarrays(r.buffer, abRange)));
+      abTargetsCache.excerpts = rows.map((r) => extractMixExcerptFromBuffer(r.buffer, abRange));
     }
     return abTargetsCache.excerpts[idx];
   };
@@ -1244,7 +1250,7 @@ async function saveMix(format) {
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     $('mixer-note').textContent = `Preparing ${suffix} as ${type.toUpperCase()}…`;
     const sum = mixStems(snapshot.map(({ row, gain, pan }) => ({
-      channels: bufferChannels(row.buffer, abRange),
+      channels: abRange ? bufferChannels(row.buffer, abRange) : [0, 1].map((c) => row.buffer.getChannelData(c)),
       gain,
       pan,
     })), format);

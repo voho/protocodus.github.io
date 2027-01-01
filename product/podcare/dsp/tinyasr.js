@@ -1,3 +1,4 @@
+// @ts-check
 // TinyASR, a small recognizer in its own WebAssembly. It is told the language and never guesses it.
 const SR = 16000;
 // Speech that starts with the first sample can come back empty
@@ -6,10 +7,25 @@ const LEAD = 0.3 * SR;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+/**
+ * @typedef {{
+ *   memory: WebAssembly.Memory,
+ *   tinyasr_alloc: (size: number) => number,
+ *   tinyasr_dealloc: (ptr: number, size: number) => void,
+ *   tinyasr_load: (mPtr: number, mLen: number, vPtr: number, vLen: number, errPtr: number, errLen: number) => number,
+ *   tinyasr_free: (models: number) => void,
+ *   tinyasr_file_new: (models: number, langPtr: number, beam: number, errPtr: number, errLen: number) => number,
+ *   tinyasr_file_push: (file: number, pcmPtr: number, pcmLen: number) => void,
+ *   tinyasr_file_finish: (file: number) => void,
+ *   tinyasr_file_next: (file: number) => number,
+ *   tinyasr_file_free: (file: number) => void,
+ * }} TinyAsrExports
+ */
 export function openTinyasr(module, model, vad) {
-  const x = new WebAssembly.Instance(module, { env: { now: () => performance.now() / 1000 } }).exports;
+  const x = /** @type {TinyAsrExports} */ (/** @type {unknown} */ (new WebAssembly.Instance(module, { env: { now: () => performance.now() / 1000 } }).exports));
   // The memory can grow, which replaces its buffer, so never keep a view of it.
   const bytes = () => new Uint8Array(x.memory.buffer);
+  /** @returns {[number, number]} */
   const put = data => {
     const at = x.tinyasr_alloc(data.byteLength);
     if (!at) throw new Error('TinyASR out of memory');
@@ -35,7 +51,7 @@ export function openTinyasr(module, model, vad) {
   const files = [];
   try {
     files.push(put(model), put(vad));
-    models = checked(x.tinyasr_load(...files.flat(), error, 512));
+    models = checked(x.tinyasr_load(files[0][0], files[0][1], files[1][0], files[1][1], error, 512));
   } catch (err) {
     tryFree(() => x.tinyasr_dealloc(error, 512));
     throw err;
@@ -74,7 +90,7 @@ export function openTinyasr(module, model, vad) {
       return words;
     } finally {
       if (file) tryFree(() => x.tinyasr_file_free(file));
-      if (pcm) tryFree(() => x.tinyasr_dealloc(...pcm));
+      if (pcm) tryFree(() => x.tinyasr_dealloc(pcm[0], pcm[1]));
       tryFree(() => x.tinyasr_dealloc(...code));
     }
   }

@@ -1,3 +1,4 @@
+// @ts-check
 // Writes one stem as a file. Podcare's encoders, off the page's thread.
 import { encodeFlac16, encodeMp3, encodeWav } from '../../podcare/dsp/master-codec.js';
 import { crc32 } from '../../../assets/js/audio-downloads.js';
@@ -637,8 +638,9 @@ function buildId3TextFrame(id, text) {
 }
 
 /** Prepends a minimal UTF-8 ID3v2.4 header (TIT2 + TSSE, synchsafe sizes) to MP3 bytes. */
+/** @param {Uint8Array} mp3Bytes */
 export function prependId3v24(mp3Bytes, meta = {}) {
-  if (!(mp3Bytes instanceof Uint8Array) || mp3Bytes.buffer?.detached) return mp3Bytes;
+  if (!(mp3Bytes instanceof Uint8Array) || /** @type {ArrayBuffer} */ (mp3Bytes.buffer)?.detached) return mp3Bytes;
   const frames = [];
   const title = cleanMetaText(meta?.title, 255);
   const software = cleanMetaText(meta?.software ?? 'Protocodus Stemmer', 128);
@@ -703,8 +705,9 @@ export function buildWavInfoTrailer(wavByteLength, meta = {}) {
 }
 
 /** Appends a standard RIFF LIST/INFO metadata chunk after `data`, keeping offsets 0..43 untouched. */
+/** @param {Uint8Array} wavBytes */
 export function appendWavInfo(wavBytes, meta = {}) {
-  if (!(wavBytes instanceof Uint8Array) || wavBytes.buffer?.detached || wavBytes.byteLength < 44) return wavBytes;
+  if (!(wavBytes instanceof Uint8Array) || /** @type {ArrayBuffer} */ (wavBytes.buffer)?.detached || wavBytes.byteLength < 44) return wavBytes;
   if (wavBytes[0] !== 0x52 || wavBytes[1] !== 0x49 || wavBytes[2] !== 0x46 || wavBytes[3] !== 0x46) return wavBytes; // 'RIFF'
   if (wavBytes[8] !== 0x57 || wavBytes[9] !== 0x41 || wavBytes[10] !== 0x56 || wavBytes[11] !== 0x45) return wavBytes; // 'WAVE'
   const built = buildWavInfoTrailer(wavBytes.byteLength, meta);
@@ -717,8 +720,9 @@ export function appendWavInfo(wavBytes, meta = {}) {
 }
 
 /** Inserts a minimal FLAC VORBIS_COMMENT block (type 4: TITLE + ENCODER) right after STREAMINFO. */
+/** @param {Uint8Array} flacBytes */
 export function insertFlacVorbisComment(flacBytes, meta = {}) {
-  if (!(flacBytes instanceof Uint8Array) || flacBytes.buffer?.detached || flacBytes.byteLength < 42) return flacBytes;
+  if (!(flacBytes instanceof Uint8Array) || /** @type {ArrayBuffer} */ (flacBytes.buffer)?.detached || flacBytes.byteLength < 42) return flacBytes;
   if (flacBytes[0] !== 0x66 || flacBytes[1] !== 0x4c || flacBytes[2] !== 0x61 || flacBytes[3] !== 0x43) return flacBytes; // 'fLaC'
   if ((flacBytes[4] & 0x7f) !== 0) return flacBytes; // STREAMINFO must be first
   const streamInfoLen = (flacBytes[5] << 16) | (flacBytes[6] << 8) | flacBytes[7];
@@ -811,13 +815,13 @@ if (typeof postMessage === 'function') {
           const parts = [head, tail];
           const msg = { parts, byteLength: head.byteLength + tail.byteLength };
           if (withCrc) msg.crc = crc32Parts(parts);
-          postMessage(msg, [head.buffer, tail.buffer]);
+          postMessage(msg, { transfer: [head.buffer, tail.buffer] });
           return;
         }
         const out = wav.byteOffset === 0 && wav.byteLength === wav.buffer.byteLength ? wav : wav.slice();
         const msg = { parts: [out], byteLength: out.byteLength };
         if (withCrc) msg.crc = crc32(out);
-        postMessage(msg, [out.buffer]);
+        postMessage(msg, { transfer: [out.buffer] });
         return;
       }
       const bytes = await encodeStem(channels, sr, format, gain, meta);
@@ -825,11 +829,11 @@ if (typeof postMessage === 'function') {
       if (asParts) {
         const msg = { parts: [out], byteLength: out.byteLength };
         if (withCrc) msg.crc = crc32(out);
-        postMessage(msg, [out.buffer]);
+        postMessage(msg, { transfer: [out.buffer] });
       } else {
         const msg = { bytes: out };
         if (withCrc) msg.crc = crc32(out);
-        postMessage(msg, [out.buffer]);
+        postMessage(msg, { transfer: [out.buffer] });
       }
     } catch (error) {
       postMessage({ error: error?.message || String(error) });

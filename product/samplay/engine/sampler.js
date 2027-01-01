@@ -1,3 +1,4 @@
+// @ts-check
 // Rectified-flow pingpong sampler, deterministic seeded noise, and audio post-processing.
 export const LATENT_CHANNELS = 64;
 export const LATENT_STEPS = 256;
@@ -260,6 +261,7 @@ function capOverlapPeak(channels, len, ceil = TARGET_PEAK) {
  * with linked peak limiting against coherent in-phase clipping.
  * Otherwise applies a smooth cosine seam bridge across the final `xfade` frames.
  */
+/** @param {Float32Array[]} channels @param {number} [sr] @param {{ extraTail?: Float32Array[] | null, xfadeMs?: number }} [opts] */
 export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs } = {}) {
   if (!channels?.length || !channels[0]?.length) {
     return channels.map((ch) => new Float32Array(ch.length));

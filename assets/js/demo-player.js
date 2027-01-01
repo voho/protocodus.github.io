@@ -1,3 +1,4 @@
+// @ts-check
 /* The recordings on a device page: one play button, a waveform to seek in, one clip at a time.
    Until this runs, or if it cannot, each track keeps the browser's own player. */
 (() => {
@@ -6,7 +7,7 @@
 
   for (const track of document.querySelectorAll('.track')) {
     const audio = track.querySelector('audio');
-    const button = track.querySelector('.track-play');
+    const button = /** @type {HTMLButtonElement} */ (track.querySelector('.track-play'));
     const time = track.querySelector('time');
     const wave = track.querySelector('.track-wave');
     const title = track.querySelector('h3').textContent;
@@ -27,8 +28,8 @@
     const show = () => {
       const at = audio.ended ? 0 : audio.currentTime;
       const ratio = length > 0 ? Math.max(0, Math.min(1, at / length)) : 0;
-      track.style.setProperty('--played', String(ratio));
-      seek.value = at;
+      /** @type {HTMLElement} */ (track).style.setProperty('--played', String(ratio));
+      seek.value = String(at);
       seek.setAttribute('aria-valuetext', `${clock(at)} of ${total}`);
       time.textContent = at > 0 ? clock(at) : total;
     };
@@ -50,7 +51,7 @@
 
     button.addEventListener('click', () => { if (audio.paused) play(); else audio.pause(); });
     seek.addEventListener('input', () => { audio.currentTime = Number(seek.value); show(); });
-    for (const part of track.querySelectorAll('[data-seek]')) {
+    for (const part of /** @type {NodeListOf<HTMLElement>} */ (track.querySelectorAll('[data-seek]'))) {
       part.hidden = false;
       part.addEventListener('click', () => { audio.currentTime = Number(part.dataset.seek); play(); });
     }
@@ -59,11 +60,11 @@
     audio.hidden = true;
     button.hidden = false;
     players.push(audio);
-    track.play = play;
+    /** @type {HTMLElement & { play?: () => Promise<void> }} */ (track).play = play;
   }
 
   // "Hear ..." in the opening goes to the recordings and starts the first one.
   const hear = document.querySelector('.hero-actions [data-analytics-cta="hero_listen"]');
-  const first = document.querySelector('.track');
-  if (hear && first) hear.addEventListener('click', () => first.play());
+  const first = /** @type {(HTMLElement & { play?: () => Promise<void> }) | null} */ (document.querySelector('.track'));
+  if (hear && first) hear.addEventListener('click', () => first.play?.());
 })();

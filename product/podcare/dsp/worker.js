@@ -229,7 +229,10 @@ const helpers = createHelperPool({
 
 /** With one microphone, a long recording, little memory, live preview or no helpers, runPipeline runs the stages itself. */
 async function pickRunner(tracks, opts) {
-  return self.name !== 'light' && shouldUseHelpers(tracks, opts) && (await helpers.hire(tracks.length)) >= 2 ? helpers.run : undefined;
+  if (self.name === 'light' || !shouldUseHelpers(tracks, opts)) return undefined;
+  if ((await helpers.hire(tracks.length)) >= 2) return helpers.run;
+  helpers.terminate();
+  return undefined;
 }
 
 async function helpWith({ stageId, track, cfg }) {

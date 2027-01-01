@@ -1,3 +1,4 @@
+// @ts-check
 // Written by scripts/stemmer-model.mjs.
 export const PART = 20971520;
 export const SEP_STAGES = ["spec_enc","core_pre","core_l0","core_l1","core_l2","core_l34","core_l5","core_l6","core_l7","core_post","spec_dec"];
