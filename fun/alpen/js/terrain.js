@@ -345,9 +345,72 @@ const FOG_SKIP_SQ = FOG_ROW_SKIP * FOG_ROW_SKIP;
 
 /* The mid-line: where the run would be if it never split. */
 export function wanderAt(z) {
-  let x = 0;
+  let x = doglegAt(z);
   for (let i = 0; i < wander.length; i++) x += Math.sin(z * wander[i].freq) * wander[i].amp;
   return x;
+}
+
+/* How far a stretch of the run stands to one side: see `dogleg` in config.
+   The first two stand where the run always has, so the top is unmoved. */
+const dogleg = TERRAIN.dogleg;
+const DOGLEG_CACHE = [0, 1].map(() => ({ seed: NaN, k: -1, x: 0 }));
+function doglegOf(k) {
+  const seed = getWorldSeed();
+  const e = DOGLEG_CACHE[k & 1];
+  if (e.k === k && e.seed === seed) return e.x;
+  e.k = k;
+  e.seed = seed;
+  e.x = k < 2 || hash2(k, 4111, 47) > dogleg.chance ? 0
+    : (k & 1 ? -1 : 1) * dogleg.reach * (0.6 + 0.4 * hash2(k, 4113, 47));
+  return e.x;
+}
+// The curvature the easing adds, for the row that banks the piste by it
+let doglegCurve = 0;
+function doglegAt(z) {
+  const d = Math.max(0, -z);
+  const k = Math.floor(d / dogleg.period);
+  const from = doglegOf(k);
+  const t = (d - (k + 1) * dogleg.period) / dogleg.ease + 1;
+  doglegCurve = 0;
+  if (t <= 0) return from;
+  const step = doglegOf(k + 1) - from;
+  doglegCurve = step * t * (t * (t * 120 - 180) + 60) / (dogleg.ease * dogleg.ease);
+  return from + step * smoother01(t);
+}
+
+/* Metres the ground stands above the plain grade at z, and how much flatter
+   that makes it there: see `terrace` in config. */
+const terrace = TERRAIN.terrace;
+const TERRACE_CACHE = [0, 1].map(() => ({ seed: NaN, k: -1, drop: 0 }));
+function terraceOf(k) {
+  const seed = getWorldSeed();
+  const e = TERRACE_CACHE[k & 1];
+  if (e.k === k && e.seed === seed) return e.drop;
+  e.k = k;
+  e.seed = seed;
+  e.drop = 0;
+  // Not in the first three, which are the top of every run
+  if (k >= 3 && hash2(k, 5209, 48) < terrace.chance) {
+    const room = clamp01((plainGradeAt(-(k + 0.4) * terrace.period) - terrace.from) / (terrace.full - terrace.from))
+      * clamp01((terrace.over - plainGradeAt(-(k + 1 - terrace.wall / 2) * terrace.period)) / terrace.ease);
+    e.drop = room * (terrace.drop[0] + (terrace.drop[1] - terrace.drop[0]) * hash2(k, 5211, 48));
+  }
+  return e.drop;
+}
+let terraceGrade = 0;
+function terraceAt(z) {
+  const d = Math.max(0, -z);
+  const k = Math.floor(d / terrace.period);
+  const drop = terraceOf(k);
+  terraceGrade = 0;
+  if (!drop) return 0;
+  const u = d / terrace.period - k;
+  const shelf = 1 - terrace.wall;
+  const t = u < shelf ? u / shelf : (1 - u) / terrace.wall;
+  const len = terrace.period * (u < shelf ? shelf : -terrace.wall);
+  // 30t²(1 − t)², the slope of `smoother01`
+  terraceGrade = -drop * 30 * t * t * (1 - t) * (1 - t) / len;
+  return drop * smoother01(t);
 }
 
 /* A grand fork: three or four ways over two fork windows' worth of hill.
@@ -1402,13 +1465,13 @@ function rowContext(z, ctx) {
     const w = GRADE_TERMS[i];
     base -= w.scale * (Math.cos(w.freq * z + w.phase) - w.rest);
   }
-  ctx.base = base;
+  ctx.base = base + terraceAt(z);
 
   /* The mid-line and the route's curvature read the same sines: `wanderAt`
      and the banking sum below, taken in one pass over the waves. Each sum
      still adds its terms in its own order, so both are what they were. */
-  let mid = 0;
-  let curvature = 0;
+  let mid = doglegAt(z);
+  let curvature = doglegCurve;
   for (let i = 0; i < wander.length; i++) {
     const w = wander[i];
     const s = Math.sin(z * w.freq);
@@ -2220,6 +2283,12 @@ export function normalFrom(fn, x, z, out) {
 /* The pitch of the bare hill down the fall line, which is what the rider's
    climb scrub and the attract-mode steering both want to know. */
 export function gradeAt(z) {
+  terraceAt(z);
+  return plainGradeAt(z) + terraceGrade;
+}
+
+// The grade before the terraces, which are sized by it
+function plainGradeAt(z) {
   let g = GRADE.base;
   for (let i = 0; i < GRADE.waves.length; i++) {
     const w = GRADE.waves[i];
