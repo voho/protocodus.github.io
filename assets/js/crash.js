@@ -65,7 +65,7 @@ export function crashWatch(tool) {
           disposed ? Promise.resolve() : new Promise(resolve => { releaseLock = resolve; })
         )).catch(() => {});
       }
-      if (!crashed || others) return null;
+      if (disposed || !crashed || others) return null;
       store(KEY, null);
       return crashed;
     },

@@ -81,7 +81,7 @@ function fileSize({ bytes, estimated } = {}) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '—';
   const rounded = Math.round(bytes);
   if (rounded <= 0) return '—';
-  const unit = rounded >= 1e6 ? 'MB' : rounded >= 1000 ? 'KB' : 'B';
+  const unit = rounded >= 999_500 ? 'MB' : rounded >= 1000 ? 'KB' : 'B';
   const value = unit === 'MB' ? (rounded / 1e6).toFixed(1) : unit === 'KB' ? Math.round(rounded / 1000) : rounded;
   const lang = globalThis.document?.documentElement?.lang || 'en';
   const number = lang.startsWith('en') ? value : String(value).replace('.', ',');
@@ -135,9 +135,22 @@ export function revokeDelayForBytes(bytes) {
   return Math.min(MAX_REVOKE_MS, Math.max(MIN_REVOKE_MS, Math.ceil(bytes / REVOKE_BYTES_PER_MS)));
 }
 
-function safeFilename(filename) {
-  // Strip ASCII control characters while preserving Unicode (diacritics, CJK, etc.).
-  return String(filename ?? '').replace(/[\u0000-\u001f\u007f]+/g, '').trim() || 'download';
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+/**
+ * Sanitizes a download filename across macOS, Linux, and Windows while preserving
+ * Unicode letters/diacritics. Strips control chars, replaces path/shell-unsafe chars,
+ * trims trailing dots/spaces, and avoids Windows reserved device names.
+ */
+export function sanitizeFilename(filename, fallback = 'download') {
+  let clean = String(filename ?? '')
+    .replace(/[\u0000-\u001f\u007f]+/g, '')
+    .replace(/[<>:"/\\|?*]+/g, '-')
+    .replace(/^\s+|\s+$/g, '')
+    .replace(/[. ]+$/g, '');
+  if (!clean) return fallback;
+  if (WINDOWS_RESERVED_NAME.test(clean)) clean = `_${clean}`;
+  return clean;
 }
 
 export function triggerDownload(data, filename, type = 'application/octet-stream') {
@@ -145,7 +158,7 @@ export function triggerDownload(data, filename, type = 'application/octet-stream
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = safeFilename(filename);
+  link.download = sanitizeFilename(filename);
   link.rel = 'noopener';
   link.hidden = true;
   link.tabIndex = -1;
@@ -162,7 +175,8 @@ export function triggerDownload(data, filename, type = 'application/octet-stream
     link.remove();
     if (clicked) {
       const delay = revokeDelayForBytes(blob.size);
-      setTimeout(() => URL.revokeObjectURL(url), delay);
+      const timer = setTimeout(() => URL.revokeObjectURL(url), delay);
+      timer?.unref?.();
     } else {
       URL.revokeObjectURL(url);
     }
@@ -360,7 +374,11 @@ export function updateDownloads(group, tracks, saving) {
   const action = `${group.getAttribute('aria-label') || 'Download'} as`;
   for (const button of group.children) {
     const { format } = button.dataset;
-    const sizes = tracks.map(track => track.sizes[format] ??= audioSize(format, track.buffer));
+    const sizes = tracks.map(track => (
+      track.buffer?.length
+        ? (track.sizes[format] ??= audioSize(format, track.buffer))
+        : audioSize(format, track.buffer)
+    ));
     const size = totalSize(sizes);
     const text = fileSize(size);
     if (button.dataset.size !== text) {

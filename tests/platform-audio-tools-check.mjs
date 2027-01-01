@@ -16,13 +16,16 @@ import {
   downloadGroup,
   fileButton,
   revokeDelayForBytes,
+  sanitizeFilename,
   triggerDownload,
   updateDownloads,
 } from '../assets/js/audio-downloads.js';
 import {
   bindAudioRecovery,
+  bindShortcutsDialog,
   countToolControls,
   durationScale,
+  formatClock,
   resumeAudioContext,
   showModel,
   unlockAudioContext,
@@ -74,6 +77,9 @@ function makeFakeElement(tag = 'div') {
     },
     getAttribute(k) {
       return attrs.has(k) ? attrs.get(k) : null;
+    },
+    hasAttribute(k) {
+      return attrs.has(k);
     },
     removeAttribute(k) {
       attrs.delete(k);
@@ -359,6 +365,31 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     audioButton(btn, 'wav_24', { bytes: 2_500_000 }, 'Save');
     assert.match(btn.getAttribute('aria-label'), /Save WAV 24-bit 2\.5\u00a0MB/);
 
+    // 999,600 bytes must roll over to 1.0 MB instead of printing "1000 KB".
+    const rolloverBtn = makeFakeElement('button');
+    fileButton(rolloverBtn, 'WAV', { bytes: 999_600 }, { action: 'Download' });
+    assert.match(rolloverBtn.getAttribute('aria-label'), /1\.0\u00a0MB/, 'rolls over KB -> MB cleanly');
+    const subRolloverBtn = makeFakeElement('button');
+    fileButton(subRolloverBtn, 'WAV', { bytes: 999_499 }, { action: 'Download' });
+    assert.match(subRolloverBtn.getAttribute('aria-label'), /999\u00a0KB/, 'stays KB below 999.5 KB');
+
+    // sanitizeFilename preserves Unicode, strips controls, replaces OS-forbidden chars, avoids reserved names.
+    assert.equal(sanitizeFilename('  příliš:žluťoučký/kůň?.wav  '), 'příliš-žluťoučký-kůň-.wav');
+    assert.equal(sanitizeFilename('track\r\n\0name.flac... '), 'trackname.flac');
+    assert.equal(sanitizeFilename('CON.wav'), '_CON.wav');
+    assert.equal(sanitizeFilename('nul'), '_nul');
+    assert.equal(sanitizeFilename('COM1.mp3'), '_COM1.mp3');
+    assert.equal(sanitizeFilename('   ...   ', 'song.wav'), 'song.wav');
+
+    // updateDownloads must not cache { bytes: 0 } when buffer is missing or empty.
+    const dynamicTrack = { buffer: null, sizes: {} };
+    const dynGroup = downloadGroup(['wav_16'], 'sample', 'dl', () => {});
+    updateDownloads(dynGroup, [dynamicTrack], false);
+    assert.equal('wav_16' in dynamicTrack.sizes, false, 'empty buffer size is not cached');
+    dynamicTrack.buffer = buf;
+    updateDownloads(dynGroup, [dynamicTrack], false);
+    assert.equal(dynamicTrack.sizes.wav_16.bytes, 44 + 2000 * 2 * 2, 'populates size once buffer arrives');
+
     // updateDownloads handles missing aria-label and preserves untouched buttons.
     const group = downloadGroup(['wav_16', 'mp3_320'], 'mix', 'dl', () => {});
     group.removeAttribute('aria-label');
@@ -407,6 +438,12 @@ function makeFakeDocument(ids = {}, lang = 'en') {
       assert.equal(timers[0].ms, 60_000, 'minimum 60s revoke delay scheduled');
       timers[0].fn();
       assert.deepEqual(revoked, ['blob:mock-1'], 'deferred revoke callback releases URL');
+      revoked.length = 0;
+
+      // OS-forbidden chars are neutralized in triggerDownload too.
+      triggerDownload(new Uint8Array([1]), 'dir/song:1*.wav', 'audio/wav');
+      assert.equal(lastLink.download, 'dir-song-1-.wav');
+      timers.pop().fn();
       revoked.length = 0;
 
       globalThis.document.createElement = (tag) => {
@@ -551,16 +588,23 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     const hungCtx = { state: 'suspended', resume: () => new Promise(() => {}) };
     assert.equal(await resumeAudioContext(hungCtx, { timeoutMs: 15 }), false, 'hung resume times out');
 
-    // unlockAudioContext kicks a silent 1-sample buffer when suspended.
+    // unlockAudioContext kicks a silent 1-sample buffer when suspended and disconnects it on ended.
     let unlocked = 0;
+    let disconnected = 0;
+    let lastSilentSrc = null;
     const unlockCtx = {
       state: 'suspended',
       destination: {},
       createBuffer: (ch, len, sr) => ({ ch, len, sr }),
-      createBufferSource: () => ({
-        connect() {},
-        start() { unlocked++; },
-      }),
+      createBufferSource: () => {
+        lastSilentSrc = {
+          connect() {},
+          disconnect() { disconnected++; },
+          start() { unlocked++; },
+          onended: null,
+        };
+        return lastSilentSrc;
+      },
       resume() {
         this.state = 'running';
         return Promise.resolve();
@@ -568,6 +612,44 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     };
     assert.equal(await unlockAudioContext(unlockCtx), true);
     assert.equal(unlocked, 1);
+    lastSilentSrc.onended?.();
+    assert.equal(disconnected, 1, 'silent unlock source disconnects onended');
+
+    // formatClock handles NaN, negatives, hours, and decimal rounding carry.
+    assert.equal(formatClock(NaN), '0:00');
+    assert.equal(formatClock(-5), '0:00');
+    assert.equal(formatClock(65.9), '1:05');
+    assert.equal(formatClock(3661, { showHours: true }), '1:01:01');
+    assert.equal(formatClock(3661, { showHours: false }), '61:01');
+    assert.equal(formatClock(59.96, { decimals: 1 }), '1:00.0');
+    assert.equal(formatClock(4.25, { decimals: 1 }), '0:04.3');
+
+    // bindShortcutsDialog supports fallback open/close, toggle, backdrop click, and focus restoration.
+    const dlg = makeFakeElement('dialog');
+    const trig = makeFakeElement('button');
+    trig.isConnected = true;
+    trig.focused = 0;
+    trig.focus = () => { trig.focused++; };
+    const closeBtn = makeFakeElement('button');
+    const shortcuts = bindShortcutsDialog(dlg, { trigger: trig, closeButton: closeBtn });
+    assert.equal(shortcuts.isOpen(), false);
+    trig.click();
+    assert.equal(shortcuts.isOpen(), true);
+    closeBtn.click();
+    assert.equal(shortcuts.isOpen(), false);
+    assert.equal(trig.focused, 1, 'focus returns to trigger on close');
+    shortcuts.open(trig);
+    dlg.dispatch('click', { target: dlg }); // backdrop click
+    assert.equal(shortcuts.isOpen(), false);
+    assert.equal(trig.focused, 2, 'focus returns on backdrop close');
+    shortcuts.open(trig);
+    shortcuts.open(trig); // toggle closes
+    assert.equal(shortcuts.isOpen(), false);
+    shortcuts.dispose();
+    assert.equal(trig.listenerCount('click'), 0);
+    assert.equal(closeBtn.listenerCount('click'), 0);
+    assert.equal(dlg.listenerCount('click'), 0);
+    assert.equal(dlg.listenerCount('close'), 0);
 
     // bindAudioRecovery handles statechange, visibilitychange, and pageshow (bfcache).
     let recovered = 0;
@@ -718,6 +800,17 @@ function makeFakeDocument(ids = {}, lang = 'en') {
     fireDeferred();
     await new Promise(r => setImmediate(r));
     assert.equal(lockResolved, 2, 'dispose before lock callback resolves immediately');
+
+    // Disposing while locks.query() is pending must NOT clear or report the crash mark.
+    let resolveQuery;
+    globalThis.navigator.locks.query = () => new Promise(r => { resolveQuery = r; });
+    storage.set('testtool-working', 'split');
+    const tabD = crashWatch('testtool');
+    const pendingCrash = tabD.lastCrash();
+    tabD.dispose();
+    resolveQuery({ held: [] });
+    assert.equal(await pendingCrash, null, 'disposed watch returns null from pending lastCrash');
+    assert.equal(storage.get('testtool-working'), 'split', 'disposed watch leaves crash mark intact');
   } finally {
     globalThis.document = savedDoc;
     globalThis.localStorage = savedLS;
@@ -743,6 +836,10 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   assert.match(css, /:is\(button,\s*input,\s*select,\s*textarea,\s*\.file-download\):focus-visible/, 'form controls have focus-visible ring');
   assert.match(css, /contain:\s*layout style;/, 'row layout/style containment enabled');
   assert.match(css, /\.tool-studio\s+\[role='slider'\]\s*\{[^}]*touch-action:\s*pan-y pinch-zoom;/, 'sliders allow vertical scroll and pinch-zoom');
+  assert.doesNotMatch(css, /\.similar\b/, 'stale .similar selector replaced with .variations');
+  assert.match(css, /@media \(prefers-contrast: more\)[\s\S]*?\.variations button/, 'prefers-contrast covers .variations button');
+  assert.match(css, /@media \(forced-colors: active\)[\s\S]*?\[aria-pressed='true'\]:focus-visible[\s\S]*?outline-color:\s*CanvasText/, 'forced-colors pressed buttons keep visible focus ring');
+  assert.match(css, /@media print[\s\S]*?\.variations/, 'print hides .variations');
 }
 
 // 7. Quick benchmark (slice-by-8 CRC-32 vs reference byte-at-a-time + ZIP builder).

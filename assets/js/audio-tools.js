@@ -124,6 +124,9 @@ export function unlockAudioContext(ctx, options) {
     if (ctx.state !== 'running' && typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function' && ctx.destination) {
       const src = ctx.createBufferSource();
       src.buffer = ctx.createBuffer(1, 1, 22050);
+      src.onended = () => {
+        try { src.disconnect?.(); } catch { /* Ignore disconnect errors after stop. */ }
+      };
       src.connect(ctx.destination);
       src.start(0);
     }
@@ -182,5 +185,85 @@ export function countToolControls(tool) {
   return () => {
     main.removeEventListener('click', onClick, true);
     main.removeEventListener('change', onChange, true);
+  };
+}
+
+/**
+ * Formats seconds as a clock label (`m:ss`, `h:mm:ss`, or `m:ss.d`).
+ * Handles NaN, Infinity, negative values, and decimal carry (e.g. 59.96 -> `1:00.0`).
+ */
+export function formatClock(seconds, { decimals = 0, showHours = false } = {}) {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  const d = Number.isInteger(decimals) && decimals > 0 ? Math.min(3, decimals) : 0;
+  const factor = 10 ** d;
+  const scaled = d > 0 ? Math.round(safe * factor) : Math.floor(safe);
+  const whole = Math.floor(scaled / factor);
+  const frac = d > 0 ? `.${String(scaled % factor).padStart(d, '0')}` : '';
+  const ss = String(whole % 60).padStart(2, '0');
+  if (showHours && whole >= 3600) {
+    const h = Math.floor(whole / 3600);
+    const mm = String(Math.floor((whole % 3600) / 60)).padStart(2, '0');
+    return `${h}:${mm}:${ss}${frac}`;
+  }
+  const mm = Math.floor(whole / 60);
+  return `${mm}:${ss}${frac}`;
+}
+
+/**
+ * Binds open/close/backdrop/focus-restoration behavior for a modal shortcuts `<dialog>`,
+ * with a clean attribute fallback when `showModal()`/`close()` are unavailable.
+ */
+export function bindShortcutsDialog(dialog, { trigger = null, closeButton = null } = {}) {
+  if (!dialog) {
+    return { open() {}, close() {}, isOpen: () => false, dispose() {} };
+  }
+  let returnFocus = null;
+  const isOpen = () => Boolean(dialog.open || dialog.hasAttribute?.('open'));
+  const restoreFocus = () => {
+    const target = returnFocus;
+    returnFocus = null;
+    if (target && target.isConnected && typeof target.focus === 'function') {
+      target.focus();
+    }
+  };
+  const close = () => {
+    if (typeof dialog.close === 'function') {
+      if (dialog.open) dialog.close();
+    } else if (dialog.hasAttribute?.('open')) {
+      dialog.removeAttribute('open');
+      restoreFocus();
+    }
+  };
+  const open = (opener = trigger) => {
+    if (isOpen()) {
+      close();
+      return;
+    }
+    const active = globalThis.document?.activeElement;
+    returnFocus = opener?.isConnected ? opener : (active?.isConnected ? active : null);
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute?.('open', '');
+  };
+  const onTrigger = () => open(trigger);
+  const onCloseBtn = () => close();
+  const onBackdrop = (event) => {
+    if (event.target === dialog) close();
+  };
+  const onClose = () => restoreFocus();
+  trigger?.addEventListener?.('click', onTrigger);
+  closeButton?.addEventListener?.('click', onCloseBtn);
+  dialog.addEventListener?.('click', onBackdrop);
+  dialog.addEventListener?.('close', onClose);
+  return {
+    open,
+    close,
+    isOpen,
+    dispose() {
+      trigger?.removeEventListener?.('click', onTrigger);
+      closeButton?.removeEventListener?.('click', onCloseBtn);
+      dialog.removeEventListener?.('click', onBackdrop);
+      dialog.removeEventListener?.('close', onClose);
+      returnFocus = null;
+    },
   };
 }
