@@ -905,7 +905,7 @@
   },
   "furry": {
     "engine": "0.2.2",
-    "intro": "One drum break, three ways. Listen to the snare tail and the quiet hits just before it. All three clips are matched for loudness.",
+    "intro": "One drum break dry, expanded and compressed, matched for loudness: listen to the snare tail and the quiet hits before it. The last four clips play a phrase dry, then through Furry.",
     "tracks": [
       {
         "title": "Original break",
@@ -930,6 +930,90 @@
         "sha256": "bb5cb806b641e834f662b66c8fa2e9e1721b8532ba5f168979782cf2e23f2b19",
         "seconds": 5.6,
         "peaks": "vupmbomytljha9877qvvsnypkmhalewtpmbnjtqljhcwtojpwurnxsljkandxtqlbnlzqmkfa9876tvusnxsjjtqpkwtplbmmxqkktspld9nvusnxvjkibie"
+      },
+      {
+        "title": "Breakbeat, crushed in parallel",
+        "note": "Tension +90, Color 75, Mix 38",
+        "source": "reason-rack-extensions/Examples/Furry/Docs/audio/03-breakbeat-crushed-in-parallel.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Furry"
+          ]
+        ],
+        "file": "03-breakbeat-crushed-in-parallel.mp3",
+        "seconds": 9.5,
+        "peaks": "zrgdcfexsiyefi9zukfb98ebbzvhgazj998zygm7zzgbabcbzjzsab9zysnggfhgriqteihetmhfeeegeftlhhdtedddtoljcssgeeffsrjskeedts000000",
+        "gain_db": 0.3,
+        "source_sha256": "45823cc2a3cc79dc54ba361ceb3c6f141c4c1a88b6eb572a435567e30d930324",
+        "sha256": "f7e66f27e7605d0913a1ce76742b4bf897ac4c0410a0bf5a721defec881b574d"
+      },
+      {
+        "title": "Voice brought forward",
+        "note": "Tension +65, Color 14, Mix 56",
+        "source": "reason-rack-extensions/Examples/Furry/Docs/audio/04-voice-brought-forward.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Furry"
+          ]
+        ],
+        "file": "04-voice-brought-forward.mp3",
+        "seconds": 9.5,
+        "peaks": "6fpyzuztyroqmknkhikhihghgihjhijkgjfffffdjbfehmjjjlnnmijiicimrspsornkmkkljihjhihiiiijiiiijiihhggghifggikjjjllljjiii000000",
+        "gain_db": -3.1,
+        "source_sha256": "dfa49742fbca441fd2bfed5c135eedb5db5b5715447fa2bef4c8f298619e5971",
+        "sha256": "db681df9a2ca5538809aa3ebca9795fa34ce5e0c1c21756493aabe617f4d0e50"
+      },
+      {
+        "title": "Bass evened out",
+        "note": "Tension +48, Color 8",
+        "source": "reason-rack-extensions/Examples/Furry/Docs/audio/05-bass-evened-out.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Furry"
+          ]
+        ],
+        "file": "05-bass-evened-out.mp3",
+        "seconds": 9.5,
+        "peaks": "xjhg210gdcam51wddc410debb2000zjhh310gdcbo51xefe5100gcc60mmhgc421fddgf83nedd410edcc1000ohgf421fddch73oeee621dedd600000000",
+        "gain_db": 0,
+        "source_sha256": "8483a433695b68f616c1c1953bbfd14c49abfbd699e0d796945529a5c5060f8e",
+        "sha256": "f7e37cba242bbe3e003f4a0ee3d8da088df91b6626fbdc3756d0bb48dac42a06"
+      },
+      {
+        "title": "Guitar into hot diodes",
+        "note": "Tension 0, Color 95, Input +5 dB",
+        "source": "reason-rack-extensions/Examples/Furry/Docs/audio/06-guitar-into-hot-diodes.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Furry"
+          ]
+        ],
+        "file": "06-guitar-into-hot-diodes.mp3",
+        "seconds": 9.5,
+        "peaks": "zuqnolkihffgfccccbbaa9887776cfca8gdeeiedacbbafda9omjhkifixupollkihffgfccccbbaa9897776gcc9gfedeiedacbbafda9omjgkidc000000",
+        "gain_db": -1.1,
+        "source_sha256": "324d222dbaa6321b26df806c583b8c57c33326380a1403db58706321296c4f38",
+        "sha256": "caf11b9187cd4850d52a9e1be86153cf88dce0615c65a81c8020ca6c7083c8d7"
       }
     ]
   },
