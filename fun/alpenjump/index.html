@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Alpenjump — Ski Jumping Browser Game | Protocodus</title>
+  <meta name="description"
+    content="A ski jumping game seen from inside the helmet. Let go of the bar, time the take-off, hold your balance in the air and land it.">
+  <meta name="theme-color" content="#0d1420">
+  <meta property="og:title" content="Alpenjump — Ski Jumping Browser Game | Protocodus">
+  <meta property="og:description"
+    content="A ski jumping game seen from inside the helmet. Let go of the bar, time the take-off, hold your balance in the air and land it.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Protocodus">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://protocodus.cz/fun/alpenjump/">
+  <meta property="og:image" content="https://protocodus.cz/fun/alpenjump/alpenjump-card.webp?v=01922dab60">
+  <meta property="og:image:width" content="880">
+  <meta property="og:image:height" content="495">
+  <meta property="og:image:alt" content="A ski jumper in the air above the landing hill in Alpenjump, with the Alps behind.">
+  <link rel="canonical" href="https://protocodus.cz/fun/alpenjump/">
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20260911">
+  <link rel="stylesheet" href="./alpenjump.css">
+  <script type="importmap">
+    { "imports": { "three": "/assets/vendor/three/three.module.min.js" } }
+  </script>
+  <link rel="modulepreload" href="/assets/vendor/three/three.module.min.js">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "VideoGame",
+        "name": "Alpenjump",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Web browser",
+        "playMode": "SinglePlayer",
+        "genre": ["Sports", "Ski jumping", "3D Action"],
+        "url": "https://protocodus.cz/fun/alpenjump/",
+        "image": "https://protocodus.cz/fun/alpenjump/alpenjump-card.webp?v=01922dab60",
+        "description": "A ski jumping game seen from inside the helmet. Let go of the bar, time the take-off, hold your balance in the air and land it.",
+        "author": { "@type": "Organization", "name": "Protocodus", "url": "https://protocodus.cz/" },
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "availability": "https://schema.org/InStock" }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Protocodus", "item": "https://protocodus.cz/" },
+          { "@type": "ListItem", "position": 2, "name": "Browser Games", "item": "https://protocodus.cz/fun/" },
+          { "@type": "ListItem", "position": 3, "name": "Alpenjump", "item": "https://protocodus.cz/fun/alpenjump/" }
+        ]
+      }
+    ]
+  }
+  </script>
+  <script defer src="/assets/js/analytics.js"></script>
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Alpenjump — Ski Jumping Browser Game | Protocodus">
+  <meta name="twitter:description" content="A ski jumping game seen from inside the helmet. Let go of the bar, time the take-off, hold your balance in the air and land it.">
+  <meta name="twitter:image" content="https://protocodus.cz/fun/alpenjump/alpenjump-card.webp?v=01922dab60">
+  <meta name="twitter:image:alt" content="A ski jumper in the air above the landing hill in Alpenjump, with the Alps behind.">
+</head>
+
+<body data-screen="loading" data-device="keyboard">
+  <!-- Google Tag Manager (noscript) -->
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
+
+  <canvas id="stage"></canvas>
+
+  <div class="hud ride-ui" aria-hidden="true">
+    <div class="ride-score">
+      <p class="ride-eyebrow" data-hill></p>
+      <p class="score-line"><strong data-metres>0.0</strong><span>m</span></p>
+      <p class="personal-best" data-longest></p>
+    </div>
+    <div class="ride-speed">
+      <p class="speed-line"><strong data-speed>0</strong><span>km/h</span></p>
+      <p class="conditions" data-wind></p>
+    </div>
+    <div class="ride-event" data-call></div>
+    <div class="poise" data-poise><i></i><em data-count></em><b data-number></b></div>
+    <p class="ride-cue" data-hint></p>
+    <p class="ride-tools"><span><kbd>C</kbd> camera</span><span><kbd>M</kbd> sound</span><span><kbd>R</kbd> again</span><span><kbd>Esc</kbd> pause</span></p>
+  </div>
+
+  <div class="pad" role="group" aria-label="Touch controls">
+    <div class="pad-tools">
+      <button type="button" class="pad-btn pad-tool" data-do="pause" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h3v14H5zm7 0h3v14h-3z" fill="currentColor"/></svg></button>
+      <button type="button" class="pad-btn pad-tool" data-do="camera" aria-label="Change camera"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h10v8H2zM12 9l6-3v8l-6-3z" fill="currentColor"/></svg></button>
+      <button type="button" class="pad-btn pad-tool" data-do="mute" aria-label="Sound" aria-pressed="true">♪</button>
+    </div>
+    <button type="button" class="pad-btn pad-jump" data-tap="go" data-pad>LET GO</button>
+  </div>
+
+  <!-- One screen for loading and for the menu: the picture, the name, what the
+       game is and how it is played. Once the hill stands, the menu's buttons
+       arrive on top of it and the live hill takes the picture's place. -->
+  <main class="curtain" data-card="title" aria-labelledby="alpenjump-title">
+    <div class="curtain-inner">
+      <p class="eyebrow"><svg class="alpine-mark" viewBox="0 0 40 28" fill="none" aria-hidden="true"><path d="M2 25 15 3l7 12 5-8 11 18H2Z" stroke="currentColor" stroke-width="1.6"/><path d="m10 12 5 3 4-5m4 6 4 2 4-3" stroke="currentColor" stroke-width="1.3"/></svg> Nothing under you but air</p>
+      <h1 class="wordmark" id="alpenjump-title">ALPENJUMP</h1>
+      <p class="tagline" data-lead>Ski jumping, seen from inside the helmet. Let go of the bar, jump at the edge of the table, hold your balance in the air and stand the landing as far down the hill as you dare.</p>
+
+      <div class="loading" data-loading>
+        <div class="loading-track" role="progressbar" aria-labelledby="alpenjump-loading-label"
+          aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-bar><i class="loading-fill"></i></div>
+        <p class="loading-label" id="alpenjump-loading-label">Building the hill</p>
+      </div>
+
+      <div class="menu">
+        <div class="choice-pills" role="group" aria-label="Size of the hill">
+          <button type="button" data-size="small" aria-pressed="false">Small <span>HS 100</span></button>
+          <button type="button" data-size="medium" aria-pressed="false">Medium <span>HS 140</span></button>
+          <button type="button" data-size="large" aria-pressed="false">Large <span>HS 240</span></button>
+          <button type="button" data-size="huge" aria-pressed="false">Huge <span>HS 480</span></button>
+        </div>
+        <div class="go">
+          <button class="drop-in main" type="button" data-do="go" disabled data-start data-analytics-cta="curtain_drop_in" data-analytics-action="start"><span data-start-label>Building the hill</span><svg class="drop-in-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <p class="go-hint"><span class="for-keyboard">Press Enter or Space</span><span class="for-gamepad">Press A</span><span class="for-touch">Tap to go up</span></p>
+        </div>
+        <div class="run-stats" data-best aria-label="Your best on this hill"></div>
+      </div>
+
+      <div class="first-steps for-keyboard" aria-label="The controls">
+        <p><kbd>Space</kbd><span>Let go, jump, stand up</span></p>
+        <p><kbd>↑</kbd> <kbd>↓</kbd><span>Lean over your skis</span></p>
+        <p><kbd>←</kbd> <kbd>→</kbd><span>Keep level</span></p>
+      </div>
+      <div class="first-steps for-gamepad" aria-label="The controls">
+        <p><kbd>A</kbd><span>Let go, jump, stand up</span></p>
+        <p><kbd>Left stick</kbd><span>Lean and keep level</span></p>
+      </div>
+      <p class="touch-first for-touch">Right thumb on the button: let go, jump, stand up. Left thumb drags forward to lean over your skis, sideways to keep level.</p>
+
+      <details class="control-guide">
+        <summary>How a jump goes <span aria-hidden="true">+</span></summary>
+        <div class="control-guide-content">
+          <p class="guide-note">Let go of the bar and ride the track down. A ring closes on the one in the middle of the screen: jump when they meet, at the very edge of the table. In the air the dot in the ring is your body. Keep it in the middle: forward carries further, until it does not. Stand up just before the snow.</p>
+          <dl class="keys for-keyboard">
+            <div><dt>Space</dt><dd>Let go of the bar. Jump when the rings meet. Stand up before you land.</dd></div>
+            <div><dt>W · S / ↑ · ↓</dt><dd>In the air, lean out over your skis or come back.</dd></div>
+            <div><dt>A · D / ← · →</dt><dd>Keep level against the wind.</dd></div>
+            <div><dt>C · R · M · Esc</dt><dd>Camera · again · sound · pause.</dd></div>
+          </dl>
+          <dl class="keys for-gamepad">
+            <div><dt>A</dt><dd>Let go of the bar. Jump when the rings meet. Stand up before you land.</dd></div>
+            <div><dt>Left stick</dt><dd>Forward to lean out over your skis, sideways to keep level.</dd></div>
+            <div><dt>Right stick · Y · Start</dt><dd>Look around · camera · pause.</dd></div>
+          </dl>
+          <dl class="keys for-touch">
+            <div><dt>Button</dt><dd>Let go of the bar. Jump when the rings meet. Stand up before you land.</dd></div>
+            <div><dt>Drag on the left</dt><dd>Forward to lean out over your skis, sideways to keep level.</dd></div>
+          </dl>
+        </div>
+      </details>
+    </div>
+    <div class="curtain-footer"><a class="exit-link" href="/fun/" data-analytics-cta="curtain_exit_games" data-analytics-action="exit_game"><span aria-hidden="true">←</span> Back to Fun</a><span>Hill <b data-footer-hill>—</b></span></div>
+  </main>
+
+  <section class="curtain small" data-card="pause" aria-label="Paused">
+    <div class="curtain-inner">
+      <h2 class="wordmark">A breath.<br>Then back up.</h2>
+      <p class="tagline">Paused.</p>
+      <div class="go">
+        <button class="drop-in main" type="button" data-do="pause"><span>Back to it</span><svg class="drop-in-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="restart-run" type="button" data-do="restart">Up to the bar again</button>
+        <button class="race-copy" type="button" data-do="title">Leave the hill</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="curtain small" data-card="result" aria-live="polite">
+    <div class="curtain-inner">
+      <p class="eyebrow" data-record></p>
+      <h2 class="wordmark" data-final></h2>
+      <p class="tagline" data-verdict></p>
+      <div class="go">
+        <button class="drop-in main" type="button" data-do="go"><span>Jump again</span><svg class="drop-in-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="restart-run" type="button" data-do="title">Choose a hill</button>
+      </div>
+      <div class="run-stats" data-facts></div>
+    </div>
+  </section>
+
+  <p class="failed" data-failed hidden>Alpenjump needs WebGL 2 to run. Try another browser, or turn on hardware acceleration.</p>
+  <noscript><p class="failed">Alpenjump needs JavaScript and WebGL to run.</p></noscript>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+
+</html>
