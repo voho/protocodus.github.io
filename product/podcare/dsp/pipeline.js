@@ -1059,7 +1059,7 @@ export const STAGE_CATALOG = [
       },
     ],
     isEnabled: () => true,
-    describe: (c) => (c.master ? `${c.lufs.toFixed(0)} LUFS, peaks under ${c.truePeakDb.toFixed(1)} dBTP` : 'No final loudness target'),
+    describe: (c) => (c.master ? `${c.lufs.toFixed(Number.isInteger(c.lufs) ? 0 : 1)} LUFS, peaks under ${c.truePeakDb.toFixed(1)} dBTP` : 'No final loudness target'),
     fn: masterTrack,
   },
 ];
@@ -1311,6 +1311,7 @@ export async function runPipeline({
   if (releaseTracks && Array.isArray(tracks)) tracks.length = 0;
   preview('original');
   const stageLogs = [];
+  const reusedMetrics = new Map();
   let stageIndex = 0;
 
   // `cache` belongs to one set of tracks. A run picks up after the last stage that would give
@@ -1339,7 +1340,11 @@ export async function runPipeline({
     }
 
     stageIndex++;
-    if (stageIndex <= reused) continue;
+    if (stageIndex <= reused) {
+      const entry = cache[stageIndex - 1]?.entry;
+      if (entry?.metrics) reusedMetrics.set(entry.stageId, entry.metrics);
+      continue;
+    }
     await beforeStage?.();
     const describe = stage.describe(cfg);
     let currentStatusText = '';
@@ -1433,7 +1438,7 @@ export async function runPipeline({
 
     if (stage.level !== 'master') {
       preview(stage.id);
-      cache?.push({ key: keys[stageIndex - 1], tracks: session.tracks.map((t) => ({ ...t, audio: t.audio.slice() })) });
+      cache?.push({ key: keys[stageIndex - 1], tracks: session.tracks.map((t) => ({ ...t, audio: t.audio.slice() })), entry: stageEntry });
     }
   }
 
@@ -1457,7 +1462,7 @@ export async function runPipeline({
   const { audio: outputAudio, qc } = finalizeDelivery(rendered, outputSr, cfg);
   const outputDurationS = outputAudio.length / outputSr;
   const totalTimeMs = performance.now() - tStart;
-  const metricsOf = (id) => stageLogs.find((entry) => entry.stageId === id)?.metrics;
+  const metricsOf = (id) => stageLogs.find((entry) => entry.stageId === id)?.metrics ?? reusedMetrics.get(id);
   if (Object.values(metricsOf('denoise') || {}).some((m) => m.fallback)) {
     qc.warnings.push('The neural network could not run here, so the quicker Classic noise removal was used.');
   }

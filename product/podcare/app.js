@@ -247,8 +247,9 @@ function count(event, params) {
 
 function baseName() {
   const clean = (state.tracks[0]?.name || '')
+    .normalize('NFC')
     .replace(/\.[^.]+$/, '')
-    .replace(/[^\p{L}\p{N}._-]+/gu, '-')
+    .replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-')
     .replace(/^-+|-+$/g, '');
   return `${clean || 'podcast'}-podcare`;
 }
@@ -607,7 +608,7 @@ function renderStrengthHint() {
   if (!c.s) {
     notes.push('Cleanup and pause cuts off');
     if (on('align') && state.tracks.length > 1) notes.push('Mic alignment on');
-    if (c.master) notes.push(`${decimal(c.lufs, 0)} LUFS target`);
+    if (c.master) notes.push(`${decimal(c.lufs, Number.isInteger(c.lufs) ? 0 : 1)} LUFS target`);
   } else {
     if (on('denoise')) notes.push(`Noise reduction up to ${decimal(dfAttenLimDb(c))} dB`);
     if (on('leveler')) notes.push(`Voice levels ±${decimal(levelerRangeDb(c))} dB`);
@@ -1107,7 +1108,7 @@ function renderSummary() {
   const soundS = tracks.reduce((sum, t) => sum + t.audio.length / t.sr, 0);
   const files = t(tracks.length === 1 ? 'One recording' : `${tracks.length} recordings`);
   const steps = DEFAULT_STAGE_ORDER.filter((id) => isStageOn(id, config)).length;
-  const loudness = t(config.master ? `${decimal(config.lufs, 0)} LUFS target` : 'No final loudness adjustment');
+  const loudness = t(config.master ? `${decimal(config.lufs, Number.isInteger(config.lufs) ? 0 : 1)} LUFS target` : 'No final loudness adjustment');
   const timing = t(config.nocut ? 'Keep exact timing' : isStageOn('tighten', config) ? 'Shorten long pauses' : 'Keep pauses');
   $('process-summary').textContent = `${files} · ${length} · ${t(`${steps} steps at ${Math.round(config.strength * 100)}% strength`)} · ${loudness} · ${timing}`;
   if (IOS && soundS > IOS_SAFE_S) $('process-summary').append(` — ${t('This device may run out of memory on a recording this long. Clean it up in shorter parts or on a computer.')}`);
@@ -1898,13 +1899,14 @@ const AB_PAIRS = {
 
 $('transcript-play').addEventListener('click', () => player.toggle('final'));
 document.addEventListener('keydown', (e) => {
-  if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || !player.active || e.repeat) return;
+  if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || !player.active) return;
   if (e.target.closest('input, textarea, select, button, a, summary, [contenteditable]')) return;
   if (e.code === 'Space') {
     e.preventDefault();
-    player.toggle();
+    if (!e.repeat) player.toggle();
     return;
   }
+  if (e.repeat) return;
   if (e.code === 'KeyB' && !e.shiftKey) {
     const pair = AB_PAIRS[player.active];
     if (!pair || !player.has(pair[0])) return;

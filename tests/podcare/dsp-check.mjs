@@ -5428,8 +5428,53 @@ await checkAsync('bh-r4c: IME isComposing/keyCode 229 and modifier/contenteditab
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /\$\('preset-dialog'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.isComposing \|\| e\.keyCode === 229\) return;/);
   assert.match(appSrc, /document\.querySelector\('\.mode-switch'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey\) return;/);
-  assert.match(appSrc, /document\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.isComposing \|\| e\.keyCode === 229 \|\| e\.metaKey \|\| e\.ctrlKey \|\| e\.altKey \|\| !player\.active \|\| e\.repeat\) return;/);
+  assert.match(appSrc, /document\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.isComposing \|\| e\.keyCode === 229 \|\| e\.metaKey \|\| e\.ctrlKey \|\| e\.altKey \|\| !player\.active\) return;/);
   assert.match(appSrc, /summary, \[contenteditable\]/);
+});
+
+await checkAsync('bh-r4c-s1: pipeline cache preserves align leadS, NFC baseName, Space repeat, half-dB LUFS & 0 dBTP i18n', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { runPipeline, STAGE_CATALOG } = await import('../../product/podcare/dsp/pipeline.js');
+  const { normalizeConfig } = await import('../../product/podcare/dsp/core.js');
+  const cs = (await import('../../product/podcare/lang/cs.js')).default;
+  const sk = (await import('../../product/podcare/lang/sk.js')).default;
+
+  // 1. Cached align stage must preserve stageLogs entry & timeline.leadS when downstream loudness changes
+  const sr = 48000;
+  const shared = new Float32Array(sr * 2.5);
+  for (let i = 0; i < shared.length; i++) {
+    const t = i / sr;
+    shared[i] = 0.3 * (0.5 + 0.5 * Math.sin(2 * Math.PI * 3.1 * t)) * (Math.sin(2 * Math.PI * 160 * t) + 0.5 * Math.sin(2 * Math.PI * 320 * t));
+  }
+  const host = new Float32Array(sr * 4);
+  host.set(shared, Math.round(sr * 0.4));
+  const guest = new Float32Array(sr * 4);
+  for (let i = 0; i < Math.round(sr * 0.4); i++) guest[i] = 0.2 * Math.sin(2 * Math.PI * 280 * i / sr);
+  guest.set(shared.map((x) => x * 0.5), Math.round(sr * 1.0));
+  const cache = [];
+  const cfg1 = { denoiseMode: 'classic', denoise: false, dereverb: false, declip: false, dethump: false, dehum: false, dropouts: false, align: true, tighten: false, lufs: -16 };
+  const r1 = await runPipeline({ tracks: [{ name: 'host', audio: host, sr }, { name: 'guest', audio: guest, sr }], config: cfg1, cache });
+  assert.ok(r1.timeline.leadS > 0.5, `expected leadS > 0.5 on first run, got ${r1.timeline.leadS}`);
+  const r2 = await runPipeline({ tracks: [{ name: 'host', audio: host, sr }, { name: 'guest', audio: guest, sr }], config: { ...cfg1, lufs: -14 }, cache });
+  assert.equal(r2.timeline.leadS, r1.timeline.leadS, 'cached align stage must keep timeline.leadS when lufs changes');
+
+  // 2. master describe preserves half-dB loudness targets
+  const masterStage = STAGE_CATALOG.find((s) => s.id === 'master');
+  assert.equal(masterStage.describe(normalizeConfig({ master: true, lufs: -16.5, truePeakDb: -1 })), '-16.5 LUFS, peaks under -1.0 dBTP');
+  assert.equal(masterStage.describe(normalizeConfig({ master: true, lufs: -16, truePeakDb: 0 })), '-16 LUFS, peaks under 0.0 dBTP');
+
+  // 3. cs/sk dictionaries translate 0.0 dBTP master description and peak warning
+  for (const [lang, dict] of [['cs', cs], ['sk', sk]]) {
+    assert.ok(dict['-# LUFS, peaks under # dBTP'], `${lang} missing 0 dBTP master description`);
+    assert.ok(dict['true peak # dBTP exceeds the # dBTP ceiling'], `${lang} missing 0 dBTP peak warning`);
+  }
+
+  // 4. baseName normalizes NFD + keeps combining marks, Space calls preventDefault on repeat, half-dB lufs in app.js
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /\.normalize\('NFC'\)/);
+  assert.match(appSrc, /\[\^\\p\{L\}\\p\{M\}\\p\{N\}\._-\]\+\/gu/);
+  assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*e\.preventDefault\(\);\s*if \(!e\.repeat\) player\.toggle\(\);\s*return;\s*\}\s*if \(e\.repeat\) return;/);
+  assert.equal((appSrc.match(/decimal\((?:c|config)\.lufs, Number\.isInteger\((?:c|config)\.lufs\) \? 0 : 1\)/g) || []).length, 2);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
