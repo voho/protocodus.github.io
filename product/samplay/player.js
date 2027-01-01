@@ -158,7 +158,9 @@ export class SamplePlayer {
     this.loop = next;
     if (this.node) {
       const target = this._bufferFor(this.activeIndex);
-      if (target && this.node.source.buffer !== target && this.playing) {
+      const wrappedSameBuf = !this.loop && this.playing && this.ctx && target
+        && (this.position + Math.max(0, this.ctx.currentTime - this.startedAt) * this.rate) >= target.duration;
+      if (target && this.playing && (this.node.source.buffer !== target || wrappedSameBuf)) {
         this.play(this.activeIndex, currentAt);
         return;
       }

@@ -2982,4 +2982,51 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.deepEqual(Array.from(taggedTrail.inputIds), Array.from(taggedClean.inputIds), 'withTags strips trailing comma on short prompts');
 }
 
+// Round 2 bug-hunt regressions: SamplePlayer.setLoop(false) after wrap on same buffer,
+// errorCode instance-reference parity, generate() buffer release, and widthRaf cancellation before loop/export.
+{
+  let now = 10;
+  const mockCtx = {
+    state: 'running',
+    destination: {},
+    get currentTime() { return now; },
+    addEventListener() {},
+    removeEventListener() {},
+    createGain: () => ({
+      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, cancelAndHoldAtTime() {} },
+      connect() {},
+      disconnect() {},
+    }),
+    createBufferSource: () => ({
+      buffer: null,
+      loop: false,
+      loopEnd: 0,
+      playbackRate: { value: 1, setValueAtTime() {} },
+      onended: null,
+      connect() {},
+      disconnect() {},
+      start() {},
+      stop() {},
+    }),
+  };
+  const sameBuf = { duration: 4.0, length: 176400, sampleRate: 44100, numberOfChannels: 2 };
+  const wrapPlayer = new SamplePlayer(() => {}, { createContext: () => mockCtx });
+  wrapPlayer.setBuffer(0, sameBuf, sameBuf);
+  wrapPlayer.setLoop(true);
+  wrapPlayer.play(0, 3.9);
+  now = 10.015 + 0.5; // wrapped past 4.0 -> 0.4
+  assert.ok(Math.abs(wrapPlayer.timeOf(0) - 0.4) < 1e-6);
+  wrapPlayer.setLoop(false);
+  assert.equal(wrapPlayer.node.source.loop, false);
+  assert.ok(Math.abs(wrapPlayer.timeOf(0) - 0.4) < 1e-6, `setLoop(false) after wrap resets playhead to 0.4 (got ${wrapPlayer.timeOf(0)})`);
+  wrapPlayer.dispose();
+
+  const appSrcR2 = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(appSrcR2, /errorCode\s*=\s*\(message\)\s*=>\s*[\s\S]{0,160}instance reference/, 'errorCode matches instance reference to enable light mode');
+  assert.match(appSrcR2, /if \(!state\.samples\[i\]\) \{\s*player\.buffers\[i\] = null;\s*player\.loopBuffers\[i\] = null;\s*\}/, 'generate() releases player buffers for cleared slots');
+  assert.match(appSrcR2, /function setLoopMode\(enabled\) \{\s*if \(state\.saving\) return;\s*cancelWidthRaf\(\);/, 'setLoopMode cancels pending widthRaf');
+  assert.match(appSrcR2, /async function saveZip\(format\) \{[\s\S]{0,260}if \(widthRaf\) \{\s*cancelWidthRaf\(\);\s*syncStereoBuffers\(\{ activeOnly: true \}\);/, 'saveZip flushes pending widthRaf before locking state.saving');
+  assert.match(appSrcR2, /async function saveSamples\(format, onlyIndex\) \{[\s\S]{0,300}if \(widthRaf\) \{\s*cancelWidthRaf\(\);\s*syncStereoBuffers\(\{ activeOnly: true \}\);/, 'saveSamples flushes pending widthRaf before locking state.saving');
+}
+
 console.log('Samplay engine checks passed.');

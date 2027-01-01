@@ -75,7 +75,7 @@ let jobs = 0;
 // ---------------------------------------------------------------------------
 const NETWORK_ERROR_RE = /fetch|network|HTTP|Incomplete|stalled/i;
 const errorCode = (message) => (/no-gpu/.test(message) ? 'no_webgpu'
-  : /memory|allocat|device.*lost|lost.*device/i.test(message) ? 'graphics'
+  : /memory|allocat|device.*lost|lost.*device|instance reference/i.test(message) ? 'graphics'
     : NETWORK_ERROR_RE.test(message) ? 'network' : 'other');
 
 // ---------------------------------------------------------------------------
@@ -454,6 +454,7 @@ function setTrimStart(enabled) {
 
 function setLoopMode(enabled) {
   if (state.saving) return;
+  cancelWidthRaf();
   const changed = Boolean(enabled) !== player.loop;
   state.samples.forEach((sample, i) => {
     if (!sample) return;
@@ -974,6 +975,12 @@ function generate(sourceIndex, noise, { fromKeyboard = false } = {}) {
   }
   state.takeComplete = false;
   state.samples = state.samples.map((sample, i) => (sample && (sample === source || state.pinned[i]) ? sample : null));
+  for (let i = 0; i < SAMPLE_COUNT; i++) {
+    if (!state.samples[i]) {
+      player.buffers[i] = null;
+      player.loopBuffers[i] = null;
+    }
+  }
   ensureRows();
   $('results').hidden = false;
   const seeds = resolveSeeds(slots.length, seedSpec.seed);
@@ -1342,6 +1349,10 @@ async function saveZip(format) {
   const ready = state.samples.map((sample, index) => ({ sample, index }))
     .filter(({ sample }) => Boolean(sample));
   if (!ready.length || state.saving) return;
+  if (widthRaf) {
+    cancelWidthRaf();
+    syncStereoBuffers({ activeOnly: true });
+  }
   const ext = format.split('_')[0];
   const method = ready[0].sample.channelsMode;
   state.saving = true;
@@ -1377,6 +1388,10 @@ async function saveSamples(format, onlyIndex) {
   const ready = state.samples.map((sample, index) => ({ sample, index }))
     .filter(({ sample, index }) => sample && (onlyIndex === undefined || onlyIndex === index));
   if (!ready.length || state.saving) return;
+  if (widthRaf) {
+    cancelWidthRaf();
+    syncStereoBuffers({ activeOnly: true });
+  }
   const ext = format.split('_')[0];
   const method = ready[0].sample.channelsMode;
   const batchSize = ready.length > 1
