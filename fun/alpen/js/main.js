@@ -700,11 +700,13 @@ const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) 
   audio.thud();
   audio.chime(row);
   input.rumble(0.45, 0.2, 140);
+  snowmanHinted = true;
   goal('snowman');
   if (man.gold) goal('goldSnowman');
   goal('snowmenRow', inRow);
 });
 if (snowmen) scene.add(snowmen.mesh);
+let snowmanHinted = false;
 
 // Not in the daily race, where an arch is the finish
 const traps = race ? null : createSpeedTraps(THREE, shading, goalStore, {
@@ -2593,6 +2595,16 @@ function frame(now) {
       if (playing && game.double > 0) game.double = Math.max(0, game.double - dt);
       letters.update(dt, rider, camera, w, playing);
       snowmen.update(rider, playing);
+      // Once a visit, the first time one is near: they look like scenery
+      if (!snowmanHinted && playing) {
+        const ahead = snowmen.live.find((man) => !man.gone && man.z < rider.pos.z && rider.pos.z - man.z < 90);
+        if (ahead) {
+          snowmanHinted = true;
+          hud.banner('Snowman ahead', 0, 'near', {
+            kicker: `Ride through it · ${ahead.x < rider.pos.x ? 'left' : 'right'} edge`, hold: 2.4,
+          });
+        }
+      }
       traps.update(rider, w.night, playing);
       showLetters(playing);
       yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals?.run.phase !== 'racing',
