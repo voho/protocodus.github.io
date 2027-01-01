@@ -68,7 +68,8 @@ if (typeof postMessage === 'function') {
   onmessage = ({ data: { id, channels, sr, format, meta } }) => {
     try {
       const bytes = encodeSampleBytes(channels, sr, format, meta);
-      postMessage({ id, bytes }, [bytes.buffer]);
+      const out = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
+      postMessage({ id, bytes: out }, [out.buffer]);
     } catch (error) {
       postMessage({ id, error: error?.message || String(error) });
     }

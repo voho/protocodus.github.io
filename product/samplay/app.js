@@ -346,6 +346,7 @@ function clearWidthCache(sample) {
   if (!sample) return;
   sample.widthBuffer = null;
   sample.widthKey = '';
+  sample.widthShotDirty = false;
 }
 
 function getRenderedBuffer(sample, { forLoop = false } = {}) {
@@ -375,12 +376,14 @@ function syncStereoBuffers({ activeOnly = false } = {}) {
     if (activeOnly && player.activeIndex !== i) {
       // Release stale widened AudioBuffer references on inactive rows; prepareBuffer rebuilds lazily on play.
       clearWidthCache(sample);
+      sample.widthShotDirty = state.width !== 100;
       player.buffers[i] = getActiveBuffer(sample);
       player.loopBuffers[i] = null;
       return;
     }
     const shot = getRenderedBuffer(sample);
     const loop = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
+    sample.widthShotDirty = false;
     player.buffers[i] = shot;
     player.loopBuffers[i] = loop;
     if (player.activeIndex === i && player.playing) {
@@ -396,6 +399,7 @@ function prepareSampleBuffer(index) {
     player.loopBuffers[index] = getRenderedBuffer(sample, { forLoop: true });
     return;
   }
+  sample.widthShotDirty = false;
   player.buffers[index] = getRenderedBuffer(sample);
   player.loopBuffers[index] = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
 }
@@ -456,7 +460,10 @@ function setLoopMode(enabled) {
   state.samples.forEach((sample, i) => {
     if (!sample) return;
     if (enabled) player.loopBuffers[i] = getRenderedBuffer(sample, { forLoop: true });
-    else if (sample.buffer.numberOfChannels === 2) player.buffers[i] = getRenderedBuffer(sample);
+    else if (sample.buffer.numberOfChannels === 2 && (sample.widthShotDirty || !player.buffers[i])) {
+      sample.widthShotDirty = false;
+      player.buffers[i] = getRenderedBuffer(sample);
+    }
   });
   player.setLoop(enabled);
   $('loop').setAttribute('aria-pressed', String(player.loop));

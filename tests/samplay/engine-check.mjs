@@ -2126,4 +2126,85 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   w1Player.dispose();
 }
 
+// 29. Wave 2 perf regressions: single-pass postprocessWithLoop bit-exact parity + DC seam continuity,
+// resamplePitch 25-tap interior/boundary safety across tiny lengths & negative semitones, tight export buffers.
+{
+  const sr2 = 44100;
+  const f2 = 22050;
+  const tail2 = 2048;
+  const raw2 = new Float32Array(2 * (f2 + tail2));
+  for (let i = 0; i < f2 + tail2; i++) {
+    const l = 0.4 * Math.sin((2 * Math.PI * 220 * i) / sr2) + 0.12;
+    const r = 0.35 * Math.sin((2 * Math.PI * 330 * i) / sr2 + 0.3) - 0.08;
+    raw2[i] = l;
+    raw2[f2 + tail2 + i] = r;
+  }
+  for (const mode of ['stereo', 'mono']) {
+    const pw = postprocessWithLoop(raw2, f2, mode, sr2);
+    const pa = postprocessAudio(raw2, f2, mode, sr2);
+    assert.equal(pw.channels.length, pa.length);
+    for (let c = 0; c < pa.length; c++) {
+      assert.deepEqual(pw.channels[c], pa[c], `single-pass postprocessWithLoop (${mode}) matches postprocessAudio bit-for-bit`);
+    }
+    assert.ok(pw.loopPatch, `postprocessWithLoop (${mode}) returns loopPatch`);
+    const patched = applyLoopPatch(pw.channels, pw.loopPatch);
+    assert.equal(patched[0].length, f2);
+    assert.ok(patched.every((ch) => ch.every(Number.isFinite)));
+  }
+
+  // DC-biased tail maintains seamless continuity across the frame boundary (no DC-mean step).
+  const dcRaw = new Float32Array(2 * (f2 + tail2));
+  for (let i = 0; i < f2 + tail2; i++) {
+    const v = 0.25 * Math.sin((2 * Math.PI * 440 * i) / sr2) + 0.3;
+    dcRaw[i] = v;
+    dcRaw[f2 + tail2 + i] = v;
+  }
+  const dcLoop = postprocessWithLoop(dcRaw, f2, 'stereo', sr2, 20);
+  const endPrev = dcLoop.loopPatch.unFadedEnd[0][dcLoop.loopPatch.unFadedEnd[0].length - 2];
+  const endVal = dcLoop.loopPatch.unFadedEnd[0][dcLoop.loopPatch.unFadedEnd[0].length - 1];
+  const wrapVal = dcLoop.loopPatch.wrapHead[0][0];
+  const prevDelta = endVal - endPrev;
+  const wrapDelta = wrapVal - endVal;
+  assert.ok(Math.abs(wrapDelta - prevDelta) < 0.005, `single-pass DC loop wrap has continuous slope (prevDelta=${prevDelta}, wrapDelta=${wrapDelta})`);
+
+  // Non-finite samples inside loop tail are sanitized cleanly without corrupting main channels.
+  const nanTailRaw = raw2.slice();
+  nanTailRaw[f2 + 5] = NaN;
+  nanTailRaw[f2 + tail2 + f2 + 12] = Infinity;
+  const nanTailOut = postprocessWithLoop(nanTailRaw, f2, 'stereo', sr2);
+  assert.ok(nanTailOut.channels.every((ch) => ch.every(Number.isFinite)));
+  assert.ok(nanTailOut.loopPatch.wrapHead.every((ch) => ch.every(Number.isFinite)));
+
+  // Out-of-phase stereo mono fold-down matches postprocessAudio bit-for-bit.
+  const oopRaw = new Float32Array(2 * (4410 + 1024));
+  for (let i = 0; i < 4410 + 1024; i++) {
+    const v = 0.4 * Math.sin((2 * Math.PI * 220 * i) / sr2);
+    oopRaw[i] = v;
+    oopRaw[4410 + 1024 + i] = -v;
+  }
+  const oopPw = postprocessWithLoop(oopRaw, 4410, 'mono', sr2);
+  const oopPa = postprocessAudio(oopRaw, 4410, 'mono', sr2);
+  assert.deepEqual(oopPw.channels[0], oopPa[0], 'out-of-phase mono matches postprocessAudio bit-for-bit');
+  assert.ok(Math.max(...oopPw.loopPatch.wrapHead[0].map(Math.abs)) > 0.1, 'out-of-phase tail preserves chosen channel');
+
+  // resamplePitch 25-tap kernel and boundary split across tiny lengths & all negative/positive edge shifts.
+  for (const len of [1, 2, 12, 24, 25, 26, 54, 55, 56, 200]) {
+    const sig = Float32Array.from({ length: len }, (_, i) => 0.4 * Math.sin((2 * Math.PI * 5 * i) / Math.max(1, len)));
+    for (const st of [-12, -5, -1, 1, 5, 12]) {
+      for (const loop of [false, true]) {
+        const res = resamplePitch([sig], st, { loop });
+        assert.ok(res[0].length >= 1 && res[0].every(Number.isFinite), `resamplePitch len=${len} st=${st} loop=${loop}`);
+      }
+    }
+  }
+
+  // encodeSampleBytes outputs tight ArrayBuffers ready for zero-copy transfer.
+  const tightIn = [Float32Array.from({ length: 4410 }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 220 * i) / sr2))];
+  for (const fmt of ['wav_16', 'wav_24', 'wav_32', 'flac_16']) {
+    const out = encodeSampleBytes(tightIn, sr2, fmt, { loop: true, bpm: 120, key: 'G minor', note: 'G2', seed: 1, title: 'T' });
+    assert.equal(out.byteOffset, 0, `${fmt} byteOffset === 0`);
+    assert.equal(out.byteLength, out.buffer.byteLength, `${fmt} tight buffer`);
+  }
+}
+
 console.log('Samplay engine checks passed.');

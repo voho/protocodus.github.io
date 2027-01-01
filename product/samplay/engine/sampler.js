@@ -303,33 +303,29 @@ export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs 
   return outputs;
 }
 
-/** Computes exact-length processed audio plus a tiny optional loop crossfade patch (~3–14 KB). */
+/** Computes exact-length processed audio plus a tiny optional loop crossfade patch (~3–14 KB) in a single pass. */
 export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR, xfadeMs) {
   const safeSr = Number.isFinite(sr) && sr > 0 ? sr : SR;
   const frames = Number.isFinite(targetFrames) && targetFrames > 0 ? Math.floor(targetFrames) : 0;
-  const base = postprocessCore(rawStereo, frames, channelsMode, safeSr);
-  const channels = base.channels;
-  if (frames < 2) return { channels, loopPatch: null };
-  const decodedLen = Math.floor(rawStereo.length / 2);
+  const decodedLen = Math.floor((rawStereo?.length || 0) / 2);
   const effMs = Number.isFinite(xfadeMs) && xfadeMs >= 0 ? xfadeMs : adaptiveLoopXfadeMs(frames / safeSr);
-  const xfade = Math.min(frames, Math.max(2, Math.min(Math.round((effMs / 1000) * safeSr), Math.floor(frames / 4))));
-  if (decodedLen < frames + xfade) return { channels, loopPatch: null };
+  const xfade = frames >= 2 ? Math.min(frames, Math.max(2, Math.min(Math.round((effMs / 1000) * safeSr), Math.floor(frames / 4)))) : 0;
+  const wantTail = frames >= 2 && decodedLen >= frames + xfade;
+  const base = postprocessCore(rawStereo, frames, channelsMode, safeSr, null, wantTail ? xfade : 0);
+  const channels = base.channels;
+  if (!wantTail || !base.tail) return { channels, loopPatch: null };
 
-  // Process frames + xfade and align using exact peak-leveling gain ratio (works even on silent-end decays).
-  // Reuse base's mono fold-down mode so a boundary L/R correlation never splices summed mono with a single channel.
-  const ext = postprocessCore(rawStereo, frames + xfade, channelsMode, safeSr, base.monoMode);
-  const extended = ext.channels;
   const fadeOut = base.fadeOut;
-  const scale = ext.gain > 0 ? base.gain / ext.gain : 1;
+  const gain = base.gain;
   const clamp = (v) => (!Number.isFinite(v) ? 0 : v > TARGET_PEAK ? TARGET_PEAK : v < -TARGET_PEAK ? -TARGET_PEAK : v);
-  const scaledTail = extended.map((ch) => {
+  const scaledTail = base.tail.map((ch) => {
     const out = new Float32Array(xfade);
-    for (let i = 0; i < xfade; i++) out[i] = clamp(ch[frames + i] * scale);
+    for (let i = 0; i < xfade; i++) out[i] = clamp(ch[i] * gain);
     return out;
   });
-  const unFadedEnd = extended.map((ch) => {
+  const unFadedEnd = base.unFadedEnd.map((ch) => {
     const end = new Float32Array(fadeOut);
-    for (let i = 0; i < fadeOut; i++) end[i] = clamp(ch[frames - fadeOut + i] * scale);
+    for (let i = 0; i < fadeOut; i++) end[i] = clamp(ch[i] * gain);
     return end;
   });
   const wrapHead = channels.map((ch, c) => {
@@ -550,7 +546,12 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
     }
     const out = new Float32Array(outLen);
     const maxInteriorIdx = n - 1 - halfSupport;
-    for (let i = 0; i < outLen; i++) {
+    // Exact output index range guaranteed to have idx >= halfSupport && idx <= maxInteriorIdx (even after phase==phases bump / FP rounding).
+    const iStart = Math.max(0, Math.min(outLen, Math.ceil(halfSupport / rate) + 1));
+    const iEnd = Math.max(iStart, Math.min(outLen, Math.floor((maxInteriorIdx - 0.5 / phases) / rate)));
+    let chPeak = 0;
+
+    const evalBoundary = (i) => {
       const pos = i * rate;
       let idx = pos | 0;
       let phase = ((pos - idx) * phases + 0.5) | 0;
@@ -561,7 +562,59 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
       const rowOff = phase * taps;
       let acc = 0;
       if (idx >= halfSupport && idx <= maxInteriorIdx) {
-        // Interior fast path: 4-way unrolled dot product breaks the FP accumulator dependency chain.
+        const si = idx - halfSupport;
+        for (let k = 0; k < taps; k++) acc += input[si + k] * table[rowOff + k];
+      } else if (loop) {
+        for (let k = -halfSupport; k <= halfSupport; k++) {
+          let sIdx = idx + k;
+          if (sIdx < 0 || sIdx >= n) sIdx = ((sIdx % n) + n) % n;
+          acc += input[sIdx] * table[rowOff + k + halfSupport];
+        }
+      } else {
+        const kMin = Math.max(-halfSupport, -idx);
+        const kMax = Math.min(halfSupport, n - 1 - idx);
+        for (let k = kMin; k <= kMax; k++) acc += input[idx + k] * table[rowOff + k + halfSupport];
+      }
+      out[i] = acc;
+      const a = acc < 0 ? -acc : acc;
+      if (a > chPeak) chPeak = a;
+    };
+
+    for (let i = 0; i < iStart; i++) evalBoundary(i);
+
+    if (taps === 25) {
+      // Specialized straight-line 25-tap kernel for all downward pitch shifts (-12..-1 st, halfSupport=12).
+      for (let i = iStart; i < iEnd; i++) {
+        const pos = i * rate;
+        let idx = pos | 0;
+        let phase = ((pos - idx) * phases + 0.5) | 0;
+        if (phase === phases) {
+          idx += 1;
+          phase = 0;
+        }
+        const r = phase * 25;
+        const s = idx - 12;
+        const acc =
+          (input[s] * table[r] + input[s + 1] * table[r + 1] + input[s + 2] * table[r + 2] + input[s + 3] * table[r + 3] + input[s + 4] * table[r + 4]) +
+          (input[s + 5] * table[r + 5] + input[s + 6] * table[r + 6] + input[s + 7] * table[r + 7] + input[s + 8] * table[r + 8] + input[s + 9] * table[r + 9]) +
+          (input[s + 10] * table[r + 10] + input[s + 11] * table[r + 11] + input[s + 12] * table[r + 12] + input[s + 13] * table[r + 13] + input[s + 14] * table[r + 14]) +
+          (input[s + 15] * table[r + 15] + input[s + 16] * table[r + 16] + input[s + 17] * table[r + 17] + input[s + 18] * table[r + 18] + input[s + 19] * table[r + 19]) +
+          (input[s + 20] * table[r + 20] + input[s + 21] * table[r + 21] + input[s + 22] * table[r + 22] + input[s + 23] * table[r + 23] + input[s + 24] * table[r + 24]);
+        out[i] = acc;
+        const a = acc < 0 ? -acc : acc;
+        if (a > chPeak) chPeak = a;
+      }
+    } else {
+      // Branch-free interior fast path: 4-way unrolled dot product breaks the FP accumulator dependency chain.
+      for (let i = iStart; i < iEnd; i++) {
+        const pos = i * rate;
+        let idx = pos | 0;
+        let phase = ((pos - idx) * phases + 0.5) | 0;
+        if (phase === phases) {
+          idx += 1;
+          phase = 0;
+        }
+        const rowOff = phase * taps;
         const si = idx - halfSupport;
         let a0 = 0;
         let a1 = 0;
@@ -574,25 +627,16 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
           a2 += input[si + k + 2] * table[rowOff + k + 2];
           a3 += input[si + k + 3] * table[rowOff + k + 3];
         }
-        acc = (a0 + a1) + (a2 + a3);
+        let acc = (a0 + a1) + (a2 + a3);
         for (; k < taps; k++) acc += input[si + k] * table[rowOff + k];
-      } else if (loop) {
-        for (let k = -halfSupport; k <= halfSupport; k++) {
-          let sIdx = idx + k;
-          if (sIdx < 0 || sIdx >= n) sIdx = ((sIdx % n) + n) % n;
-          acc += input[sIdx] * table[rowOff + k + halfSupport];
-        }
-      } else {
-        const kMin = Math.max(-halfSupport, -idx);
-        const kMax = Math.min(halfSupport, n - 1 - idx);
-        for (let k = kMin; k <= kMax; k++) {
-          acc += input[idx + k] * table[rowOff + k + halfSupport];
-        }
+        out[i] = acc;
+        const a = acc < 0 ? -acc : acc;
+        if (a > chPeak) chPeak = a;
       }
-      out[i] = acc;
-      const a = Math.abs(acc);
-      if (a > peak) peak = a;
     }
+
+    for (let i = iEnd; i < outLen; i++) evalBoundary(i);
+    if (chPeak > peak) peak = chPeak;
     return out;
   });
 
@@ -628,7 +672,7 @@ export function postprocessAudio(rawStereo, targetFrames, channelsMode = 'stereo
   return postprocessCore(rawStereo, targetFrames, channelsMode, sr).channels;
 }
 
-function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR, forcedMonoMode = null) {
+function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR, forcedMonoMode = null, tailLen = 0) {
   const frames = Number.isFinite(targetFrames) && targetFrames > 0 ? Math.floor(targetFrames) : 0;
   if (frames <= 0) {
     return {
@@ -636,10 +680,13 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
       gain: 1,
       fadeOut: 0,
       monoMode: null,
+      tail: null,
+      unFadedEnd: null,
     };
   }
   const decodedLen = Math.floor((rawStereo?.length || 0) / 2);
   const copyLen = Math.min(decodedLen, frames);
+  const safeTail = tailLen > 0 && decodedLen >= frames + tailLen ? Math.floor(tailLen) : 0;
 
   const left = new Float32Array(frames);
   const right = new Float32Array(frames);
@@ -649,32 +696,52 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
     left[i] = Number.isFinite(l) ? l : 0;
     right[i] = Number.isFinite(r) ? r : 0;
   }
+  const tailLeft = safeTail > 0 ? new Float32Array(safeTail) : null;
+  const tailRight = safeTail > 0 ? new Float32Array(safeTail) : null;
+  if (safeTail > 0) {
+    for (let i = 0; i < safeTail; i++) {
+      const l = rawStereo[frames + i];
+      const r = rawStereo[decodedLen + frames + i];
+      tailLeft[i] = Number.isFinite(l) ? l : 0;
+      tailRight[i] = Number.isFinite(r) ? r : 0;
+    }
+  }
 
-  // Remove global DC mean first (prevents initial HPF impulse ringing on DC-biased renders),
-  // then run a first-order 5 Hz DC-blocking high-pass to clear slow drift without thinning 30-60 Hz sub-bass.
+  // Fuse global DC mean removal into the 5 Hz DC-blocking high-pass (single pass, zero start ringing),
+  // then continue the exact HPF state through the optional loop tail for a seamless wrap boundary.
   const safeSr = Number.isFinite(sr) && sr > 0 ? sr : SR;
   const dcR = Math.exp((-2 * Math.PI * 5) / safeSr);
-  for (const ch of [left, right]) {
+  const pairs = [[left, tailLeft], [right, tailRight]];
+  for (const [ch, tail] of pairs) {
+    let subMean = 0;
     if (copyLen > 0) {
       let sum = 0;
       for (let i = 0; i < copyLen; i++) sum += ch[i];
       const mean = sum / copyLen;
-      if (Math.abs(mean) > 1e-6) {
-        for (let i = 0; i < copyLen; i++) ch[i] -= mean;
-      }
+      if (Math.abs(mean) > 1e-6) subMean = mean;
     }
     let prevX = 0;
     let prevY = 0;
     for (let i = 0; i < frames; i++) {
-      const x = ch[i];
+      const x = ch[i] - subMean;
       const y = x - prevX + dcR * prevY;
       prevX = x;
       prevY = y;
       ch[i] = y;
     }
+    if (tail) {
+      for (let i = 0; i < safeTail; i++) {
+        const x = tail[i] - subMean;
+        const y = x - prevX + dcR * prevY;
+        prevX = x;
+        prevY = y;
+        tail[i] = y;
+      }
+    }
   }
 
   let channels;
+  let tailChannels = null;
   let monoMode = null;
   if (channelsMode === 'mono') {
     if (forcedMonoMode === 'left') {
@@ -715,8 +782,18 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
         channels = [mono];
       }
     }
+    if (safeTail > 0) {
+      if (monoMode === 'left') tailChannels = [tailLeft];
+      else if (monoMode === 'right') tailChannels = [tailRight];
+      else {
+        const tailMono = new Float32Array(safeTail);
+        for (let i = 0; i < safeTail; i++) tailMono[i] = 0.5 * (tailLeft[i] + tailRight[i]);
+        tailChannels = [tailMono];
+      }
+    }
   } else {
     channels = [left, right];
+    if (safeTail > 0) tailChannels = [tailLeft, tailRight];
   }
 
   // Short 1 ms cosine fade-in only if start has a non-zero step (preserves drum transients).
@@ -729,8 +806,11 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
     }
   }
 
-  // Gentle 5 ms cosine fade-out so exact bar trims never click.
+  // Snapshot the un-faded end before applying the 5 ms cosine fade-out so loop mode restores it without a second pass.
   const fadeOut = Math.min(Math.round(0.005 * safeSr), Math.floor(frames / 4));
+  const unFadedEnd = safeTail > 0
+    ? channels.map((ch) => ch.slice(frames - fadeOut, frames))
+    : null;
   if (fadeOut > 0) {
     for (const ch of channels) {
       for (let i = 0; i < fadeOut; i++) {
@@ -785,5 +865,5 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
     }
   }
 
-  return { channels, gain, fadeOut, monoMode };
+  return { channels, gain, fadeOut, monoMode, tail: tailChannels, unFadedEnd };
 }
