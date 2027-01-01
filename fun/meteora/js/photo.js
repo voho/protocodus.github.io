@@ -7,13 +7,27 @@ import * as THREE from 'three';
 
 export function createPhoto(camera, stage) {
   const view = { az: 0, el: 0, dist: 40 }, off = new THREE.Vector3();
-  let on = false, lens = 60, saving = false;
-  stage.addEventListener('pointerdown', e => { if (e.target === stage) stage.setPointerCapture(e.pointerId); });
-  stage.addEventListener('pointermove', e => {
-    if (!stage.hasPointerCapture(e.pointerId)) return;
-    view.az -= e.movementX * 0.006;
-    view.el = THREE.MathUtils.clamp(view.el + e.movementY * 0.005, -1.45, 1.45);
+  let on = false, lens = 60, saving = false, drag = null;
+  stage.addEventListener('pointerdown', e => {
+    if (e.target !== stage || drag) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    try {
+      stage.setPointerCapture(e.pointerId);
+    } catch {
+      if (e.isTrusted) drag = null;
+    }
   });
+  stage.addEventListener('pointermove', e => {
+    if (drag?.id !== e.pointerId) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    view.az -= dx * 0.006;
+    view.el = THREE.MathUtils.clamp(view.el + dy * 0.005, -1.45, 1.45);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    stage.addEventListener(type, e => { if (drag?.id === e.pointerId) drag = null; });
+  }
   stage.addEventListener('wheel', e => {
     e.preventDefault();
     // Browsers turn a wheel with Shift held into a sideways one.

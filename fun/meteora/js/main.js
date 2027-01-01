@@ -372,8 +372,27 @@ async function boot() {
   // The hangar bay, behind the hangar screen.
   hangar = createHangar(renderer, library);
   hangarStage = document.querySelector('[data-hangar-stage]');
-  hangarStage?.addEventListener('pointerdown', e => { hangarStage.setPointerCapture(e.pointerId); hangar.grab(); });
-  hangarStage?.addEventListener('pointermove', e => { if (hangarStage.hasPointerCapture(e.pointerId)) hangar.turn(e.movementX, e.movementY); });
+  let hangarDrag = null;
+  hangarStage?.addEventListener('pointerdown', e => {
+    if (hangarDrag) return;
+    hangarDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    try {
+      hangarStage.setPointerCapture(e.pointerId);
+    } catch {
+      if (e.isTrusted) { hangarDrag = null; return; }
+    }
+    hangar.grab();
+  });
+  hangarStage?.addEventListener('pointermove', e => {
+    if (hangarDrag?.id !== e.pointerId) return;
+    const dx = e.clientX - hangarDrag.x, dy = e.clientY - hangarDrag.y;
+    hangarDrag.x = e.clientX;
+    hangarDrag.y = e.clientY;
+    hangar.turn(dx, dy);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    hangarStage?.addEventListener(type, e => { if (hangarDrag?.id === e.pointerId) hangarDrag = null; });
+  }
   hangarStage?.addEventListener('wheel', e => { e.preventDefault(); hangar.zoom(e.deltaY); }, { passive: false });
 
   input = createInput(canvas, controlState, {
