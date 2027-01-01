@@ -51,7 +51,7 @@ export function createHud(root) {
         <div class="flow-line"><span>Flow</span><i class="meter"><i data-hud="flow"></i></i><span class="flow-level" data-hud="flow-level">Build your line</span></div>
         <p class="personal-best" data-hud="best">Best 0</p>
         <p class="gate-run" data-hud="gates" hidden></p>
-        <p class="ride-letters" data-hud="letters" hidden></p>
+        <p class="ride-cue" data-hud="cue" hidden></p>
       </section>
       <section class="ride-speed">
         <div class="speed-line"><strong data-hud="speed">0</strong><span>km/h</span></div>
@@ -506,24 +506,10 @@ export function createHud(root) {
     drawIn = 0;
   }
 
-  /* The word being collected: each letter waiting, taken or missed, and a
-     line saying where the next one is. The caller asks only on a change. */
-  function showLetters(run, shown, cue = '', double = false) {
-    hidden('letters', !shown);
-    if (!shown) return;
-    fields.letters.toggleAttribute('data-double', double);
-    const word = document.createElement('span');
-    word.className = 'letters-word';
-    word.append(...run.letters.map(({ ch, i }) => {
-      const span = document.createElement('span');
-      span.textContent = ch;
-      span.dataset.state = run.got & (1 << i) ? 'got' : run.missed & (1 << i) ? 'missed' : 'waiting';
-      return span;
-    }));
-    const where = document.createElement('span');
-    where.className = 'letters-cue';
-    where.textContent = cue;
-    fields.letters.replaceChildren(word, where);
+  // One line under the score for what is coming. The caller asks only on a change.
+  function showCue(text) {
+    hidden('cue', !text);
+    fields.cue.textContent = text;
   }
 
   function setMuted(value) {
@@ -555,5 +541,5 @@ export function createHud(root) {
     if (last) draw(last);
   }
 
-  return { update, banner, clearBanner, beginFlight, showGoals, showLetters, setMuted, setInputDevice, menu, resetScore, setSize, canvas };
+  return { update, banner, clearBanner, beginFlight, showGoals, showCue, setMuted, setInputDevice, menu, resetScore, setSize, canvas };
 }

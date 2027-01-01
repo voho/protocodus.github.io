@@ -46,9 +46,7 @@ import { createFireworks } from './fireworks.js';
 import { createBigAir } from './bigair.js';
 import { clockText, createRace, createRaceClock, dayName, gapText, medalFor, raceDay, today } from './race.js';
 import { createRivals } from './rivals.js';
-import { createLetters, letterCue, LETTERS } from './letters.js';
 import { createDays } from './days.js';
-import { createSnowmen } from './snowmen.js';
 import { createSpeedTraps, TRAP } from './speedtrap.js';
 import { countdownText, createSession, SESSION, sessionMedal, sessionTarget } from './session.js';
 import { createPhotoMode } from './photo.js';
@@ -651,83 +649,16 @@ if (rivals) {
   ridersReady.then((figure) => figure && rivals.adopt(figure));
 }
 
-// Freeride only, like the rivals: a race is the clock and nothing else
-const letters = race ? null : createLetters(THREE, shading, (x, z, r) => world.blocked(x, z, r), {
-  letter(letter, run, y) {
-    const count = LETTERS.word.length;
-    let got = 0;
-    for (let i = 0; i < count; i++) if (run.got & (1 << i)) got++;
-    award(SCORE.letter * game.combo, letter.ch, 'near', { kicker: `Letter ${got} of ${count}`, hold: 1.2 });
-    feedFlow(game, SCORE.flowLetter, false);
-    syncCombo();
-    audio.chime(got + 2);
-    input.rumble(0.25, 0.1, 120);
-    letterBurst.set(letter.x, y, letter.z);
-    spray.sparks(letterBurst, rider.vel.x * 0.1, rider.vel.z * 0.1, 26);
-    game.lettersGot++;
-    goal('letter');
-  },
-  word(run, text) {
-    const row = 1 + SCORE.wordRowStep * (Math.min(run.row, SCORE.wordRowMax) - 1);
-    award(SCORE.word * row * game.combo, text.split('').join(' '), 'near', {
-      kicker: `${run.row > 1 ? `${run.row} words in a row` : 'Whole word'} · double points for ${SCORE.wordDouble} s`, hold: 3,
-    });
-    // After its own bonus, which it does not double
-    game.double = SCORE.wordDouble;
-    feedFlow(game, SCORE.flowWord);
-    syncCombo();
-    audio.cheer(1);
-    input.rumble(0.6, 0.35, 320);
-    for (let i = 0; i < 3; i++) fireworks.launch(rider.pos);
-    goal('word');
-  },
-});
-const letterBurst = new THREE.Vector3();
-if (letters) scene.add(letters.group);
-
-/* The word in the corner, and where its next letter is once that is near.
-   Nothing is written, or even worded, until a letter or the ten metres the
-   line counts in has changed. */
-let lettersShown = -1;
-function showLetters(playing) {
-  const { run } = letters;
-  const z = rider.pos.z;
-  const double = Math.ceil(game.double);
-  // The line also counts a rider in to a speed trap, when no letter needs it
-  const toTrap = z - traps.run.slot.z;
-  const trap = toTrap > 0 && toTrap < TRAP.warn ? 1 + Math.round(toTrap / 10) : 0;
-  const shown = playing && (double > 0 || trap > 0 || z - run.letters[0].z < LETTERS.ahead);
-  const next = run.letters.find((l) => !((run.got | run.missed) & (1 << l.i)));
-  const near = shown && next && z > next.z && z - next.z < LETTERS.cueWithin;
-  const state = !shown ? 0
-    : 1 + run.got + (run.missed << 5) + (run.k % 64 << 10) + ((near ? 1 + Math.round((z - next.z) / 10) : 0) << 16)
-      + (double << 22) + trap * 2 ** 26;
-  if (state === lettersShown) return;
-  lettersShown = state;
-  // Of a letter and a trap, the one that comes first
-  const cue = trap && (!near || toTrap < z - next.z) ? `Speed trap · ${Math.max(10, (trap - 1) * 10)} m`
-    : near ? letterCue(next, z) : '';
-  hud.showLetters(run, shown, double ? `Double points · ${double} s` : cue, double > 0);
+/* A speed trap, counted in by the ten metres. Nothing is written until the
+   count has changed. */
+let trapShown = -1;
+function showTrapCue(playing) {
+  const toTrap = rider.pos.z - traps.run.slot.z;
+  const trap = playing && toTrap > 0 && toTrap < TRAP.warn ? 1 + Math.round(toTrap / 10) : 0;
+  if (trap === trapShown) return;
+  trapShown = trap;
+  hud.showCue(trap ? `Speed trap · ${Math.max(10, (trap - 1) * 10)} m` : '');
 }
-
-const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) => {
-  const row = Math.min(inRow, SCORE.snowmanRowMax);
-  award(SCORE.snowman * row * (man.gold ? SCORE.snowmanGold : 1) * game.combo, man.gold ? 'GOLDEN SNOWMAN' : 'SNOWMAN', 'near', {
-    kicker: inRow > 1 ? `${inRow} in a row` : 'Ridden through', hold: man.gold ? 2 : 1.2,
-  });
-  feedFlow(game, SCORE.flowGate * 2, false);
-  syncCombo();
-  audio.thud();
-  audio.chime(row);
-  input.rumble(0.45, 0.2, 140);
-  snowmanHinted = true;
-  game.snowmenGot++;
-  goal('snowman');
-  if (man.gold) goal('goldSnowman');
-  goal('snowmenRow', inRow);
-});
-if (snowmen) scene.add(snowmen.mesh);
-let snowmanHinted = false;
 
 /* A grand fork, said as it opens: nothing on the snow tells three or four
    ways from a wide piste until the islands rise, and by then a rider has
@@ -747,8 +678,8 @@ function announceWays(playing) {
     });
   }
   waysSaid = ways;
-  /* And paid for, halfway down, where every way has parted: the gates, the
-     letters and the snowmen all follow the racing line, so a rider who took
+  /* And paid for, halfway down, where every way has parted: the gates
+     follow the racing line, so a rider who took
      another way has given those up and is owed something for it. Not in the
      daily race, which is against the clock. A restart above the halfway
      line makes it payable again. */
@@ -930,8 +861,6 @@ if (race) {
 // What the run has taken so far, as a sentence for a menu, or nothing
 function tookText() {
   const took = [
-    game.lettersGot && `${game.lettersGot} ${game.lettersGot === 1 ? 'letter' : 'letters'}`,
-    game.snowmenGot && `${game.snowmenGot} ${game.snowmenGot === 1 ? 'snowman' : 'snowmen'}`,
     game.trapBest && `${game.trapBest} km/h through a speed trap`,
   ].filter(Boolean);
   return took.length ? ` ${took.join(', ')}.` : '';
@@ -1053,10 +982,7 @@ const game = {
   maxDistanceAnnounced: 0,
   maxSpeedAnnounced: 0,
   topSpeedKmh: 0,
-  double: 0,             // seconds left of the double points a whole word gives
   // What this run took, for the line a finished session is summed up in
-  lettersGot: 0,
-  snowmenGot: 0,
   trapBest: 0,
   pendingMilestones: [], // earned during a tumble; celebrate once back in control
   manualWeather: 0,
@@ -1232,8 +1158,6 @@ function pause() {
   goalsPanel.refresh();
   if (race) showRaceMenu();
   if (session) showSessionMenu();
-  // Riding freely, which is where there are letters and no session
-  if (letters && !session) curtain.querySelector('.tagline.pause-only').textContent = `Paused.${tookText()}`;
 }
 
 let lastPassedGate = null;
@@ -1261,8 +1185,7 @@ function restart(fullReset = false) {
   rider.pos.y = world.height(startX, start);
   game.score = 0;
   game.topSpeedKmh = 0;
-  game.double = 0;
-  game.lettersGot = game.snowmenGot = game.trapBest = 0;
+  game.trapBest = 0;
   game.combo = 1;
   game.gateRun = 0;
   game.liveTrick = '';
@@ -1305,8 +1228,6 @@ function restart(fullReset = false) {
   race?.reset();
   session?.reset();
   rivals?.reset(rider.pos.z);
-  letters?.reset(rider.pos.z);
-  snowmen?.reset(rider.pos.z);
   traps?.reset(rider.pos.z);
   mountainLife.reset(rider.pos.z);
   model.reset();
@@ -1598,7 +1519,6 @@ function persistBest(force = false) {
 window.addEventListener('pagehide', () => { persistBest(true); goals.save(); });
 
 function award(points, name, tone, opts = null) {
-  if (game.double > 0) points *= 2;
   game.score += points;
   if (game.score > game.best) {
     game.best = game.score;
@@ -2754,21 +2674,8 @@ function frame(now) {
         rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
         showRival();
       }
-      if (playing && game.double > 0) game.double = Math.max(0, game.double - dt);
-      letters.update(dt, rider, camera, w, playing);
-      snowmen.update(rider, playing);
-      // Once a visit, the first time one is near: they look like scenery
-      if (!snowmanHinted && playing) {
-        const ahead = snowmen.live.find((man) => !man.gone && man.z < rider.pos.z && rider.pos.z - man.z < 90);
-        if (ahead) {
-          snowmanHinted = true;
-          hud.banner('Snowman ahead', 0, 'near', {
-            kicker: `Ride through it · ${ahead.x < rider.pos.x ? 'left' : 'right'} edge`, hold: 2.4,
-          });
-        }
-      }
       traps.update(rider, w.night, playing);
-      showLetters(playing);
+      showTrapCue(playing);
       // After everything this frame paid, so the result is the score shown
       if (session) {
         const result = playing ? session.update(dt, game.score) : null;
@@ -3173,7 +3080,7 @@ window.__alpen = {
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
   wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, groomer, mountainLife, fireworks, rivals, model,
-  letters, snowmen, session, traps,
+  session, traps,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture

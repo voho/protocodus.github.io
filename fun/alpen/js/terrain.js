@@ -1056,16 +1056,6 @@ export function centersAt(z, out = []) {
   return out;
 }
 
-/* Which edge of the way nearest x has open mountain beyond it rather than
-   another way or an island: -1 its left, 1 its right, 0 either (the run is
-   whole), and null for a middle way of three or four, which has neither. */
-export function outsideAt(x, z) {
-  const n = waysFrom(z, wanderAt(z), forkSplit(z), wayScratch);
-  if (n === 1) return 0;
-  const centre = nearestWay(x, wayScratch, n);
-  return centre === wayScratch[0] ? -1 : centre === wayScratch[n - 1] ? 1 : null;
-}
-
 /* The grand fork z is inside: where it opens, where it has closed and how
    many ways it has. Null anywhere else, an ordinary fork included. */
 export function grandForkAt(z, out = {}) {

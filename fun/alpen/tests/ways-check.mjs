@@ -1,7 +1,7 @@
 // Run with: node tests/ways-check.mjs
 import assert from 'node:assert/strict';
 import {
-  waysAt, centersAt, grandForkAt, outsideAt, nearestCenter, corridorHalfAt, guideAt, heightAt, wanderAt,
+  waysAt, centersAt, grandForkAt, nearestCenter, corridorHalfAt, guideAt, heightAt, wanderAt,
 } from '../js/terrain.js';
 import { setWorldSeed } from '../js/noise.js';
 import { TERRAIN } from '../js/config.js';
@@ -59,11 +59,6 @@ for (const seed of [0x1EE9566, 0xA11CE, 0x5EED5, 'matterhorn']) {
       const own = nearestCenter(g, z);
       assert.ok(ways.some((w) => w === own));
       assert.ok(Math.abs(g - own) < corridorHalfAt(z), 'the racing line stays inside its way');
-      const outside = outsideAt(g, z);
-      if (ways.length === 1) assert.equal(outside, 0);
-      else if (own === ways[0]) assert.equal(outside, -1);
-      else if (own === ways[ways.length - 1]) assert.equal(outside, 1);
-      else assert.equal(outside, null, 'a middle way has no open side');
       // An island's ridge stands above the ways either side of it, clear of both corridors
       if (fork) {
         const half = corridorHalfAt(z);
