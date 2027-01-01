@@ -379,8 +379,10 @@ body.touch .ride-tools [data-hud='audio-unlock'] { max-width: min(160px, calc(10
 @media (orientation: portrait) and (max-width: 620px) {
   /* No room beside the pause button; the column of light says where */
   body.touch .letters-cue { display: none; }
+  body.touch .ride-ui:has(.ride-letters:not([hidden])) .race-clock { top: calc(var(--top) + 11em + 30px); }
   .pad-tools { top: calc(max(20px, env(safe-area-inset-top)) + 94px); }
   body.touch .ride-event { top: calc(max(20px, env(safe-area-inset-top)) + 154px); }
+  body.touch .ride-ui:has(.ride-letters:not([hidden])) .ride-event { top: calc(max(20px, env(safe-area-inset-top)) + 184px); }
   body.touch .ride-score, body.touch .ride-speed { max-width: 44%; }
   body.touch .ride-guide { top: calc(max(20px, env(safe-area-inset-top)) + 100px); max-width: 28%; text-align: right; }
   body.touch .curtain { padding-left: max(26px, env(safe-area-inset-left)); padding-right: max(26px, env(safe-area-inset-right)); }
