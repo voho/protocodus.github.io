@@ -284,7 +284,11 @@ async function boot() {
     activePointer = event.pointerId;
     lastPoint = { x: point.x, z: point.z };
     lastCell = cell;
-    canvas.setPointerCapture(event.pointerId);
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+      if (event.isTrusted) { activePointer = null; lastPoint = null; lastCell = -1; return; }
+    }
     // A line being built may begin anywhere.
     if (shell.building && path.length === 1 && cell !== head()) {
       puzzle = blankOwn(puzzle.world, cell);
