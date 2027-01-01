@@ -724,6 +724,9 @@ if (typeof postMessage === 'function') {
       if (asParts && format.startsWith('wav_')) {
         if (!channels.length || !Number.isFinite(sr) || sr <= 0) throw new Error('Invalid export arguments.');
         const detail = Number(format.split('_')[1]);
+        if (detail !== 16 && detail !== 24 && detail !== 32) {
+          throw new Error(`Unsupported export format: ${format}`);
+        }
         const scaled = effectiveGain(format, gain);
         if (scaled !== 1) for (const channel of channels) for (let i = 0; i < channel.length; i++) channel[i] *= scaled;
         const wav = encodeWav(channels, sr, detail);

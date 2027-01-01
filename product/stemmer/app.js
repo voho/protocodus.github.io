@@ -58,7 +58,7 @@ let rows = [];
 // ---------------------------------------------------------------------------
 function setModel(name, title, note = '', percent = state.percent) {
   Object.assign(state, { model: name, percent });
-  working(name === 'downloading' || name === 'preparing' ? name : null);
+  if (!state.reading && !state.job && !state.saving) working(activeModelStage());
   showModel(name, title, note, percent);
   showSplit();
 }
@@ -871,10 +871,6 @@ function createExportRunner() {
       const reject = activeReject;
       kill();
       if (reject) reject(new DOMException('Export cancelled', 'AbortError'));
-    },
-    async encode(channels, format, gain, meta = null) {
-      const data = await send(channels, format, gain, meta, false, false);
-      return data.bytes;
     },
     async encodeBlob(channels, format, gain, meta = null, withCrc = false) {
       const type = format.split('_')[0];
