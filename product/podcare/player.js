@@ -282,7 +282,21 @@ export class StudioPlayer {
   /** @param {AudioContextState | 'interrupted' | undefined} [state] */
   _handleStateChange(state = this.ctx?.state) {
     if (this._disposed) return;
-    if (this.playing && (state === 'interrupted' || state === 'suspended')) {
+    if (state === 'closed') {
+      this._unbindContext();
+      this._stopTick();
+      const pendingVoice = this.voice;
+      this.voice = null;
+      this._detachNodes(pendingVoice);
+      this.ctx = null;
+      this.buffers.clear();
+      this._clearLongWins();
+      this.playing = false;
+      this.position = 0;
+      this.onChange();
+      return;
+    }
+    if (this.playing && (state === 'interrupted' || (state === 'suspended' && !this._awaitingResume))) {
       this._pauseFromInterruption();
     }
   }
@@ -326,9 +340,13 @@ export class StudioPlayer {
     // Always routes through shared helpers so audioSession.type stays 'playback'.
     const ctx = this.ctx;
     const state = /** @type {AudioContextState | 'interrupted'} */ (ctx.state);
+    this._awaitingResume = true;
     const run = state === 'interrupted' ? resumeAudioContext(ctx) : unlockAudioContext(ctx);
     run.then((ok) => {
+      if (this.ctx === ctx) this._awaitingResume = false;
       if (!ok && this.ctx === ctx && ctx.state !== 'running' && this.playing) this._pauseFromInterruption();
+    }, () => {
+      if (this.ctx === ctx) this._awaitingResume = false;
     });
   }
 

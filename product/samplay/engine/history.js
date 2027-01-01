@@ -6,12 +6,13 @@ const MOBILE_RE = /iPhone|iPad|iPod|Android|Mobile/i;
 
 /**
  * Keeps 1 previous take on mobile/iPadOS/low-RAM devices and 2 on desktop to bound AudioBuffer RAM.
- * @param {{ deviceMemory?: number, userAgent?: string, maxTouchPoints?: number }} [env]
+ * @param {{ deviceMemory?: number, userAgent?: string, platform?: string, maxTouchPoints?: number }} [env]
  */
-export function maxHistoryLimit({ deviceMemory, userAgent = '', maxTouchPoints = 0 } = {}) {
+export function maxHistoryLimit({ deviceMemory, userAgent = '', platform = '', maxTouchPoints = 0 } = {}) {
   if (Number.isFinite(deviceMemory) && deviceMemory > 0 && deviceMemory <= 4) return 1;
   const ua = String(userAgent);
-  if (MOBILE_RE.test(ua) || (Number(maxTouchPoints) > 1 && /Macintosh/i.test(ua))) return 1;
+  const plat = String(platform);
+  if (MOBILE_RE.test(ua) || (Number(maxTouchPoints) > 1 && (/Mac/i.test(plat) || /Macintosh/i.test(ua)))) return 1;
   return 2;
 }
 
@@ -72,9 +73,9 @@ export function swapTake(history, currentSamples, limit = 2) {
  * - ?: toggle keyboard shortcuts dialog
  */
 export function resolveShortcutAction(event, { samples = [], activeIndex = -1, playing = false, loopDisabled = false } = {}) {
-  if (isComposingKey(event) || hasShortcutModifier(event)) return null;
+  if (event.defaultPrevented || isComposingKey(event) || hasShortcutModifier(event)) return null;
   if (isEditableTarget(event.target)) return null;
-  if (event.code === 'Space' && event.target?.closest?.('button')) return null;
+  if (event.code === 'Space' && event.target?.closest?.('button, summary')) return null;
 
   if (event.key === '?') {
     return { type: 'help' };
@@ -90,6 +91,10 @@ export function resolveShortcutAction(event, { samples = [], activeIndex = -1, p
     return first >= 0 ? { type: 'toggle', index: first } : null;
   }
 
+  const slot = ({ Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3 })[event.code];
+  if (slot !== undefined) {
+    return samples[slot] ? { type: 'toggle', index: slot } : null;
+  }
   if (event.key >= '1' && event.key <= '4') {
     const index = Number(event.key) - 1;
     return samples[index] ? { type: 'toggle', index } : null;

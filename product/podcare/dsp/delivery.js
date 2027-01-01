@@ -33,6 +33,7 @@ async function deliverMp3(audio, sr, bitrate, cfg) {
     decoder = new MPEGDecoder();
     await decoder.ready;
   } catch {
+    try { decoder?.free?.(); } catch {}
     // A cached encoder may still be available after going offline.
     const qc = verifyDelivery(source, effectiveSr, cfg);
     qc.warnings.push('MP3 verification is unavailable. Measurements are for the uncompressed audio.');

@@ -232,7 +232,7 @@ export class Transcript {
     $('edit').addEventListener('click', () => this._toggleEdit());
     $('cancel').addEventListener('click', () => {
       this._restore();
-      ($('write').hidden ? $('language') : $('write')).focus();
+      ($('write').hidden ? $('language') : $('write')).focus({ preventScroll: true });
     });
     this.box.addEventListener('click', (event) => {
       const word = /** @type {HTMLElement | null} */ (/** @type {Element | null} */ (event.target)?.closest?.('[data-word]'));
@@ -567,25 +567,37 @@ export class Transcript {
       : label && detected.size === 1
       ? 'Select a word to listen. If the text looks wrong, choose the spoken language above.'
       : NOTE_DONE;
+    const locked = busy || !this.canWrite();
     this.section.classList.toggle('is-busy', busy);
     this.section.classList.toggle('is-editing', this.editing && !busy && this.words.length > 0);
-    /** @type {HTMLSelectElement} */ ($('language')).disabled = busy;
+    /** @type {HTMLSelectElement} */ ($('language')).disabled = locked;
     $('write').hidden = busy || current;
+    /** @type {HTMLButtonElement} */ ($('write')).disabled = !this.canWrite();
     $('write').textContent = t(this.completed ? 'Rewrite transcript' : 'Write the transcript');
-    /** @type {HTMLButtonElement} */ ($('edit')).disabled = busy || !this.words.length;
+    /** @type {HTMLButtonElement} */ ($('edit')).disabled = locked || !this.words.length;
     $('edit').setAttribute('aria-pressed', String(this.editing));
     $('edit').textContent = t('Edit text');
-    if ($('copy')) /** @type {HTMLButtonElement} */ ($('copy')).disabled = busy || !this.words.length;
+    if ($('copy')) /** @type {HTMLButtonElement} */ ($('copy')).disabled = locked || !this.words.length;
     $('exports').hidden = phase !== 'done' || !this.words.length;
-    if (!$('exports').hidden && this.exportSizesDirty) {
-      this._renderExportSizes();
+    if (!$('exports').hidden) {
+      if (this.exportSizesDirty) this._renderExportSizes();
+      for (const btn of /** @type {NodeListOf<HTMLButtonElement>} */ ($('exports').querySelectorAll('button:not(.strip-play)'))) {
+        if (!this.canWrite()) {
+          btn.dataset.reading = '';
+          btn.disabled = true;
+        } else if (btn.hasAttribute('data-reading')) {
+          btn.disabled = false;
+          delete btn.dataset.reading;
+        }
+      }
     }
     $('progress').hidden = !busy;
     $('search').hidden = phase === 'idle' || !this.words.length;
     $('text').hidden = !busy && !this.words.length;
     $('error').textContent = error;
     $('error').hidden = !error;
-    $('note').textContent = current ? [label, t(tip)].filter(Boolean).join(' · ')
+    $('note').textContent = this.editing && this.words.length ? t('Select a word to edit it.')
+      : current ? [label, t(tip)].filter(Boolean).join(' · ')
       : phase === 'done' && !this.words.length ? t('No words found. Try selecting the spoken language.')
       : t(`On this device · Up to ${size} MB on first use`) + extra;
     $('note').hidden = busy;

@@ -107,7 +107,7 @@ function explainCrash(stage) {
 }
 
 function isLowRamDevice() {
-  return IOS || (navigator.deviceMemory || 8) <= 4 || matchMedia('(pointer: coarse) and (hover: none)').matches;
+  return IOS || (navigator.deviceMemory || 8) <= 4 || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (hover: none)').matches);
 }
 
 function loadModel() {
@@ -528,6 +528,8 @@ function showRows(list) {
       },
     });
     const cancelScrub = scrubCtrl.cancel;
+    const abortScrub = scrubCtrl.abort;
+    const disposeScrub = scrubCtrl.dispose;
     paper.addEventListener('keydown', (event) => {
       if (state.job || isComposingKey(event) || hasShortcutModifier(event)) return;
       const delta = event.shiftKey ? 1 : 5;
@@ -550,7 +552,7 @@ function showRows(list) {
     });
     const node = el('li', { className: `row${whole ? ' is-song' : ''}` }, el('span', { className: 'row-name', textContent: name }));
     node.style.setProperty('--ink-row', color);
-    const row = { name, index, buffer, node, paper, loopBand, head, cancelScrub, wave: new Wave(canvas, color, buffer.length) };
+    const row = { name, index, buffer, node, paper, loopBand, head, cancelScrub, abortScrub, disposeScrub, wave: new Wave(canvas, color, buffer.length) };
     if (!whole) {
       const toggle = (what, label) => {
         const button = el('button', { type: 'button', textContent: label });
@@ -1430,19 +1432,20 @@ for (const button of $('mix-presets').querySelectorAll('[data-mix-preset]')) {
   button.addEventListener('click', () => applyMixPreset(button.dataset.mixPreset));
 }
 document.addEventListener('keydown', (event) => {
-  if ($('mixer').hidden || state.job || event.defaultPrevented || isComposingKey(event) || hasShortcutModifier(event, { allowAlt: event.key === '[' || event.key === ']' })) return;
+  if (event.defaultPrevented || isComposingKey(event) || hasShortcutModifier(event, { allowAlt: event.key === '[' || event.key === ']' })) return;
   if (isEditableTarget(event.target)) return;
+  if (shortcuts.isOpen()) {
+    if (event.key === 'Escape' || event.key === '?') {
+      event.preventDefault();
+      if (!event.repeat) shortcuts.close();
+    }
+    return;
+  }
+  if ($('mixer').hidden || state.job) return;
   if (event.key === '?') {
     event.preventDefault();
     if (event.repeat) return;
     shortcuts.open(document.activeElement?.isConnected ? document.activeElement : $('shortcuts-btn'));
-    return;
-  }
-  if (shortcuts.isOpen()) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      shortcuts.close();
-    }
     return;
   }
   const onButton = Boolean(event.target?.closest?.('button, a, summary'));
@@ -1507,12 +1510,15 @@ window.addEventListener('pagehide', (event) => {
   clearDropHighlight();
   youtubeCopySeq++;
   resetYoutubeStatus();
-  for (const { cancelScrub } of rows) cancelScrub?.();
+  for (const { abortScrub, cancelScrub } of rows) (abortScrub || cancelScrub)?.();
   if (mixer.playing) mixer.pause();
+  if (state.job?.timer) {
+    clearInterval(state.job.timer);
+    state.job.timer = null;
+  }
   if (!event.persisted) {
     state.exportCancel?.();
     if (state.job) {
-      clearInterval(state.job.timer);
       state.job.buffers = null;
       state.job = null;
     }
@@ -1520,7 +1526,7 @@ window.addEventListener('pagehide', (event) => {
     state.song = null;
     worker?.terminate();
     worker = null;
-    for (const { wave } of rows) wave.remove();
+    for (const { disposeScrub, wave } of rows) { disposeScrub?.(); wave.remove(); }
     shortcuts.dispose();
     mixer.dispose();
     clearExportCaches();
@@ -1547,7 +1553,7 @@ if (!navigator.gpu) {
   track('stemmer_model', { result: 'error', error_code: 'no_webgpu' });
   $('model-load').hidden = true;
   showError(explain('no-gpu'));
-} else if (crashed || navigator.connection?.saveData || matchMedia('(pointer: coarse) and (hover: none)').matches) {
+} else if (crashed || navigator.connection?.saveData || (!navigator.connection && IOS) || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (hover: none)').matches)) {
   // Phones and metered connections ask before a download of this size. After a crash, loading by itself could repeat it forever.
   setModel('waiting', `${mb(DOWNLOAD)} MB download`, 'Saved for next time');
 } else {

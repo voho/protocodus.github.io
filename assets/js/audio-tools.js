@@ -436,7 +436,7 @@ export function isEditableTarget(target, { includeInteractive = false } = {}) {
  *   onEnd?: (cancelled: boolean, event?: any) => void,
  *   onClick?: (x: number, event: any) => void,
  * }} [options]
- * @returns {{ cancel: () => void, dispose: () => void }}
+ * @returns {{ cancel: () => void, abort: () => void, dispose: () => void }}
  */
 export function bindWaveformScrub(paper, {
   slopPx = 8,
@@ -451,7 +451,7 @@ export function bindWaveformScrub(paper, {
   onEnd,
   onClick,
 } = {}) {
-  if (!paper) return { cancel() {}, dispose() {} };
+  if (!paper) return { cancel() {}, abort() {}, dispose() {} };
   /** @param {any} event */
   const at = (event) => {
     const box = paper.getBoundingClientRect?.();
@@ -719,6 +719,7 @@ export function bindWaveformScrub(paper, {
 
   return {
     cancel: cancelRaf,
+    abort: () => abortSession(undefined, true),
     dispose() {
       cancelRaf();
       if (session) abortSession(undefined, true);

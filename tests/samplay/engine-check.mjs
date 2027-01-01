@@ -3025,7 +3025,7 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const appSrcR2 = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
   assert.match(appSrcR2, /errorCode\s*=\s*\(message\)\s*=>\s*[\s\S]{0,160}instance reference/, 'errorCode matches instance reference to enable light mode');
   assert.match(appSrcR2, /if \(!state\.samples\[i\]\) \{\s*player\.buffers\[i\] = null;\s*player\.loopBuffers\[i\] = null;\s*\}/, 'generate() releases player buffers for cleared slots');
-  assert.match(appSrcR2, /function setLoopMode\(enabled\) \{\s*if \(state\.saving\) return;\s*cancelWidthRaf\(\);/, 'setLoopMode cancels pending widthRaf');
+  assert.match(appSrcR2, /function setLoopMode\(enabled\) \{\s*if \(state\.saving\) return;\s*const hadPendingWidth = Boolean\(widthRaf\);\s*cancelWidthRaf\(\);/, 'setLoopMode cancels pending widthRaf');
   assert.match(appSrcR2, /async function saveZip\(format\) \{[\s\S]{0,260}if \(widthRaf\) \{\s*cancelWidthRaf\(\);\s*syncStereoBuffers\(\{ activeOnly: true \}\);/, 'saveZip flushes pending widthRaf before locking state.saving');
   assert.match(appSrcR2, /async function saveSamples\(format, onlyIndex\) \{[\s\S]{0,300}if \(widthRaf\) \{\s*cancelWidthRaf\(\);\s*syncStereoBuffers\(\{ activeOnly: true \}\);/, 'saveSamples flushes pending widthRaf before locking state.saving');
 }
@@ -3456,6 +3456,13 @@ fuzzParser(
   const samAppSrc = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
   assert.match(samAppSrc, /if \(data\.stage === 'diffuse' && prevSample === 0 && data\.sample > 0\)/, 'progress resets steadyAt on batched->sequential fallback');
   assert.match(samAppSrc, /if \(sample\) \{\s*clearWidthCache\(sample\);\s*sample\.sizes = \{\};/, 'restorePreviousTake clears width cache before setBuffer');
+
+  // Wave 4B regressions: Digit1..4 code mapping, Space ignores a/summary, batch delay skipped on last item.
+  const { resolveShortcutAction } = await import('../../product/samplay/engine/history.js');
+  const slots = [{}, {}, {}, {}];
+  assert.deepEqual(resolveShortcutAction({ code: 'Digit2', key: 'ě', target: {} }, { samples: slots }), { type: 'toggle', index: 1 });
+  assert.equal(resolveShortcutAction({ code: 'Space', key: ' ', target: { closest: (s) => s.includes('summary') } }, { samples: slots }), null);
+  assert.match(samAppSrc, /if \(idx \+ 1 < ready\.length\) await new Promise/, 'batch download omits trailing delay');
 }
 
 console.log('Samplay engine checks passed.');

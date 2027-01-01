@@ -86,8 +86,18 @@ export class SamplePlayer {
         if (this.playing) this.startedAt = this.ctx.currentTime;
         this.onChange();
       }
+    } else if (state === 'suspended') {
+      if (this.playing) {
+        this.position = this._elapsedPosition(this.activeIndex);
+        this.playing = false;
+        this._stopNode(true);
+        this.onChange();
+      }
     } else if (state === 'closed') {
       this._interrupted = false;
+      this._unbindRecovery?.();
+      this._unbindRecovery = null;
+      this.ctx = null;
       if (this.playing || this.node) {
         this.playing = false;
         this.position = 0;

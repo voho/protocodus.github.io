@@ -333,6 +333,8 @@ function setReading(text) {
     $('download-qc'),
     $('transcript-write'),
     $('transcript-language'),
+    $('transcript-edit'),
+    $('transcript-copy'),
     ...$('wizard-step-3').querySelectorAll('#transcript-exports button:not(.strip-play)'),
   ].filter(Boolean);
   for (const control of controls) {
@@ -1133,7 +1135,7 @@ function renderSummary() {
   const loudness = t(config.master ? `${decimal(config.lufs, Number.isInteger(config.lufs) ? 0 : 1)} LUFS target` : 'No final loudness adjustment');
   const timing = t(config.nocut ? 'Keep exact timing' : isStageOn('tighten', config) ? 'Shorten long pauses' : 'Keep pauses');
   $('process-summary').textContent = `${files} · ${length} · ${t(`${steps} steps at ${Math.round(config.strength * 100)}% strength`)} · ${loudness} · ${timing}`;
-  if (IOS && soundS > IOS_SAFE_S) $('process-summary').append(` — ${t('This device may run out of memory on a recording this long. Clean it up in shorter parts or on a computer.')}`);
+  if ((IOS || isLight() || (navigator.deviceMemory || 8) <= 4) && soundS > IOS_SAFE_S) $('process-summary').append(` — ${t('This device may run out of memory on a recording this long. Clean it up in shorter parts or on a computer.')}`);
   else if (soundS > 5400) $('process-summary').append(` — ${t('For a long episode, close other tabs to free up memory.')}`);
 }
 
@@ -1529,13 +1531,15 @@ async function downloadResult(button) {
     }
   } finally {
     setWork('export', null);
-    for (const each of buttons) {
-      if (state.reading) each.dataset.reading = '';
-      else each.disabled = false;
-    }
-    button.classList.remove('is-busy');
-    if (restoreFocus?.isConnected && !restoreFocus.disabled && document.activeElement === document.body) {
-      restoreFocus.focus({ preventScroll: true });
+    if (result === state.result) {
+      for (const each of buttons) {
+        if (state.reading) each.dataset.reading = '';
+        else each.disabled = false;
+      }
+      button.classList.remove('is-busy');
+      if (restoreFocus?.isConnected && !restoreFocus.disabled && !restoreFocus.hidden && !restoreFocus.closest?.('[hidden]') && document.activeElement === document.body) {
+        restoreFocus.focus({ preventScroll: true });
+      }
     }
   }
 }
@@ -1753,7 +1757,9 @@ function closePresetDialog(focusSelect = false) {
   $('preset-dialog').hidden = true;
   const target = focusSelect
     ? $('preset-select')
-    : presetDialogTrigger?.isConnected ? presetDialogTrigger : $('preset-select');
+    : presetDialogTrigger?.isConnected && !presetDialogTrigger.hidden && !presetDialogTrigger.disabled
+      ? presetDialogTrigger
+      : $('preset-select');
   presetDialogTrigger = null;
   presetDialogTargetId = null;
   target?.focus();
@@ -1959,10 +1965,12 @@ const AB_PAIRS = {
 
 $('transcript-play').addEventListener('click', () => player.toggle('final'));
 document.addEventListener('keydown', (e) => {
-  if (isComposingKey(e) || hasShortcutModifier(e) || !player.active) return;
+  if (e.defaultPrevented || isComposingKey(e) || hasShortcutModifier(e) || !player.active) return;
+  if (!$('preset-dialog').hidden) return;
   if (isEditableTarget(e.target, { includeInteractive: true })) return;
+  const targetEl = e.target?.closest ? e.target : e.target?.parentElement;
   if (e.code === 'Space') {
-    if (e.target.closest('button')) return;
+    if (targetEl?.closest('button')) return;
     e.preventDefault();
     if (!e.repeat) player.toggle();
     return;
@@ -2012,13 +2020,14 @@ window.addEventListener('pagehide', (event) => {
   clearTimeout(state.live.timer);
   state.live.timer = null;
   player.pause();
-  if (event.persisted) {
-    if (strips.strips.has('live-after') && !state.live.jobId) showLiveUpdating(false);
-    return;
-  }
+  strips.abortScrubs();
   if (state.job) {
     clearInterval(state.job.timer);
     state.job.timer = null;
+  }
+  if (event.persisted) {
+    if (strips.strips.has('live-after') && !state.live.jobId) showLiveUpdating(false);
+    return;
   }
   state.worker?.terminate();
   state.worker = null;
@@ -2030,6 +2039,10 @@ window.addEventListener('pagehide', (event) => {
 });
 window.addEventListener('pageshow', (event) => {
   if (!event.persisted) return;
+  if (state.job && !state.job.timer) {
+    state.job.timer = setInterval(() => { if (state.job) renderProgress(state.job); }, 1000);
+    renderProgress(state.job);
+  }
   if (state.step === 2 && state.tracks.length && !state.job) scheduleLive();
 });
 

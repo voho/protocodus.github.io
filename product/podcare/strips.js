@@ -20,6 +20,7 @@ export function scrub(paper, start, move) {
     onMove: (x) => move(x),
   });
   const cancel = () => ctrl.cancel();
+  cancel.abort = () => ctrl.abort();
   cancel.dispose = () => ctrl.dispose();
   return cancel;
 }
@@ -157,6 +158,10 @@ export class Strips {
     strip.print = null;
     strip.loading = null;
     this.strips.delete(key);
+  }
+
+  abortScrubs() {
+    for (const strip of this.strips.values()) strip.cancelScrub?.abort?.();
   }
 
   dispose() {

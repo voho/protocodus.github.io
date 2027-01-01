@@ -5088,7 +5088,7 @@ await checkAsync('wave10: async race & re-entrancy guards (live preview, encode 
   assert.match(appSrc, /function downloadReport\(\)\s*\{\s*if \(!state\.result \|\| state\.reading\) return;/);
 
   // 4. bfcache pageshow restores live preview after persisted pagehide
-  assert.match(appSrc, /addEventListener\('pageshow',\s*\(event\)\s*=>\s*\{\s*if \(!event\.persisted\) return;\s*if \(state\.step === 2 && state\.tracks\.length && !state\.job\) scheduleLive\(\);/);
+  assert.match(appSrc, /addEventListener\('pageshow',\s*\(event\)\s*=>\s*\{\s*if \(!event\.persisted\) return;[\s\S]{0,200}if \(state\.step === 2 && state\.tracks\.length && !state\.job\) scheduleLive\(\);/);
 
   // 5. createHelperPool rapid cancel + immediate reuse does not leak waiters or resolve stale results
   let seq = 0;
@@ -5429,7 +5429,7 @@ await checkAsync('bh-r4c: IME isComposing/keyCode 229 and modifier/contenteditab
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /\$\('preset-dialog'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(isComposingKey\(e\)\) return;/);
   assert.match(appSrc, /document\.querySelector\('\.mode-switch'\)\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey\) return;/);
-  assert.match(appSrc, /document\.addEventListener\('keydown', \(e\) => \{\s*if \(isComposingKey\(e\) \|\| hasShortcutModifier\(e\) \|\| !player\.active\) return;/);
+  assert.match(appSrc, /document\.addEventListener\('keydown', \(e\) => \{\s*if \(e\.defaultPrevented \|\| isComposingKey\(e\) \|\| hasShortcutModifier\(e\) \|\| !player\.active\) return;/);
   assert.match(appSrc, /isEditableTarget\(e\.target, \{ includeInteractive: true \}\)/);
 });
 
@@ -5474,7 +5474,7 @@ await checkAsync('bh-r4c-s1: pipeline cache preserves align leadS, NFC baseName,
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /\.normalize\('NFC'\)/);
   assert.match(appSrc, /\[\^\\p\{L\}\\p\{M\}\\p\{N\}\._-\]\+\/gu/);
-  assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*if \(e\.target\.closest\('button'\)\) return;\s*e\.preventDefault\(\);\s*if \(!e\.repeat\) player\.toggle\(\);\s*return;\s*\}\s*if \(e\.repeat\) return;/);
+  assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*if \(targetEl\?\.closest\('button'\)\) return;\s*e\.preventDefault\(\);\s*if \(!e\.repeat\) player\.toggle\(\);\s*return;\s*\}\s*if \(e\.repeat\) return;/);
   assert.equal((appSrc.match(/decimal\((?:c|config)\.lufs, Number\.isInteger\((?:c|config)\.lufs\) \? 0 : 1\)/g) || []).length, 2);
 });
 
@@ -5508,9 +5508,9 @@ await checkAsync('bh-r5a: button-focused KeyB, download restoreFocus, strength a
   // 2. Button-focused KeyB allowed (Space stays native on buttons) & downloadResult restores focus
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /if \(isEditableTarget\(e\.target, \{ includeInteractive: true \}\)\) return;/);
-  assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*if \(e\.target\.closest\('button'\)\) return;\s*e\.preventDefault\(\);/);
+  assert.match(appSrc, /if \(e\.code === 'Space'\) \{\s*if \(targetEl\?\.closest\('button'\)\) return;\s*e\.preventDefault\(\);/);
   assert.match(appSrc, /const restoreFocus = document\.activeElement;/);
-  assert.match(appSrc, /if \(restoreFocus\?\.isConnected && !restoreFocus\.disabled && document\.activeElement === document\.body\)/);
+  assert.match(appSrc, /if \(restoreFocus\?\.isConnected && !restoreFocus\.disabled && !restoreFocus\.hidden && !restoreFocus\.closest\?\.\('\[hidden\]'\) && document\.activeElement === document\.body\)/);
 
   // 3. #strength range disables Firefox reload/bfcache form-state restore
   const html = readFileSync(new URL('../../product/podcare/index.html', import.meta.url), 'utf8');
@@ -5819,6 +5819,31 @@ await checkAsync('wave3i: inspectRecording sanitizes NaN/Inf, languages.js block
   const mainSrc = readFileSync(new URL('../../assets/js/main.js', import.meta.url), 'utf8');
   assert.match(mainSrc, /const hadFocus = !open && menu\.contains\(document\.activeElement\);\s*menu\.hidden = !open;/);
   assert.match(mainSrc, /document\.getElementById\(href\.slice\(1\)\)/);
+});
+
+await checkAsync('wave4b: Podcare player closed/awaitingResume, delivery decoder.free, quietestEdge floor, transcript locked _render, dialog/reading consistency', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { StudioPlayer } = await import('../../product/podcare/player.js');
+  // 1. StudioPlayer handles external 'closed' statechange cleanly
+  const p = new StudioPlayer({ onChange() {}, onTime() {} });
+  p.ctx = { state: 'closed', currentTime: 0, addEventListener() {}, removeEventListener() {} };
+  p.playing = true;
+  p._handleStateChange('closed');
+  assert.equal(p.playing, false, 'external closed resets playing');
+  assert.equal(p.ctx, null, 'external closed clears ctx');
+  p.dispose();
+
+  // 2. Source contracts for Wave 4B fixes
+  const delivSrc = readFileSync(new URL('../../product/podcare/dsp/delivery.js', import.meta.url), 'utf8');
+  assert.match(delivSrc, /try \{ decoder\?\.free\?\.\(\); \} catch \{\}/);
+  const polishSrc = readFileSync(new URL('../../product/podcare/dsp/stages-polish.js', import.meta.url), 'utf8');
+  assert.match(polishSrc, /const c = clamp\(Math\.floor\(tS \/ blockS\), 0, n - 1\);/);
+  const trSrc = readFileSync(new URL('../../product/podcare/transcript.js', import.meta.url), 'utf8');
+  assert.match(trSrc, /const locked = busy \|\| !this\.canWrite\(\);/);
+  assert.match(trSrc, /\$\('note'\)\.textContent = this\.editing && this\.words\.length \? t\('Select a word to edit it\.'\)/);
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /if \(!\$\('preset-dialog'\)\.hidden\) return;/);
+  assert.match(appSrc, /\$\('transcript-edit'\),\s*\$\('transcript-copy'\),/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

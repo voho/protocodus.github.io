@@ -483,10 +483,12 @@ function setTrimStart(enabled) {
 
 function setLoopMode(enabled) {
   if (state.saving) return;
+  const hadPendingWidth = Boolean(widthRaf);
   cancelWidthRaf();
   const changed = Boolean(enabled) !== player.loop;
   state.samples.forEach((sample, i) => {
     if (!sample) return;
+    if (hadPendingWidth && sample.buffer.numberOfChannels === 2) sample.widthShotDirty = true;
     if (enabled) player.loopBuffers[i] = getRenderedBuffer(sample, { forLoop: true });
     else if (sample.buffer.numberOfChannels === 2 && (sample.widthShotDirty || !player.buffers[i])) {
       sample.widthShotDirty = false;
@@ -894,6 +896,8 @@ function ensureRows() {
       },
     });
     const cancelScrub = scrubCtrl.cancel;
+    const abortScrub = scrubCtrl.abort;
+    const disposeScrub = scrubCtrl.dispose;
     paper.addEventListener('keydown', (event) => {
       const sample = state.samples[i];
       if (!sample) return;
@@ -918,7 +922,7 @@ function ensureRows() {
     const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, downloads, el('div', { className: 'variations' }, ...variations));
     node.style.setProperty('--ink-row', color);
 
-    return { index: i, node, playBtn, sub, pin, pinLabel, paper, head, time, downloads, variations, cancelScrub, wave: new Wave(canvas, color) };
+    return { index: i, node, playBtn, sub, pin, pinLabel, paper, head, time, downloads, variations, cancelScrub, abortScrub, disposeScrub, wave: new Wave(canvas, color) };
   });
   $('rows').replaceChildren(...rows.map((r) => r.node));
 }
@@ -1436,7 +1440,7 @@ async function saveSamples(format, onlyIndex) {
       sample.sizes[format] = { bytes: bytes.byteLength };
       triggerDownload(bytes, `${sample.slug}-${index + 1}.${ext}`, `audio/${ext}`);
       track('samplay_download', { file_extension: ext, method });
-      if (ready.length > 1) await new Promise(resolve => setTimeout(resolve, BATCH_DOWNLOAD_DELAY_MS));
+      if (idx + 1 < ready.length) await new Promise(resolve => setTimeout(resolve, BATCH_DOWNLOAD_DELAY_MS));
     }
   } catch (error) {
     showError(`Could not save ${ext.toUpperCase()}: ${error.message}`);
@@ -1464,18 +1468,21 @@ window.addEventListener('beforeunload', (event) => {
 window.addEventListener('pagehide', (event) => {
   cancelAnimationFrame(updatePlayheads.frame);
   cancelWidthRaf();
-  rows.forEach((row) => row.cancelScrub());
+  rows.forEach((row) => row.abortScrub?.());
   if (player.playing) player.pause();
+  if (state.job?.timer) {
+    clearInterval(state.job.timer);
+    state.job.timer = null;
+  }
   if (!event.persisted) {
     if (state.job) {
-      clearInterval(state.job.timer);
       state.job = null;
     }
     worker?.terminate();
     worker = null;
     failExporter('page closed');
     shortcuts?.dispose();
-    rows.forEach((row) => row.wave.remove());
+    rows.forEach((row) => { row.disposeScrub?.(); row.wave.remove(); });
     player.dispose();
   }
 });

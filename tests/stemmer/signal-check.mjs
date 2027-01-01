@@ -2461,6 +2461,8 @@ fuzzParser(
   assert.match(stemCss, /\.speed-select \{[\s\S]*?padding: 0\.35rem 2\.4rem 0\.35rem 0\.65rem;/, '.speed-select reserves chevron clearance');
   assert.doesNotMatch(stemAppSrc, /\bextractMixExcerpt\(/, 'no dangling calls to renamed extractMixExcerpt');
   assert.match(stemAppSrc, /row\.mixExcerpt = extractMixExcerptFromBuffer\(row\.buffer, null\);/, 'addChunk pre-caches excerpt via extractMixExcerptFromBuffer');
+  assert.match(stemAppSrc, /if \(shortcuts\.isOpen\(\)\) \{\s*if \(event\.key === 'Escape' \|\| event\.key === '\?'\)/, 'shortcuts.isOpen checked before mixer hidden guard');
+  assert.match(stemAppSrc, /typeof matchMedia === 'function'/, 'matchMedia guarded');
 }
 
 console.log('Stemmer signal and model file checks passed.');
