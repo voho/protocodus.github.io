@@ -1765,7 +1765,9 @@ function updateStrikes(s, dt, pilot) {
       if (enemy.hp <= 0) killEnemy(s, enemy);
     }
   }
-  s.strikes = s.strikes.filter(strike => strike.time > 0);
+  let keep = 0;
+  for (let i = 0; i < s.strikes.length; i++) if (s.strikes[i].time > 0) s.strikes[keep++] = s.strikes[i];
+  s.strikes.length = keep;
 }
 
 export function update(s, dt, input = [], environmentHit = null) {

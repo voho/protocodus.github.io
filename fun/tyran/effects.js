@@ -142,7 +142,7 @@ function keepNewest(list, limit) {
   if (list.length > limit) { list.copyWithin(0, list.length - limit); list.length = limit; }
 }
 export class Effects {
-  constructor() { this.particles = []; this.particlePool = []; this.rings = []; this.lights = []; this.delayed = []; this.flares = []; this.bursts = []; this.ghosts = []; this.bolts = []; this.fire = null; this.shake = 0; this.flash = 0; this.damagePulse = 0; this.impact = 0; this.impactPeak = 0; this.impactStart = 0; this.impactAge = 0; this.impactDuration = 0; this.glitch = 0; this.signalY = 0; this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches; this.quality = 'high'; this.softLightPass = { width: 0, height: 0 }; this.softLightDraw = ctx => { const pass = this.softLightPass; this.drawLights(ctx, pass.width, pass.height); }; }
+  constructor() { this.particles = []; this.particlePool = []; this.rings = []; this.lights = []; this.delayed = []; this.flares = []; this.bursts = []; this.ghosts = []; this.bolts = []; this.shockList = []; this.groundLightList = []; this.fire = null; this.shake = 0; this.flash = 0; this.damagePulse = 0; this.impact = 0; this.impactPeak = 0; this.impactStart = 0; this.impactAge = 0; this.impactDuration = 0; this.glitch = 0; this.signalY = 0; this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches; this.quality = 'high'; this.softLightPass = { width: 0, height: 0 }; this.softLightDraw = ctx => { const pass = this.softLightPass; this.drawLights(ctx, pass.width, pass.height); }; }
   reset() {
     for (const key of EFFECT_STATES) this[key].length = 0;
     this.particlePool.length = 0;
@@ -432,19 +432,36 @@ export class Effects {
   }
   /** The strongest shockwave rings, for the final image pass to bend the picture around. */
   shocks(W, H) {
-    return this.rings.filter(ring => !ring.closing && (ring.explosion || ring.radius > 300)).map(ring => {
+    const out = this.shockList; out.length = 0;
+    const rings = this.rings;
+    for (let i = 0; i < rings.length; i++) {
+      const ring = rings[i];
+      if (ring.closing || !(ring.explosion || ring.radius > 300)) continue;
       const t = ring.age / ring.life;
-      return { x: ring.x, y: ring.y, radius: ring.radius * (ring.explosion ? .75 : 1) * Math.sqrt(t), strength: Math.min(24, 3 + ring.radius * .045) * (1 - t) ** 2 };
-    }).filter(shock => shock.strength > .4 && intersectsView(shock.x, shock.y, shock.radius + 40, shock.radius + 40, W, H))
-      .sort((a, b) => b.strength - a.strength);
+      const strength = Math.min(24, 3 + ring.radius * .045) * (1 - t) ** 2;
+      if (!(strength > .4)) continue;
+      const radius = ring.radius * (ring.explosion ? .75 : 1) * Math.sqrt(t);
+      if (!intersectsView(ring.x, ring.y, radius + 40, radius + 40, W, H)) continue;
+      out.push({ x: ring.x, y: ring.y, radius, strength });
+    }
+    if (out.length > 1) out.sort((a, b) => b.strength - a.strength);
+    return out;
   }
   /** The strongest fires, for the shader terrain to catch their light. */
   groundLights(W, H) {
-    return this.lights.map(light => {
-      const t = light.age / light.life, power = (1 - t) ** 2 * (light.fire ? 1.1 : .6), [r, g, b] = lightRgb(light.color);
-      return { x: light.x, y: light.y, radius: light.radius * (1.1 + t * .5) + 40, power, color: [r * power, g * power * .8, b * power * .6] };
-    }).filter(light => light.power > .03 && intersectsView(light.x, light.y, light.radius, light.radius, W, H))
-      .sort((a, b) => b.power * b.radius - a.power * a.radius);
+    const out = this.groundLightList; out.length = 0;
+    const lights = this.lights;
+    for (let i = 0; i < lights.length; i++) {
+      const light = lights[i];
+      const t = light.age / light.life, power = (1 - t) ** 2 * (light.fire ? 1.1 : .6);
+      if (!(power > .03)) continue;
+      const radius = light.radius * (1.1 + t * .5) + 40;
+      if (!intersectsView(light.x, light.y, radius, radius, W, H)) continue;
+      const rgb = lightRgb(light.color);
+      out.push({ x: light.x, y: light.y, radius, power, color: [rgb[0] * power, rgb[1] * power * .8, rgb[2] * power * .6] });
+    }
+    if (out.length > 1) out.sort((a, b) => b.power * b.radius - a.power * a.radius);
+    return out;
   }
   shouldUseSoftLights(W, H) {
     // At half resolution, the light quads cost roughly one quarter as many
