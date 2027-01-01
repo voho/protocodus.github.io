@@ -3,19 +3,19 @@
  "availability": "in_development",
  "development_panels": {
   "reviewed": "2027-01-01",
-  "build_version": "0.2.2d8",
-  "source_version": "0.2.2d8",
-  "version_on_panel": "0.2.2d8",
+  "build_version": "0.2.2d9",
+  "source_version": "0.2.2d9",
+  "version_on_panel": "0.2.2d9",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "241ee9ef65fd2861073fabc01cbbfb65a8f8152f",
+  "source_commit": "1330804869a1abf1cbeab3e01d5a5f50df6439c6",
   "note": "Full-size PNG panels from the verified Rack development build, encoded with cwebp in lossless mode. The decoded pixels match the originals.",
   "assets": [
    {
     "file": "furry-rack-front.webp",
-    "sha256": "406a93d6965746463d0ee9af01347b04f50a171fd572c009a450d105d79f17f9",
+    "sha256": "b9624d1cce9d3f39806b4bcd49063b023eb381e8fbc4355dedf9dc7c3e88bfd6",
     "source": "dist/Furry_Front.png",
-    "source_sha256": "d04749d9cbb0dd1e9814949c1b7cffecee6a90ff6cc8c47e8a05c7b86b48cb67",
+    "source_sha256": "cf47fd412d86191dbdfc1e4b79ce3bde65a23dbefc766c894986bd4e583eefd8",
     "pixels": [
      1508,
      276
@@ -23,9 +23,9 @@
    },
    {
     "file": "furry-rack-rear.webp",
-    "sha256": "b526d2ba93d90de3ace771d3d5a84e6bb371a8abe7488a57e738a488a1bb73c6",
+    "sha256": "a4769f546052415362c377d9bbf81c5d53375ea6ffa6eda385d8882b4f56633d",
     "source": "dist/Furry_Back.png",
-    "source_sha256": "a51d41830923095103fdcfff08cbc08afac67286e8b3ac30c0e4e268f6bece2d",
+    "source_sha256": "ca1584b21ec2637385c359697cedc61cf539b914d7995de12752cc9d24e2efbe",
     "pixels": [
      1508,
      276
@@ -39,7 +39,7 @@
   "source": "dist/Furry_Thumbnail_800.png",
   "source_sha256": "a782b47052fdb691eef9c3445ebe1875a538f820f03386817f87585d5577a320",
   "note": "The Rack cover from dist/, copied unchanged.",
-  "source_commit": "241ee9ef65fd2861073fabc01cbbfb65a8f8152f",
+  "source_commit": "1330804869a1abf1cbeab3e01d5a5f50df6439c6",
   "pixels": [
    800,
    800
@@ -86,11 +86,11 @@
  },
  "user_guide": {
   "file": "Furry_User_Guide.pdf",
-  "sha256": "3f66330a3f6830bdd23404cd5d69b29eced7ab8da9b0dd555d433db55f9b2b08",
+  "sha256": "7b779eb966692dc6d1490280d04382b1ef052f2aaae19f6ff1d3a1d8152135f1",
   "source": "dist/Furry_User_Guide.pdf",
-  "source_sha256": "3f66330a3f6830bdd23404cd5d69b29eced7ab8da9b0dd555d433db55f9b2b08",
-  "source_commit": "241ee9ef65fd2861073fabc01cbbfb65a8f8152f",
-  "version": "0.2.2d8",
-  "bytes": 1254325
+  "source_sha256": "7b779eb966692dc6d1490280d04382b1ef052f2aaae19f6ff1d3a1d8152135f1",
+  "source_commit": "1330804869a1abf1cbeab3e01d5a5f50df6439c6",
+  "version": "0.2.2d9",
+  "bytes": 1254369
  }
 }
