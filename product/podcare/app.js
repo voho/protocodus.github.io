@@ -1155,7 +1155,7 @@ function onWorkerMessage(msg) {
   if (msg.type === 'progress') {
     job.percent = Math.round(msg.overallProgress * 100);
     renderProgress(job);
-    $('progress-stage').textContent = t(msg.statusText || STAGES.get(msg.stageId).name);
+    $('progress-stage').textContent = t(msg.statusText || STAGES.get(msg.stageId)?.name || '');
     for (const row of $('ledger-list').children) row.classList.toggle('is-running', row.dataset.stage === msg.stageId);
   } else if (msg.type === 'stageDone') {
     if (msg.stageId === 'align') {
@@ -1239,8 +1239,8 @@ function addPreview(job, { stageId, audio, sr }) {
     if (original) return loudnessMatch();
     if (!REMOVES.has(stageId)) return [];
     const removedKey = `removed:${stageId}`;
-    let changed = true;
-    if (before && before.length === audio.length) {
+    let changed = Boolean(before && before.length === audio.length);
+    if (changed) {
       changed = false;
       for (let i = 0; i < audio.length; i++) {
         if (before[i] !== audio[i]) { changed = true; break; }
@@ -1433,7 +1433,7 @@ function loudnessMatch() {
 function renderPlayback() {
   const { active, playing } = player;
   for (const input of document.querySelectorAll('.loudness-match input')) input.checked = player.matchLoudness;
-  if (playing && active.startsWith('demo-') && !heardDemo.has(active)) {
+  if (playing && active?.startsWith('demo-') && !heardDemo.has(active)) {
     heardDemo.add(active);
     count('podcare_demo', { action: 'sample', method: active.slice(5) });
   }

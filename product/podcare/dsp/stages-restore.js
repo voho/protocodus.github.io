@@ -1135,6 +1135,12 @@ function limitLowBursts(audio, sr, lowHz, marginDb, depthDb) {
 
   const gSub = smoothLowGain(subGain);
   const gLow = smoothLowGain(lowGain);
+  if (nBlocks === 1) {
+    const cutSub = 1.0 - gSub[0];
+    const cutLow = 1.0 - gLow[0];
+    for (let i = 0; i < n; i++) low[i] = audio[i] - cutSub * sub[i] - cutLow * low[i];
+    return { audio: low, blocks };
+  }
   for (let i = 0; i < n; i++) {
     const pos = Math.min(Math.max(i / hop - 0.5, 0.0), nBlocks - 1);
     const k = Math.min(Math.floor(pos), nBlocks - 2);
@@ -1428,7 +1434,7 @@ function blockLags(ref, x, lag0, sr, minZ, ctx) {
   const points = [];
   for (let i = 0; i < count; i++) {
     checkAbort(ctx);
-    const start = lo + Math.round((i * span) / (count - 1));
+    const start = lo + Math.round((i * span) / Math.max(1, count - 1));
     const xStart = start + lag0;
     if (xStart < 0 || xStart + block > x.length) continue;
     const { lag, z } = gccPhat(

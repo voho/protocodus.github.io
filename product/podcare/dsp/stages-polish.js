@@ -985,6 +985,7 @@ export function resonanceTrack(track, cfg, ctx = {}) {
     const bw = Math.max(30.0, p.hz / p.q);
     const fLo = Math.max(20.0, p.hz - 0.5 * bw);
     const fHi = Math.min(nyq * 0.96, p.hz + 0.5 * bw);
+    if (!(fHi > fLo)) continue;
     const scEnergy = filteredEnergy(butterworthSos(2, [fLo, fHi], 'bandpass', sr), y, RES_DYN_HOP);
     const nBlocks = Math.min(scEnergy.length, fullRms.length);
     const ratios = new Float32Array(nBlocks);
@@ -1891,7 +1892,9 @@ function matchLevels(tracks, sr, amount) {
  * reference, stage previews and the final automix. */
 export function sumTracksMono(tracks, hop = 0) {
   const maxLen = tracks.reduce((n, t) => Math.max(n, t.audio.length), 0);
-  if (tracks.length === 1 && !tracks[0].gain && !hop) return tracks[0].audio.slice();
+  if (tracks.length === 1 && (tracks[0].gain === undefined || tracks[0].gain === 1) && !tracks[0].envelope && !hop) {
+    return tracks[0].audio.slice();
+  }
   const out = new Float32Array(maxLen);
   const acc = new Float64Array(Math.min(65536, maxLen));
   for (let start = 0; start < maxLen; start += acc.length) {
@@ -1899,8 +1902,11 @@ export function sumTracksMono(tracks, hop = 0) {
     const n = Math.min(maxLen - start, acc.length);
     for (const { audio, gain = 1, envelope } of tracks) {
       const end = Math.min(n, audio.length - start);
-      if (!envelope) {
+      if (!envelope || !envelope.length) {
         for (let i = 0; i < end; i++) acc[i] += audio[start + i] * gain;
+      } else if (envelope.length === 1) {
+        const g = gain * envelope[0];
+        for (let i = 0; i < end; i++) acc[i] += audio[start + i] * g;
       } else {
         for (let i = 0; i < end; i++) {
           const pos = clamp((start + i) / hop - 0.5, 0, envelope.length - 1);
@@ -2187,6 +2193,7 @@ function tightenResume(audio, start, end, n, search) {
   // Test the requested duration first and break ties in favour of proximity.
   for (let j = 0; j <= search; j++) {
     const at = end + (j % 2 ? -(j + 1) / 2 : j / 2);
+    if (at < 0 || at + n > audio.length) continue;
     let dot = 0.0;
     let energy = 1e-20;
     for (let i = 0; i < n; i++) {
@@ -2458,7 +2465,9 @@ export function levelerTrack(track, cfg, ctx = {}) {
     const from = Math.max(0, i - near);
     const to = Math.min(n, i + near + 1);
     const count = counts[to] - counts[from];
-    nearDb[i] = count < LVL_MIN_WINDOW_BLOCKS ? NaN : 10.0 * Math.log10((energies[to] - energies[from]) / count);
+    nearDb[i] = count < LVL_MIN_WINDOW_BLOCKS
+      ? NaN
+      : 10.0 * Math.log10(Math.max(1e-20, (energies[to] - energies[from]) / count));
   }
   // Loudness around each block: the mean of those levels within windowS on either side, counting
   // the ones near the block's own level: fully within 3 dB, which is one speaker's emphasis,

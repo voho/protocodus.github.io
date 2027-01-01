@@ -119,7 +119,17 @@ function scanPeaks(audio, sr = 0, from = 0, until = audio.length) {
   const h1 = phases[1], h2 = phases[2], h3 = phases[3];
   const bound = 1.25 * Math.max(...l1Norms);
   let peak = 0;
-  if (!peaks) for (let i = from; i < until; i++) peak = Math.max(peak, Math.abs(audio[i]));
+  if (!peaks) {
+    for (let i = from; i < until; i++) {
+      const a = Math.abs(audio[i]);
+      if (!Number.isFinite(a)) {
+        peak = a;
+        break;
+      }
+      if (a > peak) peak = a;
+    }
+    if (!Number.isFinite(peak)) return { peak, peaks, hop };
+  }
   let previous = 0;
   for (let start = from, index = 0; start < until; start += hop, index++) {
     const end = Math.min(start + hop, until);

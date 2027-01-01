@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { realTransform, rfft } from '../../product/podcare/dsp/core.js';
 import { melBands } from '../../product/podcare/dsp/speech-mel.js';
 import { LANGUAGES, MODELS, downloadBytes, recognizer, RUNTIME_SIZE } from '../../product/podcare/dsp/languages.js';
-import { features as parakeetFeatures, listen, omnilingual, openWhisperSessions, quietCut, readWords, recognitionWindow, transcribePiece, transcriptQueue } from '../../product/podcare/dsp/transcribe-worker.js';
+import { features as parakeetFeatures, listen, omnilingual, openWhisperSessions, quietCut, readWords, recognitionWindow, transcribe, transcribePiece, transcriptQueue } from '../../product/podcare/dsp/transcribe-worker.js';
 import { readCharacters, timedWords } from '../../product/podcare/dsp/timed-text.js';
 import { alignTokens, decodeWords, readVocabulary, recognizeWhisper, whisperFeatures } from '../../product/podcare/dsp/whisper.js';
 import { openTinyasr } from '../../product/podcare/dsp/tinyasr.js';
@@ -582,6 +582,28 @@ export async function checkTranscript() {
     assert.ok(noDur[0].endMs - noDur[0].startMs >= 800, `zero-duration cue collapsed: ${JSON.stringify(noDur[0])}`);
     assert.ok(noDur[1].endMs - noDur[1].startMs >= 500, `trailing zero-duration cue collapsed: ${JSON.stringify(noDur[1])}`);
     assert.equal(noDur[0].text, 'Hello world.');
+  }
+
+  // transcribe() clamps out-of-bounds timestamps in moveToSound() and transcriptQueue() ignores null messages.
+  {
+    const mockModel = {
+      type: 'english',
+      session: {
+        listen: async () => [
+          { text: 'hello', start: 0.9, end: 1.0 },
+          { text: 'world', start: 99.0, end: 120.0 },
+        ],
+      },
+    };
+    const words = await transcribe(mockModel, new Float32Array(16000), new Array(50).fill(false).fill(true, 45, 50), 'en');
+    for (const w of words) {
+      assert.ok(w.start >= 0 && w.start <= 1.0, `word.start out of bounds: ${w.start}`);
+      assert.ok(w.end >= w.start && w.end <= 1.0, `word.end out of bounds: ${w.end}`);
+    }
+    const sent = [];
+    const queue = transcriptQueue((msg) => sent.push(msg), async () => mockModel);
+    await queue({ data: null });
+    assert.equal(sent.length, 0);
   }
 }
 

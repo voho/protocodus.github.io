@@ -114,6 +114,13 @@ export function applyLevelEnvelope(audio, env, inverse = false) {
   const nBlocks = gains.length;
   const n = audio.length;
   const out = inverse ? audio : new Float32Array(n);
+  if (nBlocks === 0) return out;
+  if (nBlocks === 1) {
+    const g = gains[0];
+    const scale = inverse ? (g > 1e-12 ? 1 / g : 1) : g;
+    for (let i = 0; i < n; i++) out[i] = audio[i] * scale;
+    return out;
+  }
   const invBlock = 1.0 / blockSamples;
   for (let i = 0; i < n; i++) {
     const pos = Math.max(0.0, Math.min(nBlocks - 1, (i + 0.5) * invBlock - 0.5));
@@ -239,6 +246,11 @@ export async function mixEstimates(dry, wet, gain, atten, studio, ctx) {
   const stats = energies(dry, wet);
   const { input, primary, delta, blocks } = stats;
   const report = { engine: studio ? 'studio' : 'neural', studioWeight: 0 };
+  if (!blocks) {
+    ctx.onProgress?.(1);
+    report.cleanProtection = 1;
+    return report;
+  }
   // No second download for clean speech, empty mics or a steady noise floor.
   if (studio && primary[blocks] > 0.02 * input[blocks] && delta[blocks] > 0.006 * input[blocks]) {
     try {

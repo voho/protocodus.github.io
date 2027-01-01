@@ -318,7 +318,9 @@ export class Transcript {
 
   async write() {
     if (this.activeEditor) this.activeEditor.commit();
-    const { audio, sr } = this.player.sources.get('final');
+    const finalSource = this.player.sources.get('final');
+    if (!finalSource) return;
+    const { audio, sr } = finalSource;
     const language = $('language').value;
     const mb = Math.ceil(downloadBytes(language) / 1e6);
     const secondsPerPiece = usesLongPieces(recognizer(language)) ? 28 : 14;

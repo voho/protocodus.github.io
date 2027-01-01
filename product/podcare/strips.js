@@ -268,6 +268,7 @@ export class Strips {
     const duration = this.player.duration(strip.key);
     if (!duration || strip.options.pick) return drawPrint(strip.canvas, strip.print, strip.inks);
     const span = this._span(strip);
+    if (!span) return;
     const pieces = strip.shared && this.player.pieces(strip.key)
       .map(({ from, to, at }) => ({ from: from / span, to: to / span, at: at / span }));
     drawPrint(strip.canvas, strip.print, strip.inks, Math.min(1, duration / span), pieces || undefined);

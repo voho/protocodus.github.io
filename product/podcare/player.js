@@ -131,7 +131,7 @@ export class StudioPlayer {
     if (timeline === 'aligned') return t;
     const introS = timeline === 'final' ? (this.map.introS || 0) : 0;
     let shift = 0;
-    for (const cut of this.map.cuts) {
+    for (const cut of this.map.cuts || []) {
       if (t < cut.start) break;
       if (t < cut.end) return Math.max(0, cut.start - shift) + introS;
       shift += cut.shift;
@@ -144,7 +144,7 @@ export class StudioPlayer {
     const lead = this.map.leadS || 0;
     if (timeline === 'aligned') return t - lead;
     let raw = Math.max(0, t - (timeline === 'final' ? (this.map.introS || 0) : 0));
-    for (const cut of this.map.cuts) {
+    for (const cut of this.map.cuts || []) {
       if (raw < cut.start) break;
       raw += cut.shift;
     }
@@ -181,7 +181,7 @@ export class StudioPlayer {
     const pieces = [];
     let from = 0;
     let shift = 0;
-    for (const cut of this.map.cuts) {
+    for (const cut of this.map.cuts || []) {
       const to = cut.start - shift + introS;
       pieces.push({ from, to, at: from + shift });
       from = to;
@@ -233,12 +233,14 @@ export class StudioPlayer {
   }
 
   _updateGain() {
-    if (this.playing) this.voice.gain.gain.setTargetAtTime(this._gain(), this.ctx.currentTime, 0.02);
+    if (this.playing && this.voice && this.ctx) {
+      this.voice.gain.gain.setTargetAtTime(this._gain(), this.ctx.currentTime, 0.02);
+    }
   }
 
   _gain() {
     const source = this.sources.get(this.active);
-    if (!this.matchLoudness || !source.matchTo) return 1;
+    if (!this.matchLoudness || !source?.matchTo) return 1;
     const level = this._level(source.levelOf);
     // While a cleanup is still running there is no finished version to match yet.
     let target = this._level(source.matchTo).level || 0.13;

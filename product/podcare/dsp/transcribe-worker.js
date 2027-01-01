@@ -419,10 +419,12 @@ function moveToSound(words, sound) {
   words.forEach((word, i) => {
     word.start = Number.isFinite(word.start) ? Math.max(0, Math.min(word.start, maxTime)) : 0;
     word.end = Number.isFinite(word.end) ? Math.max(word.start, Math.min(word.end, maxTime)) : word.start;
-    const nextStart = words[i + 1] && Number.isFinite(words[i + 1].start) ? words[i + 1].start - TOKEN_S : 0;
-    const limit = Math.max(word.end - 2 * TOKEN_S, nextStart);
+    const rawNext = words[i + 1]?.start;
+    const nextStart = Number.isFinite(rawNext) ? Math.max(0, Math.min(maxTime, rawNext) - TOKEN_S) : 0;
+    const limit = Math.min(maxTime, Math.max(word.end - 2 * TOKEN_S, nextStart));
     while (word.start < limit && !sound[Math.floor(word.start * BLOCKS)]) word.start += 1 / BLOCKS;
-    word.end = Math.max(word.end, word.start + TOKEN_S);
+    word.start = Math.min(word.start, maxTime);
+    word.end = Math.min(maxTime, Math.max(word.end, word.start + TOKEN_S));
   });
 }
 
@@ -599,6 +601,7 @@ export function transcriptQueue(send, loadModel = start) {
   }
 
   return ({ data }) => {
+    if (!data || typeof data !== 'object') return queue;
     if (data.type === 'ping') return send({ ready: true });
     if (data.type === 'load') latest = data;
     const job = latest;

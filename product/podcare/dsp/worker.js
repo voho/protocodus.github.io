@@ -147,6 +147,7 @@ export function createHelperPool({
     try {
       return await new Promise((resolve, reject) => {
         helper.onmessage = ({ data }) => {
+          if (!data || typeof data !== 'object') return;
           if (data.type === 'progress') onProgress?.(data.progress);
           else if (data.type === 'status') onStatus?.(data.text);
           else if (data.type === 'error') reject(new Error(data.message));
@@ -198,7 +199,9 @@ async function pickRunner(tracks, opts) {
 async function helpWith({ stageId, track, cfg }) {
   let shown = 0;
   try {
-    const result = await STAGE_CATALOG.find((stage) => stage.id === stageId).fn(track, cfg, {
+    const stage = STAGE_CATALOG.find((s) => s.id === stageId);
+    if (!stage) throw new Error(`Unknown stage: ${stageId}`);
+    const result = await stage.fn(track, cfg, {
       onProgress: (progress) => {
         if (progress < 1 && progress - shown < 0.01) return;
         shown = progress;

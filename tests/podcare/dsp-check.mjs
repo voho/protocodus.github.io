@@ -19,7 +19,7 @@ import { FACTORY_PRESETS } from '../../product/podcare/presets.js';
 import { estimateWithSession, fourier960 } from '../../product/podcare/dsp/dpdfnet.js';
 import { speechScoresWithSession } from '../../product/podcare/dsp/speech-guard.js';
 import { ort } from '../../product/podcare/dsp/ort-session.js';
-import { mixEstimates } from '../../product/podcare/dsp/denoise-mix.js';
+import { applyLevelEnvelope, mixEstimates } from '../../product/podcare/dsp/denoise-mix.js';
 import { inspectRecording } from '../../product/podcare/dsp/recording.js';
 import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
 import { mp3Info, readMp3 } from '../../product/podcare/dsp/mp3-input.js';
@@ -4306,6 +4306,78 @@ check('batch9: crosstalkGains cached packed-RFFT/FFT sharedPath parity, 12s/35s 
     const v0 = toneAmp(input, 165, from, to), v1 = toneAmp(res.audio, 165, from, to);
     assert.ok(Math.abs(v1 / v0 - 1) < 0.02, `${secs}s 165 Hz voice altered: ${(v1 / v0).toFixed(4)}`);
   }
+});
+
+await checkAsync('wave1: edge-case guards for zero-length, mute gain, null state, extreme sr, and forced-colors CSS', async () => {
+  // 1. monoMix(2, 0).finish() returns clean empty note without NaN
+  const emptyMix = core.monoMix(2, 0);
+  assert.deepEqual(emptyMix.finish(0), { samples: new Float32Array(0), note: '' });
+
+  // 2. sumTracksMono respects gain: 0 and single-sample envelope on a single track
+  const tone = new Float32Array([0.5, -0.5, 0.25, -0.25]);
+  const muted = polish.sumTracksMono([{ audio: tone, gain: 0 }]);
+  assert.ok(muted.every((v) => v === 0), 'single track with gain=0 must be silent');
+  const scaled = polish.sumTracksMono([{ audio: tone, gain: 1, envelope: new Float32Array([0.5]) }], 2);
+  assert.ok(scaled.every((v) => Number.isFinite(v)));
+  assert.ok(Math.abs(scaled[0] - 0.25) < 1e-6);
+
+  // 3. applyLevelEnvelope handles 0-block and 1-block envelopes; mixEstimates handles empty arrays
+  assert.equal(applyLevelEnvelope(new Float32Array(0), { gains: new Float32Array(0), blockSamples: 10 }).length, 0);
+  const env1 = applyLevelEnvelope(tone, { gains: new Float32Array([2]), blockSamples: 4 }, false);
+  assert.ok(Math.abs(env1[0] - 1.0) < 1e-6);
+  const env1Inv = applyLevelEnvelope(env1.slice(), { gains: new Float32Array([2]), blockSamples: 4 }, true);
+  assert.ok(Math.abs(env1Inv[0] - 0.5) < 1e-6);
+  const emptyMixEst = await mixEstimates(new Float32Array(0), new Float32Array(0), 1, 12, false, {});
+  assert.equal(emptyMixEst.cleanProtection, 1);
+
+  // 4. StudioPlayer tolerates missing cuts, null active in _gain, and null voice in _updateGain
+  const p = new StudioPlayer({ onChange() {}, onTime() {} });
+  p.setTimeMap({ introS: 1 });
+  p.add('final', { audio: new Float32Array(480), sr: 48000, group: 'episode', timeline: 'final', meter: { lufsDualMono: -16, truePeakDb: -1.5 } });
+  assert.equal(p.pieces('final').length, 1);
+  assert.equal(p._gain(), 1);
+  p.playing = true;
+  p.voice = null;
+  p.ctx = null;
+  p._updateGain(); // must not throw
+
+  // 5. createHelperPool ignores null messages from a helper worker
+  const makeFakeWorker = () => ({
+    onmessage: null,
+    onerror: null,
+    onmessageerror: null,
+    postMessage(msg) {
+      if (msg.type === 'hello') queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } }));
+      else {
+        queueMicrotask(() => {
+          this.onmessage?.({ data: null });
+          this.onmessage?.({ data: { type: 'result', result: { audio: msg.track.audio } } });
+        });
+      }
+    },
+    terminate() {},
+  });
+  const pool = createHelperPool({ createWorker: makeFakeWorker, concurrency: 4 });
+  assert.equal(await pool.hire(2), 2);
+  const res = await pool.run({ id: 'noop' }, { audio: new Float32Array(4) }, {});
+  assert.equal(res.audio.length, 4);
+
+  // 6. analysePrint tolerates extreme low sample rate without out-of-bounds bin access
+  const printLow = analysePrint(new Float32Array(1024), 100, 16);
+  assert.equal(printLow.cols, 16);
+  assert.equal(printLow.ink.length, 16 * 72);
+
+  // 7. measureLoudness handles NaN input immediately and returns finite=false
+  const nanBuf = new Float32Array(4800);
+  nanBuf[10] = NaN;
+  const mNan = masterCodec.measureLoudness(nanBuf, 48000, true);
+  assert.equal(mNan.finite, false);
+
+  // 8. forced-colors CSS targets [aria-selected='true'] for .mode-switch tabs
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../product/podcare/style.css', import.meta.url), 'utf8');
+  assert.ok(css.includes(".mode-switch button[aria-selected='true']"), 'forced-colors must style [aria-selected=true]');
+  assert.ok(!css.includes(".mode-switch button[aria-pressed='true']"), 'stale [aria-pressed=true] selector must be removed');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

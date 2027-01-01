@@ -1937,7 +1937,7 @@ export function monoMix(channels, frames) {
     }
   }
   function finish(count = frames) {
-    if (channels !== 2) return { samples, note: '' };
+    if (channels !== 2 || count <= 0) return { samples, note: '' };
     if ((ll === 0) !== (rr === 0)) {
       for (let i = 0; i < count; i++) samples[i] *= 2;
       return { samples, note: ll === 0 ? 'Right mic only' : 'Left mic only' };
@@ -1979,7 +1979,8 @@ function wavHeader(view, fileSize) {
       }
     } else if (id === 'data') {
       dataOffset = payload;
-      dataSize = Math.min(size === 0xffffffff && size64 ? size64 : size, fileSize - payload);
+      const rawSize = size === 0xffffffff && Number.isFinite(size64) && size64 > 0 ? size64 : size;
+      dataSize = Math.max(0, Math.min(rawSize, fileSize - payload));
       if (audioFormat) break;
     }
     off = payload + size + (size & 1);
