@@ -2,19 +2,19 @@
  "product": "Electry",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-31",
-  "build_version": "3.14.3f1",
-  "version_on_panel": "3.14.3f1",
+  "reviewed": "2027-01-01",
+  "build_version": "3.14.8f1",
+  "version_on_panel": "3.14.8f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "ad2e3a9af7431c3703e75a626109fc712104ff30",
-  "note": "The panels in dist/ on Rack origin/main (ad2e3a9af), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "2af587fbd4e6b1df7c2fc85c5a9c43035e8fe19f",
+  "note": "The panels in dist/ on Rack origin/main (2af587fbd), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "electry-rack-front.webp",
-    "sha256": "4ffb2364b2652ba5de027fd53d23df4c1031469571030e0c8d65d7e2aa479157",
+    "sha256": "ac7e4c0ab03428e8e8d673a7fe5e00c45e4b37ee995019f631cb6c923acdeca7",
     "source": "dist/Electry_Front.png",
-    "source_sha256": "8386ea631763f303a7badb93608dc953dc43b4d3e77c2d5759a91417beedb1ba",
+    "source_sha256": "deb063a969cbe4f9e0b22a9bd64ca1d12cd82e492b4f74de0a5aaa6f8cc9d4b8",
     "pixels": [
      1192,
      1200
@@ -22,9 +22,9 @@
    },
    {
     "file": "electry-rack-rear.webp",
-    "sha256": "89ab02c0d3bbce754bffa1f460da8a0eaf3536a9deb915f45b7217a313181082",
+    "sha256": "d5522c9604de3b534ad20cffa78ca6d7358a7fd7fead1f490900cedee01755d7",
     "source": "dist/Electry_Back.png",
-    "source_sha256": "f094b2b5c5abae6a37f46905125d94a4dd1f98513e56be2e00062e1779181d05",
+    "source_sha256": "911994b0f9f0d84986a72ff211c2eb71e8fc337fb945d18be3755d976d9b9785",
     "pixels": [
      1192,
      1200
@@ -32,23 +32,23 @@
    }
   ],
   "earlier": {
-   "build_version": "3.12.42f1",
-   "version_on_panel": "3.12.42f1",
-   "source_commit": "752d7dc81fb1df1ccb4c8f13fd7b91a9064400f0"
+   "build_version": "3.14.3f1",
+   "version_on_panel": "3.14.3f1",
+   "source_commit": "ad2e3a9af7431c3703e75a626109fc712104ff30"
   }
  },
  "cover": {
   "file": "Electry_Thumbnail_800.png",
-  "sha256": "4002a715e6415cde97e519c0a3da5ea16ff5f9208580f25e5f1fd396c684b0fc",
+  "sha256": "5fe96fdd17e5ea97274823886cd90107d4851ec7819c7c66c967191152dffcec",
   "source": "dist/Electry_Thumbnail_800.png",
-  "source_sha256": "4002a715e6415cde97e519c0a3da5ea16ff5f9208580f25e5f1fd396c684b0fc",
-  "source_commit": "ad2e3a9af7431c3703e75a626109fc712104ff30",
+  "source_sha256": "5fe96fdd17e5ea97274823886cd90107d4851ec7819c7c66c967191152dffcec",
+  "source_commit": "2af587fbd4e6b1df7c2fc85c5a9c43035e8fe19f",
   "pixels": [
    800,
    800
   ],
-  "reviewed": "2026-12-31",
-  "note": "The Shop thumbnail in dist/ on Rack origin/main (ad2e3a9a), copied unchanged; supersedes edc640dbb4ef."
+  "reviewed": "2027-01-01",
+  "note": "The Shop thumbnail in dist/ on Rack origin/main (2af587fb), copied unchanged; supersedes 4002a715e641."
  },
  "feature_sources": [
   "dist/Electry-SHOP.md",
