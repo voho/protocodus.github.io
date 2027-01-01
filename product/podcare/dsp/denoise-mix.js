@@ -204,6 +204,8 @@ async function studioMix(dry, wet, gain, { primary, blocks }, ctx) {
   const other = new Float64Array(blocks + 1);
   const disagreement = new Float64Array(blocks + 1);
   let previous, total = 0;
+  let lastCommitted = -1;
+  let lastReceived = -1;
 
   function commit(b) {
     const lo = Math.max(0, b - LOOK);
@@ -221,23 +223,45 @@ async function studioMix(dry, wet, gain, { primary, blocks }, ctx) {
     }
     previous = weight;
     total += weight;
+    lastCommitted = b;
   }
 
-  await estimate(dry, gain, (from, samples) => {
-    const b = from / HOP;
-    const n = Math.min(HOP, wet.length - from);
-    const ring = from % diff.length;
-    let e = 0, d = 0;
-    for (let i = 0; i < n; i++) {
-      const change = samples[i] - wet[from + i];
-      diff[ring + i] = change;
-      e += samples[i] ** 2;
-      d += change ** 2;
+  try {
+    await estimate(dry, gain, (from, samples) => {
+      const b = from / HOP;
+      const n = Math.min(HOP, wet.length - from);
+      const ring = from % diff.length;
+      let e = 0, d = 0;
+      for (let i = 0; i < n; i++) {
+        const change = samples[i] - wet[from + i];
+        diff[ring + i] = change;
+        e += samples[i] ** 2;
+        d += change ** 2;
+      }
+      other[b + 1] = other[b] + e;
+      disagreement[b + 1] = disagreement[b] + d;
+      lastReceived = b;
+      if (b >= LOOK) commit(b - LOOK);
+    }, ctx);
+  } catch (err) {
+    // Fade out any already-committed blend over the buffered diff ring so a
+    // mid-stream fallback leaves no hard seam into the untouched suffix.
+    if (!err?.__podcareAbort && previous > 0 && lastCommitted >= 0 && lastReceived > lastCommitted) {
+      const tail = lastReceived - lastCommitted;
+      for (let k = 1; k <= tail; k++) {
+        const b = lastCommitted + k;
+        const w0 = previous * (1 - (k - 1) / tail);
+        const w1 = previous * (1 - k / tail);
+        const from = b * HOP;
+        const n = Math.min(HOP, wet.length - from);
+        const ring = from % diff.length;
+        for (let i = 0; i < n; i++) {
+          wet[from + i] += (w0 + (w1 - w0) * (i + 1) / n) * diff[ring + i];
+        }
+      }
     }
-    other[b + 1] = other[b] + e;
-    disagreement[b + 1] = disagreement[b] + d;
-    if (b >= LOOK) commit(b - LOOK);
-  }, ctx);
+    throw err;
+  }
   for (let b = Math.max(0, blocks - LOOK); b < blocks; b++) commit(b);
   return total / blocks;
 }

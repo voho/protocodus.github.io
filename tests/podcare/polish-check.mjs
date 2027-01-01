@@ -607,5 +607,21 @@ check('declick: scales hop and gap-click limits with sample rate', () => {
   assert.equal(changed[16000], changed[48000], `16 kHz burst handling (${changed[16000]}) diverged from 48 kHz (${changed[48000]})`);
 });
 
+check('bh-r4: tightenTrack uses actual hop/sr at 22.05 kHz without drift', () => {
+  const sr = 22050;
+  const durS = 60;
+  const x = new Float32Array(sr * durS);
+  // Alternating 5 s speech / 5 s silence
+  for (let i = 0; i < x.length; i++) {
+    const t = i / sr;
+    if (Math.floor(t / 5) % 2 === 0) x[i] = 0.2 * Math.sin(2 * Math.PI * 180 * t);
+  }
+  const res = polish.tightenTrack({ name: 't22', audio: x }, core.normalizeConfig({ sr, strength: 0.8, leadTrailS: 0 }));
+  assert.ok(res.metrics.cuts.length >= 4);
+  const lastCut = res.metrics.cuts.at(-1);
+  // Last speech ends at 55.0 s; trailing cut must start near 55.15 s, not drifted by 0.23%
+  assert.ok(Math.abs(lastCut.start - 55.15) < 0.08, `unexpected drifted cut start ${lastCut.start.toFixed(3)} s`);
+});
+
 console.log(`\npolish-check: ${passed} passed, ${failures.length} failed`);
 if (failures.length > 0) process.exit(1);

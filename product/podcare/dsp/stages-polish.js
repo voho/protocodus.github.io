@@ -2304,7 +2304,7 @@ function proposeCuts(track, c) {
     if (containsVoicing(audio.subarray(from * hop, to * hop), sr)) speech.fill(1, from, to);
   }
 
-  return findPauseCuts(speech, SIL_BLOCK_S, n / sr, {
+  return findPauseCuts(speech, hop / sr, n / sr, {
     maxPauseS: effMaxPause(c),
     targetPauseS: effTargetPause(c),
     leadTrailS: c.leadTrailS,
