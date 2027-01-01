@@ -990,7 +990,7 @@ function runLive() {
       config,
       tracks: state.tracks.map(({ name, audio, sr, lowRateMp3 }) => ({
         name, sr, lowRateMp3,
-        profile: config.protectClear && config.s > 0 ? fullTrackProfile(audio, sr) : undefined,
+        profile: config.protectClear && config.strength > 0 ? fullTrackProfile(audio, sr) : undefined,
         audio: audio.slice(Math.round(live.start * sr), Math.round((live.start + LIVE_S) * sr)),
       })),
     });

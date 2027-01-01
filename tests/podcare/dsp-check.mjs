@@ -5202,7 +5202,7 @@ await checkAsync('wave12b: zero-copy appendWavInfoParts parity, live full-track 
   assert.match(appSrc, /state\.downloaded = true;/);
   assert.match(appSrc, /beforeunload[\s\S]*state\.result && !state\.downloaded/);
   assert.match(appSrc, /asParts: true/);
-  assert.match(appSrc, /fullTrackProfile\(audio, sr\)/);
+  assert.match(appSrc, /config\.protectClear && config\.strength > 0 \? fullTrackProfile\(audio, sr\)/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
