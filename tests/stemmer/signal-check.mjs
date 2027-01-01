@@ -1889,5 +1889,74 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       assert.equal(buildYtDlpCommand(bad), null, `returns null command for invalid URL: ${String(bad).slice(0, 60)}`);
     }
   }
+
+  // Wave 10: rapid 20-cycle Mixer solo/mute/loop/rate/seek/play/pause/closed-ctx stress gauntlet.
+  {
+    let gCtxTime = 0;
+    let gCtxCount = 0;
+    const gSources = [];
+    function GauntletCtx() {
+      const id = ++gCtxCount;
+      this.id = id;
+      this.state = 'running';
+      this.destination = {};
+      Object.defineProperty(this, 'currentTime', { get: () => gCtxTime });
+      this.addEventListener = () => {};
+      this.removeEventListener = () => {};
+      this.resume = () => Promise.resolve();
+      this.close = () => { this.state = 'closed'; return Promise.resolve(); };
+      this.createGain = () => ({
+        gain: { value: 1, setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime(v) { this.value = v; } },
+        connect() {},
+        disconnect() {},
+      });
+      this.createStereoPanner = () => ({
+        pan: { value: 0, setValueAtTime(v) { this.value = v; }, cancelScheduledValues() {}, setTargetAtTime(v) { this.value = v; } },
+        connect() {},
+        disconnect() {},
+      });
+      this.createBufferSource = () => {
+        const s = {
+          buffer: null,
+          playbackRate: { value: 1, setValueAtTime(v) { this.value = v; } },
+          connect() {},
+          start() {},
+          stop() {},
+          disconnect() {},
+          onended: null,
+        };
+        gSources.push(s);
+        return s;
+      };
+    }
+    const gm = new Mixer(() => {}, GauntletCtx);
+    gm.load([{ duration: 12 }, { duration: 12 }, { duration: 12 }, { duration: 12 }]);
+    for (let i = 0; i < 20; i++) {
+      gm.play((i * 0.7) % 12);
+      gCtxTime += 0.25;
+      gm.toggle(gm.tracks[i % 4], i % 2 ? 'solo' : 'muted');
+      gm.setLevel(gm.tracks[i % 4], (i % 3) * 0.5);
+      gm.setPan(gm.tracks[i % 4], (i % 5 - 2) * 0.4);
+      gm.setRate(0.5 + (i % 5) * 0.25);
+      if (i % 4 === 0) gm.setLoopIn(1);
+      if (i % 4 === 1) gm.setLoopOut(5);
+      if (i % 4 === 2) gm.toggleLoop();
+      if (i % 4 === 3) gm.clearLoop();
+      const t = gm.time();
+      assert.ok(Number.isFinite(t) && t >= 0 && t <= 12, `gauntlet time finite at cycle ${i}: ${t}`);
+      if (i === 10) {
+        gm.ctx.state = 'closed';
+        gm.play(2.0);
+        assert.equal(gm.ctx.id, 2, 'closed ctx replaced cleanly mid-gauntlet');
+      }
+      gm.seek((i * 1.3) % 12);
+      gm.pause();
+    }
+    gm.dispose();
+    assert.equal(gm._pendingTimers.size, 0, 'gauntlet leaves 0 pending timers');
+    assert.equal(gm._pendingNodes.size, 0, 'gauntlet leaves 0 pending nodes');
+    assert.equal(gm.tracks.length, 0, 'gauntlet clears tracks');
+    assert.ok(gSources.every((s) => s.buffer === null), 'gauntlet releases all source.buffer refs');
+  }
 }
 console.log('Stemmer signal and model file checks passed.');

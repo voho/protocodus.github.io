@@ -64,11 +64,15 @@ export class Mixer {
     const wasClosed = this.ctx?.state === 'closed';
     if (wasClosed) {
       this._clearPending();
+      if (this.nodes) {
+        const staleNodes = this.nodes;
+        this.nodes = null;
+        this._disconnectNodes(staleNodes);
+      }
       this._unbindRecovery?.();
       this._unbindRecovery = null;
       this.ctx = null;
       this.bus = null;
-      this.nodes = null;
       this.playing = false;
       this._awaitingResume = false;
     }

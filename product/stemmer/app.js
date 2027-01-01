@@ -110,6 +110,7 @@ const receive = {
     setModel('preparing', 'Preparing the model', 'Loading onto your graphics card…', 100);
   },
   ready() {
+    if (state.model !== 'downloading' && state.model !== 'preparing') return;
     setModel('ready', 'Model ready', '', 100);
     track('stemmer_model', { result: 'complete', duration_seconds: since(state.loadingSince) });
   },
@@ -247,7 +248,7 @@ let jobs = 0;
 
 function split() {
   const buffer = state.song?.buffer;
-  if (!buffer || state.job) return;
+  if (!buffer || state.job || state.reading || state.saving || state.model !== 'ready' || !worker) return;
   mixer.pause();
   showError('');
   let channels;
@@ -1076,13 +1077,19 @@ async function save(list, format) {
 // ---------------------------------------------------------------------------
 $('browse').addEventListener('click', () => $('file').click());
 let youtubeCopyTimer = null;
+let youtubeCopySeq = 0;
 const clearYoutubeCopyTimer = () => {
   if (youtubeCopyTimer) {
     clearTimeout(youtubeCopyTimer);
     youtubeCopyTimer = null;
   }
 };
+const resetYoutubeStatus = () => {
+  clearYoutubeCopyTimer();
+  if ($('youtube-status').textContent === 'Command copied.') $('youtube-status').textContent = '';
+};
 const updateYoutubeHelper = () => {
+  youtubeCopySeq++;
   const raw = $('youtube-url').value;
   const cmd = buildYtDlpCommand(raw);
   $('youtube-cmd').textContent = cmd || '';
@@ -1095,6 +1102,7 @@ $('youtube-url').addEventListener('input', updateYoutubeHelper);
 $('youtube-copy').addEventListener('click', async () => {
   const cmd = buildYtDlpCommand($('youtube-url').value);
   if (!cmd) return;
+  const seq = ++youtubeCopySeq;
   let copied = false;
   if (navigator.clipboard?.writeText) {
     try {
@@ -1102,6 +1110,7 @@ $('youtube-copy').addEventListener('click', async () => {
       copied = true;
     } catch {}
   }
+  if (seq !== youtubeCopySeq) return;
   if (!copied) {
     try {
       const range = document.createRange();
@@ -1113,11 +1122,12 @@ $('youtube-copy').addEventListener('click', async () => {
       if (copied) sel?.removeAllRanges?.();
     } catch {}
   }
+  if (seq !== youtubeCopySeq) return;
   $('youtube-status').textContent = copied ? 'Command copied.' : 'Select the command above and copy it.';
   clearYoutubeCopyTimer();
   youtubeCopyTimer = setTimeout(() => {
     youtubeCopyTimer = null;
-    if (!$('youtube-cmd').hidden) $('youtube-status').textContent = '';
+    if (seq === youtubeCopySeq && !$('youtube-cmd').hidden) $('youtube-status').textContent = '';
   }, 4000);
 });
 for (const chip of $('samples').querySelectorAll('.sample-chip')) {
@@ -1247,7 +1257,8 @@ window.addEventListener('beforeunload', (event) => {
 window.addEventListener('pagehide', (event) => {
   cancelAnimationFrame(showTime.frame);
   clearDropHighlight();
-  clearYoutubeCopyTimer();
+  youtubeCopySeq++;
+  resetYoutubeStatus();
   for (const { cancelScrub } of rows) cancelScrub?.();
   if (mixer.playing) mixer.pause();
   if (!event.persisted) {
