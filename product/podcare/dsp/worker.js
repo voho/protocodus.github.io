@@ -323,14 +323,10 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
       // its per-stage audio alive while rendering a long recording.
       await live.queue;
       live.cache = [];
-      const inputTracks = msg.tracks;
+      const tracks = msg.tracks;
       msg.tracks = null;
-      const tracks = inputTracks.map((t) => (
-        !t.profile && t.id && live.profiles.has(t.id)
-          ? { ...t, profile: live.profiles.get(t.id) }
-          : t
-      ));
-      inputTracks.length = 0;
+      // Do not carry live preview profiles (measured at source rate) into full cleanup,
+      // which measures each track after resampling to 48 kHz.
       live.profiles.clear();
       live.skipProfile = false;
       const result = await runPipeline({

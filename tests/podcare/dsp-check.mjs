@@ -5024,9 +5024,9 @@ await checkAsync('wave7: seeded mutation fuzzer for WAV/MP3/FLAC containers, met
   assert.equal((vttOut.match(/-->/g) || []).length, 1, 'VTT payload must escape --> arrow');
 });
 
-await checkAsync('wave8: multi-chunk denoiseTrack (20s chunks), inline resonance envelope parity, and 4x-unrolled refineLag alignment', async () => {
-  // 1. Multi-chunk denoiseTrack preserves finite length & improves SNR cleanly
-  const durS = 25;
+await checkAsync('wave8: multi-chunk denoiseTrack (>60s chunks), inline resonance envelope parity, and 4x-unrolled refineLag alignment', async () => {
+  // 1. Multi-chunk denoiseTrack (65s > DN_CHUNK_S=60s) preserves finite length & improves SNR cleanly
+  const durS = 65;
   const n = SR * durS;
   const rng = makeRng(808);
   const sig = new Float32Array(n);
@@ -5210,8 +5210,8 @@ await checkAsync('wave12b: zero-copy appendWavInfoParts parity, live full-track 
 await checkAsync('wave13c: worker-offloaded profile, DN_CHUNK_S=60 continuity, releaseTracks, crash-marker stack, sample beforeunload, deferred remove', async () => {
   const { readFileSync } = await import('node:fs');
 
-  // 1. DN_CHUNK_S=60.0 avoids the 20s/40s seam jump on stationary noise + speech
-  const durS = 44;
+  // 1. DN_CHUNK_S=60.0 avoids the 20s/40s seam jumps and transitions cleanly across the 60s chunk seam
+  const durS = 66;
   const n = SR * durS;
   const rng = makeRng(1303);
   const sig = new Float32Array(n);
@@ -5221,6 +5221,8 @@ await checkAsync('wave13c: worker-offloaded profile, DN_CHUNK_S=60 continuity, r
     sig[i] = tone + 0.015 * gauss(rng);
   }
   const dn = restore.denoiseTrack({ name: 'seam', audio: sig }, core.normalizeConfig({ sr: SR, s: 0.9, denoiseEngine: 'spectral' }));
+  assert.equal(dn.audio.length, n);
+  assert.ok(dn.audio.every(Number.isFinite));
   const windowRmsDb = (fromS, toS) => {
     const a = Math.round(fromS * SR);
     const b = Math.round(toS * SR);
@@ -5228,8 +5230,8 @@ await checkAsync('wave13c: worker-offloaded profile, DN_CHUNK_S=60 continuity, r
     for (let i = a; i < b; i++) sum += dn.audio[i] * dn.audio[i];
     return 10 * Math.log10(sum / (b - a) + 1e-20);
   };
-  for (const seam of [20, 40]) {
-    // Compare matched noise windows and matched tone windows straddling the 20s/40s marks.
+  for (const seam of [20, 40, 60]) {
+    // Compare matched noise windows and matched tone windows straddling the 20s/40s/60s marks.
     const noiseBeforeDb = windowRmsDb(seam - 1, seam);
     const noiseAfterDb = windowRmsDb(seam + 1, seam + 2);
     const toneBeforeDb = windowRmsDb(seam - 2, seam - 1);
@@ -5260,6 +5262,7 @@ await checkAsync('wave13c: worker-offloaded profile, DN_CHUNK_S=60 continuity, r
   assert.match(workerSrc, /import\s*\{\s*inspectRecording\s*\}\s*from\s*'\.\/recording\.js';/);
   assert.match(workerSrc, /if\s*\(type === 'profile'\)/);
   assert.match(workerSrc, /releaseTracks:\s*true/);
+  assert.doesNotMatch(workerSrc, /const tracks = inputTracks\.map/, 'process must not reuse live source-rate profiles');
   assert.match(restoreSrc, /const DN_CHUNK_S = 60\.0;/);
 
   // Crash-marker stack helper

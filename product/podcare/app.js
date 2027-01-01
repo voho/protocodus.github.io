@@ -1197,7 +1197,7 @@ function startJob() {
     worker.postMessage({
       type: 'process',
       jobId: job.id,
-      tracks: state.tracks.map((c) => ({ ...clip(c), id: c.id })),
+      tracks: state.tracks.map(clip),
       intro: clip(state.intro),
       outro: clip(state.outro),
       config,
