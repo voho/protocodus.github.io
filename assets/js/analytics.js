@@ -367,6 +367,7 @@
     details.addEventListener('toggle', () => {
       if (open === details.open) return;
       open = details.open;
+      if (details.closest('[data-analytics-ignore]')) return;
       track('disclosure_toggle', { section_id: sectionOf(details), action: open ? 'open' : 'close', link_id: details.id || 'details_' + index });
     });
   });
@@ -448,7 +449,16 @@
       engagementTimer = null;
     }
   }
-  engagementTimer = window.setInterval(engagement, 10000);
+  function syncEngagementTimer() {
+    if (isEnabled() && milestones.size < ENGAGEMENT_MILESTONES.length) {
+      if (engagementTimer === null) engagementTimer = window.setInterval(engagement, 10000);
+    } else if (engagementTimer !== null) {
+      window.clearInterval(engagementTimer);
+      engagementTimer = null;
+    }
+  }
+  syncEngagementTimer();
+  window.addEventListener('protocodus:analytics-enabled', syncEngagementTimer);
   document.addEventListener('visibilitychange', engagement);
   window.addEventListener('pagehide', () => { engagement(); activeSince = null; });
   window.addEventListener('pageshow', () => { activeSince = document.hidden ? null : performance.now(); });

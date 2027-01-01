@@ -1,6 +1,7 @@
 // @ts-check
 // WebGPU adapter selection, adaptive batching, and FP16->FP32 DiT fallback helpers.
 
+const DEVICE_LOST_RE = /device.*lost|lost.*device|instance reference/i;
 const OOM_RE = /memory|allocat|oom|buffer|device.*lost|lost.*device|instance reference/i;
 const MOBILE_RE = /iPhone|iPad|iPod|Android|Mobile/i;
 const MIN_BATCH_BUFFER_BYTES = 512 * 1024 * 1024;
@@ -36,6 +37,11 @@ export function shouldBatchDit({ deviceMemory, maxBufferSize, userAgent = '', ma
   if (Number.isFinite(maxBufferSize) && maxBufferSize > 0 && maxBufferSize < MIN_BATCH_BUFFER_BYTES) return false;
   if (isMobileOrIpad(userAgent, maxTouchPoints)) return false;
   return true;
+}
+
+/** Detects permanent WebGPU device loss (unlike OOM, sequential retries cannot recover it). */
+export function isDeviceLostError(error) {
+  return DEVICE_LOST_RE.test(error?.message || String(error || ''));
 }
 
 /** Detects allocation/OOM/GPU-loss failures eligible for batch=1 fallback or graphics error copy. */
@@ -267,6 +273,16 @@ export async function createDitSession(ort, { wide, initialGraph = null, loadGra
       return { session, wide: attempt.wide };
     } catch (error) {
       lastError = error;
+      if (
+        !attempt.wide && (
+          error?.name === 'AbortError'
+          || isDeviceLostError(error)
+          || isOomError(error)
+          || /\b(?:HTTP\s*\d+|fetch|network)\b/i.test(error?.message || '')
+        )
+      ) {
+        break;
+      }
     } finally {
       attempt.preloaded = null;
       graph = null;

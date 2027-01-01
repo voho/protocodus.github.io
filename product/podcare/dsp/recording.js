@@ -112,6 +112,14 @@ export function rumbleEnvelope(audio, sr) {
 
 export function inspectRecording(audio, sr) {
   if (!audio?.length || !(sr > 0)) return { clear: true, rumble: false };
+  // Non-finite samples poison the IIR detectors below, flipping noisy/rumbly
+  // recordings to { clear: true, rumble: false }. Copy & sanitize only when dirty.
+  for (let i = 0; i < audio.length; i++) {
+    if (!Number.isFinite(audio[i])) {
+      audio = Float32Array.from(audio, (v) => (Number.isFinite(v) ? v : 0));
+      break;
+    }
+  }
   const hop = Math.max(1, Math.round(0.02 * sr));
   const levels = blockRms(audio, hop, true);
   let peak = 0, power = 0;

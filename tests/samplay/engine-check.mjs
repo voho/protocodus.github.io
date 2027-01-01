@@ -3390,4 +3390,36 @@ fuzzParser(
   assert.equal(toggleModifier('warm synth, analog saturation; drums', 'warm analog saturation'), 'warm synth; drums');
 }
 
+// Wave 3I regressions: compactSampleSnapshot clones & clears stereo flags, isDeviceLostError, createDitSession skip fallback, steadyAt reset.
+{
+  const { compactSampleSnapshot } = await import('../../product/samplay/engine/history.js');
+  const { isDeviceLostError, createDitSession } = await import('../../product/samplay/engine/runtime.js');
+  const raw = { buffer: {}, appliedStereoKey: 'r:125:s', widthShotDirty: true };
+  const snap = compactSampleSnapshot(raw);
+  assert.notEqual(snap, raw, 'compactSampleSnapshot always clones to prevent shared mutable refs');
+  assert.equal(snap.appliedStereoKey, '', 'compactSampleSnapshot clears stale appliedStereoKey');
+  assert.equal(snap.widthShotDirty, false, 'compactSampleSnapshot clears stale widthShotDirty');
+
+  assert.equal(isDeviceLostError(new Error('GPU device lost')), true);
+  assert.equal(isDeviceLostError(new Error('out of memory')), false);
+
+  let wideLoads = 0;
+  await assert.rejects(() => createDitSession(
+    { InferenceSession: { async create() { throw new Error('GPU device lost'); } } },
+    {
+      wide: false,
+      initialGraph: new Uint8Array([1]),
+      loadGraph: async () => { wideLoads++; return new Uint8Array([2]); },
+      ditData: new Uint8Array([3]),
+      webgpuEp: ['webgpu'],
+      files: { dit: { path: 'dit.onnx' }, ditWide: { path: 'dit.fp32.onnx' } },
+    },
+  ), /device lost/i);
+  assert.equal(wideLoads, 0, 'createDitSession must not download FP32 ditWide after device loss');
+
+  const samAppSrc = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(samAppSrc, /if \(data\.stage === 'diffuse' && prevSample === 0 && data\.sample > 0\)/, 'progress resets steadyAt on batched->sequential fallback');
+  assert.match(samAppSrc, /if \(sample\) \{\s*clearWidthCache\(sample\);\s*sample\.sizes = \{\};/, 'restorePreviousTake clears width cache before setBuffer');
+}
+
 console.log('Samplay engine checks passed.');

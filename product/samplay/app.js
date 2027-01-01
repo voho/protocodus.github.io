@@ -698,7 +698,14 @@ const receive = {
   progress(data) {
     if (data.id !== state.job?.id) return;
     const now = performance.now();
+    const prevSample = state.job.sample;
     const prevStep = state.job.step;
+    // Reset ETA anchor if batched diffusion fell back to sequential mode mid-run.
+    if (data.stage === 'diffuse' && prevSample === 0 && data.sample > 0) {
+      state.job.steadyAt = 0;
+      state.job.steadyStep = 0;
+      state.job.steadyUnits = undefined;
+    }
     state.job.sample = data.sample;
     state.job.step = data.step;
     state.job.steps = data.totalSteps;
@@ -1140,7 +1147,10 @@ function restorePreviousTake() {
   ensureRows();
   for (let i = 0; i < SAMPLE_COUNT; i++) {
     const sample = state.samples[i];
-    if (sample) sample.sizes = {};
+    if (sample) {
+      clearWidthCache(sample);
+      sample.sizes = {};
+    }
     player.setBuffer(i, getRenderedBuffer(sample), sample && player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null);
     renderRow(i);
   }

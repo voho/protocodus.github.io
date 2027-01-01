@@ -48,12 +48,13 @@
   if (toggle && menu) {
     const links = [...menu.querySelectorAll('a[href]')];
     const setMenu = (open) => {
+      const hadFocus = !open && menu.contains(document.activeElement);
       menu.hidden = !open;
       root.style.overflow = open ? 'hidden' : '';
       toggle.setAttribute('aria-expanded', String(open));
       toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
       if (open) (links[0] || toggle).focus();
-      else if (menu.contains(document.activeElement)) toggle.focus();
+      else if (hadFocus) toggle.focus();
     };
 
     toggle.addEventListener('click', () => setMenu(menu.hidden));
@@ -103,7 +104,7 @@
     .map((link) => {
       const href = link.getAttribute('href') || '';
       if (href.length < 2 || href[0] !== '#') return null;
-      return { link, section: document.querySelector(href), on: false };
+      return { link, section: document.getElementById(href.slice(1)), on: false };
     })
     .filter((entry) => entry && entry.section);
 

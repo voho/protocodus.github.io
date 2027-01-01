@@ -4,7 +4,7 @@
 import { modelAsset } from '../../podcare/dsp/model-assets.js';
 import { DOWNLOAD, FILES, PART } from './files.js';
 import { condCacheKey, createCondCache, createJobQueue } from './jobs.js';
-import { bindDeviceLost, createDitSession, isOomError, loadWithRetry, prefetchConcurrency, releaseSessions, requestWebGpuAdapter, shouldBatchDit, streamOrderedParts } from './runtime.js';
+import { bindDeviceLost, createDitSession, isDeviceLostError, isOomError, loadWithRetry, prefetchConcurrency, releaseSessions, requestWebGpuAdapter, shouldBatchDit, streamOrderedParts } from './runtime.js';
 import {
   addNoise,
   DOWNSAMPLING_RATIO,
@@ -464,7 +464,7 @@ async function generateSamples({ id, promptText, baseText, tagsText, seconds, ta
     try {
       ok = await denoiseBatched();
     } catch (error) {
-      if (activeJob !== id || !isOomError(error)) throw error;
+      if (activeJob !== id || isDeviceLostError(error) || !isOomError(error)) throw error;
       ctx.batched = false;
       latents.fill(undefined);
       ok = await denoiseSequential();

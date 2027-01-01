@@ -52,15 +52,16 @@ const EXTENDED = new Set(['cy', 'hi', 'mr', 'sw', 'yo']);
 
 export function recognizer(language) {
   if (language === 'en') return 'english';
-  if (TINYASR[language]) return TINYASR[language];
+  if (Object.hasOwn(TINYASR, language)) return TINYASR[language];
   if (language === 'omni' || EXTENDED.has(language)) return 'omni';
   return 'whisper';
 }
 
 // Whisper always listens to 30 seconds, and TinyASR writes better with context.
-export const usesLongPieces = type => type === 'whisper' || Boolean(MODELS[type].runtime);
+export const usesLongPieces = type => type === 'whisper' || (Object.hasOwn(MODELS, type) && Boolean(MODELS[type].runtime));
 
 export function downloadBytes(language) {
-  const files = MODELS[recognizer(language)];
+  const type = recognizer(language);
+  const files = Object.hasOwn(MODELS, type) ? MODELS[type] : MODELS.whisper;
   return Object.values(files).reduce((n, file) => n + (file.packed || file.size), files.runtime ? 0 : RUNTIME_SIZE);
 }

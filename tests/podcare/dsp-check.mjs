@@ -5791,6 +5791,36 @@ await checkAsync('wave3f: __podcareAbort tagging, runLive mid-stage abort & stal
   assert.match(trSrc, /\$\('edit'\)\.textContent = t\('Edit text'\);/, 'transcript-edit keeps static label with aria-pressed');
 });
 
+await checkAsync('wave3i: inspectRecording sanitizes NaN/Inf, languages.js blocks prototype keys, main.js menu focus & anchor lookup', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { inspectRecording } = await import('../../product/podcare/dsp/recording.js');
+  const { recognizer, downloadBytes, usesLongPieces } = await import('../../product/podcare/dsp/languages.js');
+
+  // 1. Single NaN sample in noisy audio must not poison IIR filters into { clear: true, rumble: false }
+  const sr = 48000;
+  const rng = makeRng(42);
+  const noisy = new Float32Array(sr * 4);
+  for (let i = 0; i < noisy.length; i++) {
+    const env = (i % sr) < sr * 0.5 ? 0.3 : 0.004;
+    noisy[i] = env * gauss(rng);
+  }
+  const cleanRes = inspectRecording(noisy, sr);
+  noisy[100] = NaN;
+  const nanRes = inspectRecording(noisy, sr);
+  assert.equal(nanRes.clear, cleanRes.clear, 'NaN sample must not flip noisy recording to clear: true');
+  assert.equal(nanRes.rumble, cleanRes.rumble, 'NaN sample must not alter rumble detection');
+
+  // 2. Prototype keys in languages.js return safe fallback instead of throwing
+  assert.equal(recognizer('toString'), 'whisper');
+  assert.equal(usesLongPieces('constructor'), false);
+  assert.ok(downloadBytes('toString') > 0);
+
+  // 3. main.js captures hadFocus before hiding menu and uses getElementById for fragment anchors
+  const mainSrc = readFileSync(new URL('../../assets/js/main.js', import.meta.url), 'utf8');
+  assert.match(mainSrc, /const hadFocus = !open && menu\.contains\(document\.activeElement\);\s*menu\.hidden = !open;/);
+  assert.match(mainSrc, /document\.getElementById\(href\.slice\(1\)\)/);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

@@ -18,16 +18,6 @@ export function maxHistoryLimit({ deviceMemory, userAgent = '', maxTouchPoints =
 /** Drops derived AudioBuffer caches from a sample snapshot while keeping source buffer, loopPatch, and latent. */
 export function compactSampleSnapshot(sample) {
   if (!sample || typeof sample !== 'object') return sample;
-  if (
-    !sample.loopBuffer
-    && !sample.trimmedBuffer
-    && !sample.trimmedLoopBuffer
-    && !sample.widthBuffer
-    && !sample.widthKey
-    && !sample.widthCache
-  ) {
-    return sample;
-  }
   const { widthCache, ...rest } = sample;
   return {
     ...rest,
@@ -36,6 +26,8 @@ export function compactSampleSnapshot(sample) {
     trimmedLoopBuffer: null,
     widthBuffer: null,
     widthKey: '',
+    appliedStereoKey: '',
+    widthShotDirty: false,
   };
 }
 

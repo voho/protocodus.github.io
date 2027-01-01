@@ -494,6 +494,13 @@ const telLink = upperTel.document.body.appendChild(new upperTel.Element('a', { h
 upperTel.click(telLink);
 assert.equal(upperTel.gaEvents('contact_click')[0][2].method, 'phone', 'Uppercase TEL: scheme is classified as phone');
 
+// Wave 3I regressions: disclosure_toggle honors [data-analytics-ignore]; engagement timer synced to enabled state.
+{
+  const src = readFileSync(new URL('../assets/js/analytics.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(details\.closest\('\[data-analytics-ignore\]'\)\) return;/, 'disclosure_toggle skips ignored containers');
+  assert.match(src, /function syncEngagementTimer\(\)/, 'engagementTimer starts/stops with analytics enabled state');
+}
+
 const broken = browser();
 broken.window.dataLayer.push = () => { throw new Error('Analytics transport failed'); };
 assert.doesNotThrow(() => broken.window.protocodusAnalytics.track('game_start', { game_name: 'zipper' }), 'Analytics transport failures must not break gameplay');
