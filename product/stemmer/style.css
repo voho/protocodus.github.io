@@ -126,6 +126,68 @@
 .save-mix { border-top: 1px solid var(--rule-soft); padding-top: 1.25rem; }
 #mix-summary { margin-top: 0.25rem; }
 #memory-warning { color: #8a5200; border: 1px solid #d4b483; }
+.youtube-helper {
+  margin-top: 1rem;
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 0.5rem;
+}
+.youtube-helper summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-size: 0.9375rem;
+  font-weight: 580;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.youtube-helper summary:hover { color: var(--ink); }
+.youtube-helper summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+.youtube-body { display: grid; gap: 0.65rem; padding-top: 0.35rem; }
+.youtube-warning {
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid #d4b483;
+  border-radius: 8px;
+  background: #fffaf0;
+  color: #6b4000;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.youtube-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+.youtube-row input[type='url'] {
+  flex: 1 1 16rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+.youtube-row .btn { min-height: 2.75rem; flex: none; }
+.youtube-cmd {
+  display: block;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #f4f5f2;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.youtube-cmd[hidden] { display: none; }
+#youtube-status:empty { display: none; }
+.youtube-steps { margin: 0; font-size: 0.875rem; line-height: 1.45; }
 
 @media (max-width: 55rem) {
   .row { grid-template-columns: minmax(0, 1fr) auto; }
@@ -148,10 +210,16 @@
   .row-faders,
   .ab-export,
   #cancel-export,
-  #error-dismiss { display: none !important; }
+  #error-dismiss,
+  .youtube-helper { display: none !important; }
   .row-loop { background: none; border-inline: 1.5px solid #000; }
 }
 @media (forced-colors: active) {
+  .youtube-warning, .youtube-cmd {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
   .row-loop {
     border-inline-color: Highlight;
     background: transparent;

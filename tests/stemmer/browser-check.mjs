@@ -100,6 +100,28 @@ try {
   const { page, problems } = await open({});
   assert.match(await page.getAttribute('meta[name="viewport"]', 'content') || '', /viewport-fit=cover/, 'viewport includes viewport-fit=cover');
   const split = page.locator('#split');
+  // Wave 8: local video accept attribute + collapsible YouTube yt-dlp helper (safe, collapsed by default).
+  const acceptAttr = await page.getAttribute('#file', 'accept');
+  assert.match(acceptAttr || '', /video\/\*/);
+  assert.match(acceptAttr || '', /\.mp4.*\.webm/);
+  assert.match(await page.textContent('#song-note'), /MP4 or WebM/);
+  assert.equal(await page.evaluate(() => document.getElementById('youtube-helper').open), false, 'YouTube helper collapsed by default');
+  await page.click('#youtube-helper > summary');
+  await page.waitForSelector('#youtube-helper[open]');
+  assert.match(await page.textContent('.youtube-warning'), /responsibility/i, 'YouTube helper shows user responsibility warning');
+  assert.ok(await page.locator('#youtube-copy').isDisabled(), 'Copy command disabled before valid URL');
+  await page.fill('#youtube-url', 'https://evil.com/watch?v=dQw4w9WgXcQ;rm -rf /');
+  assert.ok(await page.locator('#youtube-copy').isDisabled(), 'Copy command stays disabled on unsafe/non-YouTube URL');
+  assert.ok(await page.locator('#youtube-cmd').isHidden(), 'command hidden for invalid URL');
+  assert.match(await page.textContent('#youtube-status'), /valid YouTube link/i);
+  await page.fill('#youtube-url', 'https://youtu.be/dQw4w9WgXcQ?si=test123');
+  assert.equal(await page.textContent('#youtube-cmd'), "yt-dlp -x --audio-format wav -- 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'");
+  assert.ok(await page.locator('#youtube-copy').isEnabled(), 'Copy command enables on valid YouTube URL');
+  assert.ok((await page.locator('#youtube-copy').boundingBox()).height >= 44, '#youtube-copy is >=44px tall');
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await page.locator('#youtube-helper').evaluate((el) => getComputedStyle(el).display), 'none', 'YouTube helper hidden in print');
+  await page.emulateMedia({ media: 'screen' });
+  await page.click('#youtube-helper > summary');
   // All three public domain sample buttons are visible and load real MP3 audio.
   const sampleButtons = page.locator('#samples .sample-chip');
   assert.equal(await sampleButtons.count(), 3, 'three sample song buttons are shown');

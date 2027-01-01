@@ -98,10 +98,10 @@
             <div class="song-file">
               <svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#music"/></svg>
               <p><strong id="song-name" class="dropzone-title">Drop a song here</strong>
-                <span id="song-note" class="dropzone-hint">WAV, MP3, FLAC, M4A or OGG · Up to 15 minutes</span></p>
+                <span id="song-note" class="dropzone-hint">WAV, MP3, FLAC, M4A, OGG, MP4 or WebM · Up to 15 minutes</span></p>
             </div>
             <button id="browse" type="button" class="btn"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#folder"/></svg><span id="browse-label">Choose a song</span></button>
-            <input id="file" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aac" hidden>
+            <input id="file" type="file" accept="audio/*,video/*,.wav,.mp3,.flac,.m4a,.ogg,.aac,.mp4,.webm,.mov,.mkv,.m4v" hidden>
           </div>
           <div id="samples" class="tool-examples" role="group" aria-label="Sample songs">
             <span>Sample songs</span>
@@ -109,6 +109,20 @@
             <button type="button" class="sample-chip" data-sample="edm" data-cta="sample_edm" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#synth"/></svg>EDM</button>
             <button type="button" class="sample-chip" data-sample="pop" data-cta="sample_pop" aria-pressed="false"><svg class="tool-icon" aria-hidden="true"><use href="/assets/images/audio-tools.svg#mic"/></svg>Pop</button>
           </div>
+          <details id="youtube-helper" class="youtube-helper">
+            <summary>From a YouTube video?</summary>
+            <div class="youtube-body">
+              <p class="youtube-warning" role="note">Stemmer runs entirely in your browser and does not download from YouTube directly. Using downloaded material is your responsibility — only download and split audio you own or have permission to use.</p>
+              <div class="youtube-row">
+                <label class="sr-only" for="youtube-url">YouTube video URL</label>
+                <input id="youtube-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=...">
+                <button id="youtube-copy" type="button" class="btn" disabled>Copy command</button>
+              </div>
+              <code id="youtube-cmd" class="youtube-cmd" hidden></code>
+              <p id="youtube-status" class="hint" role="status"></p>
+              <p class="youtube-steps hint">1. Install <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener noreferrer">yt-dlp</a> and run the command above in your terminal. 2. Drop the saved WAV file here.</p>
+            </div>
+          </details>
         </div>
 
         <div class="tool-actions">

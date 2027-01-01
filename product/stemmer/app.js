@@ -1,5 +1,5 @@
 // Stemmer's page. The networks load while a song is being chosen; Split waits for both.
-import { DOWNLOAD } from './engine/files.js';
+import { DOWNLOAD, buildYtDlpCommand } from './engine/files.js';
 import { mixStems, sliceWithFades, stemsTruePeakGain } from './engine/export.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
@@ -166,7 +166,10 @@ async function openSong(file, sampleKey = '') {
         if (/memory|allocat|out of memory|rangeerror/i.test(`${err?.name || ''} ${err?.message || err || ''}`)) {
           throw new Error(`Not enough memory to open “${file.name}”. Close other tabs and apps, or try a shorter or compressed file (MP3 or FLAC).`);
         }
-        throw new Error(`“${file.name}” could not be read. Try exporting it as WAV or MP3.`);
+        const isVideo = /^video\//i.test(file.type || '') || /\.(mp4|webm|mov|mkv|m4v|avi)$/i.test(file.name || '');
+        throw new Error(isVideo
+          ? `“${file.name}” could not be read. This video may use an unsupported codec or have no audio track. Try extracting the audio as WAV or MP3 (for example with yt-dlp -x --audio-format wav).`
+          : `“${file.name}” could not be read. Try exporting it as WAV or MP3.`);
       });
     if (!decoded.length || decoded.duration < MIN_SECONDS) {
       throw new Error(`“${file.name}” is too short to split. Choose a song at least a fraction of a second long.`);
@@ -1072,6 +1075,51 @@ async function save(list, format) {
 // Start
 // ---------------------------------------------------------------------------
 $('browse').addEventListener('click', () => $('file').click());
+let youtubeCopyTimer = null;
+const clearYoutubeCopyTimer = () => {
+  if (youtubeCopyTimer) {
+    clearTimeout(youtubeCopyTimer);
+    youtubeCopyTimer = null;
+  }
+};
+const updateYoutubeHelper = () => {
+  const raw = $('youtube-url').value;
+  const cmd = buildYtDlpCommand(raw);
+  $('youtube-cmd').textContent = cmd || '';
+  $('youtube-cmd').hidden = !cmd;
+  $('youtube-copy').disabled = !cmd;
+  clearYoutubeCopyTimer();
+  $('youtube-status').textContent = !cmd && raw.trim() ? 'Paste a valid YouTube link.' : '';
+};
+$('youtube-url').addEventListener('input', updateYoutubeHelper);
+$('youtube-copy').addEventListener('click', async () => {
+  const cmd = buildYtDlpCommand($('youtube-url').value);
+  if (!cmd) return;
+  let copied = false;
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      copied = true;
+    } catch {}
+  }
+  if (!copied) {
+    try {
+      const range = document.createRange();
+      range.selectNodeContents($('youtube-cmd'));
+      const sel = window.getSelection?.();
+      sel?.removeAllRanges?.();
+      sel?.addRange?.(range);
+      copied = Boolean(document.execCommand?.('copy'));
+      if (copied) sel?.removeAllRanges?.();
+    } catch {}
+  }
+  $('youtube-status').textContent = copied ? 'Command copied.' : 'Select the command above and copy it.';
+  clearYoutubeCopyTimer();
+  youtubeCopyTimer = setTimeout(() => {
+    youtubeCopyTimer = null;
+    if (!$('youtube-cmd').hidden) $('youtube-status').textContent = '';
+  }, 4000);
+});
 for (const chip of $('samples').querySelectorAll('.sample-chip')) {
   chip.addEventListener('click', () => openSample(chip.dataset.sample));
 }
@@ -1199,6 +1247,7 @@ window.addEventListener('beforeunload', (event) => {
 window.addEventListener('pagehide', (event) => {
   cancelAnimationFrame(showTime.frame);
   clearDropHighlight();
+  clearYoutubeCopyTimer();
   for (const { cancelScrub } of rows) cancelScrub?.();
   if (mixer.playing) mixer.pause();
   if (!event.persisted) {
@@ -1219,7 +1268,7 @@ window.addEventListener('pagehide', (event) => {
   }
 });
 
-$('song-note').textContent = `WAV, MP3, FLAC, M4A or OGG · Up to ${MAX_MINUTES} minutes`;
+$('song-note').textContent = `WAV, MP3, FLAC, M4A, OGG, MP4 or WebM · Up to ${MAX_MINUTES} minutes`;
 const crashed = await lastCrash();
 if (crashed) {
   showError(explainCrash(crashed));

@@ -5,7 +5,7 @@ import { stat, readFile } from 'node:fs/promises';
 import {
   BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, mirror, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
-import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
+import { DOWNLOAD, FILES, PART, buildYtDlpCommand, extractYouTubeId } from '../../product/stemmer/engine/files.js';
 import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24, sliceWithFades, stemsTruePeakGain } from '../../product/stemmer/engine/export.js';
 import {
   analyzeChunk, bindDeviceLost, checkAdapterLimits, fetchAssetOnce, isRetryableDownloadError, isStaleJobError, loadWeights, makeSepScratch, prefetchConcurrency, releaseSessions, requiredStorageBufferBytes, retryDownload, runPipeline,
@@ -1840,6 +1840,53 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
     for (const ch of [[], [new Float32Array(0)], [Float32Array.of(NaN, Infinity, -Infinity, 1e-45, -1e38)]]) {
       const r = analyzeChunk(ch);
       assert.ok(Number.isFinite(r.scale) && r.scale > 0);
+    }
+  }
+
+  // Wave 8: strict YouTube ID extraction & safe fixed-template yt-dlp command builder.
+  {
+    const id = 'dQw4w9WgXcQ';
+    const expectedCmd = `yt-dlp -x --audio-format wav -- 'https://www.youtube.com/watch?v=${id}'`;
+    for (const url of [
+      `https://www.youtube.com/watch?v=${id}`,
+      `https://www.youtube.com/watch?v=${id}&t=42s&list=PL1234`,
+      `http://youtube.com/watch?v=${id}`,
+      `https://m.youtube.com/watch?v=${id}`,
+      `https://music.youtube.com/watch?v=${id}`,
+      `https://youtu.be/${id}`,
+      `https://youtu.be/${id}?si=abcDEF_123`,
+      `youtu.be/${id}`,
+      `youtube.com/watch?v=${id}`,
+      `https://www.youtube.com/shorts/${id}`,
+      `https://www.youtube.com/embed/${id}`,
+      `https://www.youtube.com/live/${id}`,
+      `  https://www.youtube.com/watch?v=${id}  `,
+    ]) {
+      assert.equal(extractYouTubeId(url), id, `valid YouTube URL: ${url}`);
+      assert.equal(buildYtDlpCommand(url), expectedCmd, `safe fixed-template command: ${url}`);
+    }
+    for (const bad of [
+      null, undefined, 123, {}, '', '   ',
+      `https://evil.com/watch?v=${id}`,
+      `https://www.youtube.com.evil.com/watch?v=${id}`,
+      `https://notyoutube.com/watch?v=${id}`,
+      `https://user:pass@www.youtube.com/watch?v=${id}`,
+      `https://www.youtube.com:8443/watch?v=${id}`,
+      `javascript:alert(1)`,
+      `data:text/html,<script>alert(1)</script>`,
+      `--exec "rm -rf /"`,
+      `https://www.youtube.com/watch?v=${id}; rm -rf /`,
+      `https://www.youtube.com/watch?v=$(whoami)12`,
+      `https://www.youtube.com/watch?v=\`id\`1234567`,
+      `https://www.youtube.com/watch?v=${id}&v=other123456`,
+      `https://www.youtube.com/watch?v=short`,
+      `https://www.youtube.com/watch?v=${id}X`,
+      `https://youtu.be/${id}/extra`,
+      `https://www.youtube.com/playlist?list=PL1234`,
+      `https://www.youtube.com/watch?v=${id}&x=${'a'.repeat(2100)}`,
+    ]) {
+      assert.equal(extractYouTubeId(bad), null, `rejects invalid/unsafe URL: ${String(bad).slice(0, 60)}`);
+      assert.equal(buildYtDlpCommand(bad), null, `returns null command for invalid URL: ${String(bad).slice(0, 60)}`);
     }
   }
 }

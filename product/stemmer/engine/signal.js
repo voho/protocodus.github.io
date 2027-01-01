@@ -50,6 +50,9 @@ const INV_ENVELOPE = (() => {
   for (let i = 0; i < CHUNK; i++) inv[i] = 1 / sum[HALF_NFFT + i];
   return inv;
 })();
+// Bake 0.5 into STFT_WINDOW in place (exact binary exponent shift, 0 extra bytes)
+// so spectrogram()'s interior-bin unpacking skips 4 multiplies per bin.
+for (let i = 0; i < NFFT; i++) STFT_WINDOW[i] *= 0.5;
 
 /** Iterative radix-4/2 FFT plan with precomputed bit-reversal and contiguous twiddle tables. */
 function makeFFT(n) {
@@ -683,16 +686,17 @@ export function spectrogram([left, right], out) {
     // One transform does both channels: left in the real part, right in the imaginary part.
     stftFFT.forwardFromBitrev(stftRe, stftIm);
     const frameOff = frame * BINS;
+    // STFT_WINDOW already includes 0.5, so DC/Nyquist double back and interior bins need no 0.5* factor.
     // k = 0 (DC)
-    result[frameOff] = stftRe[0];
+    result[frameOff] = 2 * stftRe[0];
     result[PLANE + frameOff] = 0;
-    result[plane2 + frameOff] = stftIm[0];
+    result[plane2 + frameOff] = 2 * stftIm[0];
     result[plane3 + frameOff] = 0;
     // k = BINS - 1 (Nyquist)
     const nyq = frameOff + HALF_NFFT;
-    result[nyq] = stftRe[HALF_NFFT];
+    result[nyq] = 2 * stftRe[HALF_NFFT];
     result[PLANE + nyq] = 0;
-    result[plane2 + nyq] = stftIm[HALF_NFFT];
+    result[plane2 + nyq] = 2 * stftIm[HALF_NFFT];
     result[plane3 + nyq] = 0;
     // Interior bins 1..HALF_NFFT-1 with sequential plane pointers.
     let p0 = frameOff + 1;
@@ -704,10 +708,10 @@ export function spectrogram([left, right], out) {
       const rn = stftRe[n];
       const ik = stftIm[k];
       const in_ = stftIm[n];
-      result[p0++] = 0.5 * (rk + rn);
-      result[p1++] = 0.5 * (ik - in_);
-      result[p2++] = 0.5 * (ik + in_);
-      result[p3++] = 0.5 * (rn - rk);
+      result[p0++] = rk + rn;
+      result[p1++] = ik - in_;
+      result[p2++] = ik + in_;
+      result[p3++] = rn - rk;
     }
   }
   return result;
