@@ -506,12 +506,8 @@ export function createHud(root) {
   }
 
   /* The word being collected: each letter waiting, taken or missed, and a
-     line saying where the next one is. Written only when one of them changes. */
-  let lettersKey = '';
+     line saying where the next one is. The caller asks only on a change. */
   function showLetters(run, shown, cue = '') {
-    const key = shown ? `${run.k}:${run.got}:${run.missed}:${cue}` : '';
-    if (key === lettersKey) return;
-    lettersKey = key;
     hidden('letters', !shown);
     if (!shown) return;
     const word = document.createElement('span');

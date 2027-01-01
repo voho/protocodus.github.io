@@ -662,13 +662,21 @@ const letters = race ? null : createLetters(THREE, shading, (x, z, r) => world.b
 const letterBurst = new THREE.Vector3();
 if (letters) scene.add(letters.group);
 
-// The word in the corner, and where its next letter is once that is near
+/* The word in the corner, and where its next letter is once that is near.
+   Nothing is written, or even worded, until a letter or the ten metres the
+   line counts in has changed. */
+let lettersShown = -1;
 function showLetters(playing) {
   const { run } = letters;
   const z = rider.pos.z;
+  const shown = playing && z - run.letters[0].z < LETTERS.ahead;
   const next = run.letters.find((l) => !((run.got | run.missed) & (1 << l.i)));
-  const near = next && z > next.z && z - next.z < LETTERS.cueWithin;
-  hud.showLetters(run, playing && z - run.letters[0].z < LETTERS.ahead, near ? letterCue(next, z) : '');
+  const near = shown && next && z > next.z && z - next.z < LETTERS.cueWithin;
+  const state = !shown ? 0
+    : 1 + run.got + (run.missed << 5) + (run.k % 64 << 10) + ((near ? 1 + Math.round((z - next.z) / 10) : 0) << 16);
+  if (state === lettersShown) return;
+  lettersShown = state;
+  hud.showLetters(run, shown, near ? letterCue(next, z) : '');
 }
 
 const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) => {
