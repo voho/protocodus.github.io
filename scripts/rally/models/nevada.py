@@ -467,7 +467,7 @@ def yucca_spike():
 def brittlebush():
     """Silver foliage, with little yellow heads held above the crown."""
     m = shrub('brittlebush', 5, [(0, 0, 0, 0.57, 0.61), (0.36, 0.1, 0, 0.41, 0.51), (-0.22, -0.14, 0, 0.36, 0.45)],
-              224, 0.18, [0x9b9e83, 0xb6b79c, 0x888f74])
+              224, 0.18, [0x9b9e83, 0xb6b79c, 0x888f74], slim=0.62)
     for i in range(12):
         a = i * 2.4
         d = Vector((math.cos(a), math.sin(a), 0))
