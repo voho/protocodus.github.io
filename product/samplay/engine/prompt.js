@@ -82,8 +82,15 @@ export function toggleModifier(prompt, phrase) {
     }
     candidates.push('wide', 'dry', 'close-miked', 'punchy decay', 'warm analog', 'warm saturation', 'analog saturation');
     for (const tail of candidates) {
-      const tailRe = new RegExp(`,\\s*${escapeRegExp(tail)}\\s*$`, 'i');
-      if (tailRe.test(current)) return current.replace(tailRe, '').trim();
+      const tailRe = new RegExp(`,\\s*${escapeRegExp(tail)}(?=\\s*(?:,|$))`, 'gi');
+      let last = null;
+      for (const m of current.matchAll(tailRe)) last = m;
+      if (last) {
+        return (current.slice(0, last.index) + current.slice(last.index + last[0].length))
+          .replace(/\s*,\s*(?:,\s*)+/g, ', ')
+          .replace(/^[,\s]+|[,\s]+$/g, '')
+          .trim();
+      }
     }
     return current;
   }
@@ -285,8 +292,11 @@ export function composePrompt({
 
   const additions = [];
   const tempoForTag = bpmInt ?? (durationMode === 'bars' ? DEFAULT_BPM : null);
-  if (tempoForTag !== null && !/\b\d+(?:\.\d+)?\s*bpm\b/i.test(raw)) {
-    additions.push(`${Math.round(tempoForTag)} BPM`);
+  if (tempoForTag !== null) {
+    const targetBpm = Math.round(tempoForTag);
+    const hasSameBpm = Array.from(raw.matchAll(/\b(\d+(?:\.\d+)?)\s*bpm\b/gi))
+      .some((m) => Math.round(Number(m[1])) === targetBpm);
+    if (!hasSameBpm) additions.push(`${targetBpm} BPM`);
   }
   if (key && !hasKey(raw, key)) additions.push(key);
   if (note && !hasNote(raw, note)) additions.push(`note ${note}`);

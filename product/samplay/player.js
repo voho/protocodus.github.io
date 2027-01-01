@@ -330,8 +330,16 @@ export class SamplePlayer {
     if (!duration) return;
     const safeTo = Number.isFinite(to) ? to : 0;
     const clamped = Math.max(0, Math.min(duration, safeTo));
+    const endGuard = Math.max(0, duration - 0.03);
     if (this.activeIndex === index && this.playing) {
-      this.play(index, clamped);
+      if (!this.loop && clamped >= endGuard) {
+        this._stopNode();
+        this.playing = false;
+        this.position = clamped;
+        this.onChange();
+      } else {
+        this.play(index, clamped);
+      }
     } else {
       if (this.playing) this._stopNode();
       this.playing = false;

@@ -73,7 +73,7 @@ let jobs = 0;
 // ---------------------------------------------------------------------------
 // Analytics (privacy-safe: never sends prompt text or filenames)
 // ---------------------------------------------------------------------------
-const NETWORK_ERROR_RE = /fetch|network|HTTP|Incomplete|stalled/i;
+const NETWORK_ERROR_RE = /fetch|network|HTTP|Incomplete|stalled|Load failed/i;
 const errorCode = (message) => (/no-gpu/.test(message) ? 'no_webgpu'
   : /memory|allocat|device.*lost|lost.*device|instance reference/i.test(message) ? 'graphics'
     : NETWORK_ERROR_RE.test(message) ? 'network' : 'other');
@@ -664,15 +664,17 @@ const receive = {
   progress(data) {
     if (data.id !== state.job?.id) return;
     const now = performance.now();
-    // Anchor steady-step ETA after step 1 finishes so cold shader compilation does not skew it.
-    if (data.stage === 'diffuse' && state.job.step === 1 && data.step === 2 && !state.job.steadyAt) {
-      state.job.steadyAt = now;
-      state.job.steadyStep = data.step;
-    }
+    const prevStep = state.job.step;
     state.job.sample = data.sample;
     state.job.step = data.step;
     state.job.steps = data.totalSteps;
     state.job.stage = data.stage;
+    // Anchor steady-step ETA after step 1 finishes so cold shader compilation does not skew it.
+    if (data.stage === 'diffuse' && prevStep === 1 && data.step === 2 && !state.job.steadyAt) {
+      state.job.steadyAt = now;
+      state.job.steadyStep = data.step;
+      state.job.steadyUnits = calcDoneUnits(state.job);
+    }
     syncWorkingStage();
     state.job.lastUpdateAt = now;
     showWork();
@@ -857,6 +859,10 @@ function ensureRows() {
     });
     paper.addEventListener('pointermove', (event) => {
       if (!drag || event.pointerId !== drag.pointerId) return;
+      if (event.pointerType === 'mouse' && !event.buttons) {
+        endDrag(event, true);
+        return;
+      }
       const sample = state.samples[i];
       if (!sample) { endDrag(event, true); return; }
       if (!drag.scrubbing) {
@@ -983,7 +989,10 @@ function generate(sourceIndex, noise, { fromKeyboard = false } = {}) {
   }
   ensureRows();
   $('results').hidden = false;
-  const seeds = resolveSeeds(slots.length, seedSpec.seed);
+  const usedSeeds = new Set(state.samples.filter(Boolean).map((s) => s.seed));
+  const seeds = seedSpec.seed !== null
+    ? resolveSeeds(slots.length + usedSeeds.size, seedSpec.seed).filter((s) => !usedSeeds.has(s)).slice(0, slots.length)
+    : resolveSeeds(slots.length, null);
   state.job = {
     id: ++jobs,
     startedAt: performance.now(),
@@ -1031,20 +1040,29 @@ function generate(sourceIndex, noise, { fromKeyboard = false } = {}) {
   }
 }
 
+const DIFFUSE_WEIGHT = 2;
+
+function calcDoneUnits(job) {
+  const count = job.slots.length;
+  if (job.stage === 'decode') return job.steps * DIFFUSE_WEIGHT + job.completed;
+  if (job.stage === 'diffuse') {
+    if (job.sample === 0) return job.step * DIFFUSE_WEIGHT;
+    const totalStepsAll = Math.max(1, count * job.steps);
+    const doneSteps = (Math.max(1, job.sample) - 1) * job.steps + job.step;
+    return (doneSteps / totalStepsAll) * job.steps * DIFFUSE_WEIGHT;
+  }
+  return 0;
+}
+
 function showWork() {
   const job = state.job;
   if (!job) return;
   const now = performance.now();
   const elapsed = (now - job.startedAt) / 1000;
   // Batched diffusion = STEPS units (weighted heavier), plus 1 unit per decoded sample.
-  const diffuseWeight = 2;
   const count = job.slots.length;
-  const totalUnits = job.steps * diffuseWeight + count;
-  const doneUnits = job.stage === 'decode'
-    ? job.steps * diffuseWeight + job.completed
-    : job.stage === 'diffuse' && job.sample === 0
-      ? job.step * diffuseWeight
-      : job.completed * 2 + (job.stage === 'diffuse' ? job.step * 0.5 : 0);
+  const totalUnits = job.steps * DIFFUSE_WEIGHT + count;
+  const doneUnits = calcDoneUnits(job);
   const percent = Math.min(99, (100 * doneUnits) / totalUnits);
   $('work-bar').firstElementChild.style.width = `${percent}%`;
   $('work-bar').setAttribute('aria-valuenow', String(Math.floor(percent)));
@@ -1068,11 +1086,8 @@ function showWork() {
 
   let eta = 0;
   if (job.steadyAt && doneUnits >= 2) {
-    const steadyDone = job.stage === 'decode'
-      ? Math.max(0, job.steps * diffuseWeight + job.completed - job.steadyStep * diffuseWeight)
-      : job.sample === 0
-        ? Math.max(0, (job.step - job.steadyStep) * diffuseWeight)
-        : Math.max(0, doneUnits - job.steadyStep * 0.5);
+    const anchor = Number.isFinite(job.steadyUnits) ? job.steadyUnits : job.steadyStep * DIFFUSE_WEIGHT;
+    const steadyDone = Math.max(0, doneUnits - anchor);
     if (steadyDone > 0) {
       const steadyElapsed = (now - job.steadyAt) / 1000;
       eta = ((totalUnits - doneUnits) * steadyElapsed) / steadyDone;

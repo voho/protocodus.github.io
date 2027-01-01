@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
-import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, hasModifier, pickRandomPrompt, toggleModifier } from '../../product/samplay/engine/prompt.js';
+import { MAX_PROMPT_TOKENS, MODIFIERS, PRESETS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, hasModifier, pickRandomPrompt, toggleModifier } from '../../product/samplay/engine/prompt.js';
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
 import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey, swapTake } from '../../product/samplay/engine/history.js';
 import { Wave, computeWavePeaks } from '../../product/samplay/wave.js';
@@ -3033,6 +3033,82 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
 {
   assert.equal(formatWavComment({ seed: 7, bpm: NaN, key: '   ', note: '\n\t\x00', semitones: -0 }), 'Seed #7');
   assert.equal(formatWavComment({ seed: 7, bpm: 120, key: '\x1f\x7f', note: 'G2', semitones: 0 }), 'Seed #7 · 120 BPM · G2');
+}
+
+// Round 4 Slice 3 bug-hunt regressions (#245): all 7 confirmed Samplay bugs.
+{
+  // 1. composePrompt appends target BPM when prompt mentions a DIFFERENT BPM (skips only matching BPM).
+  const mismatchBpm = composePrompt({ prompt: 'boom bap break 90 BPM', bpm: 120, durationMode: 'bars', bars: 2 });
+  assert.equal(mismatchBpm.text, 'boom bap break 90 BPM, 120 BPM', 'different BPM in prompt does not suppress selected BPM');
+  const matchBpm = composePrompt({ prompt: 'boom bap break 120 BPM', bpm: 120, durationMode: 'bars', bars: 2 });
+  assert.equal(matchBpm.text, 'boom bap break 120 BPM', 'matching BPM in prompt is not duplicated');
+  const roundMatchBpm = composePrompt({ prompt: 'groove 120.4 BPM', bpm: 120, durationMode: 'seconds', seconds: 2 });
+  assert.equal(roundMatchBpm.text, 'groove 120.4 BPM', 'rounded matching BPM is not duplicated');
+
+  // 2. Deduped tone chips toggle off cleanly even after another chip is appended after them.
+  for (const item of [...PRESETS, ...RANDOM_PROMPTS]) {
+    for (let a = 0; a < MODIFIERS.length; a++) {
+      for (let b = 0; b < MODIFIERS.length; b++) {
+        if (a === b) continue;
+        const afterA = toggleModifier(item.prompt, MODIFIERS[a].phrase);
+        const afterB = toggleModifier(afterA, MODIFIERS[b].phrase);
+        const afterOffA = toggleModifier(afterB, MODIFIERS[a].phrase);
+        assert.equal(
+          hasModifier(afterOffA, MODIFIERS[a].phrase),
+          false,
+          `${MODIFIERS[a].id} must toggle off after ${MODIFIERS[b].id} on "${item.prompt}" (got "${afterOffA}")`,
+        );
+      }
+    }
+  }
+
+  // 3. SamplePlayer.seek() to end while playing stops at end instead of restarting from 0 when !loop.
+  let nowSeek = 10;
+  const seekCtx = {
+    state: 'running',
+    destination: {},
+    get currentTime() { return nowSeek; },
+    addEventListener() {},
+    removeEventListener() {},
+    createGain: () => ({
+      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, cancelAndHoldAtTime() {} },
+      connect() {},
+      disconnect() {},
+    }),
+    createBufferSource: () => ({
+      buffer: null,
+      loop: false,
+      loopEnd: 0,
+      playbackRate: { value: 1, setValueAtTime() {} },
+      onended: null,
+      connect() {},
+      disconnect() {},
+      start() {},
+      stop() {},
+    }),
+  };
+  const seekPlayer = new SamplePlayer(() => {}, { createContext: () => seekCtx });
+  seekPlayer.setBuffer(0, { duration: 4.0, length: 176400, sampleRate: 44100, numberOfChannels: 2 });
+  seekPlayer.play(0, 0.5);
+  assert.equal(seekPlayer.playing, true);
+  seekPlayer.seek(0, 4.0);
+  assert.equal(seekPlayer.playing, false, 'seek to end stops playback when !loop');
+  assert.equal(seekPlayer.position, 4.0, 'seek to end keeps playhead at end');
+  seekPlayer.play(0, 0.5);
+  seekPlayer.setLoop(true);
+  seekPlayer.seek(0, 4.0);
+  assert.equal(seekPlayer.playing, true, 'seek to end wraps and continues when loop=true');
+  assert.equal(seekPlayer.position, 0, 'loop seek to duration wraps to 0');
+  seekPlayer.dispose();
+
+  // 4. app.js invariants: NETWORK_ERROR_RE includes Load failed, pointermove mouse-buttons guard,
+  //    locked-seed dedupe against pinned samples, and sequential diffusion progress/ETA via calcDoneUnits.
+  const appSrcR4 = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(appSrcR4, /NETWORK_ERROR_RE\s*=\s*\/.*Load failed.*\/i/, 'NETWORK_ERROR_RE classifies Safari Load failed as network');
+  assert.match(appSrcR4, /if \(event\.pointerType === 'mouse' && !event\.buttons\) \{\s*endDrag\(event, true\);\s*return;\s*\}/, 'pointermove cancels orphan mouse drag when no button is held');
+  assert.match(appSrcR4, /const usedSeeds = new Set\(state\.samples\.filter\(Boolean\)\.map\(\(s\) => s\.seed\)\);/, 'generate() excludes kept/pinned seeds');
+  assert.match(appSrcR4, /function calcDoneUnits\(job\)/, 'showWork uses unified calcDoneUnits for batched and sequential diffusion');
+  assert.match(appSrcR4, /state\.job\.steadyUnits = calcDoneUnits\(state\.job\);/, 'ETA anchors steadyUnits from calcDoneUnits');
 }
 
 console.log('Samplay engine checks passed.');
