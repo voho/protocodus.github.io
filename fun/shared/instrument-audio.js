@@ -151,7 +151,9 @@ export function createInstrumentAudio({ baseUrl, processor, instrument, accelera
     }
     // Resume inside the originating pointer/key gesture, before awaiting any module.
     const current = session;
-    if (current && current.context.state !== 'running') {
+    if (current?.context.state === 'closed') {
+      stopAudio('Audio stopped. Press Start audio to try again.');
+    } else if (current && current.context.state !== 'running') {
       current.context.resume().catch(() => {
         if (session === current) stopAudio('Audio paused. Press Start audio to try again.');
       });
