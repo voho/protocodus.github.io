@@ -25,13 +25,17 @@ export function rejectPendingMap(pending, error) {
   return entries.length;
 }
 
-/** Normalizes conditioning cache key across prompt whitespace and tag split. */
+/** Normalizes conditioning cache key across prompt whitespace and tag split without delimiter collisions. */
 export function condCacheKey({ promptText = '', baseText, tagsText, seconds = 0 }) {
   const norm = (v) => String(v ?? '').trim().replace(/\s+/g, ' ');
-  const textPart = baseText !== undefined
-    ? `${norm(baseText)}||${norm(tagsText)}`
-    : norm(promptText);
-  return `${textPart}|${Number(seconds).toFixed(4)}`;
+  const sec = Number.isFinite(seconds) ? Number(seconds).toFixed(4) : '0.0000';
+  if (baseText !== undefined) {
+    const b = norm(baseText);
+    const t = norm(tagsText);
+    return `T:${b.length}:${b}:${t.length}:${t}:${sec}`;
+  }
+  const p = norm(promptText);
+  return `P:${p.length}:${p}:${sec}`;
 }
 
 /** Bounded LRU cache for conditioning embeddings (8 entries < 1.6 MB). */

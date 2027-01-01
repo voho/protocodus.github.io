@@ -33,7 +33,7 @@ export function encodeSampleBytes(channels, sr, format, meta = null) {
   const validBpm = scaledBpm !== null && scaledBpm >= 40 && scaledBpm <= 240 ? scaledBpm : null;
   const comment = meta ? formatWavComment({
     seed: meta.seed,
-    bpm: validBpm ?? (semitones === 0 ? meta.bpm : null),
+    bpm: validBpm,
     key: displayKey,
     note: displayNote,
     semitones,
@@ -48,7 +48,7 @@ export function encodeSampleBytes(channels, sr, format, meta = null) {
         encoder: 'Protocodus Samplay',
         description: comment,
         comment,
-        bpm: validBpm ?? (semitones === 0 ? meta.bpm : null),
+        bpm: validBpm,
         key: displayKey,
         loopStart: loop && frames > 0 ? 0 : null,
         loopLength: loop && frames > 0 ? frames : null,

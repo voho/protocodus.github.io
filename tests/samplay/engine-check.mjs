@@ -2437,4 +2437,79 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   }
 }
 
+// 32. Wave 5 enharmonics, invalid-BPM metadata consistency, condCacheKey collision hardening,
+// and fuzz boundary stress matrix (8k-192k SR, 0/1/odd lengths, NaN/Inf/subnormals/extreme amplitudes).
+{
+  // Enharmonic note names with exact octave wrap.
+  assert.equal(noteToMidi('Cb4'), 59);
+  assert.equal(noteToMidi('C♭4'), 59);
+  assert.equal(noteToMidi('Fb4'), 64);
+  assert.equal(noteToMidi('E#4'), 65);
+  assert.equal(noteToMidi('E♯4'), 65);
+  assert.equal(noteToMidi('B#3'), 60);
+  assert.equal(noteToMidi('Cb-1'), null);
+  assert.equal(noteToMidi('B#9'), null);
+  assert.equal(shiftKeyName('Cb major', 1), 'C major');
+  assert.equal(shiftKeyName('B# minor', -1), 'B minor');
+  assert.equal(shiftKeyName('E# major', 1), 'F# major');
+  assert.equal(shiftKeyName('Fb minor', -1), 'Eb minor');
+
+  // Invalid BPM (outside 40..240) is omitted consistently from WAV acid, WAV ICMT, and FLAC BPM tags even at 0 st.
+  const bpmTone = [Float32Array.from({ length: 4410 }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 220 * i) / 44100))];
+  for (const badBpm of [0, -120, 30, 300, NaN, Infinity]) {
+    const w = encodeSampleBytes(bpmTone, 44100, 'wav_24', { bpm: badBpm, semitones: 0, key: 'G minor', seed: 3, title: 'Test' });
+    const f = encodeSampleBytes(bpmTone, 44100, 'flac_16', { bpm: badBpm, semitones: 0, key: 'G minor', seed: 3, title: 'Test' });
+    const ws = Buffer.from(w).toString('utf8');
+    const fs = Buffer.from(f).toString('utf8');
+    assert.ok(!ws.includes('acid'), `WAV omits acid chunk for invalid bpm=${badBpm}`);
+    assert.ok(!ws.includes('BPM'), `WAV comment omits invalid bpm=${badBpm}`);
+    assert.ok(!fs.includes('BPM='), `FLAC omits BPM Vorbis comment for invalid bpm=${badBpm}`);
+    assert.ok(!fs.includes(' BPM'), `FLAC comment omits invalid bpm=${badBpm}`);
+  }
+
+  // condCacheKey is collision-free across literal delimiters and non-finite seconds.
+  assert.notEqual(
+    condCacheKey({ baseText: 'pad || 120 BPM', tagsText: 'G minor', seconds: 4 }),
+    condCacheKey({ baseText: 'pad', tagsText: '120 BPM || G minor', seconds: 4 }),
+  );
+  assert.notEqual(
+    condCacheKey({ promptText: 'pad||120 BPM', seconds: 4 }),
+    condCacheKey({ baseText: 'pad', tagsText: '120 BPM', seconds: 4 }),
+  );
+  assert.equal(
+    condCacheKey({ promptText: 'pad', seconds: NaN }),
+    condCacheKey({ promptText: 'pad', seconds: 0 }),
+  );
+
+  // Boundary/fuzz matrix: extreme SR (8k..192k), tiny/odd lengths, NaN/Inf/subnormals/huge values.
+  const fuzzSrs = [8000, 16000, 24000, 44100, 48000, 96000, 192000];
+  const fuzzLens = [0, 1, 2, 3, 17, 127, 4097];
+  const fuzzVals = [0, 1e-40, -1e-40, NaN, Infinity, -Infinity, 10, -10, 1e6, 1e38];
+  for (const sr of fuzzSrs) {
+    for (const len of fuzzLens) {
+      const ext = len + (len > 4 ? 17 : 0);
+      const raw = new Float32Array(2 * ext);
+      for (let i = 0; i < ext; i++) {
+        raw[i] = i % 11 === 0 ? fuzzVals[i % fuzzVals.length] : 0.4 * Math.sin((2 * Math.PI * 440 * i) / sr);
+        raw[ext + i] = i % 13 === 0 ? fuzzVals[(i + 2) % fuzzVals.length] : 0.35 * Math.cos((2 * Math.PI * 330 * i) / sr);
+      }
+      for (const mode of ['stereo', 'mono']) {
+        const pw = postprocessWithLoop(raw, len, mode, sr);
+        assert.ok(pw.channels.every((ch) => ch.every(Number.isFinite)));
+        if (len > 0) {
+          const pa = postprocessAudio(raw, len, mode, sr);
+          for (let c = 0; c < pa.length; c++) {
+            assert.deepEqual(pw.channels[c], pa[c], `fuzz parity sr=${sr} len=${len} mode=${mode}`);
+          }
+          assert.ok(applyLoopPatch(pw.channels, pw.loopPatch).every((ch) => ch.every(Number.isFinite)));
+          assert.ok(applyStereoWidth(pw.channels, 1.5).every((ch) => ch.every(Number.isFinite)));
+          assert.ok(trimLeadingSilence(pw.channels, sr).every((ch) => ch.every(Number.isFinite)));
+          assert.ok(computeWavePeaks(pw.channels, 64).every(Number.isFinite));
+          assert.ok(resamplePitch(pw.channels, -12, { loop: true }).every((ch) => ch.every(Number.isFinite)));
+        }
+      }
+    }
+  }
+}
+
 console.log('Samplay engine checks passed.');

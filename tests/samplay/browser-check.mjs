@@ -357,18 +357,57 @@ try {
   await firstPaper.focus();
   await page.keyboard.press('End');
   assert.ok(Number(await firstPaper.getAttribute('aria-valuenow')) >= 1.9, 'End seeks to end of waveform');
+  // Paused trim-start clamps position and keeps playhead inside [0%, 100%].
+  await page.click('#trim-start');
+  const trimmedNow = Number(await firstPaper.getAttribute('aria-valuenow'));
+  const trimmedMax = Number(await firstPaper.getAttribute('aria-valuemax'));
+  assert.ok(trimmedNow <= trimmedMax + 0.05, `paused trim-start clamps position (${trimmedNow} <= ${trimmedMax})`);
+  const headLeft = await page.locator('.sample-row .sample-head').first().evaluate((el) => parseFloat(el.style.left) || 0);
+  assert.ok(headLeft <= 100.1, `paused trim-start keeps playhead <= 100% (${headLeft}%)`);
+  await page.click('#trim-start');
   await page.keyboard.press('Home');
   assert.equal(Number(await firstPaper.getAttribute('aria-valuenow')), 0, 'Home seeks to start of waveform');
+
+  // ? key toggles shortcuts dialog and backdrop click closes cleanly.
+  await page.locator('h1').click();
+  await page.keyboard.press('?');
+  assert.ok(await page.locator('#shortcuts-dialog').evaluate((d) => d.open), '? opens shortcuts dialog');
+  await page.keyboard.press('?');
+  assert.ok(!(await page.locator('#shortcuts-dialog').evaluate((d) => d.open)), '? closes shortcuts dialog');
 
   // Responsive phone check.
   await checkFileButtons(page);
   await page.screenshot({ path: resolve(outputDir, 'phone.png'), fullPage: true });
   assert.deepEqual(problems, []);
 
-  // Missing WebGPU notice.
+  // Missing WebGPU notice & #error-dismiss button.
   const without = await open(false);
   await without.page.waitForSelector('#error:not([hidden])');
   assert.match(await without.page.textContent('#error'), /WebGPU/, 'a browser without WebGPU is told so');
+  await without.page.click('#error-dismiss');
+  assert.ok(await without.page.locator('#error').isHidden(), '#error-dismiss hides error banner');
+
+  // Mid-generation worker error clears stuck .is-pending rows and shows dismissible error.
+  const errCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const errWorker = worker
+    .replace('if (!navigator.gpu?.requestAdapter || !(await navigator.gpu.requestAdapter()))', 'if (false)')
+    .replace("return { v: new ort.Tensor('float32', new Float32Array(x.data.length), x.dims) };", "throw new Error('simulated graphics memory error');");
+  await errCtx.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true }; });
+  await errCtx.route((url) => url.origin !== origin, (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  await errCtx.route('**/product/samplay/engine/worker.js', (route) => route.fulfill({ body: errWorker, contentType: 'text/javascript' }));
+  const errPage = await errCtx.newPage();
+  const errProblems = [];
+  errPage.on('pageerror', (error) => errProblems.push(error.message));
+  await errPage.goto(`${origin}/product/samplay/`);
+  await errPage.waitForSelector('#model[data-state="ready"]');
+  await errPage.click('#generate');
+  await errPage.waitForSelector('#error:not([hidden])');
+  assert.equal(await errPage.locator('.sample-row.is-pending').count(), 0, 'mid-generation error clears .is-pending rows');
+  assert.match(await errPage.textContent('#error'), /out of memory|stopped/i, 'shows readable graphics error');
+  await errPage.click('#error-dismiss');
+  assert.ok(await errPage.locator('#error').isHidden(), '#error-dismiss hides generation error');
+  assert.deepEqual(errProblems, [], 'no uncaught pageerror on mid-generation worker failure');
+  await errCtx.close();
 
   // iOS kills a page that needs too much memory. The next visit says so, waits to be asked, and generates one by one.
   const facebook = {
