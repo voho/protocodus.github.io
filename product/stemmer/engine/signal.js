@@ -408,7 +408,7 @@ function getF16Table() {
 
 /** Index into a signal of `length` samples that is mirrored at both ends, without repeating the ends. */
 export function mirror(i, length) {
-  if (length === 1) return 0;
+  if (length <= 1 || !Number.isFinite(i)) return 0;
   const period = 2 * (length - 1);
   const at = ((i % period) + period) % period;
   return at < length ? at : period - at;
@@ -700,6 +700,8 @@ for (let k = 1; k < HALF_NFFT; k++) {
 }
 const stftBrNyq = stftBitrev[HALF_NFFT];
 
+const F32_SAFE_MAX = 3.4e38;
+
 function olaFrameAndDrain(head, frame, outL, outR, skipAdd) {
   const tailLen = NFFT - head;
   if (!skipAdd) {
@@ -720,16 +722,20 @@ function olaFrameAndDrain(head, frame, outL, outR, skipAdd) {
     for (let i = 0; i < d1; i++) {
       const idx = outStart + i;
       const inv = INV_ENVELOPE[idx];
-      outL[idx] = olaRingL[head + i] * inv;
-      outR[idx] = olaRingR[head + i] * inv;
+      const vL = olaRingL[head + i] * inv;
+      const vR = olaRingR[head + i] * inv;
+      outL[idx] = vL > -F32_SAFE_MAX && vL < F32_SAFE_MAX ? vL : 0;
+      outR[idx] = vR > -F32_SAFE_MAX && vR < F32_SAFE_MAX ? vR : 0;
       olaRingL[head + i] = 0;
       olaRingR[head + i] = 0;
     }
     for (let i = d1, j = 0; i < STFT_HOP; i++, j++) {
       const idx = outStart + i;
       const inv = INV_ENVELOPE[idx];
-      outL[idx] = olaRingL[j] * inv;
-      outR[idx] = olaRingR[j] * inv;
+      const vL = olaRingL[j] * inv;
+      const vR = olaRingR[j] * inv;
+      outL[idx] = vL > -F32_SAFE_MAX && vL < F32_SAFE_MAX ? vL : 0;
+      outR[idx] = vR > -F32_SAFE_MAX && vR < F32_SAFE_MAX ? vR : 0;
       olaRingL[j] = 0;
       olaRingR[j] = 0;
     }
@@ -739,8 +745,10 @@ function olaFrameAndDrain(head, frame, outL, outR, skipAdd) {
       const idx = outStart + i;
       if (idx >= 0 && idx < CHUNK) {
         const inv = INV_ENVELOPE[idx];
-        outL[idx] = olaRingL[ri] * inv;
-        outR[idx] = olaRingR[ri] * inv;
+        const vL = olaRingL[ri] * inv;
+        const vR = olaRingR[ri] * inv;
+        outL[idx] = vL > -F32_SAFE_MAX && vL < F32_SAFE_MAX ? vL : 0;
+        outR[idx] = vR > -F32_SAFE_MAX && vR < F32_SAFE_MAX ? vR : 0;
       }
       olaRingL[ri] = 0;
       olaRingR[ri] = 0;
@@ -756,8 +764,10 @@ function olaDrainTail(head, outL, outR) {
     const ri = (head + i) & OLA_MASK;
     const idx = remStart + i;
     const inv = INV_ENVELOPE[idx];
-    outL[idx] = olaRingL[ri] * inv;
-    outR[idx] = olaRingR[ri] * inv;
+    const vL = olaRingL[ri] * inv;
+    const vR = olaRingR[ri] * inv;
+    outL[idx] = vL > -F32_SAFE_MAX && vL < F32_SAFE_MAX ? vL : 0;
+    outR[idx] = vR > -F32_SAFE_MAX && vR < F32_SAFE_MAX ? vR : 0;
   }
 }
 

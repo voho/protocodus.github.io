@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { stat, readFile } from 'node:fs/promises';
 import {
-  BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, readChunk, spectrogram,
+  BINS, CHUNK, FADE_WINDOW, FRAMES, HOP, Joiner, STEMS, applyMasks, chunkCount, melSpectrogram, mirror, readChunk, spectrogram,
 } from '../../product/stemmer/engine/signal.js';
 import { DOWNLOAD, FILES, PART } from '../../product/stemmer/engine/files.js';
 import { MIX_TRUE_PEAK_CEIL, appendWavInfo, effectiveGain, encodeStem, estimateTruePeak, insertFlacVorbisComment, mixStems, mp3ScaleForBitrate, prependId3v24, sliceWithFades, stemsTruePeakGain } from '../../product/stemmer/engine/export.js';
@@ -99,6 +99,16 @@ compare('stems', Float32Array.from(applyMasks(masks, spectrum).flat().flatMap((c
       }
     }
   }
+  // Float64-finite intermediate that overflows Float32 (> 3.4e38) must not leak Infinity into output stems.
+  const ovSpec = new Float32Array(4 * plane);
+  ovSpec[0] = 1e38;
+  const ovMasks = new Float32Array(16 * plane).fill(1e20);
+  const ovOut = applyMasks(ovMasks, ovSpec);
+  assert.ok(ovOut[0][0].every(Number.isFinite), 'applyMasks guards Float64->Float32 overflow');
+  assert.equal(mirror(NaN, 10), 0, 'mirror handles NaN');
+  assert.equal(mirror(Infinity, 10), 0, 'mirror handles Infinity');
+  assert.equal(mirror(-Infinity, 10), 0, 'mirror handles -Infinity');
+  assert.equal(mirror(5, 0), 0, 'mirror handles zero length');
 }
 
 // Chunks that come back unchanged have to join into the same song, whatever its length.
@@ -178,6 +188,9 @@ assert.equal(effectiveGain('flac_16', 0.75), 0.75);
 assert.equal(effectiveGain('mp3_160', 1), mp3ScaleForBitrate(160));
 assert.equal(effectiveGain('mp3_192', 0.5), 0.5 * 0.97);
 assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
+assert.equal(effectiveGain('wav_24', NaN), 1, 'NaN gain falls back to unity 1');
+assert.equal(effectiveGain('wav_24', -2), 1, 'negative gain falls back to unity 1');
+assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to unity 1');
 {
   const sr = 44100;
   const n = 4410;
@@ -915,6 +928,12 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   assert.ok(Math.abs(monoPanR.channels[0][0]) < 1e-6 && Math.abs(monoPanR.channels[1][0] - 0.5) < 1e-6, 'mono hard-pan right stays at 0.5 (no +6 dB boost)');
   const monoPanL = mixStems([{ channels: monoStem, gain: 1, pan: -1 }], 'wav_32');
   assert.ok(Math.abs(monoPanL.channels[0][0] - 0.5) < 1e-6 && Math.abs(monoPanL.channels[1][0]) < 1e-6, 'mono hard-pan left stays at 0.5');
+  // Mismatched stem lengths stop at shorter stem without reading undefined/triggering NaN fallback.
+  const mismatchMix = mixStems([
+    { channels: [Float32Array.of(0.2, 0.2, 0.2, 0.2), Float32Array.of(0.2, 0.2, 0.2, 0.2)], gain: 1 },
+    { channels: [Float32Array.of(0.1, 0.1), Float32Array.of(0.1, 0.1)], gain: 1 },
+  ], 'wav_32');
+  assert.ok(Math.abs(mismatchMix.channels[0][0] - 0.3) < 1e-6 && Math.abs(mismatchMix.channels[0][3] - 0.2) < 1e-6);
 
   // Constant-power pan law in mixStems() matches W3C Web Audio StereoPannerNode (stereo->stereo).
   const monoIn = [Float32Array.of(0.4), Float32Array.of(0.2)];

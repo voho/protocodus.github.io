@@ -116,14 +116,16 @@ export function mp3ScaleForBitrate(bitrateKbps) {
 }
 
 export function effectiveGain(format, gain = 1) {
+  const safeGain = Number.isFinite(gain) && gain >= 0 ? gain : 1;
   const [type, detail] = format.split('_');
-  return type === 'mp3' ? gain * mp3ScaleForBitrate(detail) : gain;
+  return type === 'mp3' ? safeGain * mp3ScaleForBitrate(detail) : safeGain;
 }
 
-function accumulateStem(out, channels, gain, p, len, sanitize) {
+function accumulateStem(out, channels, gain, p, maxLen, sanitize) {
   const isMono = !channels[1];
   const srcL = channels[0];
   const srcR = isMono ? srcL : channels[1];
+  const len = Math.min(maxLen, srcL.length, srcR.length);
   const dstL = out[0];
   const dstR = out[1];
   if (p === 0) {
