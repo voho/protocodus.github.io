@@ -1,3 +1,4 @@
+// @ts-check
 // Plays every sound in the studio, one at a time.
 //
 // Sounds in the same group belong to the same recording, so switching between them keeps your
@@ -278,6 +279,7 @@ export class StudioPlayer {
     this.onChange();
   }
 
+  /** @param {AudioContextState | 'interrupted' | undefined} [state] */
   _handleStateChange(state = this.ctx?.state) {
     if (this._disposed) return;
     if (this.playing && (state === 'interrupted' || state === 'suspended')) {
@@ -288,7 +290,7 @@ export class StudioPlayer {
   _bindContext(ctx) {
     this._unbindContext();
     this._unbindRecovery = bindAudioRecovery(ctx, {
-      onStateChange: (state) => this._handleStateChange(state),
+      onStateChange: (/** @type {AudioContextState | 'interrupted' | undefined} */ state) => this._handleStateChange(state),
       shouldResume: () => !this._disposed && this.playing,
     });
   }
@@ -323,7 +325,8 @@ export class StudioPlayer {
     // Resumes after a phone call or a locked screen too, not only the first time.
     // Always routes through shared helpers so audioSession.type stays 'playback'.
     const ctx = this.ctx;
-    const run = ctx.state === 'interrupted' ? resumeAudioContext(ctx) : unlockAudioContext(ctx);
+    const state = /** @type {AudioContextState | 'interrupted'} */ (ctx.state);
+    const run = state === 'interrupted' ? resumeAudioContext(ctx) : unlockAudioContext(ctx);
     run.then((ok) => {
       if (!ok && this.ctx === ctx && ctx.state !== 'running' && this.playing) this._pauseFromInterruption();
     });

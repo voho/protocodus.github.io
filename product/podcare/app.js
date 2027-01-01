@@ -507,7 +507,7 @@ function renderTracks() {
             const targetTrack = track;
             setTimeout(() => {
               if (state.reading || state.job || state.step !== 1) {
-                if (btn.isConnected && !state.reading && !state.job && state.step === 1) btn.disabled = false;
+                if (btn.isConnected) renderTracks();
                 return;
               }
               const idx = state.tracks.indexOf(targetTrack);
@@ -1662,6 +1662,7 @@ function showStep() {
 }
 
 function startOver() {
+  if (state.reading) return;
   showError('');
   clearEpisode();
   state.tracks = [];

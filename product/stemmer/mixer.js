@@ -1,3 +1,4 @@
+// @ts-check
 // Plays the stems of a song together. All start on the same tick of the audio clock, and each has a
 // fader of its own, so that mute and solo never move them apart.
 import { bindAudioRecovery, disposeAudioNode, unlockAudioContext } from '../../assets/js/audio-tools.js';
@@ -557,6 +558,6 @@ export class Mixer {
       this._disconnectNodes(nodes);
     }, Math.ceil(2.5 * FADE_S * 1000));
     this._pendingTimers.add(timer);
-    timer?.unref?.();
+    /** @type {{ unref?: () => void }} */ (/** @type {unknown} */ (timer))?.unref?.();
   }
 }

@@ -5722,9 +5722,12 @@ await checkAsync('wave3c: Podcare app.js/strips.js lifecycle guards, LAME CRC Xi
   assert.match(appSrc, /if \(!state\.tracks\.length\) \{\s*strips\.unmount\('live-before'\);\s*strips\.unmount\('live-after'\);/, 'resetLive unmounts orphaned live strips');
   assert.match(appSrc, /if \(live\.jobId\) \{\s*live\.settings = null;\s*state\.worker\?\.postMessage\(\{ type: 'stopLive' \}\);/, 'stopLive notifies worker');
   assert.match(appSrc, /if \(!own\.length\) \{\s*renderPresets\(\);\s*return;/, 'preset export skips empty export');
+  assert.match(appSrc, /if \(state\.reading \|\| state\.job \|\| state\.step !== 1\) \{\s*if \(btn\.isConnected\) renderTracks\(\);/, 'deferred Remove re-syncs row on bail-out');
+  assert.match(appSrc, /function startOver\(\) \{\s*if \(state\.reading\) return;/, 'startOver guards state.reading');
   const stripsSrc = readFileSync(new URL('../../product/podcare/strips.js', import.meta.url), 'utf8');
   assert.match(stripsSrc, /if \(!options\._preservePrint && this\.player\.has\(key\)\) this\.refresh\(key\);/, 'mount respects _preservePrint');
   assert.match(stripsSrc, /for \(const \{ host, options, print, loading \} of \[\.\.\.this\.strips\.values\(\)\]\)/, 'relabel preserves loading flag');
+  assert.match(stripsSrc, /const current = this\.strips\.get\(strip\.key\);\s*if \(current\?\.loading === promise\)/, 'strip _go clears loading on current strip after relabel');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

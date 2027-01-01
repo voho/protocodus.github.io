@@ -47,6 +47,13 @@
     "product/samplay/engine/flac-meta.js",
     "product/samplay/engine/runtime.js",
     "product/samplay/engine/export.js",
-    "product/stemmer/engine/signal.js"
+    "product/stemmer/engine/signal.js",
+    "product/podcare/i18n.js",
+    "product/podcare/strips.js",
+    "product/podcare/player.js",
+    "product/samplay/player.js",
+    "product/samplay/wave.js",
+    "product/stemmer/mixer.js",
+    "product/stemmer/wave.js"
   ]
 }

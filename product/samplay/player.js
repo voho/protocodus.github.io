@@ -1,3 +1,4 @@
+// @ts-check
 // Plays one of the four generated samples at a time, with optional seamless looping and seek.
 import { bindAudioRecovery, createAudioContext, disposeAudioNode, resumeAudioContext, unlockAudioContext } from '../../assets/js/audio-tools.js';
 
@@ -399,7 +400,7 @@ export class SamplePlayer {
     }, Math.ceil((2 * FADE_S + 0.05) * 1000));
     node.timer = timer;
     this._pendingTimers.add(timer);
-    timer?.unref?.();
+    /** @type {{ unref?: () => void }} */ (/** @type {unknown} */ (timer))?.unref?.();
   }
 
   dispose() {

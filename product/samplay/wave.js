@@ -1,3 +1,4 @@
+// @ts-check
 // Peak waveform outline for a generated mono or stereo sample.
 const COLUMNS = 1200;
 
@@ -46,7 +47,8 @@ export function computeWavePeaks(channels, columns = COLUMNS) {
 
 export class Wave {
   constructor(canvas, color) {
-    Object.assign(this, { canvas, color });
+    this.canvas = canvas;
+    this.color = color;
     this.peaks = null;
     this.lastW = 0;
     this.lastH = 0;

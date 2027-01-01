@@ -1,3 +1,4 @@
+// @ts-check
 // A strip is one playable sound: a play button, a name and a print that shows the
 // position and takes you anywhere you click.
 import { bindWaveformScrub, hasShortcutModifier, isComposingKey } from '../../assets/js/audio-tools.js';
@@ -28,7 +29,7 @@ export class Strips {
     this.player = player;
     this.strips = new Map();
     this.resize = new ResizeObserver((entries) => {
-      for (const { target } of entries) this._draw(this.strips.get(target.dataset.key));
+      for (const { target } of entries) this._draw(this.strips.get(/** @type {HTMLElement} */ (target).dataset.key));
     });
   }
 
@@ -212,15 +213,21 @@ export class Strips {
     if (!this.player.has(strip.key)) {
       if (!strip.prepare) return;
       this.player.unlock();
-      strip.loading ||= strip.prepare();
+      const promise = strip.loading ||= strip.prepare();
       strip.host.classList.add('is-loading');
       try {
-        await strip.loading;
+        await promise;
       } finally {
-        strip.loading = null;
-        strip.host.classList.remove('is-loading');
+        const current = this.strips.get(strip.key);
+        if (current?.loading === promise) {
+          current.loading = null;
+          current.host.classList.remove('is-loading');
+        }
+        if (strip.loading === promise) strip.loading = null;
+        if (strip !== current) strip.host.classList.remove('is-loading');
       }
-      if (this.request !== request || !this.player.has(strip.key) || !strip.host.getClientRects().length) return;
+      const current = this.strips.get(strip.key);
+      if (this.request !== request || !this.player.has(strip.key) || !current?.host.getClientRects().length) return;
     }
     if (!time) this.player.toggle(strip.key);
     else this.player.play(strip.key, time());

@@ -1,3 +1,4 @@
+// @ts-check
 // The page in English, Czech and Slovak. The English text is the key, so the code and the HTML
 // stay readable and a text without a translation shows in English.
 import cs from './lang/cs.js';
@@ -46,7 +47,7 @@ function findTexts() {
   };
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
-    const node = walker.currentNode;
+    const node = /** @type {Text} */ (walker.currentNode);
     add(node.data, (text) => { node.data = text; });
   }
   for (const name of ['aria-label', 'title', 'placeholder']) {
@@ -64,7 +65,7 @@ function use(next) {
   dictionary = DICTIONARIES[next];
   document.documentElement.lang = next;
   for (const show of texts) show();
-  for (const button of document.querySelectorAll('.languages button')) {
+  for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.languages button'))) {
     button.setAttribute('aria-pressed', String(button.lang === next));
   }
 }

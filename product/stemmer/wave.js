@@ -1,3 +1,4 @@
+// @ts-check
 // The outline of a sound that may still be growing.
 export const WAVE_COLUMNS = 1600;
 const MAX_DPR = 2;
@@ -64,7 +65,9 @@ export function scanPeaksInto(peaks, channels, length, from = 0) {
 
 export class Wave {
   constructor(canvas, color, length) {
-    Object.assign(this, { canvas, color, length });
+    this.canvas = canvas;
+    this.color = color;
+    this.length = length;
     this.peaks = new Float32Array(WAVE_COLUMNS);
     this._raf = 0;
     this._width = 0;
