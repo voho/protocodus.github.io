@@ -57,7 +57,7 @@ export function setDaylight(condition, { clarity, mistTop, mistLayer, leafFall =
   weather.rain.value = condition.rain;
   weather.snow.value = condition.snow;
   weather.lamps.value.fromArray(condition.lamps);
-  weather.haze.value.set(...condition.haze, condition.id === 'mist' ? mistTop : 1e5);
+  weather.haze.value.set(...condition.haze, condition.mist ? mistTop : 1e5);
   weather.mistLayer.value.fromArray(mistLayer);
   weather.haze.value.x *= clarity;
   weather.haze.value.y *= clarity;
@@ -157,10 +157,10 @@ async function loadSkyTexture(name, peak, environment, signal) {
   return texture;
 }
 
-export async function loadSky({ id, skyPeak }, signal) {
+export async function loadSky({ id, look = id, skyPeak }, signal) {
   const [radiance, reflections] = await Promise.all([
-    loadSkyTexture(id + '-radiance', skyPeak, false, signal),
-    loadSkyTexture(id + '-reflections', skyPeak, true, signal),
+    loadSkyTexture(look + '-radiance', skyPeak, false, signal),
+    loadSkyTexture(look + '-reflections', skyPeak, true, signal),
   ]);
   return { radiance, reflections };
 }

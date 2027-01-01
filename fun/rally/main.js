@@ -5,7 +5,7 @@ import { driveRoute, noteWords, readNotes, stageTime } from './run.js';
 import { makeRouteMap } from './map.js';
 import { sectorInfo } from './sector-notes.js';
 import { measureDisplayCadence, nextPaint } from './loading.js';
-import { CONDITIONS, conditionById } from './conditions.js';
+import { CONDITIONS, MIX, conditionById, mixOf, mixWeather } from './conditions.js';
 import { createRng } from '../shared/rng.js';
 import { dailySeed } from '../shared/themes.js';
 import { createGhost, decodeTrace, encodeTrace } from './ghost.js';
@@ -56,9 +56,15 @@ const carById = (id) => CARS.find((c) => c.id === id);
 const choice = {
   stage: stageById(read('stage', 'czech')) ?? STAGES[0],
   reverse: read('reverse', false) === true,
-  condition: conditionById(read('condition', 'dusk')),
+  weather: { ...mixOf(read('condition', 'dusk')), ...read('weather', {}) },
   car: carById(read('car', 'lancia')) ?? CARS[0],
 };
+choice.condition = mixWeather(choice.weather);
+function chooseWeather(mix) {
+  choice.weather = mix;
+  choice.condition = mixWeather(mix);
+  save('weather', mix);
+}
 const savedMode = read('mode', 'trial');
 let mode = ['daily', 'rally'].includes(savedMode) ? savedMode : 'trial';
 // The best run of the stage of the day, and how many days in a row have one.
@@ -179,7 +185,7 @@ document
   .querySelectorAll('[data-panel]')
   .forEach((b) => b.addEventListener('click', () => panel(b.dataset.panel)));
 
-const pictureOf = (s, c, size = '') => `./art/${s === STAGES[0] ? '' : s.id + '/'}${c.id}${size}.webp`;
+const pictureOf = (s, c, size = '') => `./art/${s === STAGES[0] ? '' : s.id + '/'}${c.look ?? c.id}${size}.webp`;
 const codeOf = (s) => 'SS ' + pad(STAGES.indexOf(s) + 1);
 let shownScene;
 function renderScene() {
@@ -238,7 +244,11 @@ function renderWeather() {
   const inRally = mode === 'rally';
   $('weather-shelf').hidden = mode === 'daily';
   $('weather-title').textContent = inRally ? 'Rally itinerary' : 'Conditions';
-  $('weather-note').textContent = inRally ? '' : condition.note;
+  const mixed = !CONDITIONS.includes(condition);
+  $('weather-note').textContent = inRally ? '' : mixed ? `${condition.name}. ${condition.note}` : condition.note;
+  $('weather-mix').hidden = mode !== 'trial';
+  $('weather-mix').innerHTML = MIX.map(({ key, name, values }) => `<div class="mix-switch" role="group" aria-label="${name}"><span>${name}</span>${
+    values.map(([value, label]) => `<button data-mix="${key}" data-value="${value}" aria-pressed="${choice.weather[key] === value}">${label}</button>`).join('')}</div>`).join('');
   $('weather-cards').innerHTML = (inRally ? legs().map((leg) => conditionById(leg.condition)) : CONDITIONS)
     .map((c, i) => {
       const driven = event.times[i];
@@ -255,10 +265,16 @@ function renderWeather() {
 $('weather-cards').addEventListener('click', (e) => {
   const b = e.target.closest('[data-condition]');
   if (!b || mode !== 'trial') return;
-  choice.condition = conditionById(b.dataset.condition);
-  save('condition', choice.condition.id);
+  chooseWeather(mixOf(b.dataset.condition));
   renderStage();
   $('weather-cards').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+});
+$('weather-mix').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mix]');
+  if (!b || mode !== 'trial') return;
+  chooseWeather({ ...choice.weather, [b.dataset.mix]: b.dataset.value });
+  renderStage();
+  $('weather-mix').querySelector(`[data-mix="${b.dataset.mix}"][aria-pressed="true"]`).focus({ preventScroll: true });
 });
 function standingsTable(rows) {
   return `<table class="standings"><thead><tr><th>Pos</th><th>Crew</th><th>Car</th><th>Time</th><th>Gap</th></tr></thead><tbody>${rows
@@ -393,7 +409,7 @@ async function openDuel() {
   if (!run || !stageById(run.stage) || !carById(run.car) || conditionById(run.condition).id !== run.condition) return;
   duel = run;
   mode = 'trial';
-  Object.assign(choice, { stage: stageById(run.stage), reverse: run.reverse, condition: conditionById(run.condition) });
+  Object.assign(choice, { stage: stageById(run.stage), reverse: run.reverse, weather: mixOf(run.condition), condition: conditionById(run.condition) });
   renderStage();
   renderGarage();
 }
@@ -637,9 +653,9 @@ $('records').addEventListener('click', (e) => {
   const b = e.target.closest('[data-run]');
   if (!b) return;
   mode = 'trial';
-  Object.assign(choice, { condition: conditionById(b.dataset.run), reverse: b.dataset.reverse === 'true' });
+  chooseWeather(mixOf(b.dataset.run));
+  choice.reverse = b.dataset.reverse === 'true';
   save('mode', mode);
-  save('condition', choice.condition.id);
   save('reverse', choice.reverse);
   renderStage();
   renderGarage();
@@ -859,7 +875,7 @@ function start(practice = null) {
   activeLoad = controller;
   const prior = previousLoad;
   showLoading();
-  sound.prepare({ rain: condition.rain, night: condition.id === 'night', calls: readNotes(route).map(noteWords) }).catch(() => {});
+  sound.prepare({ rain: condition.rain, night: condition.night, calls: readNotes(route).map(noteWords) }).catch(() => {});
   function onProgress(fraction, phase) {
     if (signal.aborted) return;
     fraction = Math.max($('load-progress').value, Math.min(1, fraction));
@@ -1007,7 +1023,7 @@ measureDisplayCadence();
 const uiSounds = [
   ['confirm', '#start, #load-retry'],
   ['back', '.back-hub, #load-exit, #map-close, #sector-close, #controls-close'],
-  ['select', '[data-mode], [data-stage], [data-rally], [data-condition], #new-rally, [data-panel], [data-livery], [data-car], [data-sector], #route-briefing, .controls-open, #sector-prev, #sector-next'],
+  ['select', '[data-mode], [data-stage], [data-rally], [data-condition], [data-mix], #new-rally, [data-panel], [data-livery], [data-car], [data-sector], #route-briefing, .controls-open, #sector-prev, #sector-next'],
 ];
 document.addEventListener('click', (e) => {
   const kind = uiSounds.find(([, selector]) => e.target.closest(selector))?.[0];
