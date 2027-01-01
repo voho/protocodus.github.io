@@ -103,7 +103,7 @@
 
 import {
   heightAt, nearestCenter, corridorHalfAt, centersAt, waysAt, normalFrom, SNOWPACK, getTerrainMaterialAt,
-  chapterTreesAt, gateSlotsIn, guideAt, sideHitsIn, torHeightAt, pillowHeightAt,
+  chapterTreesAt, gateSlotsIn, guideAt, sideHitsIn, torHeightAt, pillowHeightAt, gradeAt, wanderAt,
 } from './terrain.js';
 import { createModelUpgrader } from './importedModels.js';
 import { growCardSpruce, createTwigAtlas, SPRUCE_LAYOUT, rootRing } from './spruce.js';
@@ -362,6 +362,14 @@ const ALPINE = {
     step: 6.15,
     scale: [0.90, 1.12],
   },
+  /* What a marked run and the meadows beside it carry besides. Markers stand
+     down both edges; nets go round the outside of a bend that moves the run
+     `net.bend` metres across for each metre down or more; the rest are rare. */
+  marker: { from: 120, off: 1.4, blue: 0.30, black: 0.46 },
+  net: { bend: 0.1, off: 4.5, step: 6.2, sections: 6 },
+  snag: { from: 260, chance: 0.5, off: [12, 60], scale: [0.7, 1.35] },
+  barn: { from: 700, chance: 0.045, margin: [30, 44], scale: [0.9, 1.1] },
+  cairn: { chance: 0.22, scale: [0.9, 1.5] },
   waymark: {
     from: 180,
     chance: 0.11,       // roughly one every 360 m
@@ -2004,10 +2012,136 @@ function avalancheFenceGeometry(THREE) {
    `aGrain` says. These two stand-ins wear it everywhere, as they always
    have; the modelled ones that replace them (see `roleGeometry`) say per
    role — all of it on timber, a little on painted steel, none on snow. */
-function grained(THREE, geometry) {
-  const grain = new Float32Array(geometry.attributes.position.count).fill(1);
+function grained(THREE, geometry, amount = 1, bareSnow = false) {
+  const grain = new Float32Array(geometry.attributes.position.count).fill(amount);
+  // Snow has no grain: without this a roof's cap is drawn as planks
+  if (bareSnow) {
+    const colour = geometry.attributes.color;
+    const snow = new THREE.Color(SNOW);
+    for (let i = 0; i < grain.length; i++) {
+      if (Math.abs(colour.getX(i) - snow.r) + Math.abs(colour.getZ(i) - snow.b) < 0.01) grain[i] = 0;
+    }
+  }
   geometry.setAttribute('aGrain', new THREE.BufferAttribute(grain, 1));
   return geometry;
+}
+
+/* A piste marker: the disc on a pole that stands down both edges of a marked
+   run. White here, so the instance colour is the run's grade where it
+   stands (blue, red or black); the pole stays dark under any of them. */
+function pisteMarkerGeometry(THREE) {
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const disc = new THREE.CylinderGeometry(0.27, 0.27, 0.05, 14);
+  const geometry = compose(THREE, [
+    { geo: box, color: '#23262b', pos: [0, 0.95, 0], scale: [0.055, 2.3, 0.055] },
+    { geo: disc, color: '#ffffff', pos: [0, 1.86, 0.04], rot: [Math.PI / 2, 0, 0] },
+  ]);
+  box.dispose();
+  disc.dispose();
+  return grained(THREE, geometry, 0);
+}
+
+/* Six metres of safety net, as it is strung round the outside of a bend:
+   four poles, the bands of the mesh and the snow drifted against its foot.
+   Long in X, so it is laid along the run the way a snow bridge is. */
+function safetyNetGeometry(THREE) {
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const net = '#f0641e';
+  const parts = [];
+  for (let i = 0; i < 4; i++) {
+    parts.push({ geo: box, color: '#c23f12', pos: [-2.94 + i * 1.96, 0.85, 0], rot: [0.09, 0, 0], scale: [0.06, 1.9, 0.06] });
+  }
+  for (let i = 0; i < 5; i++) {
+    parts.push({ geo: box, color: net, pos: [0, 0.32 + i * 0.31, 0.03 + i * 0.028], scale: [5.94, 0.075, 0.02] });
+  }
+  for (let i = 0; i <= 12; i++) {
+    parts.push({ geo: box, color: net, pos: [-2.94 + i * 0.49, 0.94, 0.085], rot: [0.09, 0, 0], scale: [0.035, 1.3, 0.02] });
+  }
+  parts.push({ geo: box, color: SNOW, pos: [0, 0.07, 0.1], scale: [6.1, 0.22, 0.5] });
+  const geometry = compose(THREE, parts);
+  box.dispose();
+  return grained(THREE, geometry, 0);
+}
+
+/* A snag: a spruce that died standing. A bare grey trunk snapped off above
+   the last of its limbs, which are bare stubs. */
+function snagGeometry(THREE) {
+  const wood = '#7a7268';
+  const trunk = new THREE.CylinderGeometry(0.07, 0.3, 7.4, 7);
+  const limb = new THREE.CylinderGeometry(0.025, 0.08, 1, 5);
+  const parts = [{ geo: trunk, color: wood, pos: [0, 3.6, 0], rot: [0, 0, 0.035] }];
+  // Fixed, so every snag is the same tree turned and scaled by its instance
+  const limbs = [[1.7, 0.3, 2.3], [2.5, 2.3, 1.9], [3.3, 4.2, 2.1], [4.0, 1.1, 1.5], [4.7, 3.2, 1.7],
+    [5.4, 5.3, 1.2], [6.1, 0.9, 1.0], [6.7, 2.9, 0.8]];
+  for (const [y, turn, length] of limbs) {
+    // Dead limbs stand up off the trunk; level ones read as a telegraph pole's arms
+    const up = 0.35 + 0.3 * Math.sin(y * 2.7);
+    const reach = Math.cos(up) * length * 0.5;
+    parts.push({
+      geo: limb, color: wood, pos: [Math.cos(turn) * reach, y + Math.sin(up) * length * 0.5, Math.sin(turn) * reach],
+      rot: [0, -turn, up - Math.PI / 2], scale: [1, length, 1],
+    });
+  }
+  // The splintered top
+  parts.push({ geo: limb, color: '#5d564e', pos: [0.1, 7.45, 0.03], rot: [0, 0, 0.2], scale: [2.2, 0.55, 2.2] });
+  const geometry = compose(THREE, parts);
+  trunk.dispose();
+  limb.dispose();
+  return grained(THREE, geometry);
+}
+
+/* A hay barn, the small log store that stands in every alpine meadow: dark
+   squared logs on a dry-stone footing, a shallow roof under a deep cap of
+   snow. The footing runs well below the origin, because a barn is built
+   level and the meadow under it is not. Its door faces local +Z. */
+function hayBarnGeometry(THREE) {
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const log = '#4a3424';
+  const dark = '#33241a';
+  const stone = '#7d7f84';
+  const parts = [
+    { geo: box, color: stone, pos: [0, -1.1, 0], scale: [4.5, 3.0, 3.7] },
+    { geo: box, color: '#1d1511', pos: [0, 1.25, 1.61], scale: [1.25, 1.7, 0.08] },
+    { geo: box, color: dark, pos: [0, 2.25, 1.63], scale: [1.5, 0.14, 0.1] },
+  ];
+  // Seven courses of logs, alternate ones standing proud at the corners
+  for (let i = 0; i < 7; i++) {
+    const proud = i % 2 ? 0.16 : 0;
+    parts.push({ geo: box, color: i % 2 ? log : dark, pos: [0, 0.58 + i * 0.32, 0], scale: [4.2 + proud, 0.3, 3.2 - proud] });
+    parts.push({ geo: box, color: i % 2 ? dark : log, pos: [0, 0.58 + i * 0.32, 0], scale: [4.0 - proud, 0.3, 3.4 + proud] });
+  }
+  // The gables, stepped in under the roof
+  for (let i = 0; i < 3; i++) {
+    parts.push({ geo: box, color: i % 2 ? dark : log, pos: [0, 2.82 + i * 0.3, 0], scale: [3.3 - i * 1.15, 0.3, 3.3] });
+  }
+  for (const side of [-1, 1]) {
+    parts.push({ geo: box, color: dark, pos: [side * 1.32, 3.12, 0], rot: [0, 0, -side * 0.5], scale: [3.1, 0.12, 4.3] });
+    parts.push({ geo: box, color: SNOW, pos: [side * 1.28, 3.36, 0], rot: [0, 0, -side * 0.5], scale: [3.2, 0.4, 4.5] });
+  }
+  parts.push({ geo: box, color: SNOW, pos: [0, 3.96, 0], scale: [0.9, 0.34, 4.5] });
+  const geometry = compose(THREE, parts);
+  box.dispose();
+  return grained(THREE, geometry, 1, true);
+}
+
+/* A cairn, stacked by whoever came by: flat stones narrowing to one on top,
+   with snow on what ledge each leaves. */
+function cairnGeometry(THREE) {
+  const rock = new THREE.DodecahedronGeometry(0.5, 0);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const stones = [[0.00, 0.16, 0.00, 1.25, 0.40, 0.2, '#6f7379'], [0.05, 0.44, -0.03, 1.02, 0.34, 1.1, '#82868c'],
+    [-0.04, 0.70, 0.03, 0.82, 0.30, 2.3, '#676b72'], [0.03, 0.93, 0.01, 0.62, 0.26, 0.7, '#8a8d92'],
+    [0.00, 1.13, -0.02, 0.44, 0.22, 1.9, '#74787e'], [0.01, 1.31, 0.00, 0.27, 0.24, 0.4, '#8d9095']];
+  const parts = [];
+  for (const [x, y, z, wide, tall, turn, color] of stones) {
+    parts.push({ geo: rock, color, pos: [x, y, z], rot: [0.1, turn, 0.08], scale: [wide, tall, wide * 0.9] });
+  }
+  parts.push({ geo: box, color: SNOW, pos: [0.02, 1.45, 0], scale: [0.2, 0.07, 0.18] });
+  parts.push({ geo: box, color: SNOW, pos: [-0.22, 0.6, 0.1], rot: [0, 0.5, 0], scale: [0.3, 0.06, 0.34] });
+  const geometry = compose(THREE, parts);
+  rock.dispose();
+  box.dispose();
+  return grained(THREE, geometry, 0);
 }
 
 /* The marker faces uphill in its local +Z direction, which is where the rider
@@ -4032,13 +4166,27 @@ export function createProps(THREE, shading) {
   const waymarks = new Pool(
     THREE, waymarkGeometry(THREE), alpineMat, bands * 2,
   );
+  const pisteMarkers = new Pool(THREE, pisteMarkerGeometry(THREE), alpineMat, bands * 2, true);
+  const safetyNets = new Pool(THREE, safetyNetGeometry(THREE), alpineMat, bands * ALPINE.net.sections);
+  const snags = new Pool(THREE, snagGeometry(THREE), alpineMat, bands * 2);
+  const hayBarns = new Pool(THREE, hayBarnGeometry(THREE), alpineMat, 6);
+  const cairns = new Pool(THREE, cairnGeometry(THREE), alpineMat, bands);
+  pisteMarkers.mesh.name = 'piste-markers';
+  safetyNets.mesh.name = 'safety-nets';
+  snags.mesh.name = 'snags';
+  hayBarns.mesh.name = 'hay-barns';
+  cairns.mesh.name = 'cairns';
+  const furniture = [pisteMarkers, safetyNets, snags, hayBarns, cairns];
+  const markerBlue = new THREE.Color('#1f6fd6');
+  const markerRed = new THREE.Color('#d8281c');
+  const markerBlack = new THREE.Color('#1c1d20');
   // Two panels a gate, at most one gate slot a band.
   const gatePanels = new Pool(THREE, raceGatePanelGeometry(THREE), gateMat, bands * 2 + 8, true);
   gatePanels.mesh.name = 'race-gates';
   avalancheFences.mesh.name = 'avalanche-fences';
   waymarks.mesh.name = 'swiss-waymarks';
 
-  for (const p of [avalancheFences, waymarks, gatePanels]) p.cullable = true;
+  for (const p of [avalancheFences, waymarks, gatePanels, ...furniture]) p.cullable = true;
 
   /* A soft prop collides as what is drawn of it: its box, laid on the ground
      as the drawing is (see `fitSoft`). The sphere round it that this used to
@@ -4187,7 +4335,7 @@ export function createProps(THREE, shading) {
   const pools = [
     ...plantPools, ...shrubPools, ...decorPools, ...rockPools, ...cragPools,
     ...saplingPools, ...logPools, ...branchPools,
-    avalancheFences, waymarks, gatePanels,
+    avalancheFences, waymarks, gatePanels, ...furniture,
   ];
   pools.forEach((p) => group.add(p.mesh));
   const allPools = pools.concat(treePools);
@@ -5108,6 +5256,80 @@ export function createProps(THREE, shading) {
       const scale = lerp(ALPINE.waymark.scale[0], ALPINE.waymark.scale[1],
         hash2(b, 2107, 151));
       waymarks.add(x, y, z, yaw, scale, scale, scale);
+    }
+
+    // --- the marked run and its meadows ------------------------------------
+    /* Hashed on channels of their own, like the fences, so none of this moves
+       a tree or a gate. */
+    const midZ = z0 + band * 0.5;
+    if (travelled >= ALPINE.marker.from) {
+      const grade = gradeAt(midZ);
+      const colour = grade < ALPINE.marker.blue ? markerBlue : grade < ALPINE.marker.black ? markerRed : markerBlack;
+      for (const side of [-1, 1]) {
+        const x = outerEdgeAt(midZ, side) + side * ALPINE.marker.off;
+        pisteMarkers.add(x, heightAt(x, midZ) - 0.05, midZ, courseYawAt(midZ, side), 1, 1, 1, colour);
+      }
+    }
+
+    /* A net stands where a rider who missed the bend would leave the run: on
+       the side the run is turning away from. */
+    const bend = (wanderAt(z0) - wanderAt(z0 + band)) / band;
+    if (Math.abs(bend) > ALPINE.net.bend) {
+      const side = bend > 0 ? -1 : 1;
+      for (let i = 0; i < ALPINE.net.sections; i++) {
+        const z = z0 + 1.5 + (i + 0.5) * ALPINE.net.step;
+        const x = outerEdgeAt(z, side) + side * ALPINE.net.off;
+        safetyNets.add(x, heightAt(x, z) - 0.04, z, courseYawAt(z, side) + side * Math.PI / 2, 1, 1, 1);
+      }
+    }
+
+    if (travelled >= ALPINE.snag.from) {
+      for (const side of [-1, 1]) {
+        const i = side < 0 ? 0 : 1;
+        const z = z0 + hash2(b, 2210 + i, 161) * band;
+        const x = outerEdgeAt(z, side)
+          + side * lerp(ALPINE.snag.off[0], ALPINE.snag.off[1], hash2(b, 2220 + i, 161));
+        ecologyAt(x, z, eco);
+        if (hash2(b, 2230 + i, 161) > ALPINE.snag.chance * eco.stand) continue;
+        const scale = lerp(ALPINE.snag.scale[0], ALPINE.snag.scale[1], hash2(b, 2240 + i, 161));
+        const y = heightAt(x, z) - 0.15;
+        if (!snags.add(x, y, z, hash2(b, 2250 + i, 161) * TAU, scale, scale, scale)) continue;
+        solids.push({
+          x, z, r: 0.26 * scale, type: 'tree', kind: HARD, top: y + 7.4 * scale, cameraPad: 0.4, volume: true,
+        });
+      }
+    }
+
+    // On the far side from a fence, so the two never stand in one another
+    if (travelled >= ALPINE.barn.from && hash2(b, 2301, 171) < ALPINE.barn.chance) {
+      const side = fenceSide ? -fenceSide : hash2(b, 2302, 171) < 0.5 ? -1 : 1;
+      const x = outerEdgeAt(midZ, side)
+        + side * lerp(ALPINE.barn.margin[0], ALPINE.barn.margin[1], hash2(b, 2303, 171));
+      const scale = lerp(ALPINE.barn.scale[0], ALPINE.barn.scale[1], hash2(b, 2304, 171));
+      const y = heightAt(x, midZ) + 0.25;
+      // Its door looks down at the run
+      const yaw = courseYawAt(midZ, side) - side * (1.1 + 0.5 * hash2(b, 2305, 171));
+      if (hayBarns.add(x, y, midZ, yaw, scale, scale, scale)) {
+        solids.push({
+          x, z: midZ, r: 2.7 * scale, type: 'rock', kind: HARD, top: y + 4.2 * scale, cameraPad: 0.8, volume: true,
+        });
+      }
+    }
+
+    /* A cairn on the crest of an island, between two ways of a fork that
+       have parted far enough to leave one. */
+    if (hash2(b, 2401, 181) < ALPINE.cairn.chance) {
+      islandAt(midZ);
+      if (isle[1] - isle[0] > 2 * (corridorHalfAt(midZ) + 9)) {
+        const x = (isle[0] + isle[1]) * 0.5;
+        const scale = lerp(ALPINE.cairn.scale[0], ALPINE.cairn.scale[1], hash2(b, 2402, 181));
+        const y = heightAt(x, midZ) - 0.06;
+        if (cairns.add(x, y, midZ, hash2(b, 2403, 181) * TAU, scale, scale, scale)) {
+          solids.push({
+            x, z: midZ, r: 0.55 * scale, type: 'rock', kind: HARD, top: y + 1.45 * scale, cameraPad: 0.4, volume: true,
+          });
+        }
+      }
     }
 
     // --- race gates ---------------------------------------------------------
