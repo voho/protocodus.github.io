@@ -5346,6 +5346,47 @@ check('bh-r2: StudioPlayer.timeOn clamps negative intro-to-raw mapping with posi
   assert.equal(p.timeOn('original'), 20, 'timeOn must clamp to peer duration');
 });
 
+check('bh-r3: decodeWavFallback verifies EXTENSIBLE base GUID and handles RF64 data-before-fmt', () => {
+  const put = (v, o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+
+  // 1. Valid WAVE_FORMAT_EXTENSIBLE PCM GUID succeeds; bogus GUID tail rejects
+  const makeExt = (validTail) => {
+    const buf = new ArrayBuffer(44 + 24 + 8);
+    const v = new DataView(buf);
+    put(v, 0, 'RIFF'); v.setUint32(4, buf.byteLength - 8, true); put(v, 8, 'WAVE');
+    put(v, 12, 'fmt '); v.setUint32(16, 40, true);
+    v.setUint16(20, 0xfffe, true); v.setUint16(22, 1, true); v.setUint32(24, 48000, true);
+    v.setUint32(28, 96000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    v.setUint16(36, 22, true); v.setUint16(38, 16, true); v.setUint32(40, 0, true);
+    v.setUint16(44, 1, true);
+    if (validTail) {
+      v.setUint16(46, 0, true);
+      v.setUint32(48, 0x00100000, true);
+      v.setUint32(52, 0xaa000080, true);
+      v.setUint32(56, 0x719b3800, true);
+    } else {
+      for (let i = 46; i < 60; i++) v.setUint8(i, 0xaa);
+    }
+    put(v, 60, 'data'); v.setUint32(64, 8, true);
+    return buf;
+  };
+  assert.equal(core.decodeWavFallback(makeExt(true)).samples.length, 4);
+  assert.throws(() => core.decodeWavFallback(makeExt(false)), /Unsupported WAV format/);
+
+  // 2. RF64 with ds64 + data (0xffffffff) BEFORE fmt parses fmt cleanly
+  const rf = new ArrayBuffer(12 + 36 + 16 + 24);
+  const rv = new DataView(rf);
+  put(rv, 0, 'RF64'); rv.setUint32(4, 0xffffffff, true); put(rv, 8, 'WAVE');
+  put(rv, 12, 'ds64'); rv.setUint32(16, 28, true);
+  rv.setBigUint64(20, BigInt(rf.byteLength - 8), true);
+  rv.setBigUint64(28, 8n, true);
+  put(rv, 48, 'data'); rv.setUint32(52, 0xffffffff, true);
+  put(rv, 64, 'fmt '); rv.setUint32(68, 16, true);
+  rv.setUint16(72, 1, true); rv.setUint16(74, 1, true); rv.setUint32(76, 48000, true);
+  rv.setUint32(80, 96000, true); rv.setUint16(84, 2, true); rv.setUint16(86, 16, true);
+  assert.equal(core.decodeWavFallback(rf).samples.length, 4);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

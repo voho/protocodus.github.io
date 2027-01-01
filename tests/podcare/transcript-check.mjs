@@ -741,6 +741,10 @@ export async function checkTranscript() {
       text: `W${k}.`, start: 0.199, end: 0.2, language: 'en',
     })), 0.2);
     for (const cue of packed) assert.ok(cue.endMs <= 200 && cue.endMs > cue.startMs);
+
+    // Sub-millisecond positive duration must not disable the EOF cap (was endMs: 800).
+    const tiny = subtitleCues([{ text: 'Hi.', start: 0, end: 0.0004, language: 'en' }], 0.0004);
+    assert.deepEqual(tiny, [{ startMs: 0, endMs: 1, text: 'Hi.' }]);
   }
 }
 

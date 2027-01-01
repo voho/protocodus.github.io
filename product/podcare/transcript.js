@@ -71,7 +71,7 @@ export function subtitleCues(words, duration) {
   if (!words?.length) return [];
   const hasDur = Number.isFinite(duration) && duration > 0;
   const durS = hasDur ? duration : 0;
-  const maxEnd = hasDur ? Math.round(durS * 1000) : 0;
+  const maxEnd = hasDur ? Math.max(1, Math.round(durS * 1000)) : 0;
   const cues = [];
   let lastEnd = 0;
   for (let i = 0; i < words.length;) {
