@@ -3299,8 +3299,9 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   // 3. app.js invariants: pinLabel guarded write, drag.resume scrub recovery, spec-scoped usedSeeds.
   const appSrcR6b = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
   assert.match(appSrcR6b, /if \(row\.pinLabel\.textContent !== nextPinText\) row\.pinLabel\.textContent = nextPinText;/, 'pinLabel writes only when changed (Safari blur/click fix)');
-  assert.match(appSrcR6b, /drag\.resume = player\.playing && player\.activeIndex === i;/, 'scrub drag captures drag.resume when scrubbing starts');
-  assert.match(appSrcR6b, /if \(drag\?\.scrubbing && drag\.resume && !player\.playing && !player\.loop && pos < Math\.max\(0, dur - 0\.03\)\) \{\s*player\.play\(i, pos\);/, 'dragging back from EOF resumes playback');
+  assert.match(appSrcR6b, /drag\.stoppedAtEnd = false;/, 'scrub drag tracks stoppedAtEnd instead of unconditional resume');
+  assert.match(appSrcR6b, /if \(drag\.stoppedAtEnd && !player\.playing && pos < endGuard\) \{\s*drag\.stoppedAtEnd = false;\s*player\.play\(i, pos\);/, 'dragging back from EOF resumes only when scrub stopped playback at EOF');
+  assert.doesNotMatch(appSrcR6b, /drag\.resume/, 'no unconditional drag.resume that overrides mid-drag Space pause');
   assert.match(appSrcR6b, /s\.prompt === spec\.baseText && s\.seconds === spec\.seconds[\s\S]{0,120}s\.channelsMode === spec\.channelsMode/, 'usedSeeds only skips kept samples with matching spec');
 }
 

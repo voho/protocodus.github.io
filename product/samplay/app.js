@@ -843,11 +843,21 @@ function ensureRows() {
       const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       const dur = getActiveBuffer(sample).duration;
       const pos = frac * dur;
-      if (drag?.scrubbing && drag.resume && !player.playing && !player.loop && pos < Math.max(0, dur - 0.03)) {
-        player.play(i, pos);
-      } else {
-        player.seek(i, pos);
+      const endGuard = Math.max(0, dur - 0.03);
+      if (drag?.scrubbing && !player.loop) {
+        if (player.playing && player.activeIndex === i && pos >= endGuard) {
+          drag.stoppedAtEnd = true;
+          player.seek(i, pos);
+          return;
+        }
+        if (drag.stoppedAtEnd && !player.playing && pos < endGuard) {
+          drag.stoppedAtEnd = false;
+          player.play(i, pos);
+          return;
+        }
+        if (pos < endGuard) drag.stoppedAtEnd = false;
       }
+      player.seek(i, pos);
     };
     const endDrag = (event, cancelled) => {
       if (!drag || (event && event.pointerId !== drag.pointerId)) return;
@@ -883,7 +893,7 @@ function ensureRows() {
         if (dy > 8 && dy >= dx) { drag = null; return; }
         if (dx <= 8) return;
         drag.scrubbing = true;
-        drag.resume = player.playing && player.activeIndex === i;
+        drag.stoppedAtEnd = false;
         try { paper.setPointerCapture?.(event.pointerId); } catch {}
         paper.classList.add('is-scrubbing');
       }
