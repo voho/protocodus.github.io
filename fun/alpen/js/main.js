@@ -735,11 +735,13 @@ let snowmanHinted = false;
 const waysAhead = [];
 let waysSaid = 1;
 const forkNow = {};
-// The top of the grand fork last paid for, so each pays once a descent
+// The halfway line of the grand fork last paid for, so each pays once a descent
 let wayPaid = 0;
 function announceWays(playing) {
   const ways = waysAt(rider.pos.z - 90, waysAhead).length;
-  if (playing && ways > 2 && waysSaid <= 2) {
+  if (ways > 2 && waysSaid <= 2) {
+    // Held while paused or tumbling, so it never cuts a wipeout's banner short
+    if (!playing || rider.state === 'fall') return;
     hud.banner(ways === 3 ? 'Three ways down' : 'Four ways down', 0, 'near', {
       kicker: 'The piste parts · take any, they meet again below', hold: 2.6,
     });
@@ -747,26 +749,31 @@ function announceWays(playing) {
   waysSaid = ways;
   /* And paid for, halfway down, where every way has parted: the gates, the
      letters and the snowmen all follow the racing line, so a rider who took
-     another way has given those up and is owed something for it. */
+     another way has given those up and is owed something for it. Not in the
+     daily race, which is against the clock. A restart above the halfway
+     line makes it payable again. */
+  if (race) return;
   if (rider.pos.z > wayPaid) wayPaid = 0;
   const fork = grandForkAt(rider.pos.z, forkNow);
-  if (playing && fork && fork.top !== wayPaid && rider.pos.z < (fork.top + fork.bottom) / 2) {
-    wayPaid = fork.top;
-    const mine = nearestCenter(rider.pos.x, rider.pos.z);
-    if (mine !== nearestCenter(guideAt(rider.pos.z), rider.pos.z)
-      && Math.abs(rider.pos.x - mine) < corridorHalfAt(rider.pos.z)) {
-      award(SCORE.ownWay * game.combo, 'Your own way', 'near', { kicker: 'Off the racing line', hold: 2.2 });
-      audio.chime(2);
-    }
+  if (!playing || !fork) return;
+  const halfway = (fork.top + fork.bottom) / 2;
+  if (halfway === wayPaid || rider.pos.z >= halfway) return;
+  wayPaid = halfway;
+  const mine = nearestCenter(rider.pos.x, rider.pos.z);
+  if (mine !== nearestCenter(guideAt(rider.pos.z), rider.pos.z)
+    && Math.abs(rider.pos.x - mine) < corridorHalfAt(rider.pos.z)) {
+    award(SCORE.ownWay * game.combo, 'Your own way', 'near', { kicker: 'Off the racing line', hold: 2.2 });
+    audio.chime(2);
   }
 }
 
 /* A map of the ways for the next half kilometre, shown while any of it is
    forked: the choice a fork offers is made two hundred metres before the
    islands show which way is which. Every way in white, the racing line over
-   its own in the accent, the rider at the foot. Redrawn a few times a
+   its own in the accent, the rider at the foot. It is as wide as the ways
+   it shows, so the far side of a grand fork is on it from an outer way. Redrawn a few times a
    second; nothing on it moves faster than that can show. */
-const WAYS_MAP = { ahead: 520, step: 20, across: 560, every: 0.2 };
+const WAYS_MAP = { ahead: 520, step: 20, across: 560, margin: 80, every: 0.2 };
 const waysMap = hudRoot.querySelector('[data-hud="ways"]');
 const waysPen = waysMap.getContext('2d');
 const mapRows = Array.from({ length: WAYS_MAP.ahead / WAYS_MAP.step + 1 }, () => []);
@@ -779,13 +786,19 @@ function drawWaysMap(playing, dt) {
   for (let i = 0; i < mapRows.length; i++) {
     if (waysAt(rider.pos.z - i * WAYS_MAP.step, mapRows[i]).length > 1) forked = true;
   }
+  let lo = rider.pos.x;
+  let hi = lo;
+  for (const row of mapRows) {
+    lo = Math.min(lo, row[0]);
+    hi = Math.max(hi, row[row.length - 1]);
+  }
   const show = playing && forked;
   if (waysMap.hidden === show) waysMap.hidden = !show;
   if (!show) return;
   const { width, height } = waysMap;
-  const sx = width / WAYS_MAP.across;
+  const sx = width / Math.max(WAYS_MAP.across, hi - lo + WAYS_MAP.margin);
   const sy = (height - 16) / WAYS_MAP.ahead;
-  const px = (x) => width / 2 + (x - rider.pos.x) * sx;
+  const px = (x) => width / 2 + (x - (lo + hi) / 2) * sx;
   const py = (i) => height - 10 - i * WAYS_MAP.step * sy;
   waysPen.clearRect(0, 0, width, height);
   waysPen.lineCap = 'round';
@@ -818,7 +831,7 @@ function drawWaysMap(playing, dt) {
   waysPen.stroke();
   waysPen.fillStyle = '#ffffff';
   waysPen.beginPath();
-  waysPen.arc(width / 2, py(0), 6, 0, Math.PI * 2);
+  waysPen.arc(px(rider.pos.x), py(0), 6, 0, Math.PI * 2);
   waysPen.fill();
 }
 
@@ -2753,7 +2766,6 @@ function frame(now) {
         }
       }
       traps.update(rider, w.night, playing);
-      announceWays(playing);
       showLetters(playing);
       // After everything this frame paid, so the result is the score shown
       if (session) {
@@ -2765,6 +2777,7 @@ function frame(now) {
         camera.aspect);
     }
     // In the daily race too: its gates take one way, and the map shows which
+    announceWays(game.mode === 'playing');
     drawWaysMap(game.mode === 'playing', dt);
 
     const center = nearestCenter(rider.pos.x, rider.pos.z);
