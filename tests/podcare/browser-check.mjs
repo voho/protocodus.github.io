@@ -1062,6 +1062,70 @@ try {
   check(pagehideCheck.aliveAfterPersisted, 'persisted pagehide must keep live UI intact');
   await w5.context().close();
 
+  current = 'Wave 9 mobile 375px, touch targets, keyboard & high-contrast';
+  const mob = await openPage({ viewport: { width: 375, height: 812 } });
+  await mob.goto(origin + '/product/podcare/', { waitUntil: 'load' });
+  const checkNoOverflow = async (label) => {
+    const info = await mob.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    }));
+    check(info.scrollW <= info.innerW + 1, `375px overflow at ${label}: ${info.scrollW} > ${info.innerW}`);
+  };
+  await checkNoOverflow('initial');
+  // Error banner with long unbroken filename + #error-dismiss touch target >=44px
+  await mob.evaluate(() => {
+    const b = document.getElementById('error-banner');
+    document.getElementById('error-text').textContent = 'super_long_unbroken_podcast_recording_name_2027_01_01_final_v999.wav';
+    b.hidden = false;
+  });
+  await checkNoOverflow('error-banner');
+  const dismissBox = await mob.locator('#error-dismiss').boundingBox();
+  check(dismissBox && dismissBox.height >= 44 && dismissBox.width >= 44, `#error-dismiss touch target <44px: ${JSON.stringify(dismissBox)}`);
+  await mob.locator('#error-dismiss').click();
+  check(await mob.locator('#error-banner').isHidden(), '#error-dismiss hides error banner');
+  // Keyboard toggle on #bookends <summary> & touch target >=44px
+  const bookendsSum = mob.locator('#bookends > summary');
+  const sumBox = await bookendsSum.boundingBox();
+  check(sumBox && sumBox.height >= 44, `#bookends summary touch target <44px: ${JSON.stringify(sumBox)}`);
+  await bookendsSum.focus();
+  await mob.keyboard.press('Enter');
+  check(await mob.locator('#bookends').evaluate(el => el.open), 'Enter opens #bookends disclosure');
+  await checkNoOverflow('bookends-open');
+  // Load file -> Settings -> keyboard ArrowRight switches Simple/Every step tab
+  await mob.locator('#track-file-input').setInputFiles(file);
+  await mob.locator('#wizard-next').click();
+  await checkNoOverflow('settings-simple');
+  const simpleBox = await mob.locator('#mode-simple').boundingBox();
+  check(simpleBox && simpleBox.height >= 44, `#mode-simple touch target <44px: ${JSON.stringify(simpleBox)}`);
+  await mob.locator('#mode-simple').focus();
+  await mob.keyboard.press('ArrowRight');
+  check(await mob.locator('#mode-advanced').getAttribute('aria-selected') === 'true', 'ArrowRight switches to Every step tab');
+  await checkNoOverflow('settings-advanced');
+  // Verify #transcript-stage role="status", prefers-contrast rule, and #error-dismiss in @media print
+  const a11yCss = await mob.evaluate(() => {
+    const tStageRole = document.getElementById('transcript-stage')?.getAttribute('role');
+    let hasContrast = false;
+    let hasPrintDismiss = false;
+    for (const sheet of document.styleSheets) {
+      let rules;
+      try { rules = sheet.cssRules; } catch { continue; }
+      for (const r of rules) {
+        if (r.conditionText?.includes('prefers-contrast')) hasContrast = true;
+        if (r.media?.mediaText?.includes('print')) {
+          for (const ir of r.cssRules || []) {
+            if (ir.selectorText?.includes('#error-dismiss')) hasPrintDismiss = true;
+          }
+        }
+      }
+    }
+    return { tStageRole, hasContrast, hasPrintDismiss };
+  });
+  check(a11yCss.tStageRole === 'status', `#transcript-stage should have role="status", got ${a11yCss.tStageRole}`);
+  check(a11yCss.hasContrast, 'missing @media (prefers-contrast: more) rule');
+  check(a11yCss.hasPrintDismiss, 'missing #error-dismiss in @media print');
+  await mob.context().close();
+
   const unexpected = [...externalRequests].filter(o => !/googletagmanager|google-analytics/i.test(o));
   check(unexpected.length === 0, `unexpected external requests: ${unexpected.join(', ')}`);
 
