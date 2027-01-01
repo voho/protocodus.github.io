@@ -34,7 +34,7 @@ async function boot() {
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 30000);
   const startButton = $('start'), startLabel = $('start-label');
   const progress = (part) => {
-    $('bar').firstElementChild.style.transform = `scaleX(${part})`;
+    $('bar').firstElementChild.style.width = `${Math.round(part * 100)}%`;
     $('bar').setAttribute('aria-valuenow', Math.round(part * 100));
   };
 
@@ -58,6 +58,8 @@ async function boot() {
   const show = (name) => {
     screen = name;
     body.dataset.screen = name;
+    const card = name === 'loading' ? 'title' : name;
+    for (const curtain of document.querySelectorAll('.curtain')) curtain.classList.toggle('on', curtain.dataset.card === card);
     frameUp();
     if (name !== 'run') document.querySelector(`[data-card="${name}"] .main`)?.focus({ preventScroll: true });
     else document.activeElement?.blur();
@@ -363,7 +365,7 @@ async function boot() {
   resize();
   await settle();
   progress(1);
-  body.classList.add('ready');
+  body.classList.add('ready', 'loaded');
   startButton.focus({ preventScroll: true });
 
   let last = performance.now();

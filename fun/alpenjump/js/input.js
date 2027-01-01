@@ -6,7 +6,8 @@ export function createInput(act) {
   const input = { x: 0, y: 0, lookX: 0, lookY: 0, device: 'keyboard' };
   const NAMES = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' };
   const TAPS = { Space: 'go', Enter: 'go', KeyR: 'restart', KeyC: 'camera', KeyM: 'mute', Escape: 'pause', KeyP: 'pause' };
-  const use = (device) => { if (input.device !== device) { input.device = device; document.body.dataset.device = device; } };
+  // body.touch and data-input-device are what fun/shared/alpine-ui.css goes by.
+  const use = (device) => { if (input.device !== device) { input.device = device; document.body.dataset.inputDevice = device; document.body.classList.toggle('touch', device === 'touch'); } };
   if (matchMedia('(hover: none) and (pointer: coarse)').matches) use('touch');
 
   window.addEventListener('keydown', (e) => {
