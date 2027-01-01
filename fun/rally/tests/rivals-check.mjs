@@ -258,7 +258,8 @@ const event = won[0];
 // With the easy guide a driver with slow eyes, who taps the keys and never lifts, stays on the road.
 const { createVehicle, stepVehicle } = await import('../physics.js');
 const { easyGuide, turnWheel } = await import('../controls.js');
-for (const [stageId, id, carId] of [['czech', 'day', 'audi'], ['nevada', 'snow', 'lancia'], ['ireland', 'rain', 'subaru'], ['vietnam', 'mist', 'audi']]) {
+for (const [stageId, id, carId] of [['czech', 'day', 'audi'], ['nevada', 'snow', 'lancia'], ['ireland', 'rain', 'subaru'], ['vietnam', 'mist', 'audi'],
+  ['iowa', 'dusk', 'peugeot'], ['tuscany', 'rain', 'peugeot'], ['bretagne', 'rain', 'mitsubishi'], ['tuscany', 'night', 'mitsubishi']]) {
   const stage = STAGES.find(s => s.id === stageId), car = CARS.find(c => c.id === carId), condition = conditionById(id);
   const route = driveRoute(bases.get(stageId), false), help = easyGuide({ car, stage, route, condition });
   const state = createVehicle(car, stage, route, condition), timing = createTiming(route), seen = [];
@@ -288,6 +289,8 @@ for (const stage of STAGES) for (const reverse of [false, true]) for (const cond
 for (const [stageId, id, reverse, carId, manual] of [
   ['czech', 'dusk', false, 'lancia', false], ['nevada', 'day', true, 'audi', true],
   ['furka', 'snow', false, 'subaru', false], ['provence', 'rain', true, 'lancia', false],
+  ['provence', 'snow', false, 'peugeot', false], ['vietnam', 'rain', true, 'peugeot', true],
+  ['iowa', 'rain', false, 'mitsubishi', true], ['alsace', 'night', true, 'mitsubishi', false],
 ]) {
   const stage = STAGES.find(s => s.id === stageId), car = CARS.find(c => c.id === carId), condition = conditionById(id), route = driveRoute(bases.get(stageId), reverse);
   const autopilot = createAutopilot({ car, stage, route, condition, push: readPush(PUSH[pushKey(stage, reverse, condition, car)]) });
