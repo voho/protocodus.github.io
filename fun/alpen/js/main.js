@@ -44,12 +44,12 @@ import { createSnowmaking } from './snowmaking.js';
 import { bankAt, createGroomer } from './groomer.js';
 import { createFireworks } from './fireworks.js';
 import { createBigAir } from './bigair.js';
-import { clockText, createRace, dayName, gapText, raceDay, today } from './race.js';
+import { clockText, createRace, createRaceClock, dayName, gapText, medalFor, raceDay, today } from './race.js';
 import { createRivals } from './rivals.js';
 import { createLetters, letterCue, LETTERS } from './letters.js';
 import { createSnowmen } from './snowmen.js';
 import { createSpeedTraps } from './speedtrap.js';
-import { countdownText, createSession, SESSION, sessionTarget } from './session.js';
+import { countdownText, createSession, SESSION, sessionMedal, sessionTarget } from './session.js';
 import { createPhotoMode } from './photo.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
@@ -656,8 +656,10 @@ const letters = race ? null : createLetters(THREE, shading, (x, z, r) => world.b
   word(run) {
     const row = 1 + SCORE.wordRowStep * (Math.min(run.row, SCORE.wordRowMax) - 1);
     award(SCORE.word * row * game.combo, LETTERS.word.split('').join(' '), 'near', {
-      kicker: run.row > 1 ? `Whole word · ${run.row} in a row` : 'Whole word', hold: 3,
+      kicker: `${run.row > 1 ? `${run.row} words in a row` : 'Whole word'} · double points for ${SCORE.wordDouble} s`, hold: 3,
     });
+    // After its own bonus, which it does not double
+    game.double = SCORE.wordDouble;
     feedFlow(game, SCORE.flowWord);
     syncCombo();
     audio.cheer(1);
@@ -676,14 +678,16 @@ let lettersShown = -1;
 function showLetters(playing) {
   const { run } = letters;
   const z = rider.pos.z;
-  const shown = playing && z - run.letters[0].z < LETTERS.ahead;
+  const double = Math.ceil(game.double);
+  const shown = playing && (double > 0 || z - run.letters[0].z < LETTERS.ahead);
   const next = run.letters.find((l) => !((run.got | run.missed) & (1 << l.i)));
   const near = shown && next && z > next.z && z - next.z < LETTERS.cueWithin;
   const state = !shown ? 0
-    : 1 + run.got + (run.missed << 5) + (run.k % 64 << 10) + ((near ? 1 + Math.round((z - next.z) / 10) : 0) << 16);
+    : 1 + run.got + (run.missed << 5) + (run.k % 64 << 10) + ((near ? 1 + Math.round((z - next.z) / 10) : 0) << 16)
+      + (double << 22);
   if (state === lettersShown) return;
   lettersShown = state;
-  hud.showLetters(run, shown, near ? letterCue(next, z) : '');
+  hud.showLetters(run, shown, double ? `Double points · ${double} s` : near ? letterCue(next, z) : '', double > 0);
 }
 
 const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) => {
@@ -804,6 +808,15 @@ if (session) {
   hudRoot.querySelector('.ride-eyebrow span').textContent = '/ Session';
 }
 if (race) sessionLink.parentElement.hidden = true;
+// Riding freely, the title says how today's two stand, which is the reason
+// to go back to either
+if (!race && !session) {
+  const medal = (name) => (name ? `, ${name}` : '');
+  const raced = createRaceClock(goalStore, today(), 0).best;
+  if (raced) raceLink.nextElementSibling.textContent = `Your best today · ${clockText(raced.time)}${medal(medalFor(raced.time))}`;
+  const scored = createSession(goalStore, today()).best;
+  if (scored) sessionLink.nextElementSibling.textContent = `Your best today · ${scoreText.format(scored)}${medal(sessionMedal(scored))}`;
+}
 sessionLink.href = session ? './' : `./?session=${today()}`;
 sessionLink.addEventListener('click', (e) => e.stopPropagation());
 sessionLink.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
@@ -877,6 +890,7 @@ const game = {
   maxDistanceAnnounced: 0,
   maxSpeedAnnounced: 0,
   topSpeedKmh: 0,
+  double: 0,             // seconds left of the double points a whole word gives
   pendingMilestones: [], // earned during a tumble; celebrate once back in control
   manualWeather: 0,
   pisteOffset: 0,
@@ -1078,6 +1092,7 @@ function restart(fullReset = false) {
   rider.pos.y = world.height(startX, start);
   game.score = 0;
   game.topSpeedKmh = 0;
+  game.double = 0;
   game.combo = 1;
   game.gateRun = 0;
   game.liveTrick = '';
@@ -1411,6 +1426,7 @@ function persistBest(force = false) {
 window.addEventListener('pagehide', () => { persistBest(true); goals.save(); });
 
 function award(points, name, tone, opts = null) {
+  if (game.double > 0) points *= 2;
   game.score += points;
   if (game.score > game.best) {
     game.best = game.score;
@@ -2570,6 +2586,7 @@ function frame(now) {
         rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
         showRival();
       }
+      if (playing && game.double > 0) game.double = Math.max(0, game.double - dt);
       letters.update(dt, rider, camera, w, playing);
       snowmen.update(rider, playing);
       traps.update(rider, w.night, playing);

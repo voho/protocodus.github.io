@@ -507,9 +507,10 @@ export function createHud(root) {
 
   /* The word being collected: each letter waiting, taken or missed, and a
      line saying where the next one is. The caller asks only on a change. */
-  function showLetters(run, shown, cue = '') {
+  function showLetters(run, shown, cue = '', double = false) {
     hidden('letters', !shown);
     if (!shown) return;
+    fields.letters.toggleAttribute('data-double', double);
     const word = document.createElement('span');
     word.className = 'letters-word';
     word.append(...run.letters.map(({ ch, i }) => {

@@ -2148,6 +2148,7 @@ export const SCORE = {
   letter: 150,           // for each letter of the word picked up
   word: 2000,            // and for all five of one word
   wordRowStep: 0.5,      // more of that for each whole word before it in a row,
+  wordDouble: 12,        // seconds everything pays double after a whole word
   wordRowMax: 3,         // up to this many words
   flowLetter: 0.04,
   flowWord: 0.3,

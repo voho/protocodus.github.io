@@ -94,6 +94,7 @@ kbd {
 .letters-word span { color: rgba(255, 255, 255, 0.34); }
 .letters-word [data-state='got'] { color: var(--accent); }
 .letters-word [data-state='missed'] { color: rgba(255, 255, 255, 0.14); }
+.ride-letters[data-double] .letters-cue { color: var(--accent); font-weight: 700; }
 .letters-cue { display: block; margin-top: 5px; color: var(--ice); font-size: var(--ui-label); letter-spacing: 0.045em; }
 .ride-speed { position: absolute; top: var(--top); right: var(--right); text-align: right; }
 .speed-line { display: flex; align-items: baseline; justify-content: flex-end; gap: 7px; }
@@ -378,7 +379,7 @@ body.touch .ride-tools [data-hud='audio-unlock'] { max-width: min(160px, calc(10
 /* Keep tools away from the two corner readouts on narrow upright phones. */
 @media (orientation: portrait) and (max-width: 620px) {
   /* No room beside the pause button; the column of light says where */
-  body.touch .letters-cue { display: none; }
+  body.touch .ride-letters:not([data-double]) .letters-cue { display: none; }
   body.touch .ride-ui:has(.ride-letters:not([hidden])) .race-clock { top: calc(var(--top) + 11em + 30px); }
   .pad-tools { top: calc(max(20px, env(safe-area-inset-top)) + 94px); }
   body.touch .ride-event { top: calc(max(20px, env(safe-area-inset-top)) + 154px); }
