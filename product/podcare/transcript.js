@@ -119,12 +119,22 @@ export function subtitleCues(words, duration) {
     const idealEnd = Math.max(start + 800, Math.round(end * 1000) + 150);
     const limit = nextLimit > start
       ? nextLimit
-      : maxEnd > 0
-        ? Math.max(start + 1, Math.min(maxEnd, Math.max(start + 200, Math.round(end * 1000))))
-        : idealEnd;
-    lastEnd = Math.max(start + 1, Math.min(limit, idealEnd));
+      : nextWord
+        ? start + 1
+        : maxEnd > 0
+          ? Math.max(start + 1, Math.min(maxEnd, Math.max(start + 200, Math.round(end * 1000))))
+          : idealEnd;
     const balanced = lines.length === 2 && !hasJoined ? balanceTwoLines(cueWords, lines) : lines;
-    cues.push({ startMs: start, endMs: lastEnd, text: balanced.join('\n') });
+    const cueText = balanced.join('\n');
+    if (maxEnd > 0 && start >= maxEnd && cues.length > 0) {
+      cues[cues.length - 1].text += '\n' + cueText;
+      continue;
+    }
+    const endMs = maxEnd > 0
+      ? Math.min(maxEnd, Math.max(start + 1, Math.min(limit, idealEnd)))
+      : Math.max(start + 1, Math.min(limit, idealEnd));
+    lastEnd = endMs;
+    cues.push({ startMs: start, endMs, text: cueText });
   }
   return cues;
 }

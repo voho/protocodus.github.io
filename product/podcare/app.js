@@ -449,10 +449,13 @@ function channelNote(track) {
 }
 
 function moveTrack(index, delta) {
+  if (state.reading || state.job) return;
+  const to = index + delta;
+  if (index < 0 || index >= state.tracks.length || to < 0 || to >= state.tracks.length) return;
   const [track] = state.tracks.splice(index, 1);
-  state.tracks.splice(index + delta, 0, track);
+  state.tracks.splice(to, 0, track);
   recordingsChanged();
-  const actions = $('track-list').children[index + delta].querySelectorAll('.strip-actions button');
+  const actions = $('track-list').children[to].querySelectorAll('.strip-actions button');
   const moved = actions[delta > 0 ? 1 : 0];
   (moved.disabled ? actions[delta > 0 ? 0 : 1] : moved).focus();
 }
@@ -487,23 +490,26 @@ function renderTracks() {
       note: state.opening ? '' : channelNote(track),
       inks: BEFORE,
       span: longest,
-      actions: () => [
-        tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: i === 0, dataset: { analyticsCta: 'track-up' }, 'aria-label': t('Move {name} up', { name: t(track.name) }) }) : '',
-        tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: i === tracks.length - 1, dataset: { analyticsCta: 'track-down' }, 'aria-label': t('Move {name} down', { name: t(track.name) }) }) : '',
-        button('Remove', (e) => {
-          if (!state.reading && !state.job) e.currentTarget.disabled = true;
-          const rowIndex = i;
-          const targetTrack = track;
-          setTimeout(() => {
-            if (state.reading || state.job) return;
-            const idx = state.tracks.indexOf(targetTrack);
-            if (idx === -1) return;
-            state.tracks.splice(idx, 1);
-            recordingsChanged();
-            ($('track-list').children[Math.min(rowIndex, state.tracks.length - 1)]?.querySelector('.strip-actions button:last-child') || $('browse-tracks')).focus();
-          }, 0);
-        }, { dataset: { analyticsCta: 'track-remove' }, 'aria-label': t('Remove {name}', { name: t(track.name) }) }),
-      ],
+      actions: () => {
+        const readingMark = state.reading ? { reading: '' } : {};
+        return [
+          tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: i === 0 || state.reading || Boolean(state.job), dataset: { analyticsCta: 'track-up', ...readingMark }, 'aria-label': t('Move {name} up', { name: t(track.name) }) }) : '',
+          tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: i === tracks.length - 1 || state.reading || Boolean(state.job), dataset: { analyticsCta: 'track-down', ...readingMark }, 'aria-label': t('Move {name} down', { name: t(track.name) }) }) : '',
+          button('Remove', (e) => {
+            if (!state.reading && !state.job) e.currentTarget.disabled = true;
+            const rowIndex = i;
+            const targetTrack = track;
+            setTimeout(() => {
+              if (state.reading || state.job) return;
+              const idx = state.tracks.indexOf(targetTrack);
+              if (idx === -1) return;
+              state.tracks.splice(idx, 1);
+              recordingsChanged();
+              ($('track-list').children[Math.min(rowIndex, state.tracks.length - 1)]?.querySelector('.strip-actions button:last-child') || $('browse-tracks')).focus();
+            }, 0);
+          }, { disabled: state.reading || Boolean(state.job), dataset: { analyticsCta: 'track-remove', ...readingMark }, 'aria-label': t('Remove {name}', { name: t(track.name) }) }),
+        ];
+      },
     });
   });
 }
@@ -818,11 +824,16 @@ function renderParams(meta) {
     const isSetting = p.target === 'config';
     const own = config.stageOverrides[meta.id]?.[p.key];
     const auto = DEFAULT_CONFIG[p.key];
-    const value = isSetting ? config[p.key] : p.autoFn(normalizeConfig(config));
+    const value = isSetting ? normalizeConfig(config)[p.key] : p.autoFn(normalizeConfig(config));
 
     const set = (next) => {
       if (isSetting) {
         config[p.key] = next;
+        if (p.key === 'deessLoHz' || p.key === 'deessHiHz') {
+          const norm = normalizeConfig(config);
+          config.deessLoHz = norm.deessLoHz;
+          config.deessHiHz = norm.deessHiHz;
+        }
       } else if (next === undefined) {
         delete config.stageOverrides[meta.id][p.key];
         if (!Object.keys(config.stageOverrides[meta.id]).length) delete config.stageOverrides[meta.id];
@@ -1633,6 +1644,7 @@ $('track-file-input').addEventListener('change', (e) => {
 });
 $('load-sample').addEventListener('click', loadSample);
 $('clear-tracks').addEventListener('click', () => {
+  if (state.reading || state.job) return;
   state.tracks = [];
   recordingsChanged();
   $('browse-tracks').focus();
@@ -1738,7 +1750,12 @@ $('preset-import-file').addEventListener('change', async (e) => {
   const [file] = e.target.files;
   e.target.value = '';
   if (!file) return;
-  const text = await file.text();
+  let text;
+  try { text = await file.text(); }
+  catch {
+    showToast(t('Invalid JSON file.'), true);
+    return;
+  }
   presetAction(() => {
     const added = importPresetsJson(text);
     usePreset(added[0]);
@@ -1890,11 +1907,10 @@ document.addEventListener('keydown', (e) => {
     if (player.playing) {
       player.play(peer);
     } else {
-      const at = player.timeOn(peer) ?? 0;
+      const at = Math.max(0, Math.min(player.duration(peer), player.timeOn(peer) ?? 0));
       player.active = peer;
       player.position = at;
-      strips.sync();
-      renderPlayback();
+      player.onChange();
     }
     $('wizard-announce').textContent = t(label);
   }
@@ -2015,6 +2031,13 @@ function renderLanguage() {
   strips.relabel();
   if (state.tracks.length) showLivePlace();
   transcript.relabel();
+  if (state.reading) {
+    for (const control of [$('transcript-language'), $('transcript-write')]) {
+      if (!control) continue;
+      if (!control.disabled) control.dataset.reading = '';
+      control.disabled = true;
+    }
+  }
   $('transcript-copy').textContent = t(copyTimer ? 'Copied' : 'Copy text');
   const job = state.job || state.result?.job;
   if (job) {

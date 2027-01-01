@@ -5287,6 +5287,65 @@ await checkAsync('wave13c: worker-offloaded profile, DN_CHUNK_S=60 continuity, r
   assert.match(appSrc, /setTimeout\(\(\) => \{\s*if \(state\.reading \|\| state\.job\) return;\s*const idx = state\.tracks\.indexOf\(targetTrack\);/);
 });
 
+await checkAsync('bh-r2: reading-state guards on moveTrack/clear/relabel, normalized deess bounds, paused KeyB sync, preset import catch', async () => {
+  const { readFileSync } = await import('node:fs');
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /function moveTrack\(index, delta\)\s*\{\s*if \(state\.reading \|\| state\.job\) return;/);
+  assert.match(appSrc, /\$\('clear-tracks'\)\.addEventListener\('click', \(\) => \{\s*if \(state\.reading \|\| state\.job\) return;/);
+  assert.match(appSrc, /const readingMark = state\.reading \? \{ reading: '' \} : \{\};/);
+  assert.match(appSrc, /if \(state\.reading\) \{\s*for \(const control of \[\$\('transcript-language'\), \$\('transcript-write'\)\]\)/);
+  assert.match(appSrc, /const value = isSetting \? normalizeConfig\(config\)\[p\.key\] : p\.autoFn\(normalizeConfig\(config\)\);/);
+  assert.match(appSrc, /if \(p\.key === 'deessLoHz' \|\| p\.key === 'deessHiHz'\)/);
+  assert.match(appSrc, /player\.active = peer;\s*player\.position = at;\s*player\.onChange\(\);/);
+  assert.match(appSrc, /try \{ text = await file\.text\(\); \}\s*catch \{/);
+});
+
+await checkAsync('bh-r2: createHelperPool.terminate terminates booting workers awaiting ready', async () => {
+  const { createHelperPool } = await import('../../product/podcare/dsp/worker.js');
+  const created = [];
+  const pool = createHelperPool({
+    maxWorkers: 2,
+    concurrency: 4,
+    createWorker: () => {
+      const w = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        terminated: false,
+        postMessage() {
+          setTimeout(() => this.onmessage?.({ data: { type: 'ready' } }), 5);
+        },
+        terminate() {
+          this.terminated = true;
+        },
+      };
+      created.push(w);
+      return w;
+    },
+  });
+  const hireP = pool.hire(2);
+  pool.terminate();
+  const alive = await hireP;
+  assert.equal(alive, 0, 'terminate during hire must return 0 alive helpers');
+  assert.equal(pool.aliveCount(), 0);
+  assert.equal(created.length, 2);
+  assert.ok(created.every((w) => w.terminated), 'every booting helper must be terminated');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(pool.aliveCount(), 0, 'late ready message must not revive terminated helper');
+});
+
+check('bh-r2: StudioPlayer.timeOn clamps negative intro-to-raw mapping with positive leadS', () => {
+  const p = new StudioPlayer({ onChange() {}, onTime() {} });
+  p.setTimeMap({ leadS: 0.5, introS: 5, cuts: [{ start: 10, end: 15, shift: 5 }] });
+  p.add('original', { audio: new Float32Array(200), sr: 10, group: 'episode', timeline: 'raw' });
+  p.add('final', { audio: new Float32Array(200), sr: 10, group: 'episode', timeline: 'final' });
+  p.active = 'final';
+  p.position = 2; // inside intro
+  assert.equal(p.timeOn('original'), 0, 'timeOn must clamp to [0, duration] instead of returning -leadS');
+  p.position = 25; // past end
+  assert.equal(p.timeOn('original'), 20, 'timeOn must clamp to peer duration');
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);

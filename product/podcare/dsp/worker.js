@@ -77,7 +77,9 @@ export function createHelperPool({
   const free = [];
   const waiting = [];
   const alive = new Set();
+  const booting = new Map();
   const active = new Map();
+  let generation = 0;
 
   function drop(helper, err) {
     if (!alive.delete(helper)) return;
@@ -101,6 +103,7 @@ export function createHelperPool({
   function hire(tracks) {
     const wanted = Math.min(tracks, maxWorkers, concurrency - 1);
     if (wanted < 2 || !createWorker) return Promise.resolve(alive.size);
+    const hireGen = generation;
     started ||= [];
     while (started.length < wanted) {
       started.push(new Promise((resolve) => {
@@ -112,16 +115,24 @@ export function createHelperPool({
           resolve(false);
           return;
         }
+        booting.set(helper, resolve);
         helper.onmessage = () => {
+          booting.delete(helper);
           helper.onmessage = null;
           helper.onerror = null;
           helper.onmessageerror = null;
+          if (hireGen !== generation) {
+            try { helper.terminate?.(); } catch { /* ignore */ }
+            resolve(false);
+            return;
+          }
           alive.add(helper);
           free.push(helper);
           resolve(true);
         };
         // Offline, or in a browser without workers in workers: the stages run here instead.
         const fail = (event) => {
+          booting.delete(helper);
           event?.preventDefault?.();
           helper.onmessage = null;
           helper.onerror = null;
@@ -185,6 +196,15 @@ export function createHelperPool({
   }
 
   function terminate(err = new Error('Worker pool terminated')) {
+    generation++;
+    for (const [helper, resolve] of [...booting]) {
+      booting.delete(helper);
+      helper.onmessage = null;
+      helper.onerror = null;
+      helper.onmessageerror = null;
+      try { helper.terminate?.(); } catch { /* ignore */ }
+      resolve(false);
+    }
     for (const helper of [...alive]) drop(helper, err);
     free.length = 0;
     started = null;
