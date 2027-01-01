@@ -58,7 +58,8 @@ and jumps for the high ones takes most of them and whole words. The snowmen
 check does the same for the snowmen: beside the corduroy, clear of huts and
 built features, and knocked down once by a rider who rides through one.
 The session check runs the trick session's clock: two minutes counted down,
-the score at the end as the result, its medal, and a best kept for the day.
+the score at the end as the result, its medal, a best kept for the day, the
+next medal to ride for and the pace against the best attempt second by second.
 The music check plays the band against a counting clock: more notes with more
 flow, none while muted or parked, and never one in the past.
 The pause-charge check runs the production pause and graphics-context recovery
