@@ -1215,7 +1215,9 @@ function restart(fullReset = false) {
 
 function newMountain() {
   const url = new URL(window.location.href);
+  // Either daily would otherwise keep its own mountain
   url.searchParams.delete('race');
+  url.searchParams.delete('session');
   url.searchParams.set('seed', worldSeedCode(randomWorldSeed()));
   window.location.assign(url);
 }
@@ -2637,11 +2639,7 @@ function frame(now) {
       } else race.place(rider, w.night);
     } else {
       const playing = game.mode === 'playing';
-      if (session) {
-        const result = playing ? session.update(dt, game.score) : null;
-        showSession();
-        if (result) onSession(result);
-      } else {
+      if (!session) {
         rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
         showRival();
       }
@@ -2660,6 +2658,12 @@ function frame(now) {
       }
       traps.update(rider, w.night, playing);
       showLetters(playing);
+      // After everything this frame paid, so the result is the score shown
+      if (session) {
+        const result = playing ? session.update(dt, game.score) : null;
+        showSession();
+        if (result) onSession(result);
+      }
       yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals?.run.phase !== 'racing',
         camera.aspect);
     }

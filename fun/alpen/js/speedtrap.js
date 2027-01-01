@@ -20,6 +20,7 @@ export const TRAP = {
   floor: 60,             // km/h below which it pays nothing
   perKmh: 12,            // points for each km/h over that
   clearOfRace: 160,      // metres above where a rival waits and below their arch
+  opening: 10,           // metres either side of the arch's middle that count: its legs and a brush past them
   warn: 320,             // metres before it that it is announced
 };
 const KEY = 'alpen.trap';
@@ -60,7 +61,8 @@ export function createTrapRun(storage = null) {
 
   /* Returns nothing, 'ahead' once as it comes into range, or the reading
      `{ kmh, points, record, previous }` on the step the rider goes through.
-     `counts` is false for a rider who is sliding through on their back. */
+     `counts` is false for a rider who is sliding through on their back, or
+     going round the outside of the arch. */
   function update(z, speed, counts = true) {
     const { z: at } = run.slot;
     if (z > at) {
@@ -136,7 +138,9 @@ export function createSpeedTraps(THREE, shading, storage, on) {
   }
 
   function update(rider, night, playing) {
-    const event = playing ? run.update(rider.pos.z, rider.speed, rider.state !== 'fall') : null;
+    // Read only through the opening: round the outside of the arch is not a reading
+    const through = Math.abs(rider.pos.x - guideAt(run.slot.z)) < TRAP.opening;
+    const event = playing ? run.update(rider.pos.z, rider.speed, through && rider.state !== 'fall') : null;
     if (event === 'ahead') on.ahead(run);
     else if (event) on.through(event);
     // A demo rider, or a paused one, that is past it: the next one
