@@ -3,19 +3,19 @@
  "availability": "in_development",
  "development_panels": {
   "reviewed": "2027-01-01",
-  "build_version": "0.2.2d4",
-  "source_version": "0.2.2d4",
-  "version_on_panel": "0.2.2d4",
+  "build_version": "0.2.2d5",
+  "source_version": "0.2.2d5",
+  "version_on_panel": "0.2.2d5",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "db05467e8cfdbd937c7e11cf37dccc870cffebb7",
+  "source_commit": "01e6c440e8a56c38745bfca51b9581bfb39e1f66",
   "note": "Full-size PNG panels from the verified Rack development build, encoded with cwebp in lossless mode. The decoded pixels match the originals.",
   "assets": [
    {
     "file": "furry-rack-front.webp",
-    "sha256": "cfb3ba0f73c7b74cd80a92b3d9d6237cf954b661d3e9bd6f693b597e93502450",
+    "sha256": "8572be203dc0337217f8a6c05cc7cdd59bdea1cca790dd8cf2692c0eae3780d2",
     "source": "dist/Furry_Front.png",
-    "source_sha256": "3b32dd1d6f588f99da8eb1acca9548af5b11e6148289a299bcdc4eb2324e0214",
+    "source_sha256": "8fbc56af2cd0b251e6ec7902aa9ebe347c268f6719410304ebca102ae4178e3a",
     "pixels": [
      1508,
      276
@@ -23,9 +23,9 @@
    },
    {
     "file": "furry-rack-rear.webp",
-    "sha256": "df1a79e4a705f3802a7c69fb1bf44a4236ccea962974df2e524f3c59270be41f",
+    "sha256": "4b696464e16a22d278da37b7d8db23148f7b9707dd5c8a588d35fdfc2dcb283f",
     "source": "dist/Furry_Back.png",
-    "source_sha256": "ee1ecd63aa97e8938118c8b34890bdcbc24b169f8e46c7489e129c76508e31a6",
+    "source_sha256": "e707c5bea231fd99c72da66b251426667b1e10b8909d4461a633d0ab54b332eb",
     "pixels": [
      1508,
      276
@@ -35,11 +35,11 @@
  },
  "cover": {
   "file": "Furry_Thumbnail_800.png",
-  "sha256": "d9c70d64400f4e0bdd4cba1eaf5e3e7163d21b02c031f044add1a089b82e7b83",
+  "sha256": "6d7e89e5d2e89548727e68bc733ff587144d1aa43bb7e75e8a33808de80ad4ce",
   "source": "dist/Furry_Thumbnail_800.png",
-  "source_sha256": "d9c70d64400f4e0bdd4cba1eaf5e3e7163d21b02c031f044add1a089b82e7b83",
+  "source_sha256": "6d7e89e5d2e89548727e68bc733ff587144d1aa43bb7e75e8a33808de80ad4ce",
   "note": "The Rack cover from dist/, copied unchanged.",
-  "source_commit": "db05467e8cfdbd937c7e11cf37dccc870cffebb7",
+  "source_commit": "01e6c440e8a56c38745bfca51b9581bfb39e1f66",
   "pixels": [
    800,
    800
