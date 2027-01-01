@@ -4223,9 +4223,9 @@ check('batch8: dehumTrack single-resample/packed-RFFT parity and deessTrack lazy
 });
 
 check('batch9: crosstalkGains cached packed-RFFT/FFT sharedPath parity, 12s/35s dehum paths', () => {
-  // 1) crosstalkGains 2-speaker bleed session ducks idle mic and preserves active talker; clean returns null
+  // 1) crosstalkGains uneven-length (8.37 s) bleed session ducks idle mic and preserves active talker; clean returns null
   const rng1 = makeRng(11), rng2 = makeRng(22);
-  const N = SR * 8;
+  const N = Math.round(SR * 8.37);
   const v1 = new Float32Array(N), v2 = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const t = i / SR;
@@ -4256,7 +4256,29 @@ check('batch9: crosstalkGains cached packed-RFFT/FFT sharedPath parity, 12s/35s 
   assert.ok(guestSum / (b1 - b0) > -1.0, `expected active Guest near 0 dB, got ${(guestSum / (b1 - b0)).toFixed(2)}`);
   assert.equal(polish.crosstalkGains([{ audio: aClean, name: 'Host' }, { audio: bClean, name: 'Guest' }], SR, 12), null);
 
-  // 2) dehumTrack 12 s hum (exercises phasor recurrence 64-step resync) and 35 s multi-chunk (> 31.5 s non-preX path)
+  // 2) Over-cap (> 12k track-blocks: 5 tracks x 25 s = 12.5k blocks) exercises uncached sampled xtBleed path
+  const overN = SR * 25;
+  const ovRng = makeRng(33);
+  const ovTracks = Array.from({ length: 5 }, (_, k) => {
+    const x = new Float32Array(overN);
+    for (let i = 0; i < overN; i++) {
+      const t = i / SR;
+      const active = Math.floor(t / 2.5) % 5 === k ? 1 : 0;
+      x[i] = active * 0.2 * Math.sin(2 * Math.PI * (150 + k * 45) * t) + 0.002 * (ovRng() - 0.5);
+    }
+    return { audio: x, name: `S${k}` };
+  });
+  for (let i = lag; i < overN; i++) ovTracks[0].audio[i] += 0.08 * ovTracks[1].audio[i - lag];
+  const ovRes = polish.crosstalkGains(ovTracks, SR, 12);
+  assert.ok(ovRes !== null && ovRes.gains.every((g) => g.every(Number.isFinite)), 'over-cap crosstalkGains failed');
+
+  // 3) dehumTrack 12 s hum (phasor resync) and 35 s multi-chunk (> 31.5 s non-preX): verify 50/100/150 Hz attenuation & 165 Hz survival
+  const toneAmp = (sig, hz, from, to) => {
+    let c = 0, s = 0;
+    const w = (2 * Math.PI * hz) / SR;
+    for (let i = from; i < to; i++) { c += sig[i] * Math.cos(w * i); s += sig[i] * Math.sin(w * i); }
+    return (2 / (to - from)) * Math.hypot(c, s);
+  };
   const mkHum = (secs) => {
     const x = new Float32Array(Math.round(SR * secs));
     for (let i = 0; i < x.length; i++) {
@@ -4270,12 +4292,20 @@ check('batch9: crosstalkGains cached packed-RFFT/FFT sharedPath parity, 12s/35s 
     return x;
   };
   const cfg = { sr: SR, strength: 0.8, dehumStrength: 0.8 };
-  const h12 = dehumTrack({ audio: mkHum(12), name: 'Host' }, cfg);
-  assert.ok(h12.metrics.f0 !== null && Math.abs(h12.metrics.f0 - 50.03) < 0.05, `12s f0: ${h12.metrics.f0}`);
-  assert.ok(h12.audio.every(Number.isFinite));
-  const h35 = dehumTrack({ audio: mkHum(35), name: 'Host' }, cfg);
-  assert.ok(h35.metrics.f0 !== null && Math.abs(h35.metrics.f0 - 50.03) < 0.05, `35s f0: ${h35.metrics.f0}`);
-  assert.ok(h35.audio.every(Number.isFinite));
+  for (const secs of [12, 35]) {
+    const input = mkHum(secs);
+    const res = dehumTrack({ audio: input, name: 'Host' }, cfg);
+    assert.ok(res.metrics.f0 !== null && Math.abs(res.metrics.f0 - 50.03) < 0.05, `${secs}s f0: ${res.metrics.f0}`);
+    assert.ok(res.audio.every(Number.isFinite));
+    const from = SR * 2, to = SR * (secs - 2);
+    for (const hz of [50.03, 100.06, 150.09]) {
+      const a0 = toneAmp(input, hz, from, to), a1 = toneAmp(res.audio, hz, from, to);
+      const db = 20 * Math.log10((a0 + 1e-12) / (a1 + 1e-12));
+      assert.ok(db > 15, `${secs}s ${hz} Hz attenuation too low: ${db.toFixed(2)} dB`);
+    }
+    const v0 = toneAmp(input, 165, from, to), v1 = toneAmp(res.audio, 165, from, to);
+    assert.ok(Math.abs(v1 / v0 - 1) < 0.02, `${secs}s 165 Hz voice altered: ${(v1 / v0).toFixed(4)}`);
+  }
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

@@ -1703,10 +1703,10 @@ function sharedPath(a, b, sr, times, candidates) {
 function xtBleed(tracks, sr, nBlocks) {
   const nBins = XT_NFFT / 2 + 1;
   const nSamples = Math.min(XT_SAMPLES, Math.floor(nBlocks / XT_SAMPLE_BLOCKS));
-  // When bounded sessions (<= 12k track-blocks, e.g. 2 tracks x 60 s or 4 tracks x 30 s)
-  // are already largely covered by xtBleed sampling, run one continuous xtSpectra pass and
-  // reuse the spectra directly inside crosstalkGains().
-  const reuseAll = tracks.length * nBlocks <= 12000 && nSamples * XT_SAMPLE_BLOCKS >= nBlocks;
+  // For bounded sessions (<= 12k track-blocks, e.g. 2 tracks x 60 s or 4 tracks x 30 s),
+  // run one continuous xtSpectra pass regardless of whether nBlocks divides XT_SAMPLE_BLOCKS
+  // and reuse the spectra directly inside crosstalkGains().
+  const reuseAll = tracks.length * nBlocks <= 12000;
   const powers = tracks.map(() => []);
   const tails = tracks.map(() => []);
   const times = [];
