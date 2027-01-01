@@ -81,17 +81,21 @@ export function toggleModifier(prompt, phrase) {
       candidates.push(mod.words.filter((__, j) => j !== i).join(' '));
     }
     candidates.push('wide', 'dry', 'close-miked', 'punchy decay', 'warm analog', 'warm saturation', 'analog saturation');
+    let best = null;
     for (const tail of candidates) {
       const tailRe = new RegExp(`,\\s*${escapeRegExp(tail)}(?=\\s*(?:,|$))`, 'gi');
-      let last = null;
-      for (const m of current.matchAll(tailRe)) last = m;
-      if (last) {
-        return (current.slice(0, last.index) + current.slice(last.index + last[0].length))
+      for (const m of current.matchAll(tailRe)) {
+        const rest = (current.slice(0, m.index) + current.slice(m.index + m[0].length))
           .replace(/\s*,\s*(?:,\s*)+/g, ', ')
           .replace(/^[,\s]+|[,\s]+$/g, '')
           .trim();
+        if (hasModifier(rest, phrase)) continue;
+        if (!best || m.index > best.index || (m.index === best.index && m[0].length > best.len)) {
+          best = { index: m.index, len: m[0].length, rest };
+        }
       }
     }
+    if (best) return best.rest;
     return current;
   }
   const addition = dedupePhrase(current, phrase);

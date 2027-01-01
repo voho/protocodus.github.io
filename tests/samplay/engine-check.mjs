@@ -3138,4 +3138,91 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.match(appSrcR4c, /if \(!event\.isComposing && event\.keyCode !== 229 && !event\.metaKey && !event\.ctrlKey && !event\.altKey/, 'shortcuts dialog close guards IME and modifier keys');
 }
 
+// Round 4c Slice 2 (#278): all 8 verified Samplay bugs.
+{
+  // 1. toggleModifier removes the rightmost appended deduped suffix, preserving user prose words.
+  for (const [base, modIdx, expected] of [
+    ['ambient pad, close-miked', 0, 'ambient pad, close-miked'],
+    ['ambient pad, stereo', 1, 'ambient pad, stereo'],
+    ['ambient pad, saturation', 2, 'ambient pad, saturation'],
+    ['ambient pad, decay', 3, 'ambient pad, decay'],
+  ]) {
+    const on = toggleModifier(base, MODIFIERS[modIdx].phrase);
+    const off = toggleModifier(on, MODIFIERS[modIdx].phrase);
+    assert.equal(off, expected, `${MODIFIERS[modIdx].id} round-trip preserves user word in "${base}"`);
+    const withAnother = toggleModifier(on, MODIFIERS[(modIdx + 1) % 4].phrase);
+    const offAfter = toggleModifier(withAnother, MODIFIERS[modIdx].phrase);
+    assert.equal(hasModifier(offAfter, MODIFIERS[modIdx].phrase), false);
+    assert.ok(offAfter.startsWith(expected), `${MODIFIERS[modIdx].id} off after another chip preserves user word (got "${offAfter}")`);
+  }
+
+  // 2. resolveShortcutAction allows Esc/1-4/L/? on focused buttons while still blocking Space.
+  const btnTarget = { closest: (sel) => (sel.split(',').some((s) => s.trim() === 'button') ? {} : null) };
+  const sArr = [{ id: 'a' }, { id: 'b' }];
+  assert.equal(resolveShortcutAction({ code: 'Space', target: btnTarget }, { samples: sArr, activeIndex: 0 }), null, 'Space on button stays native');
+  assert.deepEqual(resolveShortcutAction({ key: 'Escape', target: btnTarget }, { samples: sArr, playing: true }), { type: 'pause' }, 'Esc pauses when Play button focused');
+  assert.deepEqual(resolveShortcutAction({ key: '2', target: btnTarget }, { samples: sArr }), { type: 'toggle', index: 1 }, '1-4 work when button focused');
+  assert.deepEqual(resolveShortcutAction({ key: 'l', target: btnTarget }, { samples: sArr, loopDisabled: false }), { type: 'loop' }, 'L works when button focused');
+  assert.deepEqual(resolveShortcutAction({ key: '?', target: btnTarget }, { samples: sArr }), { type: 'help' }, '? works when button focused');
+
+  // 3. SamplePlayer._handleVisibility resets startedAt when resuming from interrupted before statechange.
+  let visNow = 10;
+  let onVis = null;
+  const visDoc = {
+    visibilityState: 'visible',
+    addEventListener(type, fn) { if (type === 'visibilitychange') onVis = fn; },
+    removeEventListener() {},
+  };
+  const visCtx = {
+    state: 'running',
+    destination: {},
+    get currentTime() { return visNow; },
+    addEventListener() {},
+    removeEventListener() {},
+    resume() { visCtx.state = 'running'; return Promise.resolve(); },
+    createGain: () => ({
+      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, cancelAndHoldAtTime() {} },
+      connect() {},
+      disconnect() {},
+    }),
+    createBufferSource: () => ({
+      buffer: null,
+      loop: false,
+      loopEnd: 0,
+      playbackRate: { value: 1, setValueAtTime() {} },
+      onended: null,
+      connect() {},
+      disconnect() {},
+      start() {},
+      stop() {},
+    }),
+  };
+  const visPlayer = new SamplePlayer(() => {}, { createContext: () => visCtx, document: visDoc });
+  visPlayer.setBuffer(0, { duration: 4.0, length: 176400, sampleRate: 44100, numberOfChannels: 2 });
+  visPlayer.play(0, 0);
+  visNow = 11.015;
+  visPlayer._interrupted = true;
+  visPlayer.position = 1.0;
+  visCtx.state = 'suspended';
+  visNow = 20.0; // clock jumped while interrupted
+  await visPlayer._handleVisibility();
+  assert.equal(visPlayer._interrupted, false);
+  assert.equal(visPlayer.startedAt, 20.0, 'visibility resume resets startedAt when clearing _interrupted');
+  assert.ok(Math.abs(visPlayer.timeOf(0) - 1.0) < 1e-6, `playhead stays at 1.0 instead of jumping (got ${visPlayer.timeOf(0)})`);
+  visPlayer.dispose();
+
+  // 4. app.js & index.html invariants for #278 items 1, 5, 6, 7, 8.
+  const appSrcS2 = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  const htmlSrcS2 = await readFile(new URL('../../product/samplay/index.html', import.meta.url), 'utf8');
+  assert.match(appSrcS2, /if \(labelEl\.textContent !== nextLabel\) labelEl\.textContent = nextLabel;/, 'generate-label writes only when changed (Safari blur/click fix)');
+  assert.match(appSrcS2, /bpm: bpmEl\.validity\?\.badInput \? NaN : bpmEl\.value\.trim\(\)/, 'badInput BPM surfaces validation error instead of defaulting to Auto');
+  assert.match(htmlSrcS2, /<input id="pitch"[^>]*autocomplete="off"/, '#pitch disables Firefox bfcache/reload restore');
+  assert.match(htmlSrcS2, /<input id="width"[^>]*autocomplete="off"/, '#width disables Firefox bfcache/reload restore');
+  const restoreMatches = appSrcS2.match(/const restoreFocus = document\.activeElement;/g) || [];
+  assert.equal(restoreMatches.length, 2, 'saveZip and saveSamples capture restoreFocus before disabling download button');
+  assert.match(appSrcS2, /if \(!event\.repeat\) shortcuts\.close\(\);/, 'shortcuts dialog close ignores held key repeat');
+  assert.match(appSrcS2, /event\.preventDefault\(\);\s*if \(event\.repeat\) return;\s*if \(action\.type === 'toggle'\)/, 'global shortcuts preventDefault and ignore key repeat');
+  assert.match(appSrcS2, /else if \(!event\.repeat\) player\.toggle\(i\);/, 'waveform Enter ignores key repeat');
+}
+
 console.log('Samplay engine checks passed.');

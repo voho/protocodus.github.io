@@ -76,7 +76,8 @@ export function swapTake(history, currentSamples, limit = 2) {
  */
 export function resolveShortcutAction(event, { samples = [], activeIndex = -1, playing = false, loopDisabled = false } = {}) {
   if (!event || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.keyCode === 229) return null;
-  if (event.target?.closest?.('input, textarea, select, button, [contenteditable]:not([contenteditable="false"])')) return null;
+  if (event.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return null;
+  if (event.code === 'Space' && event.target?.closest?.('button')) return null;
 
   if (event.key === '?') {
     return { type: 'help' };

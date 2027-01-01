@@ -123,6 +123,7 @@ export class SamplePlayer {
       this._stopNode();
       this.onChange();
     } else if (ctx.state === 'running') {
+      if (this._interrupted && this.playing) this.startedAt = ctx.currentTime;
       this._interrupted = false;
       this.onChange();
     }

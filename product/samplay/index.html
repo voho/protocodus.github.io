@@ -179,12 +179,12 @@
           <h2 id="results-heading" tabindex="-1">Samples</h2>
           <div class="pitch-control">
             <label class="field-title" for="pitch">Pitch</label>
-            <input id="pitch" type="range" min="-12" max="12" step="1" value="0" aria-label="Audition pitch in semitones">
+            <input id="pitch" type="range" min="-12" max="12" step="1" value="0" autocomplete="off" aria-label="Audition pitch in semitones">
             <button id="pitch-reset" type="button" class="toggle-loop num" title="Reset pitch to 0 semitones (applied to playback and export)">0 st</button>
           </div>
           <div class="pitch-control">
             <label class="field-title" for="width">Width</label>
-            <input id="width" type="range" min="0" max="150" step="5" value="100" aria-label="Stereo width percentage">
+            <input id="width" type="range" min="0" max="150" step="5" value="100" autocomplete="off" aria-label="Stereo width percentage">
             <button id="width-reset" type="button" class="toggle-loop num" title="Reset stereo width to 100%">100%</button>
           </div>
           <button id="undo-take" type="button" class="toggle-loop" hidden><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>Previous take</button>

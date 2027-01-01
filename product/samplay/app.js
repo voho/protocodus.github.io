@@ -179,7 +179,7 @@ function initControls() {
       if (!event.isComposing && event.keyCode !== 229 && !event.metaKey && !event.ctrlKey && !event.altKey
         && (event.key === '?' || event.key === 'Escape')) {
         event.preventDefault();
-        shortcuts.close();
+        if (!event.repeat) shortcuts.close();
       }
       return;
     }
@@ -191,6 +191,7 @@ function initControls() {
     });
     if (!action) return;
     event.preventDefault();
+    if (event.repeat) return;
     if (action.type === 'toggle') player.toggle(action.index);
     else if (action.type === 'pause') player.pause();
     else if (action.type === 'loop') setLoopMode(!player.loop);
@@ -474,9 +475,10 @@ function setLoopMode(enabled) {
 }
 
 function readSpec() {
+  const bpmEl = $('bpm');
   return composePrompt({
     prompt: $('prompt').value,
-    bpm: $('bpm').value.trim(),
+    bpm: bpmEl.validity?.badInput ? NaN : bpmEl.value.trim(),
     key: $('key').value,
     note: $('note').value,
     durationMode: state.durationMode,
@@ -518,9 +520,11 @@ function updateForm() {
   const freshCount = SAMPLE_COUNT - pinnedCount;
   const allPinned = ready && freshCount === 0;
   if (ready) {
-    $('generate-label').textContent = allPinned
+    const nextLabel = allPinned
       ? 'All 4 samples pinned'
       : `Generate ${freshCount} ${freshCount === 1 ? 'sample' : 'samples'}`;
+    const labelEl = $('generate-label');
+    if (labelEl.textContent !== nextLabel) labelEl.textContent = nextLabel;
   }
   const blocked = !ready || busy || state.saving || !prompt || Boolean(spec.error) || Boolean(seedSpec.error);
   $('generate').disabled = blocked || allPinned;
@@ -904,7 +908,7 @@ function ensureRows() {
       if (!action) return;
       event.preventDefault();
       if (action.type === 'seek') player.seek(i, action.time);
-      else player.toggle(i);
+      else if (!event.repeat) player.toggle(i);
     });
 
     const time = el('span', { className: 'sample-time num', textContent: '—' });
@@ -1371,6 +1375,7 @@ async function saveZip(format) {
   }
   const ext = format.split('_')[0];
   const method = ready[0].sample.channelsMode;
+  const restoreFocus = document.activeElement;
   state.saving = true;
   savingExt = 'zip';
   syncWorkingStage();
@@ -1397,6 +1402,9 @@ async function saveZip(format) {
     savingExt = '';
     syncWorkingStage();
     updateActions();
+    if (restoreFocus?.isConnected && !restoreFocus.disabled && document.activeElement === document.body) {
+      restoreFocus.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -1414,6 +1422,7 @@ async function saveSamples(format, onlyIndex) {
     ? allDownloads.querySelector(`[data-format="${format}"] .format-size`)
     : null;
   const origSizeText = batchSize ? batchSize.textContent : '';
+  const restoreFocus = document.activeElement;
   state.saving = true;
   savingExt = ext;
   syncWorkingStage();
@@ -1437,6 +1446,9 @@ async function saveSamples(format, onlyIndex) {
     savingExt = '';
     syncWorkingStage();
     updateActions();
+    if (restoreFocus?.isConnected && !restoreFocus.disabled && document.activeElement === document.body) {
+      restoreFocus.focus({ preventScroll: true });
+    }
   }
 }
 
