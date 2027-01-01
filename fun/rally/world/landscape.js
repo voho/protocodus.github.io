@@ -313,11 +313,11 @@ export function* buildGroundSteps(ctx) {
           exposed*=mix(.53+.47*crack,crack,mass);
           exposed*=.79+.21*clamp(bankGrain.g/.111,.35,1.75);
           float along=weights.x>weights.z?vWorldPos.z:vWorldPos.x;
-          vec2 face=vec2(along,vWorldPos.y+.07*along)+(field.rg-.5)*3.6+(field2.gb-.5)*1.5+(fine.rg-.5)*.35;
+          vec2 face=vec2(along,vWorldPos.y+.07*along)+(field.rg-.5)*3.6+(field2.gb-.5)*1.5+(fine.rg-.5)*.9+(bankGrain.rg-.11)*1.6;
           float clear=1.-smoothstep(.10,.45,fwidth(face.y));
           vec4 slab=jointed(face*vec2(.17,.31)), stone=jointed(face*vec2(.52,1.15)+slab.yz*3.);
           float joint=max(1.-smoothstep(.01,.10,slab.x),(.35+.6*slab.w)*(1.-smoothstep(.02,.13,stone.x))*clear);
-          exposed*=(.74+.52*slab.y)*mix(1.,.72+.56*stone.y,clear)*(1.-.66*joint);
+          exposed*=(.74+.52*slab.y)*mix(1.,.72+.56*stone.y,clear)*(1.-.62*joint*smoothstep(.25,.7,field2.r*.6+fine.b*.4));
           stoneSlope+=((slab.zw-.5)*.9+(stone.zw-.5)*.8*clear)*outcrop;
           // Turf roots on the ledges that hold some soil.
           outcrop*=1.-.9*smoothstep(.50,.62,.45*slab.w+.3*field2.g+.25*fine.g+.28*(.3-steepness));` : `

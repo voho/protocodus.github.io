@@ -74,6 +74,8 @@ export const land = {
     centreLine: '0.', sideLine: '0.', tint: 'vec3(1.32,1.28,1.2)',
     edgeWear: .65, shoulder: 'vec3(1.39,1.32,1.18)',
   },
+  // Pale limestone under a thin skin of soil.
+  strata: 'vec3(.41,.38,.32)',
   wild: 0.55,
   sward: 0.6,
   clarity: 0.8,

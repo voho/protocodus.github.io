@@ -35,6 +35,8 @@ export const land = {
     centreLine: 'smoothstep(141.,146.,abs(m.y-3281.))', sideLine: 'centreSection', tint: 'vec3(1.2,1.17,1.12)',
     edgeWear: .31, solidEdges: true, shoulder: 'vec3(1.39,1.09,.84)',
   },
+  // Limestone, stained by the red soil.
+  strata: 'vec3(.41,.345,.265)',
   wild: 0.5,
   sward: 0.62,
   clarity: 0.6,
