@@ -1561,5 +1561,61 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
     });
     assert.deepEqual(seen, [0], `cancel cycle ${cycle} flushes only pre-cancel chunk`);
   }
+
+  // Wave 4 regressions: Mixer uses shared bindAudioRecovery/unlockAudioContext/disposeAudioNode
+  // and only writes navigator.audioSession.type when !== 'playback'.
+  {
+    const origNav = globalThis.navigator;
+    let sessionWrites = 0;
+    let sessionType = 'ambient';
+    const fakeNav = {
+      audioSession: {
+        get type() { return sessionType; },
+        set type(v) { sessionWrites++; sessionType = v; },
+      },
+    };
+    Object.defineProperty(globalThis, 'navigator', { value: fakeNav, configurable: true });
+    let unlocked = 0;
+    let ctxState = 'suspended';
+    let removedState = 0;
+    const w4Ctx = {
+      get state() { return ctxState; },
+      currentTime: 0,
+      destination: {},
+      addEventListener() {},
+      removeEventListener(t) { if (t === 'statechange') removedState++; },
+      createBuffer: () => ({}),
+      createGain: () => ({
+        gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+        connect() {},
+        disconnect() {},
+      }),
+      createBufferSource: () => ({
+        buffer: null,
+        playbackRate: { value: 1 },
+        connect() {},
+        start() { if (ctxState !== 'running') unlocked++; },
+        stop() {},
+        disconnect() {},
+        onended: null,
+      }),
+      resume: () => { ctxState = 'running'; return Promise.resolve(); },
+    };
+    try {
+      const m4 = new Mixer(() => {}, function W4Ctx() { return w4Ctx; });
+      m4.load([{ duration: 4 }]);
+      m4.play(0);
+      assert.equal(sessionWrites, 1, 'audioSession.type set once when not playback');
+      assert.equal(sessionType, 'playback');
+      assert.ok(unlocked >= 1, 'suspended play triggers unlockAudioContext silent kick');
+      await Promise.resolve();
+      m4.play(0);
+      assert.equal(sessionWrites, 1, 'audioSession.type not rewritten when already playback');
+      m4.dispose();
+      assert.equal(removedState, 1, 'dispose unbinds bindAudioRecovery statechange listener');
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', { value: origNav, configurable: true });
+    }
+  }
 }
 console.log('Stemmer signal and model file checks passed.');

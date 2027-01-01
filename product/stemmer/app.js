@@ -3,8 +3,8 @@ import { DOWNLOAD } from './engine/files.js';
 import { mixStems, sliceWithFades, stemsTruePeakGain } from './engine/export.js';
 import { Mixer } from './mixer.js';
 import { Wave } from './wave.js';
-import { BATCH_DOWNLOAD_DELAY_MS, STEM_FORMATS, createZipBlob, downloadGroup, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
-import { addIcon, showModel, durationScale, countToolControls, track } from '/assets/js/audio-tools.js';
+import { BATCH_DOWNLOAD_DELAY_MS, STEM_FORMATS, createZipBlob, downloadGroup, sanitizeFilename, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
+import { addIcon, bindShortcutsDialog, countToolControls, durationScale, formatClock, showModel, track } from '/assets/js/audio-tools.js';
 import { BROWSER, IN_APP, IOS, crashWatch } from '/assets/js/crash.js';
 
 const SR = 44100;
@@ -33,7 +33,7 @@ const el = (tag, props = {}, ...children) => {
   node.append(...children);
   return node;
 };
-const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+const clock = (seconds) => formatClock(seconds);
 const formatPan = (pct) => (pct === 0 ? 'C' : pct < 0 ? `L${-pct}` : `R${pct}`);
 const since = (start) => (performance.now() - start) / 1000;
 const mb = (bytes) => Math.round(bytes / 1e6);
@@ -133,7 +133,7 @@ const receive = {
 };
 
 function showError(text) {
-  $('error').textContent = text;
+  $('error-text').textContent = text;
   $('error').hidden = !text;
 }
 
@@ -169,7 +169,8 @@ async function openSong(file, sampleKey = '') {
     }
     if (decoded.duration > MAX_MINUTES * 60) throw new Error(`“${file.name}” is ${clock(decoded.duration)} long. Stemmer takes up to ${MAX_MINUTES} minutes${IOS ? ' on this device. Use a computer for longer songs' : ''}.`);
     const fileName = typeof file.name === 'string' && file.name ? file.name : 'song';
-    state.song = { name: fileName.replace(/\.[^.]+$/, '') || 'song', buffer: decoded };
+    const rawBase = fileName.replace(/\.[^.]+$/, '').trim();
+    state.song = { name: rawBase ? sanitizeFilename(rawBase) : 'song', buffer: decoded };
     state.stems = null;
     state.gain = null;
     clearExportCaches();
@@ -694,10 +695,6 @@ function abKeyFor(range) {
   return `${Math.floor(range.start * SR)}-${Math.ceil(range.end * SR)}`;
 }
 
-function zipSafePart(text) {
-  return String(text ?? '').replace(/[\\/\0]+/g, '-').trim() || 'song';
-}
-
 function abSuffix(range) {
   if (!range) return '';
   const tag = (s) => `${Math.floor(s / 60)}m${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -970,7 +967,7 @@ async function saveZip(format) {
       const channels = bufferChannels(row.buffer, abRange);
       const bytes = await runner.encode(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
       if (!abRange) row.sizes[format] = { bytes: bytes.byteLength };
-      entries.push({ name: `${zipSafePart(name)} - ${row.name}${tag}.${type}`, data: bytes });
+      entries.push({ name: `${sanitizeFilename(`${name} - ${row.name}${tag}.${type}`)}`, data: bytes });
     }
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
     const blob = createZipBlob(entries);
@@ -1096,39 +1093,12 @@ $('loop-out').addEventListener('click', () => mixer.setLoopOut());
 $('loop-clear').addEventListener('click', () => mixer.clearLoop());
 $('speed').addEventListener('change', () => mixer.setRate(Number($('speed').value)));
 $('mono').addEventListener('click', () => mixer.toggleMono());
+$('error-dismiss').addEventListener('click', () => showError(''));
 $('reset-mix').addEventListener('click', () => mixer.reset());
-const shortcutsDialog = $('shortcuts-dialog');
-let shortcutsReturnFocus = null;
-function restoreShortcutsFocus() {
-  const target = shortcutsReturnFocus;
-  shortcutsReturnFocus = null;
-  if (target && typeof target.focus === 'function' && target.isConnected) target.focus();
-}
-function closeShortcuts() {
-  if (!shortcutsDialog) return;
-  if (typeof shortcutsDialog.close === 'function') {
-    if (shortcutsDialog.open) shortcutsDialog.close();
-  } else if (shortcutsDialog.hasAttribute('open')) {
-    shortcutsDialog.removeAttribute('open');
-    restoreShortcutsFocus();
-  }
-}
-function openShortcuts(trigger = $('shortcuts-btn')) {
-  if (!shortcutsDialog) return;
-  if (shortcutsDialog.open || shortcutsDialog.hasAttribute('open')) {
-    closeShortcuts();
-    return;
-  }
-  shortcutsReturnFocus = trigger?.isConnected ? trigger : document.activeElement;
-  if (typeof shortcutsDialog.showModal === 'function') shortcutsDialog.showModal();
-  else shortcutsDialog.setAttribute('open', '');
-}
-$('shortcuts-btn').addEventListener('click', () => openShortcuts($('shortcuts-btn')));
-$('shortcuts-close').addEventListener('click', () => closeShortcuts());
-shortcutsDialog.addEventListener('click', (event) => {
-  if (event.target === shortcutsDialog) closeShortcuts();
+const shortcuts = bindShortcutsDialog($('shortcuts-dialog'), {
+  trigger: $('shortcuts-btn'),
+  closeButton: $('shortcuts-close'),
 });
-shortcutsDialog.addEventListener('close', restoreShortcutsFocus);
 $('ab-export').addEventListener('change', () => {
   lastAbKey = abKeyFor(exportAbRange());
   renderDownloads();
@@ -1143,13 +1113,13 @@ document.addEventListener('keydown', (event) => {
   if (event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
   if (event.key === '?') {
     event.preventDefault();
-    openShortcuts(document.activeElement?.isConnected ? document.activeElement : $('shortcuts-btn'));
+    shortcuts.open(document.activeElement?.isConnected ? document.activeElement : $('shortcuts-btn'));
     return;
   }
-  if (shortcutsDialog.open || shortcutsDialog.hasAttribute('open')) {
+  if (shortcuts.isOpen()) {
     if (event.key === 'Escape') {
       event.preventDefault();
-      closeShortcuts();
+      shortcuts.close();
     }
     return;
   }
@@ -1217,6 +1187,7 @@ window.addEventListener('pagehide', (event) => {
     worker?.terminate();
     worker = null;
     for (const { wave } of rows) wave.remove();
+    shortcuts.dispose();
     mixer.dispose();
     clearExportCaches();
   }

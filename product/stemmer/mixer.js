@@ -1,5 +1,7 @@
 // Plays the stems of a song together. All start on the same tick of the audio clock, and each has a
 // fader of its own, so that mute and solo never move them apart.
+import { bindAudioRecovery, disposeAudioNode, unlockAudioContext } from '../../assets/js/audio-tools.js';
+
 const FADE_S = 0.012;
 const MAX_LEVEL = 1.5;
 const finiteOr = (value, fallback) => (Number.isFinite(value) ? value : fallback);
@@ -25,20 +27,24 @@ export class Mixer {
     this._awaitingResume = false;
     this._pendingTimers = new Set();
     this._pendingNodes = new Set();
-    this._onStateChange = () => this._handleStateChange();
+    this._unbindRecovery = null;
   }
 
   /** Browsers allow sound only from a click, so the context is made here and resumed in play(). */
   get context() {
     if (this.ctx?.state === 'closed') {
-      this.ctx.removeEventListener?.('statechange', this._onStateChange);
+      this._unbindRecovery?.();
+      this._unbindRecovery = null;
       this.ctx = null;
       this.bus = null;
     }
     if (!this.ctx) {
       const Ctor = this.AudioContextCtor || globalThis.AudioContext || globalThis.webkitAudioContext;
       this.ctx = new Ctor();
-      this.ctx.addEventListener?.('statechange', this._onStateChange);
+      this._unbindRecovery = bindAudioRecovery(this.ctx, {
+        onStateChange: () => this._handleStateChange(),
+        shouldResume: (state) => this.playing && state === 'interrupted',
+      });
     }
     return this.ctx;
   }
@@ -93,8 +99,8 @@ export class Mixer {
     this.pause();
     this._clearPending();
     for (const { gain, panner } of this.tracks) {
-      try { gain.disconnect(); } catch {}
-      try { panner?.disconnect(); } catch {}
+      disposeAudioNode(gain);
+      disposeAudioNode(panner);
     }
     const bus = this._ensureBus();
     this.tracks = buffers.map((buffer) => {
@@ -282,7 +288,9 @@ export class Mixer {
   play(from = this.position) {
     if (!this.tracks.length || !this.duration) return;
     try {
-      if (globalThis.navigator?.audioSession) globalThis.navigator.audioSession.type = 'playback';
+      if (globalThis.navigator?.audioSession && globalThis.navigator.audioSession.type !== 'playback') {
+        globalThis.navigator.audioSession.type = 'playback';
+      }
     } catch { /* Read-only or unsupported audioSession must not block playback. */ }
     const { context } = this;
     this._stop();
@@ -339,10 +347,20 @@ export class Mixer {
     this.playing = true;
     this._awaitingResume = context.state === 'suspended';
     try {
-      const resumed = context.resume?.();
+      const resumed = context.state !== 'running' ? unlockAudioContext(context) : context.resume?.();
       if (resumed && typeof resumed.then === 'function') {
         resumed.then(
-          () => { if (this.nodes === nodes) this._awaitingResume = false; },
+          (ok) => {
+            if (this.nodes !== nodes) return;
+            if (ok === false) {
+              this.playing = false;
+              this._awaitingResume = false;
+              this._stop(true);
+              this.onChange();
+            } else {
+              this._awaitingResume = false;
+            }
+          },
           () => {
             if (this.nodes !== nodes) return;
             this.playing = false;
@@ -385,10 +403,7 @@ export class Mixer {
     for (const timer of this._pendingTimers) clearTimeout(timer);
     this._pendingTimers.clear();
     for (const nodes of this._pendingNodes) {
-      for (const { source } of nodes) {
-        source.onended = null;
-        try { source.stop(0); } catch {}
-      }
+      for (const { source } of nodes) disposeAudioNode(source, { stop: true });
       this._disconnectNodes(nodes);
     }
     this._pendingNodes.clear();
@@ -398,12 +413,12 @@ export class Mixer {
     this.pause();
     this._clearPending();
     for (const { gain, panner } of this.tracks) {
-      try { gain.disconnect(); } catch {}
-      try { panner?.disconnect(); } catch {}
+      disposeAudioNode(gain);
+      disposeAudioNode(panner);
     }
     this.tracks = [];
     if (this.bus) {
-      try { this.bus.disconnect(); } catch {}
+      disposeAudioNode(this.bus);
       this.bus = null;
     }
     this.position = 0;
@@ -413,9 +428,10 @@ export class Mixer {
     this.loopEnd = null;
     this.mono = false;
     this._awaitingResume = false;
+    this._unbindRecovery?.();
+    this._unbindRecovery = null;
     const ctx = this.ctx;
     this.ctx = null;
-    ctx?.removeEventListener?.('statechange', this._onStateChange);
     try {
       const closed = ctx?.close?.();
       if (closed && typeof closed.catch === 'function') closed.catch(() => {});
@@ -424,10 +440,8 @@ export class Mixer {
 
   _disconnectNodes(nodes) {
     for (const { source, fade } of nodes) {
-      source.onended = null;
-      try { source.buffer = null; } catch {}
-      try { source.disconnect(); } catch {}
-      try { fade.disconnect(); } catch {}
+      disposeAudioNode(source);
+      disposeAudioNode(fade);
     }
   }
 
