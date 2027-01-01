@@ -1037,9 +1037,17 @@ function updatePlayheads() {
     row.node.classList.toggle('is-playing', playing);
     row.playBtn.setAttribute('aria-label', `${playing ? 'Pause' : 'Play'} sample ${i + 1}`);
     if (!sample) {
-      if (row.time.textContent !== '—') row.time.textContent = '—';
-      if (row.head.style.left !== '0%') row.head.style.left = '0%';
-      if (row.paper.getAttribute('aria-valuenow') !== '0') {
+      if (row.lastLabel !== '—') {
+        row.lastLabel = '—';
+        row.time.textContent = '—';
+      }
+      if (row.lastLeft !== '0%') {
+        row.lastLeft = '0%';
+        row.head.style.left = '0%';
+      }
+      if (row.lastValueNow !== '0' || row.lastValueText !== 'Empty') {
+        row.lastValueNow = '0';
+        row.lastValueText = 'Empty';
         row.paper.setAttribute('aria-valuenow', '0');
         row.paper.setAttribute('aria-valuetext', 'Empty');
       }
@@ -1050,11 +1058,21 @@ function updatePlayheads() {
     const tText = t.toFixed(1);
     const dText = duration.toFixed(1);
     const label = `${tText} / ${dText} s`;
-    if (row.time.textContent !== label) row.time.textContent = label;
-    row.head.style.left = `${duration ? (100 * t) / duration : 0}%`;
-    if (row.paper.getAttribute('aria-valuenow') !== tText) {
+    if (row.lastLabel !== label) {
+      row.lastLabel = label;
+      row.time.textContent = label;
+    }
+    const leftPct = `${duration ? (100 * t) / duration : 0}%`;
+    if (row.lastLeft !== leftPct) {
+      row.lastLeft = leftPct;
+      row.head.style.left = leftPct;
+    }
+    const valueText = `${tText} of ${dText} seconds`;
+    if (row.lastValueNow !== tText || row.lastValueText !== valueText) {
+      row.lastValueNow = tText;
+      row.lastValueText = valueText;
       row.paper.setAttribute('aria-valuenow', tText);
-      row.paper.setAttribute('aria-valuetext', `${tText} of ${dText} seconds`);
+      row.paper.setAttribute('aria-valuetext', valueText);
     }
   });
   cancelAnimationFrame(updatePlayheads.frame);

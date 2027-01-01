@@ -172,12 +172,19 @@ function hasKey(raw, keyValue) {
   if (mode === 'minor') {
     const full = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*min(?:or)?(?:$|[^a-zA-Z])`, 'i');
     if (full.test(norm)) return true;
-    // Avoid matching English "am" as A minor and audio term "FM" (FM synth/radio) as F minor.
-    const compact = root === 'A'
-      ? new RegExp(`(?:(?:^|[^a-zA-Z#])Am|(?:\\bin\\s+)am)(?:$|[^a-zA-Z])`)
-      : root === 'F'
-        ? new RegExp(`(?:(?:^|[^a-zA-Z#])Fm|(?:\\bin\\s+)fm)(?:$|[^a-zA-Z])`)
-        : new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*m(?:$|[^a-zA-Z])`, 'i');
+    // Match compact minor notation with case-sensitive lowercase 'm' so uppercase major/tech tokens
+    // ("GM", "CM7", "DM7", "FM") and prose/units ("I am", "5 cm", "in fm synthesis") never suppress minor keys.
+    const rCase = `[${root[0].toUpperCase()}${root[0].toLowerCase()}]${root.slice(1).replace('#', '\\#')}`;
+    let compact;
+    if (root === 'A') {
+      compact = /(?:(?:^|[^a-zA-Z#])Am|(?:\bin\s+)am)(?:$|[^a-zA-Z])/;
+    } else if (root === 'C') {
+      compact = /(?:(?:^|[^a-zA-Z#])Cm|(?:\bin\s+)cm)(?:$|[^a-zA-Z])/;
+    } else if (root === 'F') {
+      compact = /(?:(?:^|[^a-zA-Z#])Fm|(?:\bin\s+)fm(?!\s+(?:synth(?:esis)?|radio|bell|bass|lead|pad|mod(?:ulation)?|osc(?:illator)?)\b))(?:$|[^a-zA-Z])/;
+    } else {
+      compact = new RegExp(`(?:^|[^a-zA-Z#])${rCase}m(?:$|[^a-zA-Z])`);
+    }
     return compact.test(norm);
   }
   const re = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*maj(?:or)?(?:$|[^a-zA-Z])`, 'i');

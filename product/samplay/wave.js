@@ -83,10 +83,11 @@ export class Wave {
     ctx.fillStyle = this.color;
     const bar = 2 * dpr;
     const gap = dpr;
+    const colScale = COLUMNS / width;
     for (let x = 0; x < width; x += bar + gap) {
       let peak = 0;
-      const start = Math.floor((x / width) * COLUMNS);
-      const end = Math.max(start + 1, Math.floor(((x + bar + gap) / width) * COLUMNS));
+      const start = Math.floor(x * colScale);
+      const end = Math.max(start + 1, Math.floor((x + bar + gap) * colScale));
       for (let i = start; i < end && i < COLUMNS; i++) {
         if (peaks[i] > peak) peak = peaks[i];
       }

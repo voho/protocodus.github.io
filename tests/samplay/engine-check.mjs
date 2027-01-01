@@ -10,6 +10,7 @@ import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
 import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, midiToNoteName, noteToMidi, shiftKeyName, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
 import { encodeFlac16, encodeWav } from '../../product/podcare/dsp/master-codec.js';
+import { encodeSampleBytes } from '../../product/samplay/engine/export.js';
 import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, prefetchConcurrency, releaseSessions, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit, streamOrderedParts } from '../../product/samplay/engine/runtime.js';
 import { SamplePlayer, semitonesToRate } from '../../product/samplay/player.js';
 import {
@@ -117,6 +118,20 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(fmKey.text, 'warm pad in Fm', 'explicit "Fm" key is recognized');
   const inFmLower = composePrompt({ prompt: 'deep bass in fm', key: 'F minor', durationMode: 'seconds', seconds: 3 });
   assert.equal(inFmLower.text, 'deep bass in fm', 'explicit "in fm" key is recognized');
+  const inFmSynth = composePrompt({ prompt: 'pad in fm synthesis', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inFmSynth.text, 'pad in fm synthesis, F minor', '"in fm synthesis" must not suppress F minor');
+  const gmToken = composePrompt({ prompt: 'vintage GM drum kit', key: 'G minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(gmToken.text, 'vintage GM drum kit, G minor', '"GM" must not suppress G minor');
+  const cm7Chord = composePrompt({ prompt: 'jazzy CM7 piano stab', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(cm7Chord.text, 'jazzy CM7 piano stab, C minor', '"CM7" (major 7) must not suppress C minor');
+  const dm7Chord = composePrompt({ prompt: 'warm DM7 electric piano', key: 'D minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(dm7Chord.text, 'warm DM7 electric piano, D minor', '"DM7" (major 7) must not suppress D minor');
+  const fiveCm = composePrompt({ prompt: 'tap on 5 cm wood block', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(fiveCm.text, 'tap on 5 cm wood block, C minor', '"5 cm" must not suppress C minor');
+  const cm7Minor = composePrompt({ prompt: 'smooth Cm7 Rhodes', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(cm7Minor.text, 'smooth Cm7 Rhodes', 'explicit "Cm7" IS recognized as C minor');
+  const fSharpMin = composePrompt({ prompt: 'dark pad in F#m', key: 'F# minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(fSharpMin.text, 'dark pad in F#m', 'explicit "F#m" IS recognized as F# minor');
   const longText = 'warm expressive vintage analog polyphonic synthesizer pad slowly evolving with shimmering lush hall reverb and subtle stereo tape chorus modulation';
   const longSpec = composePrompt({ prompt: `${longText} ${longText}`, bpm: '124', key: 'G minor', note: 'G2', durationMode: 'seconds', seconds: 4 });
   assert.equal(longSpec.likelyTruncated, true);
@@ -868,10 +883,18 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.deepEqual(lru.get('c'), { cross: 3 });
   lru.clear();
   assert.equal(lru.size, 0);
-  // Non-finite maxEntries falls back to bounded default (8) instead of disabling eviction.
+  // Non-finite maxEntries falls back to bounded default (8); 0/negative clamp to 1.
   const nanLru = createCondCache(NaN);
   for (let i = 0; i < 12; i++) nanLru.set(`k${i}`, i);
   assert.equal(nanLru.size, 8, 'createCondCache(NaN) bounds size to default 8');
+  const zeroLru = createCondCache(0);
+  zeroLru.set('a', 1);
+  zeroLru.set('b', 2);
+  assert.equal(zeroLru.size, 1, 'createCondCache(0) clamps size to 1');
+  const negLru = createCondCache(-5);
+  negLru.set('a', 1);
+  negLru.set('b', 2);
+  assert.equal(negLru.size, 1, 'createCondCache(-5) clamps size to 1');
 }
 
 // 17. Production modifier chips toggle cleanly without duplication or orphan commas.
@@ -1833,6 +1856,18 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(sp._pendingTimers.size, 0, 'dispose cancels pending node disconnect timers');
   assert.equal(closed, 1, 'dispose closes AudioContext');
   assert.equal(sp.ctx, null);
+
+  // encodeSampleBytes rejects empty audio and writes valid tagged WAV/FLAC bytes on pitched export.
+  assert.throws(() => encodeSampleBytes([], 44100, 'wav_24'), /empty/i);
+  assert.throws(() => encodeSampleBytes([new Float32Array(0)], 44100, 'flac_16'), /empty/i);
+  const expTone = [Float32Array.from({ length: 4410 }, (_, i) => 0.4 * Math.sin((2 * Math.PI * 220 * i) / 44100))];
+  const expWav = encodeSampleBytes(expTone, 44100, 'wav_24', { loop: true, bpm: 120, key: 'G minor', note: 'G2', semitones: -2, seed: 7, title: 'Acid' });
+  assert.equal(Buffer.from(expWav.subarray(0, 4)).toString('ascii'), 'RIFF');
+  const expWavStr = Buffer.from(expWav).toString('utf8');
+  assert.ok(expWavStr.includes('F minor') && expWavStr.includes('F2'), 'pitched WAV metadata transposes key and note');
+  const expFlac = encodeSampleBytes(expTone, 44100, 'flac_16', { loop: true, bpm: 120, key: 'G minor', note: 'G2', semitones: 2, seed: 9, title: 'Lead' });
+  assert.equal(Buffer.from(expFlac.subarray(0, 4)).toString('ascii'), 'fLaC');
+  assert.ok(Buffer.from(expFlac).toString('utf8').includes('INITIALKEY=A minor'), 'pitched FLAC metadata transposes key');
 }
 
 console.log('Samplay engine checks passed.');
