@@ -64,7 +64,7 @@ export class Mixer {
 
   /** Browsers allow sound only from a click, so the context is made here and resumed in play(). */
   get context() {
-    const wasClosed = this.ctx?.state === 'closed';
+    const wasClosed = this.ctx?.state === 'closed' || this._needsRebuild;
     if (wasClosed) {
       this._clearPending();
       if (this.nodes) {
@@ -86,7 +86,11 @@ export class Mixer {
         onStateChange: () => this._handleStateChange(),
         shouldResume: (state) => this.playing && state === 'interrupted',
       });
-      if (wasClosed && this.tracks.length) this._rebuildTracks();
+      if (wasClosed && this.tracks.length) {
+        this._needsRebuild = false;
+        this._rebuildTracks();
+      }
+      this._needsRebuild = false;
     }
     return this.ctx;
   }
@@ -100,6 +104,7 @@ export class Mixer {
       this._stop(true);
       this.ctx = null;
       this.bus = null;
+      this._needsRebuild = true;
       this.playing = false;
       this._awaitingResume = false;
       this.onChange();
@@ -157,6 +162,7 @@ export class Mixer {
       disposeAudioNode(panner);
     }
     this.tracks = [];
+    this._needsRebuild = false;
     const bus = this._ensureBus();
     this.tracks = buffers.map((buffer) => {
       const gain = this.context.createGain();

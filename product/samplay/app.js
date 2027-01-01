@@ -426,6 +426,7 @@ function prepareSampleBuffer(index) {
     return;
   }
   sample.widthShotDirty = false;
+  sample.appliedStereoKey = '';
   player.buffers[index] = getRenderedBuffer(sample);
   player.loopBuffers[index] = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
 }
@@ -489,6 +490,7 @@ function setLoopMode(enabled) {
     if (enabled) player.loopBuffers[i] = getRenderedBuffer(sample, { forLoop: true });
     else if (sample.buffer.numberOfChannels === 2 && (sample.widthShotDirty || !player.buffers[i])) {
       sample.widthShotDirty = false;
+      sample.appliedStereoKey = '';
       player.buffers[i] = getRenderedBuffer(sample);
     }
   });

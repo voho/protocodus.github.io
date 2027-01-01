@@ -11,8 +11,10 @@
     const wave = track.querySelector('.track-wave');
     const title = track.querySelector('h3').textContent;
     const rawDur = time.dateTime || '';
-    const durMatch = /^PT(?:(\d+(?:\.\d+)?)M)?(\d+(?:\.\d+)?)S$/i.exec(rawDur);
-    const parsedLength = durMatch ? Number(durMatch[1] || 0) * 60 + Number(durMatch[2]) : Number(rawDur.slice(2, -1));
+    const durMatch = /^PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?$/i.exec(rawDur);
+    const parsedLength = durMatch && (durMatch[1] || durMatch[2] || durMatch[3])
+      ? Number(durMatch[1] || 0) * 3600 + Number(durMatch[2] || 0) * 60 + Number(durMatch[3] || 0)
+      : (/^PT\d+(?:\.\d+)?S$/i.test(rawDur) ? Number(rawDur.slice(2, -1)) : 0);
     const length = Number.isFinite(parsedLength) && parsedLength > 0 ? parsedLength : 0;
     const total = time.textContent;
 

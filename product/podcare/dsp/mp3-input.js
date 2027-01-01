@@ -10,10 +10,12 @@ const MPEG2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 // Xing and Info follow the side information. VBRI always starts 32
 // bytes after the four-byte header. An index can have a different rate.
 function hasIndex(bytes, start, end, mpeg1, mono) {
-  const crc = (bytes[start + 1] & 1) === 0 ? 2 : 0;
-  const x = start + 4 + crc + (mpeg1 ? (mono ? 17 : 32) : (mono ? 9 : 17));
+  const base = start + 4 + (mpeg1 ? (mono ? 17 : 32) : (mono ? 9 : 17));
   const id = p => p >= start && p + 4 <= end ? String.fromCharCode(bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3]) : '';
-  return (x >= start && x + 4 <= end && ((bytes[x] === 88 && id(x) === 'Xing') || (bytes[x] === 73 && id(x) === 'Info'))) ||
+  const isTag = x => x >= start && x + 4 <= end && ((bytes[x] === 88 && id(x) === 'Xing') || (bytes[x] === 73 && id(x) === 'Info'));
+  // Check the unshifted offset first (LAME omits CRC bytes from VBR tag offset) and +2 for strict CRC frames.
+  const hasCrc = (bytes[start + 1] & 1) === 0;
+  return isTag(base) || (hasCrc && isTag(base + 2)) ||
     (start + 40 <= end && bytes[start + 36] === 86 && id(start + 36) === 'VBRI');
 }
 

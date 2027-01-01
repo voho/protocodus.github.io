@@ -501,13 +501,20 @@ function renderTracks() {
           tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: upBaseDisabled || state.reading, dataset: { analyticsCta: 'track-up', ...mark(upBaseDisabled) }, 'aria-label': t('Move {name} up', { name: t(track.name) }) }) : '',
           tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: downBaseDisabled || state.reading, dataset: { analyticsCta: 'track-down', ...mark(downBaseDisabled) }, 'aria-label': t('Move {name} down', { name: t(track.name) }) }) : '',
           button('Remove', (e) => {
-            if (!state.reading && !state.job) e.currentTarget.disabled = true;
+            const btn = e.currentTarget;
+            if (!state.reading && !state.job) btn.disabled = true;
             const rowIndex = i;
             const targetTrack = track;
             setTimeout(() => {
-              if (state.reading || state.job) return;
+              if (state.reading || state.job || state.step !== 1) {
+                if (btn.isConnected && !state.reading && !state.job && state.step === 1) btn.disabled = false;
+                return;
+              }
               const idx = state.tracks.indexOf(targetTrack);
-              if (idx === -1) return;
+              if (idx === -1) {
+                if (btn.isConnected) btn.disabled = false;
+                return;
+              }
               state.tracks.splice(idx, 1);
               recordingsChanged();
               ($('track-list').children[Math.min(rowIndex, state.tracks.length - 1)]?.querySelector('.strip-actions button:last-child') || $('browse-tracks')).focus();
@@ -781,7 +788,10 @@ function renderStage(id, zone, index, count, number) {
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setDragImage(row, 0, 0);
     });
-    row.addEventListener('dragend', () => { dragged = null; });
+    row.addEventListener('dragend', () => {
+      dragged = null;
+      row.classList.remove('is-target');
+    });
     row.addEventListener('dragover', (e) => {
       if (dragged?.zone !== zone) return;
       e.preventDefault();
@@ -789,6 +799,7 @@ function renderStage(id, zone, index, count, number) {
     });
     row.addEventListener('dragleave', () => row.classList.remove('is-target'));
     row.addEventListener('drop', (e) => {
+      row.classList.remove('is-target');
       if (dragged?.zone !== zone) return;
       e.preventDefault();
       moveStage(zone, dragged.id, index);
@@ -930,7 +941,11 @@ function resetLive() {
   stopLive();
   live.settings = null;
   player.remove((key) => key.startsWith('live-'));
-  if (!state.tracks.length) return;
+  if (!state.tracks.length) {
+    strips.unmount('live-before');
+    strips.unmount('live-after');
+    return;
+  }
   live.start = recordingS() > LIVE_S ? busiestPassage() : 0;
   const prepare = (key) => () => new Promise((resolve) => {
     live.waiting.push({ key, resolve });
@@ -986,7 +1001,10 @@ function stopLive() {
   const { live } = state;
   clearTimeout(live.timer);
   live.timer = null;
-  if (live.jobId) live.settings = null;
+  if (live.jobId) {
+    live.settings = null;
+    state.worker?.postMessage({ type: 'stopLive' });
+  }
   live.jobId = null;
   for (const { resolve } of live.waiting.splice(0)) resolve();
   if (strips.strips.has('live-after')) showLiveUpdating(false);
@@ -1161,8 +1179,14 @@ function finishJob(result) {
 
 function clearEpisode() {
   transcript.drop();
+  const hadEncode = state.encodeWaiting.size > 0;
   for (const { reject } of state.encodeWaiting.values()) reject(new Error(t('Cancelled')));
   state.encodeWaiting.clear();
+  if (hadEncode && state.worker) {
+    workerProfiled.delete(state.worker);
+    state.worker.terminate();
+    state.worker = null;
+  }
   for (const key of [...strips.strips.keys()]) if (/^(original|final|stage:)/.test(key)) strips.unmount(key);
   player.remove((key) => /^(original|final|stage:|removed:)/.test(key));
   player.setTimeMap({ cuts: [], introS: 0 });
@@ -1563,7 +1587,7 @@ function renderPlayback() {
 const STEP_NAMES = ['Files', 'Settings', 'Cleanup'];
 
 function canOpen(step) {
-  if (state.reading) return step === 1;
+  if (state.reading) return step === state.step;
   if (step === 2) return state.tracks.length > 0;
   if (step === 3) return Boolean(state.job || state.result);
   return true;
@@ -1611,7 +1635,14 @@ function goToStep(step) {
     showToast(t('Cleanup cancelled. Your recordings and settings are still here.'));
   }
   if (step === state.step) return;
-  if (state.step === 2) stopLive();
+  if (state.step === 2) {
+    stopLive();
+    if (!$('preset-dialog').hidden) {
+      $('preset-dialog').hidden = true;
+      presetDialogTrigger = null;
+      presetDialogTargetId = null;
+    }
+  }
   stopPlaying();
   state.step = step;
   if (step < 3 && state.result) clearEpisode();
@@ -1638,6 +1669,8 @@ function startOver() {
   state.outro = null;
   $('bookends').open = false;
   $('preset-dialog').hidden = true;
+  presetDialogTrigger = null;
+  presetDialogTargetId = null;
   recordingsChanged();
   goToStep(1);
 }
@@ -1667,8 +1700,10 @@ for (const kind of ['intro', 'outro']) {
     e.target.value = '';
   });
   $(`${kind}-clear`).addEventListener('click', () => {
+    if (state.reading || state.job) return;
     state[kind] = null;
     recordingsChanged();
+    $(`${kind}-pick`).focus({ preventScroll: true });
   });
 }
 
@@ -1727,7 +1762,15 @@ function closePresetDialog(focusSelect = false) {
   target?.focus();
 }
 $('preset-save').addEventListener('click', (e) => openPresetDialog('save', '', e.currentTarget));
-$('preset-rename').addEventListener('click', (e) => openPresetDialog('rename', activePreset().name, e.currentTarget, state.presetId));
+$('preset-rename').addEventListener('click', (e) => {
+  const preset = activePreset();
+  if (!preset) {
+    renderPresets();
+    showToast(t('Preset not found.'), true);
+    return;
+  }
+  openPresetDialog('rename', preset.name, e.currentTarget, state.presetId);
+});
 $('preset-dialog-cancel').addEventListener('click', () => closePresetDialog());
 $('preset-dialog').addEventListener('keydown', (e) => {
   if (isComposingKey(e)) return;
@@ -1750,15 +1793,26 @@ $('preset-dialog').addEventListener('submit', (e) => {
     return t('Saved “{name}”.', preset);
   });
 });
-$('preset-update').addEventListener('click', () => presetAction(() => t('Saved “{name}”.', updateUserPreset(state.presetId, state.config))));
+$('preset-update').addEventListener('click', () => presetAction(() => {
+  const preset = updateUserPreset(state.presetId, state.config);
+  $('preset-select').focus({ preventScroll: true });
+  return t('Saved “{name}”.', preset);
+}));
 $('preset-delete').addEventListener('click', () => presetAction(() => {
-  const { name } = activePreset();
+  const preset = activePreset();
+  if (!preset) throw new Error('Preset not found.');
   deleteUserPreset(state.presetId);
   usePreset(FACTORY_PRESETS[0]);
-  return t('Deleted “{name}”.', { name });
+  $('preset-select').focus({ preventScroll: true });
+  return t('Deleted “{name}”.', { name: preset.name });
 }));
 $('preset-export').addEventListener('click', () => {
-  triggerDownload(exportPresetsJson(loadUserPresets()), 'podcare-presets.json', 'application/json');
+  const own = loadUserPresets();
+  if (!own.length) {
+    renderPresets();
+    return;
+  }
+  triggerDownload(exportPresetsJson(own), 'podcare-presets.json', 'application/json');
 });
 $('preset-import-btn').addEventListener('click', () => $('preset-import-file').click());
 $('preset-import-file').addEventListener('change', async (e) => {
@@ -1950,6 +2004,8 @@ window.addEventListener('beforeunload', (e) => {
 });
 window.addEventListener('pagehide', (event) => {
   clearTimeout(toastTimer);
+  toastTimer = null;
+  $('toast').hidden = true;
   if (copyTimer) {
     clearTimeout(copyTimer);
     copyTimer = null;
@@ -2050,7 +2106,7 @@ function renderLanguage() {
   if (state.tracks.length) showLivePlace();
   transcript.relabel();
   if (state.reading) {
-    for (const control of [$('transcript-language'), $('transcript-write')]) {
+    for (const control of [$('transcript-language'), $('transcript-write'), $('transcript-edit'), $('transcript-copy'), ...$('transcript-exports').querySelectorAll('button:not(.strip-play)')]) {
       if (!control) continue;
       if (!control.disabled) control.dataset.reading = '';
       control.disabled = true;

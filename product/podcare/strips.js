@@ -129,14 +129,19 @@ export class Strips {
       else this._go(strip, time);
     });
     this.resize.observe(canvas);
-    if (this.player.has(key)) this.refresh(key);
+    if (!options._preservePrint && this.player.has(key)) this.refresh(key);
     this.sync();
   }
 
   /** Builds every strip again, in the language that was just chosen. */
   relabel() {
-    for (const { host, options, print } of [...this.strips.values()]) {
-      this.mount(host, options);
+    for (const { host, options, print, loading } of [...this.strips.values()]) {
+      this.mount(host, { ...options, _preservePrint: true });
+      const next = this.strips.get(options.key);
+      if (loading && next) {
+        next.loading = loading;
+        host.classList.add('is-loading');
+      }
       this.setPrint(options.key, print);
     }
   }
