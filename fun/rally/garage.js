@@ -82,6 +82,33 @@ const SPECIFICATIONS = [
     frontZ: -1.16,
     track: 1.5,
   },
+  {
+    id: 'peugeot',
+    make: 'Peugeot',
+    name: 'Peugeot 205 Turbo 16',
+    year: 1984,
+    mass: 1145,
+    powerKW: 147,
+    drive: 'AWD',
+    length: 3.82,
+    width: 1.7,
+    height: 1.353,
+    wheelbase: 2.54,
+    liveries: [
+      { id: 'works', name: 'Sport white', color: '#e7e5d9', stripes: ['#1b3c8e', '#e2b41f', '#cf3229'], ink: '#1c2a3c', sunstrip: '#1b3c8e', points: 0 },
+      { id: 'graphite', name: 'Winchester grey', color: '#4a4f52', stripes: ['#d9dcd6', '#cf3229', '#8d9396'], ink: '#eef0ec', sunstrip: '#24282a', points: 4 },
+      { id: 'cherry', name: 'Cherry red', color: '#9c1a1d', stripes: ['#f3eee0', '#e2b41f', '#f3eee0'], ink: '#f8f3e8', sunstrip: '#560d10', points: 10 },
+      { id: 'lagoon', name: 'Lagoon blue', color: '#1d5f8a', stripes: ['#f3eee0', '#e2b41f', '#cf3229'], ink: '#f8f6ee', sunstrip: '#123a55', points: 20 },
+    ],
+    number: '02',
+    country: 'F',
+    plate: '205 TS 75',
+    rearLabel: 'TURBO 16',
+    engine: '1.8 L turbo four, mid-engined',
+    wheelRadius: 0.305,
+    frontZ: -1.2,
+    track: 1.44,
+  },
 ];
 
 // A car as it is painted: the livery's colours laid over the specification.

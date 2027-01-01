@@ -10,6 +10,7 @@ export const teamwear = {
   subaru: { suit: '#3d5171', accent: '#b9a13a', helmet: '#e6e4d7', stripe: '#2f5fae', belt: '#ab423a' },
   lancia: { suit: '#52677b', accent: '#a3372f', helmet: '#e6e4d7', stripe: '#3f596e', belt: '#ab423a' },
   audi: { suit: '#62615a', accent: '#a86a35', helmet: '#d9d5c6', stripe: '#8a3b2c', belt: '#ac6742' },
+  peugeot: { suit: '#3f5a86', accent: '#d2b23a', helmet: '#e6e4d7', stripe: '#2a4c92', belt: '#ab423a' },
 };
 const glove = '#3d4347', balaclava = '#d2cfc4';
 

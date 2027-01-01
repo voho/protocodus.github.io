@@ -16,6 +16,7 @@ const plateWell = {
   subaru: [0.616, 0.301, 0.094],
   lancia: [0.671, 0.318, 0.094],
   audi: [0.654, 0.301, 0.094],
+  peugeot: [0.655, 0.312, 0.094],
 };
 // Where a grid over the tail needs its lines to follow the edges of the well.
 export function tailGrid(car) {
@@ -204,14 +205,14 @@ export function rearDetails(car, b, s) {
   contour(b, 'paint', '#ae4133', [a, mid, end], 0.007);
 }
 
+// A wing on the roof of a hatchback: where it starts, its height, span and
+// chord, how far it rises, and the height of the roof under its feet.
+const roofWings = { lancia: [1.145, 1.331, 1.406, 0.195, 0.161, 1.257], peugeot: [1.15, 1.318, 1.37, 0.2, 0.15, 1.244] };
+
 export function aerofoil(car, b, s) {
-  const delta = car.id === 'lancia',
+  const roof = roofWings[car.id], delta = Boolean(roof),
     audi = car.id === 'audi';
-  const root = delta ? 1.145 : audi ? 1.816 : 1.797,
-    height = delta ? 1.331 : audi ? 1.006 : 1.101;
-  const span = delta ? 1.406 : audi ? 1.55 : 1.6,
-    chord = delta ? 0.195 : audi ? 0.245 : 0.244;
-  const rise = delta ? 0.161 : audi ? 0.044 : 0.054,
+  const [root, height, span, chord, rise] = roof ?? (audi ? [1.816, 1.006, 1.55, 0.245, 0.044] : [1.797, 1.101, 1.6, 0.244, 0.054]),
     pigment = audi ? '#34393b' : car.color;
   const point = (u, t, under = 0) => {
     const across = Math.abs(2 * u - 1),
@@ -228,7 +229,7 @@ export function aerofoil(car, b, s) {
     const u = sign < 0 ? 0 : 1;
     b.panel('paint', pigment, 6, 3, (t, h) => point(u, t, -0.026 * h), v(sign, 0, 0));
     const sx = sign * (span * 0.416),
-      foot = delta ? 1.257 : s.crown(sx, root).y;
+      foot = roof ? roof[5] : s.crown(sx, root).y;
     const a = v(sx, foot, root - 0.035),
       d = v(sx, foot, root + (delta ? 0.197 : 0.17));
     const topA = point(sign < 0 ? 0.073 : 0.927, 0.09, -0.019),

@@ -39,6 +39,13 @@ const ENGINES = {
     plenum: 131, block: [860, 1350, 2150, 3400], teeth: [12, 17, 20, 25, 29], afterburn: 1.8,
     drive: 6.5, growl: 700, edge: 2500, scream: 1.4,
   },
+  // A short pipe from an engine right behind the seats: a hard, busy four.
+  peugeot: {
+    fire: [0, 0.25, 0.5, 0.75], header: [0.34, 0.29, 0.38, 0.31], charge: [1, 0.95, 1.03, 0.94],
+    turbine: 0.5, churn: 1.15, downpipe: 1.18, box: 0.28, wool: 0.7, tail: 0.3, jet: 2.4, volume: 0.92,
+    plenum: 150, block: [960, 1500, 2450, 3850], teeth: [12, 16, 20, 23, 27], afterburn: 1.5,
+    drive: 6.2, growl: 640, edge: 2300, scream: 1.2,
+  },
 };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));

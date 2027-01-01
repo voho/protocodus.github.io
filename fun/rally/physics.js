@@ -48,6 +48,13 @@ const SETUPS = {
     turboLag: 1.85, antiLag: 0.52, trailRotate: 0.26, heaveFreq: 1.64, arbFront: 0.58, arbRear: 0.48,
     lsdLock: 0.54, antiDive: 0.26, antiSquat: 0.20, cdA: 0.78, clAFront: 0.20, clARear: 0.32, engineBrake: 0.76,
   },
+  // The engine sits behind the seats: light on the nose, quick to turn.
+  peugeot: {
+    wheelbase: 2.54, frontWeight: 0.47, frontDrive: 0.36, cg: 0.47, inertia: 1.14,
+    gears: [3.18, 1.94, 1.39, 1.06, 0.82], final: 4.43, redline: 7200, peak: 6500,
+    turboLag: 2.6, antiLag: 0.42, trailRotate: 0.27, heaveFreq: 1.62, arbFront: 0.55, arbRear: 0.47,
+    lsdLock: 0.50, antiDive: 0.22, antiSquat: 0.19, cdA: 0.70, clAFront: 0.16, clARear: 0.27, engineBrake: 0.70,
+  },
 };
 
 export const redlineOf = (carId) => SETUPS[carId].redline;

@@ -100,7 +100,7 @@ function learn(run, starts, runs) {
 
 // Finds the lines of every car and condition on one stage in one direction.
 // `found` receives each of them.
-export async function learnStage({ stageId, reverse, table }, found) {
+export async function learnStage({ stageId, reverse, cars = [], table }, found) {
   const stage = STAGES.find(({ id }) => id === stageId), layout = createRouteLayout(stage);
   await loadLand(layout);
   const base = prepareDrivingRoute(layout);
@@ -110,7 +110,7 @@ export async function learnStage({ stageId, reverse, table }, found) {
   // Learn with thicker walls and trunks, so that the car clears the real ones.
   for (const obstacle of base.obstacles) if (!obstacle.drag) obstacle.radius += 0.25;
   const route = driveRoute(base, reverse), line = autopilotLine(route), plain = new Float64Array(pushCount(route)).fill(0.92);
-  for (const car of CARS) {
+  for (const car of CARS.filter(({ id }) => !cars.length || cars.includes(id))) {
     let last;
     for (const condition of CONDITIONS) {
       const key = pushKey(stage, reverse, condition, car), known = table[key]?.length === plain.length && Float64Array.from(readPush(table[key]));

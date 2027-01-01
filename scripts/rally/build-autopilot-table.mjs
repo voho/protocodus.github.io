@@ -1,15 +1,17 @@
 // Finds how hard the autopilot can push along every stage, and writes fun/rally/autopilot-table.js.
-// Run against a local static server: node scripts/rally/build-autopilot-table.mjs http://localhost:8000 [stage...]
+// Run against a local static server: node scripts/rally/build-autopilot-table.mjs http://localhost:8000 [stage or car...]
 // It starts from the lines already in the table, so a second run improves them.
-// Named stages are driven again and the others keep their lines.
+// Named stages are driven again and the others keep their lines. Naming cars drives only those, for a new car.
 // Run it after changing the physics, the route, the conditions, the scenery, crew.js or autopilot.js.
 import { writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { chromium } from 'playwright';
 import { PUSH } from '../../fun/rally/autopilot-table.js';
 import { STAGES } from '../../fun/rally/route.js';
+import { CARS } from '../../fun/rally/garage.js';
 
-const [origin, ...wanted] = process.argv.slice(2);
+const [origin, ...named] = process.argv.slice(2);
+const cars = named.filter((id) => CARS.some((car) => car.id === id)), wanted = named.filter((id) => !cars.includes(id));
 if (!origin) throw new Error('Pass the address of the local site.');
 const table = { ...PUSH };
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -24,7 +26,7 @@ try {
     };
   });
   const stages = STAGES.map(({ id }) => id).filter((id) => !wanted.length || wanted.includes(id));
-  const jobs = stages.flatMap((stageId) => [false, true].map((reverse) => ({ stageId, reverse, table: PUSH })));
+  const jobs = stages.flatMap((stageId) => [false, true].map((reverse) => ({ stageId, reverse, cars, table: PUSH })));
   await Promise.all(Array.from({ length: Math.min(4, availableParallelism()) }, async () => {
     for (let job; (job = jobs.shift()); ) {
       const page = await context.newPage();

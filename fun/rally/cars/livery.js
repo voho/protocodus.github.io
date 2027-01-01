@@ -172,6 +172,15 @@ function drawFlank(ctx, car, mirrored) {
       ]);
     }
   }
+  // The engine behind the seats breathes through a scoop ahead of each rear wheel.
+  if (car.id === 'peugeot') {
+    ctx.fillStyle = '#15181a';
+    ctx.beginPath();
+    ctx.roundRect(1300, 78, 200, 84, 12);
+    ctx.fill();
+    ctx.fillStyle = '#34393c';
+    for (let y = 92; y < 156; y += 16) ctx.fillRect(1310, y, 180, 5);
+  }
   ctx.restore();
 
   const px = mirrored ? 2048 - 965 : 965;
@@ -186,7 +195,7 @@ function drawFlank(ctx, car, mirrored) {
   label(ctx, car.number, px, 175, 127, '#182028', 900, 'center', true);
 
   // Where the stripes and the rear wheel arch leave room.
-  const [back, by, size] = { subaru: [1174, 170, 34], lancia: [1285, 208, 44], audi: [1166, 148, 34] }[car.id],
+  const [back, by, size] = { subaru: [1174, 170, 34], lancia: [1285, 208, 44], audi: [1166, 148, 34], peugeot: [1172, 182, 30] }[car.id],
     bx = mirrored ? 2048 - back : back;
   label(ctx, car.make.toUpperCase(), bx, by, size, ink, 900, 'center', true);
   label(ctx, 'MOTORSPORT', bx, by + size * 0.5, size * 0.42, ink, 800, 'center');
@@ -308,7 +317,9 @@ export function* makeLiverySteps(car) {
         ? ['#218b5c', '#f8f5ed', '#c54642']
         : car.id === 'audi'
           ? ['#292c30', '#c83b37', '#ebc144']
-          : ['#f0ede2', '#c63147', '#f0ede2'];
+          : car.id === 'peugeot'
+            ? ['#27408f', '#f4f1ea', '#c8363b']
+            : ['#f0ede2', '#c63147', '#f0ede2'];
     for (let i = 0; i < 3; i++) {
       ctx.fillStyle = bars[i];
       ctx.fillRect((i * w) / 3, 0, w / 3, h);
@@ -347,7 +358,7 @@ export function* makeLiverySteps(car) {
     ctx.fillRect(w * 0.86, h * 0.13, w * 0.012, h * 0.75);
   });
   region('wing', (w, h) => {
-    const title = car.id === 'lancia' ? 'LANCIA  CORSE' : car.id === 'audi' ? 'quattro' : 'SUBARU';
+    const title = { lancia: 'LANCIA  CORSE', audi: 'quattro', peugeot: 'PEUGEOT  SPORT' }[car.id] ?? 'SUBARU';
     label(
       ctx,
       title,
@@ -370,7 +381,7 @@ export function* makeLiverySteps(car) {
     // Between the edge of the lid and the well of the number plate.
     if (car.id !== 'lancia') {
       const y = h * (car.id === 'audi' ? 0.145 : 0.2);
-      label(ctx, car.id === 'audi' ? 'Audi' : 'S U B A R U', w * 0.03, y, 32, '#dde6e8', 700);
+      label(ctx, { audi: 'Audi', peugeot: 'PEUGEOT' }[car.id] ?? 'S U B A R U', w * 0.03, y, 32, '#dde6e8', 700);
       label(ctx, car.rearLabel, w * 0.97, y, 25, '#d9dcda', 760, 'right', true);
     }
     if (car.id === 'lancia') {
