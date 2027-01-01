@@ -189,12 +189,12 @@ function hasKey(raw, keyValue) {
     // Match compact minor notation cleanly:
     // - Sharp roots (e.g. "f#m", "c#m") never collide with prose/units/genres (unlike "ebm"), so keep case-insensitive.
     // - Other roots require uppercase root + lowercase 'm' (or explicit "in <root>m"), and
-    //   "in fm" / "in am" only match at end-of-phrase / before punctuation so "in fm pads" / "in am radio" never drop the key.
+    //   "in fm" / "in am" / "in cm" only match at end-of-phrase / before punctuation so "in fm pads" / "in am radio" / "in cm" units never drop the key.
     const rLower = root.toLowerCase().replace('#', '\\#');
     let compact;
     if (root.includes('#')) {
       compact = new RegExp(`(?:^|[^a-zA-Z#])${r}m(?:$|[^a-zA-Z])`, 'i');
-    } else if (root === 'F' || root === 'A') {
+    } else if (root === 'F' || root === 'A' || root === 'C') {
       compact = new RegExp(`(?:(?:^|[^a-zA-Z#])${r}m(?:$|[^a-zA-Z])|(?:\\bin\\s+)${rLower}m(?=$|[,.;:!?]))`);
     } else {
       compact = new RegExp(`(?:(?:^|[^a-zA-Z#])${r}m|(?:\\bin\\s+)${rLower}m)(?:$|[^a-zA-Z])`);
@@ -205,7 +205,7 @@ function hasKey(raw, keyValue) {
   return re.test(norm);
 }
 
-const F1_AUTOMOTIVE_RE = /^(?:race|racing|car|cars|engine|engines|grand\s*prix|track|pit|sound|sfx)\b/i;
+const F1_AUTOMOTIVE_RE = /^[\s\u2011\u2013\u2014-]*(?:race|racing|car|cars|engine|engines|grand\s*prix|track|pit|sound|sfx)\b/i;
 const NOTE_PREFIX_RE = /(?:note|pitch|pitched|tuned\s+to)\s*$/i;
 
 function hasNote(raw, noteValue) {

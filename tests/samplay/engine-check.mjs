@@ -3111,4 +3111,18 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.match(appSrcR4, /state\.job\.steadyUnits = calcDoneUnits\(state\.job\);/, 'ETA anchors steadyUnits from calcDoneUnits');
 }
 
+// Round 4b stress regressions: hyphenated "F1-car" and "in cm" unit collision guards.
+{
+  const f1Hyphen = composePrompt({ prompt: 'F1-car engine revving', note: 'F1', durationMode: 'seconds', seconds: 3 });
+  assert.equal(f1Hyphen.text, 'F1-car engine revving, note F1', '"F1-car" must not suppress note F1');
+  const f1DashNote = composePrompt({ prompt: 'bass hit note F1-car', note: 'F1', durationMode: 'seconds', seconds: 3 });
+  assert.equal(f1DashNote.text, 'bass hit note F1-car', 'explicit "note F1" still recognized before automotive word');
+  const inCmUnit = composePrompt({ prompt: 'measured in cm wood block', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inCmUnit.text, 'measured in cm wood block, C minor', '"in cm wood block" must not suppress C minor');
+  const inCmEnd = composePrompt({ prompt: 'warm pad in cm', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inCmEnd.text, 'warm pad in cm', 'end-of-phrase "in cm" IS recognized as C minor');
+  const inCmPunct = composePrompt({ prompt: 'pad in cm, soft attack', key: 'C minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inCmPunct.text, 'pad in cm, soft attack', 'punctuated "in cm," IS recognized as C minor');
+}
+
 console.log('Samplay engine checks passed.');
