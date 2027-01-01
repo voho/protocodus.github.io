@@ -348,7 +348,7 @@ const deform = `
       }
       if (part == 3 || role.z < 2.5 || role.z > 4.5) {
         // So do the shoulders, below the collar.
-        if (part == 3 && role.y > 1.5 && role.y < 2.5) p.xz = mix(p.xz, vec2(p.x * .55, p.z * .5 + .008), smoothstep(1.492, 1.462, p.y + (outfit == 4. ? .008 : 0.) - .05 * smoothstep(.05, .0, p.z)));
+        if (part == 3 && role.y > 1.5 && role.y < 2.5) p.xz = mix(p.xz, vec2(p.x * .55, p.z * .5 + .008), smoothstep(1.492, 1.462, p.y + (outfit == 4. ? .015 : -.012) - .05 * smoothstep(.05, .0, p.z)));
         if (part == 3) p.yz -= vec2(.021, .006) * role.z * shoutOf(foot);
         // No two heads are alike.
         float jaw = smoothstep(1.66, 1.57, p.y), long_ = fract(look.z * 71.3) - .5;
@@ -516,7 +516,7 @@ const dress = `
       diffuseColor.rgb = mix(base, base * vec3(1.04, .88, .86), .6 * clamp(flush_, 0., 1.));
       diffuseColor.rgb *= .95 + .08 * lump(at * 210.) + .04 * lump(at * 900.);
       // The roots of the hair, so that it does not end at a hard edge.
-      float edge = mix(1.573, mix(1.655, 1.728, smoothstep(.066, .09, at.z)), smoothstep(.02, .05, at.z));
+      float edge = mix(1.573, mix(1.655, 1.728, smoothstep(.066, .09, at.z)), smoothstep(-.005, .03, at.z));
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03, .02, .014) * lit, .7 * smoothstep(edge - .006, edge + .012, y + .006 * lump(at * 500.)) * step(x, .074));
       // Shade in the sockets, in the nostrils, under the lip and the jaw.
       vec2 lid = vec2(x - .0327, y - 1.6655);
@@ -539,9 +539,9 @@ const dress = `
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .01, .01) * lit, smoothstep(.108, .1, at.z) * step(x, .03) * BAND(y, 1.597, .028) * step(.02, at.z));
       // Stubble or a beard.
       if (!woman) {
-        float jaw = smoothstep(1.632 - .5 * max(0., .05 - x) * step(.024, x), 1.612, y) * smoothstep(.005, .03, at.z) * smoothstep(1.535, 1.56, y);
+        float jaw = smoothstep(1.632 - .5 * max(0., .05 - x) * step(.024, x), 1.612, y) * smoothstep(.02, .06, at.z + .02 * lump(at * 300.)) * smoothstep(1.545, 1.57, y);
         jaw = max(jaw, ahead * BAND(y, 1.6085, .005) * step(x, .03)) * (1. - lips);
-        float growth = who > .68 ? .8 : .2 * step(.25, other);
+        float growth = who > .68 ? .7 : .2 * step(.25, other);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.045, .03, .02) * lit * (.6 + .8 * lump(at * 420.)), jaw * growth);
         cloth += .002 * jaw * step(.68, who) * lump(at * 300.);
       }
@@ -673,9 +673,9 @@ function crowdDepth(uniforms) {
 
 const jackets = [0x8f2f2a, 0x2c4a75, 0xb98d35, 0x3c5c45, 0x23272e, 0xc9c5b8, 0x4b4552, 0xa85a2e, 0x4a676c, 0x6a3a34, 0x4a4f3a, 0x93a5b2, 0x35373d, 0x66604f];
 const lowers = [0x26324a, 0x1d1f24, 0x5a4a36, 0x3c4652, 0x6f6a5c, 0x2c3a2f];
-const hairs = [0x20150e, 0x3d2616, 0x6d4a26, 0x9a7a4c, 0x15151a, 0x8f8b84];
+const hairs = [0x20150e, 0x3d2616, 0x6d4a26, 0x9a7a4c, 0x15151a, 0x77736d];
 const hats = [0x752c27, 0x2f4259, 0xb4afa4, 0x23262b, 0x4d5138, 0x96703a];
-const dark = [0x15151a, 0x20150e, 0x1a1512], greys = [0x8f8b84, 0x6a6660, 0xa9a49b];
+const dark = [0x15151a, 0x20150e, 0x1a1512], greys = [0x77736d, 0x565350, 0x928d85];
 const vest = 0xff5a0a;
 // Girth, sex, head and outfit, all drawn from one number.
 function dressPerson(build, i, phase, { steward, child, warm }) {
