@@ -23,11 +23,27 @@ for (const patch of bank.patches) checkValues(patch.values);
 for (const texture of Object.values(panel.textures)) {
   for (const path of texture.paths) assert.equal(read('art/' + path).toString('ascii', 8, 12), 'WEBP', path);
 }
-const files = readdirSync(new URL('../../fun/streng/', import.meta.url), { recursive: true });
-assert.deepEqual(
-  files.filter((path) => /recordings|performances|\.(?:wav|mid|zip|mp3|csv)$/i.test(path)),
-  [],
-  'Development material must stay local'
-);
+// Local comparisons can also be encoded in scripts. Only ship the live player
+// and the images used by its panel, even if a review file has a new extension.
+const liveFiles = [
+  'index.html',
+  'style.css',
+  'app.js',
+  'metadata.js',
+  'panel.js',
+  'processor.js',
+  'streng-card.webp',
+  'dsp/LICENSE',
+  'dsp/PROTOCODUS-DSP-LICENSE.txt',
+  'dsp/SOURCE.txt',
+  'dsp/THIRD_PARTY_NOTICES.md',
+  'dsp/streng-scalar.wasm',
+  'dsp/streng-simd.wasm',
+  ...Object.values(panel.textures).flatMap(({ paths }) => paths.map((path) => 'art/' + path))
+];
+const files = readdirSync(new URL('../../fun/streng/', import.meta.url), { recursive: true })
+  .map((path) => path.replaceAll('\\', '/'))
+  .filter((path) => path !== 'art' && path !== 'dsp');
+assert.deepEqual(files.sort(), liveFiles.sort(), 'Only player files belong online');
 assert.doesNotMatch(read('index.html').toString(), /recording|comparison|performances|<aside|<audio/i);
 console.log('Streng verified live-only assets, factory patches, microphones and panel.');

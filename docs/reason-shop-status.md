@@ -18,7 +18,7 @@ All 31 device pages now follow [docs/product-pages.md](product-pages.md) (owner,
 Furry, Streng and Perec have pages (owner, 2027-01-01), so every device on Rack main (`16c0f912`) now has one. All three are in development. Streng has a browser player. None has a Reason Shop offer.
 
 - Furry 1.0.0f1 is a locally verified release candidate. Its panels and cover come from Rack `35cb827df` in `dist/`. The page includes matched dry, expansion and compression examples and explains automatic level matching and Color CV.
-- Streng 0.56.0d1 has a locally verified U45 and no Shop release. Its panel and three-instrument cover come from Rack `b22c60af7`. The [browser player](/fun/streng/) includes the keyboard and microphone mixer. Its DSP revision is recorded in `fun/streng/dsp/SOURCE.txt`.
+- Streng 0.58.0d1 has a locally verified U45 and no Shop release. Its panel and three-instrument cover come from Rack `778024618`. The [browser player](/fun/streng/) includes the keyboard and microphone mixer. Its DSP revision is recorded in `fun/streng/dsp/SOURCE.txt`.
 - Perec 0.7.8d1 is source only; there is no build yet.
 - Perec's cover uses its front panel. Replace it when the device has a cover in `dist/`.
 
