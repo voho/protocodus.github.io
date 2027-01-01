@@ -532,6 +532,8 @@ onmessage = (event) => {
       if (activeJob === id || !modelReady) {
         postMessage({ type: 'error', id, loading: !modelReady, message: error?.message || String(error) });
       }
+    } finally {
+      if (activeJob === id) activeJob = 0;
     }
   });
 };

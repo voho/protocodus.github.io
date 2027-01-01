@@ -253,6 +253,8 @@ export class SamplePlayer {
     let source;
     try {
       fade = context.createGain();
+      fade.gain.value = 0;
+      fade.gain.setValueAtTime(0, now);
       fade.gain.setValueAtTime(0, this.startedAt);
       fade.gain.linearRampToValueAtTime(1, this.startedAt + FADE_S);
       fade.connect(context.destination);

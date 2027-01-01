@@ -73,7 +73,7 @@ let jobs = 0;
 // ---------------------------------------------------------------------------
 // Analytics (privacy-safe: never sends prompt text or filenames)
 // ---------------------------------------------------------------------------
-const NETWORK_ERROR_RE = /fetch|network|HTTP|Incomplete|stalled|Load failed/i;
+const NETWORK_ERROR_RE = /fetch|network|HTTP|Incomplete|stalled|Load failed|input stream/i;
 const errorCode = (message) => (/no-gpu/.test(message) ? 'no_webgpu'
   : /memory|allocat|device.*lost|lost.*device|instance reference/i.test(message) ? 'graphics'
     : NETWORK_ERROR_RE.test(message) ? 'network' : 'other');

@@ -3225,4 +3225,52 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.match(appSrcS2, /else if \(!event\.repeat\) player\.toggle\(i\);/, 'waveform Enter ignores key repeat');
 }
 
+// Round 5a sister-bug regressions: Firefox input stream classification, start-delay gain=0, worker activeJob cleanup.
+{
+  const appSrcR5a = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  const workerSrcR5a = await readFile(new URL('../../product/samplay/engine/worker.js', import.meta.url), 'utf8');
+  assert.match(appSrcR5a, /NETWORK_ERROR_RE\s*=\s*\/.*input stream.*\/i/, 'NETWORK_ERROR_RE classifies Firefox input stream as network');
+  assert.match(workerSrcR5a, /finally \{\s*if \(activeJob === id\) activeJob = 0;\s*\}/, 'worker clears activeJob on completion/error');
+
+  let gainInit = -1;
+  const gainEvents = [];
+  const gCtx = {
+    state: 'running',
+    destination: {},
+    currentTime: 5,
+    addEventListener() {},
+    removeEventListener() {},
+    createGain: () => ({
+      gain: {
+        set value(v) { gainInit = v; },
+        get value() { return gainInit; },
+        setValueAtTime(v, t) { gainEvents.push(['set', v, t]); },
+        linearRampToValueAtTime(v, t) { gainEvents.push(['lin', v, t]); },
+        setTargetAtTime() {},
+        cancelScheduledValues() {},
+        cancelAndHoldAtTime() {},
+      },
+      connect() {},
+      disconnect() {},
+    }),
+    createBufferSource: () => ({
+      buffer: null,
+      loop: false,
+      loopEnd: 0,
+      playbackRate: { value: 1, setValueAtTime() {} },
+      onended: null,
+      connect() {},
+      disconnect() {},
+      start() {},
+      stop() {},
+    }),
+  };
+  const gPlayer = new SamplePlayer(() => {}, { createContext: () => gCtx });
+  gPlayer.setBuffer(0, { duration: 2.0, length: 88200, sampleRate: 44100, numberOfChannels: 2 });
+  gPlayer.play(0, 0);
+  assert.equal(gainInit, 0, 'fade.gain.value initialized to 0 before scheduling ramp');
+  assert.deepEqual(gainEvents[0], ['set', 0, 5], 'fade.gain pinned to 0 at now during start delay');
+  gPlayer.dispose();
+}
+
 console.log('Samplay engine checks passed.');
