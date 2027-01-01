@@ -22,6 +22,7 @@ import { StudioPlayer, formatTime } from './player.js';
 import { Strips } from './strips.js';
 import { Transcript } from './transcript.js';
 import { mp3Info, readMp3 } from './dsp/mp3-input.js';
+import { inspectRecording } from './dsp/recording.js';
 import { localNumber, preferredLanguage, setLanguage, startLanguage, t } from './i18n.js';
 import { audioButton, audioSize, fileButton, triggerDownload } from '../../assets/js/audio-downloads.js';
 import { BROWSER, IN_APP, IOS, crashWatch } from '../../assets/js/crash.js';
@@ -961,6 +962,15 @@ function scheduleLive() {
   live.timer = setTimeout(runLive, player.playing || live.waiting.length ? 120 : LIVE_WAIT_MS);
 }
 
+const trackProfileCache = new WeakMap();
+function fullTrackProfile(audio, sr) {
+  const cached = trackProfileCache.get(audio);
+  if (cached && cached.sr === sr) return cached.profile;
+  const profile = inspectRecording(audio, sr);
+  trackProfileCache.set(audio, { sr, profile });
+  return profile;
+}
+
 function runLive() {
   const { live } = state;
   clearTimeout(live.timer);
@@ -979,7 +989,9 @@ function runLive() {
       passage,
       config,
       tracks: state.tracks.map(({ name, audio, sr, lowRateMp3 }) => ({
-        name, sr, lowRateMp3, audio: audio.slice(Math.round(live.start * sr), Math.round((live.start + LIVE_S) * sr)),
+        name, sr, lowRateMp3,
+        profile: config.protectClear && config.s > 0 ? fullTrackProfile(audio, sr) : undefined,
+        audio: audio.slice(Math.round(live.start * sr), Math.round((live.start + LIVE_S) * sr)),
       })),
     });
   } catch {
@@ -1087,6 +1099,7 @@ function clearEpisode() {
   player.remove((key) => /^(original|final|stage:|removed:)/.test(key));
   player.setTimeMap({ cuts: [], introS: 0 });
   state.result = null;
+  state.downloaded = false;
   state.encodes.clear();
   $('ledger').hidden = true;
 }
@@ -1303,6 +1316,7 @@ function showResult(msg, job) {
   state.result = {
     ...msg, job, settings: job.settings, name: baseName(), downloads: {}, action: job.action,
   };
+  state.downloaded = false;
   player.setTimeMap(msg.timeline);
   const { outputAudio, rawMixAudio, outputSr, inputDurationS, outputDurationS } = msg;
 
@@ -1376,7 +1390,7 @@ function encode(format) {
       try {
         getWorker().postMessage({
           type: 'encode', jobId, audio: result.outputAudio, sr: result.outputSr, outFormat: format, config: JSON.parse(result.settings),
-          metadata: { title: result.name },
+          metadata: { title: result.name }, asParts: true,
         });
       } catch (err) {
         reject(err);
@@ -1403,16 +1417,19 @@ async function downloadResult(button) {
   $('export-status').textContent = t('Preparing and checking {type}…', { type: format.ext.toUpperCase() });
   if (!state.job) working(`export ${result.action}`);
   try {
-    const { bytes, mimeType, effectiveSr, qc } = await encode(format.value);
+    const { bytes, trailer, mimeType, effectiveSr, qc } = await encode(format.value);
     if (result !== state.result) return;
+    const sizeBytes = bytes.byteLength + (trailer ? trailer.byteLength : 0);
     result.format = format.value;
-    result.downloads[format.value] = { sampleRate: effectiveSr, sizeBytes: bytes.byteLength, qc };
+    result.downloads[format.value] = { sampleRate: effectiveSr, sizeBytes, qc };
     renderQc();
     renderDownloads();
     const filename = `${result.name}${format.tag}.${format.ext}`;
-    triggerDownload(bytes, filename, mimeType);
+    const payload = trailer ? new Blob([bytes, trailer], { type: mimeType }) : bytes;
+    triggerDownload(payload, filename, mimeType);
+    state.downloaded = true;
     count('podcare_download', { action: result.action, file_extension: format.ext });
-    $('export-status').textContent = `${t('Download started')} · ${decimal(bytes.byteLength / 1e6)} MB · ${localNumber(String(effectiveSr / 1000))} kHz`;
+    $('export-status').textContent = `${t('Download started')} · ${decimal(sizeBytes / 1e6)} MB · ${localNumber(String(effectiveSr / 1000))} kHz`;
   } catch (err) {
     if (result === state.result) {
       count('podcare_export_error', { action: result.action, file_extension: format.ext });
@@ -1835,7 +1852,7 @@ $('wizard-next').addEventListener('click', () => {
 $('wizard-start-over').addEventListener('click', startOver);
 $('process-cancel').addEventListener('click', cancelJob);
 window.addEventListener('beforeunload', (e) => {
-  if (state.job || state.encodeWaiting.size > 0 || Boolean(transcript.job)) {
+  if (state.job || state.encodeWaiting.size > 0 || Boolean(transcript.job) || (state.result && !state.downloaded)) {
     e.preventDefault();
     e.returnValue = '';
   }

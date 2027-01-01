@@ -93,16 +93,15 @@ function cleanInfoText(value, maxBytes = 255) {
   return encoded.subarray(0, end);
 }
 
-/** Append an even-aligned RIFF LIST/INFO chunk (INAM/ISFT) after PCM data, keeping offsets 0..43 intact. */
-export function appendWavInfo(wavBytes, info) {
+function buildWavInfoTrailer(wavBytes, info) {
   if (!info || typeof info !== 'object' || !(wavBytes instanceof Uint8Array) || wavBytes.byteLength < 44) {
-    return wavBytes;
+    return null;
   }
   if (
     wavBytes[0] !== 0x52 || wavBytes[1] !== 0x49 || wavBytes[2] !== 0x46 || wavBytes[3] !== 0x46 ||
     wavBytes[8] !== 0x57 || wavBytes[9] !== 0x41 || wavBytes[10] !== 0x56 || wavBytes[11] !== 0x45
   ) {
-    return wavBytes;
+    return null;
   }
   const subchunks = [];
   const entries = [
@@ -122,32 +121,50 @@ export function appendWavInfo(wavBytes, info) {
     subchunks.push(chunk);
     subSize += chunk.length;
   }
-  if (!subchunks.length) return wavBytes;
+  if (!subchunks.length) return null;
 
   const basePad = wavBytes.byteLength & 1;
   const listBodyLen = 4 + subSize; // 'INFO' + subchunks
   const totalLen = wavBytes.byteLength + basePad + 8 + listBodyLen;
-  if (totalLen - 8 > 0xffffffff) return wavBytes;
-  const out = new Uint8Array(totalLen);
-  out.set(wavBytes, 0);
-  let off = wavBytes.byteLength + basePad;
-  out[off++] = 0x4c; // 'L'
-  out[off++] = 0x49; // 'I'
-  out[off++] = 0x53; // 'S'
-  out[off++] = 0x54; // 'T'
-  const dv = new DataView(out.buffer);
-  dv.setUint32(off, listBodyLen, true);
+  if (totalLen - 8 > 0xffffffff) return null;
+
+  const trailer = new Uint8Array(basePad + 8 + listBodyLen);
+  let off = basePad;
+  trailer[off++] = 0x4c; // 'L'
+  trailer[off++] = 0x49; // 'I'
+  trailer[off++] = 0x53; // 'S'
+  trailer[off++] = 0x54; // 'T'
+  new DataView(trailer.buffer).setUint32(off, listBodyLen, true);
   off += 4;
-  out[off++] = 0x49; // 'I'
-  out[off++] = 0x4e; // 'N'
-  out[off++] = 0x46; // 'F'
-  out[off++] = 0x4f; // 'O'
+  trailer[off++] = 0x49; // 'I'
+  trailer[off++] = 0x4e; // 'N'
+  trailer[off++] = 0x46; // 'F'
+  trailer[off++] = 0x4f; // 'O'
   for (const chunk of subchunks) {
-    out.set(chunk, off);
+    trailer.set(chunk, off);
     off += chunk.length;
   }
+  return trailer;
+}
+
+/** Zero-copy RIFF LIST/INFO helper: patches RIFF size in place on `wavBytes` and returns `[wavBytes, trailer]`. */
+export function appendWavInfoParts(wavBytes, info) {
+  const trailer = buildWavInfoTrailer(wavBytes, info);
+  if (!trailer) return [wavBytes];
+  new DataView(wavBytes.buffer, wavBytes.byteOffset, wavBytes.byteLength)
+    .setUint32(4, wavBytes.byteLength + trailer.byteLength - 8, true);
+  return [wavBytes, trailer];
+}
+
+/** Append an even-aligned RIFF LIST/INFO chunk (INAM/ISFT) after PCM data, keeping offsets 0..43 intact. */
+export function appendWavInfo(wavBytes, info) {
+  const trailer = buildWavInfoTrailer(wavBytes, info);
+  if (!trailer) return wavBytes;
+  const out = new Uint8Array(wavBytes.byteLength + trailer.byteLength);
+  out.set(wavBytes, 0);
+  out.set(trailer, wavBytes.byteLength);
   // Update RIFF chunk size at offset 4 while leaving offsets 0..3 and 8..43 untouched.
-  dv.setUint32(4, out.byteLength - 8, true);
+  new DataView(out.buffer).setUint32(4, out.byteLength - 8, true);
   return out;
 }
 
@@ -260,7 +277,7 @@ export function insertFlacVorbisComment(flacBytes, info) {
   return out;
 }
 
-export async function encodeFormat(audio, sr, outFormat, config, metadata = null) {
+export async function encodeFormat(audio, sr, outFormat, config, metadata = null, { asParts = false } = {}) {
   const fmt = String(outFormat || 'wav16').trim().toLowerCase().replace(/[-_]/g, '');
   const cfg = normalizeConfig(config);
   if (['mp3160', 'mp3320', 'mp3'].includes(fmt)) {
@@ -279,6 +296,10 @@ export async function encodeFormat(audio, sr, outFormat, config, metadata = null
     const depth = parseInt(wav[1] || '16', 10);
     const raw = encodeWav(audio, sr, depth);
     const qc = verify(wavChunks(raw, depth));
+    if (asParts && metadata) {
+      const [bytes, trailer] = appendWavInfoParts(raw, metadata);
+      return { bytes, trailer: trailer || null, qc, mimeType: 'audio/wav', ext: 'wav', effectiveSr: sr };
+    }
     const bytes = metadata ? appendWavInfo(raw, metadata) : raw;
     return { bytes, qc, mimeType: 'audio/wav', ext: 'wav', effectiveSr: sr };
   }

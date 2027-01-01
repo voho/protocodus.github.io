@@ -1208,6 +1208,7 @@ export async function runPipeline({
   // Resample tracks and bookends to internal working rate (cfg.sr, default 48 kHz)
   const seenNames = new Set();
   const lowRate = new Set();
+  const providedProfiles = new Map();
   let workingTracks = tracks.map((t, idx) => {
     const baseName = (t.name && String(t.name).trim()) || `track-${idx + 1}`;
     let name = baseName;
@@ -1217,6 +1218,9 @@ export async function runPipeline({
     }
     seenNames.add(name);
     if (t.lowRateMp3) lowRate.add(name);
+    if (t.profile && typeof t.profile.clear === 'boolean' && typeof t.profile.rumble === 'boolean') {
+      providedProfiles.set(name, t.profile);
+    }
     const raw = toFloat32(t.audio);
     const srcSr = Number.isFinite(t.sr) && t.sr > 0 ? t.sr : cfg.sr;
     // A float WAV can hold NaN, and one such sample would spread through every filter.
@@ -1230,7 +1234,7 @@ export async function runPipeline({
   if (cfg.protectClear && cfg.s > 0) {
     for (const { name, audio } of workingTracks) {
       checkAbort?.();
-      profiles.set(name, inspectRecording(audio, cfg.sr));
+      profiles.set(name, providedProfiles.get(name) || inspectRecording(audio, cfg.sr));
     }
   }
   const clearMix = profiles.size > 0 && [...profiles.values()].every(p => p.clear);

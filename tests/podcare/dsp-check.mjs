@@ -5162,6 +5162,49 @@ await checkAsync('wave12: normalizeConfig bounds, pause overlap clamping, runSer
   assert.match(appSrc, /const passageLevelCache = new WeakMap\(\);/);
 });
 
+await checkAsync('wave12b: zero-copy appendWavInfoParts parity, live full-track clean profile, and undownloaded beforeunload', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { appendWavInfoParts } = await import('../../product/podcare/dsp/delivery.js');
+
+  // 1. appendWavInfoParts matches appendWavInfo byte-for-byte without copying the WAV payload (even & odd lengths)
+  for (const n of [128, 129]) {
+    const base = masterCodec.encodeWav(new Float32Array(n).fill(0.1), 48000, 16);
+    const meta = { title: 'Epizoda č. 1 🎙️', software: 'Podcare' };
+    const single = appendWavInfo(base, meta);
+    const rawCopy = base.slice();
+    const [head, trailer] = appendWavInfoParts(rawCopy, meta);
+    assert.equal(head, head, 'appendWavInfoParts must return the input buffer in place');
+    assert.equal(head, rawCopy);
+    const joined = new Uint8Array(head.byteLength + trailer.byteLength);
+    joined.set(head, 0);
+    joined.set(trailer, head.byteLength);
+    assert.deepEqual(joined, single, `appendWavInfoParts byte mismatch for n=${n}`);
+  }
+  const encodedParts = await encodeFormat(new Float32Array(256).fill(0.1), 48000, 'wav16', {}, { title: 'Parts Test' }, { asParts: true });
+  assert.ok(encodedParts.trailer instanceof Uint8Array && encodedParts.trailer.byteLength > 0);
+  const encodedSingle = await encodeFormat(new Float32Array(256).fill(0.1), 48000, 'wav16', {}, { title: 'Parts Test' });
+  const joinedEnc = new Uint8Array(encodedParts.bytes.byteLength + encodedParts.trailer.byteLength);
+  joinedEnc.set(encodedParts.bytes, 0);
+  joinedEnc.set(encodedParts.trailer, encodedParts.bytes.byteLength);
+  assert.deepEqual(joinedEnc, encodedSingle.bytes);
+
+  // 2. runPipeline honors caller-supplied full-track profile (live preview parity)
+  const noisy = Float32Array.from({ length: SR * 2 }, (_, i) => 0.1 * Math.sin(i * 0.02) + 0.02 * ((i * 1103515245) & 255) / 255);
+  const res = await pipeline.runPipeline({
+    tracks: [{ name: 't', audio: noisy, sr: SR, profile: { clear: true, rumble: false } }],
+    config: { protectClear: true, strength: 0.8, denoiseEngine: 'spectral' },
+  });
+  const dnLog = res.stageLogs.find((s) => s.stageId === 'denoise');
+  assert.equal(dnLog?.metrics?.t?.protected, true, 'precomputed full-track profile must protect live preview');
+
+  // 3. app.js tracks state.downloaded for beforeunload warning & passes asParts: true
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /state\.downloaded = true;/);
+  assert.match(appSrc, /beforeunload[\s\S]*state\.result && !state\.downloaded/);
+  assert.match(appSrc, /asParts: true/);
+  assert.match(appSrc, /fullTrackProfile\(audio, sr\)/);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);
