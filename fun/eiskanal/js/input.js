@@ -45,6 +45,13 @@ export function createInput(act) {
   }
   window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') use('touch'); });
 
+  // A page framed without the gamepad permission throws here instead of finding none.
+  let padless = false;
+  const gamepads = () => {
+    if (padless) return [];
+    try { return [...(navigator.getGamepads?.() || [])]; } catch { padless = true; return []; }
+  };
+
   const was = {};
   const press = (pad, i, name) => {
     const down = !!pad.buttons[i]?.pressed;
@@ -58,7 +65,7 @@ export function createInput(act) {
     let toes = held('toes') ? 1 : 0;
     // A thumb or a finger is on or off; a shoulder is not.
     let rate = steer ? 7.5 : 11;
-    const pad = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected && g.mapping === 'standard');
+    const pad = gamepads().find((g) => g?.connected && g.mapping === 'standard');
     if (pad) {
       const x = Math.abs(pad.axes[0]) > 0.12 ? pad.axes[0] : 0;
       if (x || pad.buttons[14]?.pressed || pad.buttons[15]?.pressed) {
