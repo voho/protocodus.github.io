@@ -744,6 +744,67 @@ function announceWays(playing) {
   waysSaid = ways;
 }
 
+/* A map of the ways for the next half kilometre, shown while any of it is
+   forked: the choice a fork offers is made two hundred metres before the
+   islands show which way is which. Every way in white, the racing line over
+   its own in the accent, the rider at the foot. Redrawn a few times a
+   second; nothing on it moves faster than that can show. */
+const WAYS_MAP = { ahead: 520, step: 20, across: 560, every: 0.2 };
+const waysMap = hudRoot.querySelector('[data-hud="ways"]');
+const waysPen = waysMap.getContext('2d');
+const mapRows = Array.from({ length: WAYS_MAP.ahead / WAYS_MAP.step + 1 }, () => []);
+let waysMapDue = 0;
+function drawWaysMap(playing, dt) {
+  waysMapDue -= dt;
+  if (waysMapDue > 0) return;
+  waysMapDue = WAYS_MAP.every;
+  let forked = false;
+  for (let i = 0; i < mapRows.length; i++) {
+    if (waysAt(rider.pos.z - i * WAYS_MAP.step, mapRows[i]).length > 1) forked = true;
+  }
+  const show = playing && forked;
+  if (waysMap.hidden === show) waysMap.hidden = !show;
+  if (!show) return;
+  const { width, height } = waysMap;
+  const sx = width / WAYS_MAP.across;
+  const sy = (height - 16) / WAYS_MAP.ahead;
+  const px = (x) => width / 2 + (x - rider.pos.x) * sx;
+  const py = (i) => height - 10 - i * WAYS_MAP.step * sy;
+  waysPen.clearRect(0, 0, width, height);
+  waysPen.lineCap = 'round';
+  waysPen.lineWidth = 5;
+  waysPen.strokeStyle = 'rgba(247, 245, 239, 0.62)';
+  waysPen.beginPath();
+  for (let i = 1; i < mapRows.length; i++) {
+    const a = mapRows[i - 1];
+    const b = mapRows[i];
+    // Where the count changes the ways are meeting: each joins the nearest
+    const [many, few, iMany, iFew] = a.length >= b.length ? [a, b, i - 1, i] : [b, a, i, i - 1];
+    for (let k = 0; k < many.length; k++) {
+      let to = few[Math.min(k, few.length - 1)];
+      if (few.length !== many.length) {
+        for (const x of few) if (Math.abs(x - many[k]) < Math.abs(to - many[k])) to = x;
+      }
+      waysPen.moveTo(px(many[k]), py(iMany));
+      waysPen.lineTo(px(to), py(iFew));
+    }
+  }
+  waysPen.stroke();
+  waysPen.lineWidth = 3;
+  waysPen.strokeStyle = '#f6a16d';
+  waysPen.beginPath();
+  for (let i = 0; i < mapRows.length; i++) {
+    const x = px(guideAt(rider.pos.z - i * WAYS_MAP.step));
+    if (i) waysPen.lineTo(x, py(i));
+    else waysPen.moveTo(x, py(i));
+  }
+  waysPen.stroke();
+  waysPen.fillStyle = '#ffffff';
+  waysPen.beginPath();
+  waysPen.arc(width / 2, py(0), 6, 0, Math.PI * 2);
+  waysPen.fill();
+}
+
 // Not in the daily race, where an arch is the finish
 const traps = race ? null : createSpeedTraps(THREE, shading, goalStore, {
   ahead(run) {
@@ -2676,6 +2737,7 @@ function frame(now) {
       }
       traps.update(rider, w.night, playing);
       announceWays(playing);
+      drawWaysMap(playing, dt);
       showLetters(playing);
       // After everything this frame paid, so the result is the score shown
       if (session) {

@@ -67,6 +67,7 @@ export function createHud(root) {
       <div class="ride-charge" data-hud="charge" hidden><p data-hud="charge-label">Load the legs</p><i class="meter"><i data-hud="charge-fill"></i></i></div>
       <div class="ride-goals" data-hud="goals" hidden></div>
       <div class="ride-guide" data-hud="guide" hidden></div>
+      <canvas class="ride-ways" data-hud="ways" width="224" height="320" hidden aria-hidden="true"></canvas>
       <p class="ride-hint" data-hud="hint"><span data-input-help="keyboard"><kbd>A</kbd> <kbd>D</kbd> carve <span>·</span> Hold <kbd>Space</kbd>, release to jump</span><span data-input-help="gamepad"><kbd>Left stick</kbd> carve <span>·</span> Hold <kbd>A</kbd>, release to jump</span></p>
       <p class="ride-tools"><span class="desktop-pause"><span data-input-help="keyboard"><kbd>Esc</kbd> pause</span><span data-input-help="gamepad"><kbd>Start</kbd> pause</span></span><span data-hud="muted" hidden>Sound off</span><span data-hud="audio-unlock" hidden>Tap or press a key for sound</span></p>
     </div>`);
