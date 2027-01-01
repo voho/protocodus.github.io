@@ -106,6 +106,7 @@ async function load({ path, parts = 1, size }, onBytes, signal, concurrency = pr
 export async function loadWeights(meta, onBytes, signal, { concurrency = prefetchConcurrency(), partSize = PART } = {}) {
   const { path, parts = 1, size, rawSize, encoding } = meta;
   if (!encoding) return load(meta, onBytes, signal, concurrency);
+  if (!Number.isFinite(rawSize) || rawSize < 0) throw new Error('Invalid weights size.');
   signal?.throwIfAborted?.();
   const url = (part) => new URL(`../${path}${parts > 1 ? `.${part + 1}` : ''}`, import.meta.url);
   const out = new Uint8Array(rawSize);
@@ -119,6 +120,9 @@ export async function loadWeights(meta, onBytes, signal, { concurrency = prefetc
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      if (writeAt + value.byteLength > rawSize) {
+        throw new Error(`Model weights exceed expected size (${writeAt + value.byteLength} > ${rawSize} bytes).`);
+      }
       out.set(value, writeAt);
       writeAt += value.byteLength;
     }
@@ -204,6 +208,7 @@ export async function loadWeights(meta, onBytes, signal, { concurrency = prefetc
     localAbort.abort(err);
     ready.fill(null);
     await writer.abort(err).catch(() => {});
+    await reader.cancel(err).catch(() => {});
     await pumpOut.catch(() => {});
     throw err;
   } finally {
@@ -360,8 +365,12 @@ async function start() {
   encoderGraph = null;
   encoderWeights = null;
 
+  const sep = {};
+  let deviceLost = false;
   bindDeviceLost(ort.env?.webgpu?.device, (message) => {
+    deviceLost = true;
     engine = null;
+    releaseSessions(encoder, ...Object.values(sep)).catch(() => {});
     if (typeof postMessage === 'function') {
       postMessage({ type: 'error', loading: !job, id: job, message });
     }
@@ -377,9 +386,9 @@ async function start() {
   }
   postMessage({ type: 'preparing' });
 
-  const sep = {};
   try {
     for (let i = 0; i < SEP_STAGES.length; i++) {
+      if (deviceLost) throw new Error('GPU device lost during initialization.');
       const name = SEP_STAGES[i];
       sep[name] = await ort.InferenceSession.create(
         sepGraphs[i],
@@ -405,12 +414,18 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
   const mel = new ort.Tensor('float32', melData, [1, 1, MEL_FRAMES, MELS]);
   const flushGpu = () => ort.env.webgpu.device?.queue?.onSubmittedWorkDone?.();
   let heard;
-  const toDispose = [];
-  const track = (t) => { if (t) toDispose.push(t); return t; };
+  const toDispose = new Set();
+  const track = (t) => { if (t) toDispose.add(t); return t; };
+  const release = (t) => {
+    if (!t) return;
+    toDispose.delete(t);
+    try { t.dispose(); } catch {}
+  };
   track(mel);
 
   try {
     heard = await encoder.run({ mel });
+    release(mel);
 
     // 1. spec_enc: 13 segments of 64 frames with ±1 zero halo -> bandsAll [1, 128, 801, 128]
     const segFrameStride = SEG * BANDS;
@@ -466,7 +481,7 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
       track(skip0);
       await flushGpu();
     } finally {
-      x0.dispose();
+      release(x0);
       heard.r1?.dispose(); heard.r1 = null;
     }
 
@@ -485,7 +500,7 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
       track(skip1); track(x2);
       await flushGpu();
     } finally {
-      x1.dispose();
+      release(x1);
       heard.r3?.dispose(); heard.r3 = null;
     }
 
@@ -495,7 +510,7 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
       track(y4);
       await flushGpu();
     } finally {
-      x2.dispose();
+      release(x2);
       heard.r4?.dispose(); heard.r4 = null;
       heard.r5?.dispose(); heard.r5 = null;
     }
@@ -506,8 +521,8 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
       track(y5);
       await flushGpu();
     } finally {
-      y4.dispose();
-      skip1.dispose();
+      release(y4);
+      release(skip1);
       heard.r6?.dispose(); heard.r6 = null;
     }
 
@@ -517,8 +532,8 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
       track(y7);
       await flushGpu();
     } finally {
-      y5.dispose();
-      skip0.dispose();
+      release(y5);
+      release(skip0);
       heard.r7?.dispose(); heard.r7 = null;
     }
 
@@ -528,7 +543,7 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
       track(x7);
       await flushGpu();
     } finally {
-      y7.dispose();
+      release(y7);
       heard.r8?.dispose(); heard.r8 = null;
     }
 
@@ -536,7 +551,7 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
     try {
       ({ hidden: hiddenT } = await sep.core_post.run({ x7 }));
     } finally {
-      x7.dispose();
+      release(x7);
     }
 
     // 3. spec_dec: 13 segments of 64 frames with ±1 zero halo -> masksOut [1, 16, 801, 1025]
@@ -586,6 +601,7 @@ async function runModel({ ort, encoder, sep }, melData, specData, scratch) {
     for (const t of toDispose) {
       try { t.dispose(); } catch {}
     }
+    toDispose.clear();
   }
 }
 
@@ -701,12 +717,13 @@ export async function runPipeline({ count, prepare, startGpu, flush, yieldLoop, 
 
 if (typeof postMessage === 'function') {
   onmessage = async ({ data }) => {
+    if (!data || typeof data !== 'object') return;
     job = data.id;
     if (data.type !== 'split') return;
     const { id } = data;
-    let { channels } = data;
+    let channels = Array.isArray(data.channels) ? data.channels : null;
     // Support mono songs sent as a single channel without doubling full-song RAM.
-    const mono = channels.length === 1;
+    const mono = channels?.length === 1;
     let scratch = null;
     try {
       const sessions = await loading();
@@ -715,12 +732,13 @@ if (typeof postMessage === 'function') {
       if (job !== id) return;
 
       const length = channels?.[0]?.length || 0;
-      if (!length) {
+      if (!channels || !length) {
         if (!isStaleJobError(job, id)) {
           postMessage({ type: 'error', id, message: 'Audio is empty.' });
         }
         return;
       }
+      if (channels.length > 2) channels = [channels[0], channels[1]];
       const joiner = new Joiner(length);
       const slots = [makeBuffers(), makeBuffers()];
       const stemBuf = STEMS.map(() => [new Float32Array(CHUNK), new Float32Array(CHUNK)]);

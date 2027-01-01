@@ -168,10 +168,12 @@ async function openSong(file, sampleKey = '') {
       throw new Error(`“${file.name}” is too short to split. Choose a song at least a fraction of a second long.`);
     }
     if (decoded.duration > MAX_MINUTES * 60) throw new Error(`“${file.name}” is ${clock(decoded.duration)} long. Stemmer takes up to ${MAX_MINUTES} minutes${IOS ? ' on this device. Use a computer for longer songs' : ''}.`);
-    state.song = { name: file.name.replace(/\.[^.]+$/, '') || 'song', buffer: decoded };
+    const fileName = typeof file.name === 'string' && file.name ? file.name : 'song';
+    state.song = { name: fileName.replace(/\.[^.]+$/, '') || 'song', buffer: decoded };
     state.stems = null;
     state.gain = null;
-    $('song-name').textContent = file.name;
+    clearExportCaches();
+    $('song-name').textContent = fileName;
     $('song-note').textContent = `${clock(decoded.duration)}, ${decoded.numberOfChannels === 1 ? 'mono' : 'stereo'}`;
     $('browse-label').textContent = 'Choose another';
     showMemoryWarning(decoded.duration);
@@ -236,18 +238,27 @@ function showSplit() {
 let jobs = 0;
 
 function split() {
-  const { buffer } = state.song;
-  // Send a single channel for mono songs to halve transfer and worker memory.
-  const channels = buffer.numberOfChannels === 1
-    ? [buffer.getChannelData(0).slice()]
-    : [0, 1].map((c) => buffer.getChannelData(c).slice());
+  const buffer = state.song?.buffer;
+  if (!buffer || state.job) return;
   mixer.pause();
   showError('');
+  let channels;
+  let buffers;
+  try {
+    // Send a single channel for mono songs to halve transfer and worker memory.
+    channels = buffer.numberOfChannels === 1
+      ? [buffer.getChannelData(0).slice()]
+      : [0, 1].map((c) => buffer.getChannelData(c).slice());
+    buffers = STEMS.map(() => new AudioBuffer({ numberOfChannels: 2, length: buffer.length, sampleRate: SR }));
+  } catch (err) {
+    showError(`Not enough memory to split this song. Close other tabs and apps, then try a shorter song.`);
+    return;
+  }
   track('stemmer_split_start');
   working('split');
   state.job = {
     id: ++jobs, startedAt: performance.now(), done: 0, count: 0, peak: 1,
-    buffers: STEMS.map(() => new AudioBuffer({ numberOfChannels: 2, length: buffer.length, sampleRate: SR })),
+    buffers,
   };
   showRows(ROWS.map((i) => ({ ...STEMS[i], index: i, buffer: state.job.buffers[i] })));
   $('mixer').classList.add('is-working');
@@ -256,10 +267,18 @@ function split() {
   showWork();
   showSplit();
   mixerChanged();
-  worker.postMessage({ type: 'split', id: state.job.id, channels }, channels.map((channel) => channel.buffer));
+  try {
+    worker.postMessage({ type: 'split', id: state.job.id, channels }, channels.map((channel) => channel.buffer));
+  } catch (err) {
+    endJob();
+    showSong();
+    showSplit();
+    showError(`Could not start splitting: ${err?.message || err}`);
+  }
 }
 
 function showWork() {
+  if (!state.job) return;
   const { done, count, startedAt, firstAt } = state.job;
   const now = performance.now();
   const each = done > 1 ? (state.job.lastAt - firstAt) / (done - 1) : 0;
@@ -286,6 +305,7 @@ function addChunk({ done, count, from, stems }) {
   for (const row of rows) {
     const channels = stems[row.index];
     if (!channels[0].length) continue;
+    if (from < 0 || from + channels[0].length > row.buffer.length) continue;
     channels.forEach((channel, c) => row.buffer.copyToChannel(channel, c, from));
     const chunkPeak = row.wave.add(channels, from);
     if (chunkPeak > job.peak) job.peak = chunkPeak;
@@ -294,6 +314,7 @@ function addChunk({ done, count, from, stems }) {
   if (done < count) return;
   const seconds = Math.round(since(job.startedAt));
   track('stemmer_split', { result: 'complete', duration_seconds: seconds });
+  job.buffers = null;
   endJob();
   state.stems = rows.map((row) => row.buffer);
   // Compute exact 4x Catmull-Rom true-peak gain lazily on first non-wav_32 export.
@@ -317,6 +338,8 @@ function endJob() {
 }
 
 function showSong() {
+  if (!state.song?.buffer) return;
+  clearExportCaches();
   showRows([{ name: 'Song', color: '#15181c', buffer: state.song.buffer, whole: true }]);
   mixer.load([state.song.buffer]);
 }
@@ -335,7 +358,11 @@ function cancel() {
 const mixer = new Mixer(mixerChanged);
 
 function showRows(list) {
-  for (const { wave } of rows) wave.remove();
+  for (const { wave, cancelScrub } of rows) {
+    cancelScrub?.();
+    wave.remove();
+  }
+  showTime.lastRows = null;
   $('mixer').hidden = false;
   $('mixer-note').textContent = '';
   rows = list.map(({ name, color, index, buffer, whole }, at) => {
@@ -446,7 +473,7 @@ function showRows(list) {
     });
     const node = el('li', { className: `row${whole ? ' is-song' : ''}` }, el('span', { className: 'row-name', textContent: name }));
     node.style.setProperty('--ink-row', color);
-    const row = { name, index, buffer, node, paper, loopBand, head, wave: new Wave(canvas, color, buffer.length) };
+    const row = { name, index, buffer, node, paper, loopBand, head, cancelScrub, wave: new Wave(canvas, color, buffer.length) };
     if (!whole) {
       const toggle = (what, label) => {
         const button = el('button', { type: 'button', textContent: label });
@@ -886,6 +913,17 @@ function applyMixPreset(preset) {
 
 const abTargetsCache = { source: null, key: '', targets: null };
 
+function clearExportCaches() {
+  abTargetsCache.source = null;
+  abTargetsCache.key = '';
+  abTargetsCache.targets = null;
+  mixTrackMeta.source = null;
+  mixTrackMeta.buffer = null;
+  mixTrackMeta.sizes = {};
+  lastMixKey = '';
+  lastAbKey = '';
+}
+
 function renderDownloads() {
   if (!state.stems) return;
   const abRange = exportAbRange();
@@ -899,6 +937,9 @@ function renderDownloads() {
     }
     targets = abTargetsCache.targets;
   } else {
+    abTargetsCache.source = null;
+    abTargetsCache.key = '';
+    abTargetsCache.targets = null;
     targets = rows;
   }
   rows.forEach((row, i) => updateDownloads(row.downloads, [targets[i]], state.saving));
@@ -1165,9 +1206,20 @@ window.addEventListener('beforeunload', (event) => {
     event.returnValue = '';
   }
 });
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', (event) => {
   cancelAnimationFrame(showTime.frame);
+  clearDropHighlight();
+  for (const { cancelScrub } of rows) cancelScrub?.();
   if (mixer.playing) mixer.pause();
+  if (!event.persisted) {
+    state.exportCancel?.();
+    if (state.job) clearInterval(state.job.timer);
+    worker?.terminate();
+    worker = null;
+    for (const { wave } of rows) wave.remove();
+    mixer.dispose();
+    clearExportCaches();
+  }
 });
 
 $('song-note').textContent = `WAV, MP3, FLAC, M4A or OGG · Up to ${MAX_MINUTES} minutes`;

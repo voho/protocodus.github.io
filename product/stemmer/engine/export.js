@@ -404,6 +404,7 @@ export function prependId3v24(mp3Bytes, meta = {}) {
 
   let bodyLen = 0;
   for (const f of frames) bodyLen += f.byteLength;
+  if (bodyLen > 0x0fffffff) return mp3Bytes;
   const out = new Uint8Array(10 + bodyLen + mp3Bytes.byteLength);
   out[0] = 0x49; out[1] = 0x44; out[2] = 0x33; // 'ID3'
   out[3] = 0x04; out[4] = 0x00; out[5] = 0x00; // v2.4.0, no flags
@@ -443,7 +444,9 @@ export function appendWavInfo(wavBytes, meta = {}) {
   let bodyLen = 4; // 'INFO'
   for (const sc of subchunks) bodyLen += sc.byteLength;
   const basePad = wavBytes.byteLength & 1; // RIFF chunks start on even offsets
-  const out = new Uint8Array(wavBytes.byteLength + basePad + 8 + bodyLen);
+  const totalLen = wavBytes.byteLength + basePad + 8 + bodyLen;
+  if (totalLen > 0xffffffff) return wavBytes;
+  const out = new Uint8Array(totalLen);
   out.set(wavBytes, 0);
   const view = new DataView(out.buffer);
   let off = wavBytes.byteLength + basePad;
@@ -524,8 +527,12 @@ export async function encodeStem(channels, sr, format, gain = 1, meta = null) {
 }
 
 if (typeof postMessage === 'function') {
-  onmessage = async ({ data: { channels, sr, format, gain, meta } }) => {
+  onmessage = async ({ data }) => {
     try {
+      if (!data || typeof data !== 'object' || !Array.isArray(data.channels) || typeof data.format !== 'string') {
+        throw new Error('Invalid export request.');
+      }
+      const { channels, sr, format, gain, meta } = data;
       const bytes = await encodeStem(channels, sr, format, gain, meta);
       const out = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
       postMessage({ bytes: out }, [out.buffer]);

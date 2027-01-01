@@ -1,6 +1,19 @@
 // The outline of a sound that may still be growing.
 export const WAVE_COLUMNS = 1600;
 const MAX_DPR = 2;
+const MAX_CANVAS_EDGE = 8192;
+const MAX_CANVAS_AREA = 4_000_000;
+
+function safeCanvasSize(clientW, clientH, dpr) {
+  let width = Math.min(MAX_CANVAS_EDGE, Math.max(0, Math.round(clientW * dpr) || 0));
+  let height = Math.min(MAX_CANVAS_EDGE, Math.max(0, Math.round(clientH * dpr) || 0));
+  if (width > 0 && height > 0 && width * height > MAX_CANVAS_AREA) {
+    const scale = Math.sqrt(MAX_CANVAS_AREA / (width * height));
+    width = Math.max(1, Math.floor(width * scale));
+    height = Math.max(1, Math.floor(height * scale));
+  }
+  return { width, height };
+}
 
 /** Scans chunk samples into column peaks using slice bounds (bit-exact with per-sample floor).
  * Returns the maximum absolute sample value seen in `channels` (for zero-extra-pass headroom). */
@@ -57,14 +70,14 @@ export class Wave {
     this._width = 0;
     this._height = 0;
     this._dpr = 0;
-    this.resize = new ResizeObserver(() => {
+    this.resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+      if (!this.canvas) return;
       const dpr = Math.min(MAX_DPR, Math.max(1, globalThis.devicePixelRatio || 1));
-      const width = Math.round(canvas.clientWidth * dpr);
-      const height = Math.round(canvas.clientHeight * dpr);
+      const { width, height } = safeCanvasSize(this.canvas.clientWidth, this.canvas.clientHeight, dpr);
       if (width === this._width && height === this._height && dpr === this._dpr) return;
       this.scheduleDraw();
-    });
-    this.resize.observe(canvas);
+    }) : null;
+    this.resize?.observe(canvas);
   }
 
   /** Reads channels that start `from` samples into the sound. Returns the chunk's peak level. */
@@ -88,9 +101,9 @@ export class Wave {
 
   draw() {
     const { canvas, peaks } = this;
+    if (!canvas) return;
     const dpr = Math.min(MAX_DPR, Math.max(1, globalThis.devicePixelRatio || 1));
-    const width = Math.round(canvas.clientWidth * dpr);
-    const height = Math.round(canvas.clientHeight * dpr);
+    const { width, height } = safeCanvasSize(canvas.clientWidth, canvas.clientHeight, dpr);
     if (!width || !height) return;
     this._width = width;
     this._height = height;
@@ -124,6 +137,8 @@ export class Wave {
   remove() {
     if (this._raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._raf);
     this._raf = 0;
-    this.resize.disconnect();
+    this.resize?.disconnect();
+    this.resize = null;
+    this.canvas = null;
   }
 }

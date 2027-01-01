@@ -1385,5 +1385,164 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
   assert.equal(estimateTruePeak(tpClean, 0), 0, 'estimateTruePeak with initialPeak=0 returns 0 immediately');
   const tpDirty = [Float32Array.of(0.4, 0.5, NaN, 0.6, -Infinity, 0.3, 0.7, 0.2)];
   assert.equal(estimateTruePeak(tpDirty, Math.fround(0.7)), estimateTruePeak(tpDirty), 'estimateTruePeak dirty block matches full scan');
+
+  // Wave 3 leak & crash regressions:
+  // 1. Mixer releases source.buffer on disconnect/dispose, clears pending timers on load(),
+  //    recreates closed AudioContext, and handles non-finite currentTime safely.
+  let w3CtxCount = 0;
+  let w3LastCtx = null;
+  const w3Sources = [];
+  class W3Ctx {
+    constructor() {
+      w3CtxCount++;
+      this.state = 'running';
+      this.currentTime = NaN; // also exercises non-finite currentTime guard
+      this.destination = {};
+      this.listeners = new Map();
+      w3LastCtx = this;
+    }
+    addEventListener(t, fn) { this.listeners.set(t, fn); }
+    removeEventListener(t) { this.listeners.delete(t); }
+    resume() { return Promise.resolve(); }
+    close() { this.state = 'closed'; return Promise.resolve(); }
+    createGain() {
+      return {
+        gain: { value: 1, setValueAtTime(v) { assert.ok(Number.isFinite(v)); }, linearRampToValueAtTime(v) { assert.ok(Number.isFinite(v)); }, cancelScheduledValues(v) { assert.ok(Number.isFinite(v)); }, setTargetAtTime(v, t) { assert.ok(Number.isFinite(v) && Number.isFinite(t)); } },
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createStereoPanner() {
+      return {
+        pan: { value: 0, cancelScheduledValues(v) { assert.ok(Number.isFinite(v)); }, setTargetAtTime(v, t) { assert.ok(Number.isFinite(v) && Number.isFinite(t)); } },
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createBufferSource() {
+      const s = {
+        buffer: null,
+        playbackRate: { value: 1, setValueAtTime(v) { assert.ok(Number.isFinite(v)); } },
+        connect() {},
+        start(t) { assert.ok(Number.isFinite(t)); },
+        stop() {},
+        disconnect() {},
+        onended: null,
+      };
+      w3Sources.push(s);
+      return s;
+    }
+  }
+  const w3Mixer = new Mixer(() => {}, W3Ctx);
+  const dummyBuf = { duration: 6 };
+  w3Mixer.load([dummyBuf, dummyBuf]);
+  for (let i = 0; i < 5; i++) {
+    w3Mixer.play(i * 0.5);
+    w3Mixer.setLevel(w3Mixer.tracks[0], 0.8);
+    w3Mixer.setPan(w3Mixer.tracks[0], 0.25);
+    w3Mixer.pause();
+  }
+  assert.ok(w3Mixer._pendingTimers.size > 0, 'pause queues pending disconnect timers');
+  w3Mixer.load([dummyBuf, dummyBuf]);
+  assert.equal(w3Mixer._pendingTimers.size, 0, 'load() clears pending timers immediately');
+  assert.equal(w3Mixer._pendingNodes.size, 0, 'load() clears pending nodes immediately');
+  assert.ok(w3Sources.every((s) => s.buffer === null), 'all disconnected sources release buffer references');
+  // Closed AudioContext recreated cleanly on next context access / load().
+  w3LastCtx.state = 'closed';
+  const prevCount = w3CtxCount;
+  w3Mixer.load([dummyBuf]);
+  assert.equal(w3CtxCount, prevCount + 1, 'closed AudioContext is replaced with a fresh one');
+  w3Mixer.setLoopIn(1.0);
+  w3Mixer.setRate(1.25);
+  w3Mixer.dispose();
+  assert.equal(w3Mixer.position, 0, 'dispose resets position');
+  assert.equal(w3Mixer.rate, 1, 'dispose resets rate');
+  assert.equal(w3Mixer.loop, false, 'dispose resets loop');
+  assert.equal(w3Mixer.loopStart, null, 'dispose resets loopStart');
+  assert.equal(w3Mixer.loopEnd, null, 'dispose resets loopEnd');
+
+  // 2. Wave caps oversized canvas backing stores, handles missing ResizeObserver, and drops refs on remove().
+  const origRO2 = globalThis.ResizeObserver;
+  const origDpr2 = globalThis.devicePixelRatio;
+  globalThis.ResizeObserver = undefined;
+  globalThis.devicePixelRatio = 2;
+  try {
+    const giantCanvas = {
+      clientWidth: 20000,
+      clientHeight: 2000,
+      width: 0,
+      height: 0,
+      getContext: () => ({ clearRect() {}, fillRect() {}, fillStyle: '' }),
+    };
+    const w3Wave = new Wave(giantCanvas, '#000', 100);
+    w3Wave.draw();
+    assert.ok(giantCanvas.width <= 8192 && giantCanvas.height <= 8192, 'Wave caps canvas dimensions at 8192');
+    assert.ok(giantCanvas.width * giantCanvas.height <= 4_000_000, 'Wave caps canvas pixel area at 4M');
+    w3Wave.remove();
+    assert.equal(w3Wave.canvas, null, 'Wave.remove releases canvas reference');
+    assert.doesNotThrow(() => w3Wave.draw(), 'Wave.draw after remove is a safe no-op');
+  } finally {
+    globalThis.ResizeObserver = origRO2;
+    globalThis.devicePixelRatio = origDpr2;
+  }
+
+  // 3. loadWeights rejects invalid rawSize and oversized decompressed streams cleanly.
+  const origFetch2 = globalThis.fetch;
+  const origCaches2 = globalThis.caches;
+  const origDS2 = globalThis.DecompressionStream;
+  try {
+    globalThis.caches = undefined;
+    globalThis.fetch = async () => new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
+    await assert.rejects(
+      () => loadWeights({ path: 'x.z', parts: 1, size: 4, rawSize: -1, encoding: 'deflate-raw' }),
+      /Invalid weights size/i,
+    );
+    globalThis.DecompressionStream = class {
+      constructor() {
+        let outChunks = [];
+        let closed = false;
+        let wake = null;
+        this.writable = {
+          getWriter: () => ({
+            write: async () => { outChunks.push(new Uint8Array(10)); wake?.(); },
+            close: async () => { closed = true; wake?.(); },
+            abort: async () => { closed = true; wake?.(); },
+          }),
+        };
+        this.readable = {
+          getReader: () => ({
+            read: async () => {
+              while (!outChunks.length && !closed) await new Promise((r) => { wake = r; });
+              return outChunks.length ? { done: false, value: outChunks.shift() } : { done: true, value: undefined };
+            },
+            cancel: async () => { closed = true; wake?.(); },
+          }),
+        };
+      }
+    };
+    await assert.rejects(
+      () => loadWeights({ path: 'x.z', parts: 1, size: 4, rawSize: 5, encoding: 'deflate-raw' }, null, undefined, { partSize: 4 }),
+      /exceed expected size/i,
+    );
+  } finally {
+    globalThis.fetch = origFetch2;
+    globalThis.caches = origCaches2;
+    globalThis.DecompressionStream = origDS2;
+  }
+
+  // 4. Rapid runPipeline cancel+restart cycles leak zero stale flushes.
+  for (let cycle = 0; cycle < 10; cycle++) {
+    let stop = false;
+    const seen = [];
+    await runPipeline({
+      count: 5,
+      prepare: (index) => ({ index, masks: new Float32Array(2) }),
+      startGpu: async (item) => { if (item.index === 1) stop = true; return item.masks; },
+      flush: (item) => seen.push(item.index),
+      yieldLoop: () => Promise.resolve(),
+      isCancelled: () => stop,
+    });
+    assert.deepEqual(seen, [0], `cancel cycle ${cycle} flushes only pre-cancel chunk`);
+  }
 }
 console.log('Stemmer signal and model file checks passed.');

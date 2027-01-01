@@ -2,6 +2,7 @@
 // fader of its own, so that mute and solo never move them apart.
 const FADE_S = 0.012;
 const MAX_LEVEL = 1.5;
+const finiteOr = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 const clampTime = (value, max) => (Number.isFinite(value) ? Math.max(0, Math.min(max, value)) : 0);
 const clampLevel = (value) => (Number.isFinite(value) ? Math.max(0, Math.min(MAX_LEVEL, value)) : 1);
 const clampPan = (value) => (Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0);
@@ -29,6 +30,11 @@ export class Mixer {
 
   /** Browsers allow sound only from a click, so the context is made here and resumed in play(). */
   get context() {
+    if (this.ctx?.state === 'closed') {
+      this.ctx.removeEventListener?.('statechange', this._onStateChange);
+      this.ctx = null;
+      this.bus = null;
+    }
     if (!this.ctx) {
       const Ctor = this.AudioContextCtor || globalThis.AudioContext || globalThis.webkitAudioContext;
       this.ctx = new Ctor();
@@ -85,6 +91,7 @@ export class Mixer {
 
   load(buffers) {
     this.pause();
+    this._clearPending();
     for (const { gain, panner } of this.tracks) {
       try { gain.disconnect(); } catch {}
       try { panner?.disconnect(); } catch {}
@@ -124,7 +131,8 @@ export class Mixer {
 
   time() {
     if (!this.playing) return clampTime(this.position, this.duration);
-    const raw = this.position + Math.max(0, this.context.currentTime - this.startedAt) * this.rate;
+    const now = finiteOr(this.context.currentTime, this.startedAt);
+    const raw = this.position + Math.max(0, now - this.startedAt) * this.rate;
     const range = this.loopRange();
     if (range && raw >= range.end) {
       const span = Math.max(0.001, range.end - range.start);
@@ -139,9 +147,9 @@ export class Mixer {
     if (this.playing) {
       // Snapshot song position before updating rate so the playhead never jumps,
       // and avoid pulling startedAt earlier than a pending 30 ms start lookahead.
-      const now = this.context.currentTime;
+      const now = finiteOr(this.context.currentTime, 0);
       this.position = this.time();
-      this.startedAt = Math.max(this.startedAt, now);
+      this.startedAt = Math.max(finiteOr(this.startedAt, now), now);
       this.rate = clamped;
       for (const { source } of this.nodes || []) {
         if (source.playbackRate?.setValueAtTime) source.playbackRate.setValueAtTime(clamped, this.startedAt);
@@ -204,12 +212,14 @@ export class Mixer {
   }
 
   _syncGains() {
-    const now = this.context.currentTime;
+    const now = finiteOr(this.context.currentTime, 0);
     for (const track of this.tracks) {
       const param = track.gain.gain;
+      const target = this.targetGain(track);
+      if (!Number.isFinite(target)) continue;
       if (typeof param.cancelAndHoldAtTime === 'function') param.cancelAndHoldAtTime(now);
       else param.cancelScheduledValues?.(now);
-      param.setTargetAtTime(this.targetGain(track), now, FADE_S);
+      param.setTargetAtTime(target, now, FADE_S);
     }
   }
 
@@ -226,21 +236,25 @@ export class Mixer {
     if (Math.abs(next - (track.level ?? 1)) === 0) return;
     track.level = next;
     const param = track.gain.gain;
-    const now = this.context.currentTime;
-    if (typeof param.cancelAndHoldAtTime === 'function') param.cancelAndHoldAtTime(now);
-    else param.cancelScheduledValues?.(now);
-    param.setTargetAtTime(this.targetGain(track), now, FADE_S);
+    const now = finiteOr(this.context.currentTime, 0);
+    const target = this.targetGain(track);
+    if (Number.isFinite(target)) {
+      if (typeof param.cancelAndHoldAtTime === 'function') param.cancelAndHoldAtTime(now);
+      else param.cancelScheduledValues?.(now);
+      param.setTargetAtTime(target, now, FADE_S);
+    }
     this.onChange();
   }
 
   _syncPan(track, pan) {
     const param = track.panner?.pan;
     if (!param) return;
-    const now = this.context.currentTime;
+    const safePan = clampPan(pan);
+    const now = finiteOr(this.context.currentTime, 0);
     if (typeof param.cancelAndHoldAtTime === 'function') param.cancelAndHoldAtTime(now);
     else param.cancelScheduledValues?.(now);
-    if (param.setTargetAtTime) param.setTargetAtTime(pan, now, FADE_S);
-    else param.value = pan;
+    if (param.setTargetAtTime) param.setTargetAtTime(safePan, now, FADE_S);
+    else param.value = safePan;
   }
 
   setPan(track, pan) {
@@ -279,7 +293,7 @@ export class Mixer {
     } else {
       this.position = this.duration > 0 && target >= this.duration - 0.05 ? 0 : clampTime(target, this.duration);
     }
-    this.startedAt = context.currentTime + 0.03;
+    this.startedAt = finiteOr(context.currentTime, 0) + 0.03;
     const nodes = [];
     try {
       for (const { buffer, gain } of this.tracks) {
@@ -367,8 +381,7 @@ export class Mixer {
     }
   }
 
-  dispose() {
-    this.pause();
+  _clearPending() {
     for (const timer of this._pendingTimers) clearTimeout(timer);
     this._pendingTimers.clear();
     for (const nodes of this._pendingNodes) {
@@ -379,6 +392,11 @@ export class Mixer {
       this._disconnectNodes(nodes);
     }
     this._pendingNodes.clear();
+  }
+
+  dispose() {
+    this.pause();
+    this._clearPending();
     for (const { gain, panner } of this.tracks) {
       try { gain.disconnect(); } catch {}
       try { panner?.disconnect(); } catch {}
@@ -388,6 +406,11 @@ export class Mixer {
       try { this.bus.disconnect(); } catch {}
       this.bus = null;
     }
+    this.position = 0;
+    this.rate = 1;
+    this.loop = false;
+    this.loopStart = null;
+    this.loopEnd = null;
     this.mono = false;
     this._awaitingResume = false;
     const ctx = this.ctx;
@@ -402,6 +425,7 @@ export class Mixer {
   _disconnectNodes(nodes) {
     for (const { source, fade } of nodes) {
       source.onended = null;
+      try { source.buffer = null; } catch {}
       try { source.disconnect(); } catch {}
       try { fade.disconnect(); } catch {}
     }
@@ -421,7 +445,7 @@ export class Mixer {
       this._disconnectNodes(nodes);
       return;
     }
-    const now = ctx.currentTime;
+    const now = finiteOr(ctx.currentTime, 0);
     const stopAt = now + 2 * FADE_S;
     for (const { source, fade, fadeStart } of nodes) {
       source.onended = null;
