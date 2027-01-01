@@ -67,9 +67,11 @@ export function resolveSeeds(count = 4, baseSeed = null) {
  * Exact LogSNRShift(rate=0, anchor=-6.2, end=2.0) schedule used by Stable Audio Open Small.
  */
 export function pingpongSchedule(steps = 8) {
-  const tt = new Float32Array(steps + 1);
-  for (let i = 0; i <= steps; i++) {
-    const tLin = 1 - i / steps;
+  if (!Number.isFinite(steps) || steps < 1) return new Float32Array(0);
+  const count = Math.floor(steps);
+  const tt = new Float32Array(count + 1);
+  for (let i = 0; i <= count; i++) {
+    const tLin = 1 - i / count;
     if (tLin <= 0) {
       tt[i] = 0;
     } else if (tLin >= 1) {
@@ -80,7 +82,7 @@ export function pingpongSchedule(steps = 8) {
     }
   }
   tt[0] = 1.0;
-  tt[steps] = 0.0;
+  tt[count] = 0.0;
   return tt;
 }
 
@@ -124,13 +126,16 @@ const DECODER_REACH = 10;
  * it renders at once. Each renders `start`-`end` from the window `first`, `length`.
  */
 export function decodePieces(latlen, size) {
-  if (latlen <= size) return [{ first: 0, length: latlen, start: 0, end: latlen }];
+  if (!Number.isFinite(latlen) || latlen <= 0) return [];
+  const total = Math.floor(latlen);
+  const winSize = Number.isFinite(size) && size > 0 ? Math.max(2 * DECODER_REACH + 1, Math.floor(size)) : total;
+  if (total <= winSize) return [{ first: 0, length: total, start: 0, end: total }];
   const pieces = [];
-  for (let start = 0; start < latlen;) {
+  for (let start = 0; start < total;) {
     // Every window has the same length, so the graphics card reuses one set of shaders and buffers.
-    const first = Math.max(0, Math.min(latlen - size, start - DECODER_REACH));
-    const end = first + size === latlen ? latlen : first + size - DECODER_REACH;
-    pieces.push({ first, length: size, start, end });
+    const first = Math.max(0, Math.min(total - winSize, start - DECODER_REACH));
+    const end = first + winSize === total ? total : first + winSize - DECODER_REACH;
+    pieces.push({ first, length: winSize, start, end });
     start = end;
   }
   return pieces;
@@ -258,24 +263,29 @@ export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs 
     return channels.map((ch) => new Float32Array(ch.length));
   }
   const n = channels[0].length;
-  const effMs = xfadeMs ?? adaptiveLoopXfadeMs(n / sr);
-  const xfade = Math.max(2, Math.min(Math.round((effMs / 1000) * sr), Math.floor(n / 4)));
+  const safeSr = Number.isFinite(sr) && sr > 0 ? sr : SR;
+  const effMs = Number.isFinite(xfadeMs) && xfadeMs >= 0 ? xfadeMs : adaptiveLoopXfadeMs(n / safeSr);
+  const xfade = Math.max(2, Math.min(Math.round((effMs / 1000) * safeSr), Math.floor(n / 4)));
   const hasTail = extraTail && extraTail.length === channels.length && extraTail.every((t) => t.length >= xfade);
 
   const outputs = channels.map((ch, c) => {
     const out = ch.slice();
+    for (let i = 0; i < out.length; i++) {
+      if (!Number.isFinite(out[i])) out[i] = 0;
+    }
     if (hasTail) {
       const tail = extraTail[c];
       for (let i = 0; i < xfade; i++) {
         const theta = (Math.PI * 0.5 * i) / xfade;
-        out[i] = tail[i] * Math.cos(theta) + ch[i] * Math.sin(theta);
+        const tv = Number.isFinite(tail[i]) ? tail[i] : 0;
+        out[i] = tv * Math.cos(theta) + out[i] * Math.sin(theta);
       }
     } else {
-      const gap = out[n - 1] - out[0];
+      const gap = out[out.length - 1] - out[0];
       for (let i = 0; i < xfade; i++) {
         const w = 0.5 - 0.5 * Math.cos((Math.PI * (i + 1)) / xfade);
-        const v = out[n - xfade + i] - gap * w;
-        out[n - xfade + i] = v > TARGET_PEAK ? TARGET_PEAK : v < -TARGET_PEAK ? -TARGET_PEAK : v;
+        const v = out[out.length - xfade + i] - gap * w;
+        out[out.length - xfade + i] = v > TARGET_PEAK ? TARGET_PEAK : v < -TARGET_PEAK ? -TARGET_PEAK : v;
       }
     }
     return out;
@@ -286,21 +296,22 @@ export function makeSeamlessLoop(channels, sr = SR, { extraTail = null, xfadeMs 
 
 /** Computes exact-length processed audio plus a tiny optional loop crossfade patch (~3–14 KB). */
 export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'stereo', sr = SR, xfadeMs) {
-  const base = postprocessCore(rawStereo, targetFrames, channelsMode, sr);
+  const safeSr = Number.isFinite(sr) && sr > 0 ? sr : SR;
+  const base = postprocessCore(rawStereo, targetFrames, channelsMode, safeSr);
   const channels = base.channels;
   if (targetFrames <= 0) return { channels, loopPatch: null };
   const decodedLen = Math.floor(rawStereo.length / 2);
-  const effMs = xfadeMs ?? adaptiveLoopXfadeMs(targetFrames / sr);
-  const xfade = Math.max(2, Math.min(Math.round((effMs / 1000) * sr), Math.floor(targetFrames / 4)));
+  const effMs = Number.isFinite(xfadeMs) && xfadeMs >= 0 ? xfadeMs : adaptiveLoopXfadeMs(targetFrames / safeSr);
+  const xfade = Math.max(2, Math.min(Math.round((effMs / 1000) * safeSr), Math.floor(targetFrames / 4)));
   if (decodedLen < targetFrames + xfade) return { channels, loopPatch: null };
 
   // Process targetFrames + xfade and align using exact peak-leveling gain ratio (works even on silent-end decays).
   // Reuse base's mono fold-down mode so a boundary L/R correlation never splices summed mono with a single channel.
-  const ext = postprocessCore(rawStereo, targetFrames + xfade, channelsMode, sr, base.monoMode);
+  const ext = postprocessCore(rawStereo, targetFrames + xfade, channelsMode, safeSr, base.monoMode);
   const extended = ext.channels;
   const fadeOut = base.fadeOut;
   const scale = ext.gain > 0 ? base.gain / ext.gain : 1;
-  const clamp = (v) => (v > TARGET_PEAK ? TARGET_PEAK : v < -TARGET_PEAK ? -TARGET_PEAK : v);
+  const clamp = (v) => (!Number.isFinite(v) ? 0 : v > TARGET_PEAK ? TARGET_PEAK : v < -TARGET_PEAK ? -TARGET_PEAK : v);
   const scaledTail = extended.map((ch) => {
     const out = new Float32Array(xfade);
     for (let i = 0; i < xfade; i++) out[i] = clamp(ch[targetFrames + i] * scale);
@@ -330,6 +341,10 @@ export function postprocessWithLoop(rawStereo, targetFrames, channelsMode = 'ste
  */
 export function findLeadingSilenceEnd(channels, sr = SR, { thresholdDb = -42, preRollMs = 3, searchZeroMs = 5 } = {}) {
   if (!channels?.length || !channels[0]?.length) return 0;
+  const safeSr = Number.isFinite(sr) && sr > 0 ? sr : SR;
+  const safeThresholdDb = Number.isFinite(thresholdDb) ? thresholdDb : -42;
+  const safePreRollMs = Number.isFinite(preRollMs) && preRollMs >= 0 ? preRollMs : 3;
+  const safeSearchZeroMs = Number.isFinite(searchZeroMs) && searchZeroMs >= 0 ? searchZeroMs : 5;
   const n = channels[0].length;
   let peak = 0;
   for (const ch of channels) {
@@ -341,7 +356,7 @@ export function findLeadingSilenceEnd(channels, sr = SR, { thresholdDb = -42, pr
     }
   }
   if (peak < SILENCE_FLOOR) return 0;
-  const threshold = peak * (10 ** (thresholdDb / 20));
+  const threshold = peak * (10 ** (safeThresholdDb / 20));
   let firstHit = -1;
   for (let i = 0; i < n; i++) {
     for (let c = 0; c < channels.length; c++) {
@@ -356,11 +371,11 @@ export function findLeadingSilenceEnd(channels, sr = SR, { thresholdDb = -42, pr
   }
   if (firstHit <= 0) return 0;
 
-  const preRoll = Math.round((preRollMs / 1000) * sr);
+  const preRoll = Math.round((safePreRollMs / 1000) * safeSr);
   const candidate = Math.max(0, firstHit - preRoll);
   if (candidate === 0) return 0;
 
-  const searchMin = Math.max(0, candidate - Math.round((searchZeroMs / 1000) * sr));
+  const searchMin = Math.max(0, candidate - Math.round((safeSearchZeroMs / 1000) * safeSr));
   let cut = candidate;
   const ref = channels[0];
   for (let i = candidate; i > searchMin; i--) {
@@ -369,7 +384,7 @@ export function findLeadingSilenceEnd(channels, sr = SR, { thresholdDb = -42, pr
       break;
     }
   }
-  const minTrim = Math.round(0.002 * sr);
+  const minTrim = Math.round(0.002 * safeSr);
   return cut >= minTrim ? cut : 0;
 }
 
@@ -497,6 +512,7 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
   const st = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, semitones)) : 0;
   if (Math.abs(st) < 1e-6) return channels;
 
+  const safeMaxPeak = Number.isFinite(maxPeak) && maxPeak > 0 ? maxPeak : TARGET_PEAK;
   const rate = 2 ** (st / 12);
   const inLen = channels[0].length;
   const outLen = Math.max(1, Math.round(inLen / rate));
@@ -504,12 +520,14 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
   const cutoff = rate > 1 ? 0.92 / rate : 1.0;
   const halfSupport = Math.min(64, Math.ceil(halfLobes / cutoff));
   const taps = halfSupport * 2 + 1;
+  const taps4 = taps - (taps & 3);
   const phases = 256;
   const table = getSincTable(phases, halfSupport, cutoff);
 
   let peak = 0;
   const outputs = channels.map((rawInput) => {
-    const n = rawInput.length;
+    const n = rawInput?.length || 0;
+    if (n === 0) return new Float32Array(outLen);
     // Sanitize only if any non-finite sample is present so the hot loop stays branch-free.
     let input = rawInput;
     for (let i = 0; i < n; i++) {
@@ -523,8 +541,8 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
     const maxInteriorIdx = n - 1 - halfSupport;
     for (let i = 0; i < outLen; i++) {
       const pos = i * rate;
-      let idx = Math.floor(pos);
-      let phase = Math.round((pos - idx) * phases);
+      let idx = pos | 0;
+      let phase = ((pos - idx) * phases + 0.5) | 0;
       if (phase === phases) {
         idx += 1;
         phase = 0;
@@ -532,9 +550,21 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
       const rowOff = phase * taps;
       let acc = 0;
       if (idx >= halfSupport && idx <= maxInteriorIdx) {
-        // Interior fast path: zero bounds checks or modulo wraps.
-        let si = idx - halfSupport;
-        for (let k = 0; k < taps; k++) acc += input[si + k] * table[rowOff + k];
+        // Interior fast path: 4-way unrolled dot product breaks the FP accumulator dependency chain.
+        const si = idx - halfSupport;
+        let a0 = 0;
+        let a1 = 0;
+        let a2 = 0;
+        let a3 = 0;
+        let k = 0;
+        for (; k < taps4; k += 4) {
+          a0 += input[si + k] * table[rowOff + k];
+          a1 += input[si + k + 1] * table[rowOff + k + 1];
+          a2 += input[si + k + 2] * table[rowOff + k + 2];
+          a3 += input[si + k + 3] * table[rowOff + k + 3];
+        }
+        acc = (a0 + a1) + (a2 + a3);
+        for (; k < taps; k++) acc += input[si + k] * table[rowOff + k];
       } else if (loop) {
         for (let k = -halfSupport; k <= halfSupport; k++) {
           let sIdx = idx + k;
@@ -549,14 +579,14 @@ export function resamplePitch(channels, semitones = 0, { maxPeak = TARGET_PEAK, 
         }
       }
       out[i] = acc;
-      const a = acc < 0 ? -acc : acc;
+      const a = Math.abs(acc);
       if (a > peak) peak = a;
     }
     return out;
   });
 
-  if (peak > maxPeak) {
-    const gain = maxPeak / peak;
+  if (peak > safeMaxPeak) {
+    const gain = safeMaxPeak / peak;
     for (const out of outputs) {
       for (let i = 0; i < outLen; i++) out[i] *= gain;
     }
@@ -610,7 +640,8 @@ function postprocessCore(rawStereo, targetFrames, channelsMode = 'stereo', sr = 
 
   // Remove global DC mean first (prevents initial HPF impulse ringing on DC-biased renders),
   // then run a first-order 5 Hz DC-blocking high-pass to clear slow drift without thinning 30-60 Hz sub-bass.
-  const dcR = Math.exp((-2 * Math.PI * 5) / sr);
+  const safeSr = Number.isFinite(sr) && sr > 0 ? sr : SR;
+  const dcR = Math.exp((-2 * Math.PI * 5) / safeSr);
   for (const ch of [left, right]) {
     if (copyLen > 0) {
       let sum = 0;

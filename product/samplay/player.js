@@ -221,20 +221,25 @@ export class SamplePlayer {
     source.loopEnd = buffer.duration;
     if (source.playbackRate) source.playbackRate.value = this.rate;
     source.connect(fade);
-    source.start(this.startedAt, this.position);
-
     const node = { source, fade, fadeStart: this.startedAt };
-    this.node = node;
     source.onended = () => {
-      source.onended = null;
-      try { source.disconnect(); } catch {}
-      try { fade.disconnect(); } catch {}
+      this._disconnectNode(node);
       if (this.node !== node) return;
       this.node = null;
       this.playing = false;
       this.position = 0;
       this.onChange();
     };
+    try {
+      source.start(this.startedAt, this.position);
+    } catch (err) {
+      console.warn?.('SamplePlayer start failed:', err);
+      this._disconnectNode(node);
+      this.playing = false;
+      this.onChange();
+      return;
+    }
+    this.node = node;
     this.playing = true;
     this.onChange();
   }
@@ -255,6 +260,7 @@ export class SamplePlayer {
   }
 
   seek(index, to) {
+    if (this._disposed) return;
     const duration = this.durationOf(index);
     if (!duration) return;
     const safeTo = Number.isFinite(to) ? to : 0;

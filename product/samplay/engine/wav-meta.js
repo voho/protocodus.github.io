@@ -119,7 +119,7 @@ export function buildAcidChunk({ bpm = null, bars = null, seconds = 0, loop = fa
 /** Appends extra RIFF subchunks after `data` (even-byte padded) without shifting offsets 0..43. */
 export function appendWavChunks(wavBytes, chunks) {
   const valid = (chunks || []).filter((c) => c && c.byteLength > 0);
-  if (!valid.length || wavBytes.byteLength < 12) return wavBytes;
+  if (!(wavBytes instanceof Uint8Array) || !valid.length || wavBytes.byteLength < 12) return wavBytes;
   const view = new DataView(wavBytes.buffer, wavBytes.byteOffset, wavBytes.byteLength);
   // Verify 'RIFF' ... 'WAVE'
   if (view.getUint32(0, false) !== 0x52494646 || view.getUint32(8, false) !== 0x57415645) return wavBytes;
@@ -150,15 +150,17 @@ function utf8ByteLength(str) {
 }
 
 export function cleanInfoText(value, maxBytes = 255) {
+  const cap = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : 255;
+  if (cap === 0) return '';
   const s = String(value ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!s) return '';
-  if (utf8ByteLength(s) <= maxBytes) return s;
+  if (utf8ByteLength(s) <= cap) return s;
   let out = '';
   let used = 0;
   for (const ch of s) {
     const cp = ch.codePointAt(0);
     const n = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
-    if (used + n > maxBytes) break;
+    if (used + n > cap) break;
     out += ch;
     used += n;
   }

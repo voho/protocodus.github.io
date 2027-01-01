@@ -8,7 +8,7 @@ import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimi
 import { computeWavePeaks } from '../../product/samplay/wave.js';
 import { createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
-import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, formatWavComment, midiToNoteName, noteToMidi, shiftKeyName, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
+import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, cleanInfoText, formatWavComment, midiToNoteName, noteToMidi, shiftKeyName, shiftMidiNote } from '../../product/samplay/engine/wav-meta.js';
 import { encodeFlac16, encodeWav } from '../../product/podcare/dsp/master-codec.js';
 import { encodeSampleBytes } from '../../product/samplay/engine/export.js';
 import { bindDeviceLost, createDitSession, isOomError, isRetryableDownloadError, loadWithRetry, prefetchConcurrency, releaseSessions, requestWebGpuAdapter, shouldAutoLoadModel, shouldBatchDit, streamOrderedParts } from '../../product/samplay/engine/runtime.js';
@@ -1892,6 +1892,121 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const expFlac = encodeSampleBytes(expTone, 44100, 'flac_16', { loop: true, bpm: 120, key: 'G minor', note: 'G2', semitones: 2, seed: 9, title: 'Lead' });
   assert.equal(Buffer.from(expFlac.subarray(0, 4)).toString('ascii'), 'fLaC');
   assert.ok(Buffer.from(expFlac).toString('utf8').includes('INITIALKEY=A minor'), 'pitched FLAC metadata transposes key');
+
+  // Round 2 fuzzing regressions: decodePieces termination & bounds, pingpongSchedule, loop/postprocess NaN/sr guards,
+  // resamplePitch mismatched empty channel & maxPeak, cleanInfoText/appendWavChunks, composePrompt(null), computeWavePeaks(NaN),
+  // SamplePlayer play() start-throw cleanup & disposed seek guard.
+  assert.deepEqual(decodePieces(0, 64), []);
+  assert.deepEqual(decodePieces(-5, 64), []);
+  assert.deepEqual(decodePieces(NaN, 64), []);
+  for (const size of [0, -1, 1, 10, 20, 21, 32, 64, NaN]) {
+    const pieces = decodePieces(100, size);
+    assert.ok(pieces.length >= 1, `decodePieces(100, ${size}) returns at least 1 piece`);
+    let cursor = 0;
+    for (const p of pieces) {
+      assert.equal(p.start, cursor);
+      assert.ok(p.end > p.start && p.end <= 100);
+      assert.ok(p.first >= 0 && p.first + p.length <= 100);
+      assert.ok(p.start >= p.first && p.end <= p.first + p.length);
+      cursor = p.end;
+    }
+    assert.equal(cursor, 100, `decodePieces(100, ${size}) covers full range`);
+  }
+  assert.equal(pingpongSchedule(0).length, 0);
+  assert.equal(pingpongSchedule(-2).length, 0);
+  assert.equal(pingpongSchedule(NaN).length, 0);
+
+  const nanLoopIn = [new Float32Array(1000).fill(0.5)];
+  nanLoopIn[0][0] = NaN;
+  nanLoopIn[0][999] = NaN;
+  const nanLoopOut = makeSeamlessLoop(nanLoopIn, 44100, { xfadeMs: NaN });
+  assert.ok(nanLoopOut[0].every(Number.isFinite), 'makeSeamlessLoop tolerates NaN endpoints and xfadeMs');
+
+  const tailNanIn = [new Float32Array(100).fill(0.4)];
+  const tailNan = [new Float32Array(10).fill(0.6)];
+  tailNan[0][2] = NaN;
+  const tailNanOut = makeSeamlessLoop(tailNanIn, 44100, { extraTail: tailNan, xfadeMs: 0 });
+  assert.ok(tailNanOut[0].every(Number.isFinite), 'makeSeamlessLoop sanitizes NaN in extraTail');
+  const zeroXfadeIn = [new Float32Array(100).fill(0.5)];
+  zeroXfadeIn[0][99] = 0;
+  const zeroXfadeOut = makeSeamlessLoop(zeroXfadeIn, 44100, { xfadeMs: 0 });
+  assert.equal(zeroXfadeOut[0][96], 0.5, 'xfadeMs: 0 keeps minimal 2-sample bridge');
+
+  const rawLoopNaN = new Float32Array(2 * 5000);
+  for (let i = 0; i < 5000; i++) {
+    const s = 0.3 * Math.sin((2 * Math.PI * 220 * i) / 44100);
+    rawLoopNaN[i] = s;
+    rawLoopNaN[5000 + i] = s;
+  }
+  const ppLoopNaN = postprocessWithLoop(rawLoopNaN, 4000, 'stereo', 0, NaN);
+  assert.ok(ppLoopNaN.channels[0].some((x) => Math.abs(x) > 0.1), 'postprocessWithLoop/Core guards sr=0');
+  assert.ok(ppLoopNaN.loopPatch && ppLoopNaN.loopPatch.wrapHead[0].length > 0, 'postprocessWithLoop guards xfadeMs=NaN');
+  assert.ok(findLeadingSilenceEnd([new Float32Array(2000).fill(0.5)], 0) === 0);
+
+  const mismatchRp = resamplePitch([new Float32Array(1000).fill(0.2), new Float32Array(0)], 5, { loop: true, maxPeak: NaN });
+  assert.ok(mismatchRp[0].every(Number.isFinite) && mismatchRp[1].every((v) => v === 0), 'resamplePitch guards empty ch1 in loop mode');
+  const mismatchShortRp = resamplePitch([new Float32Array(1000).fill(0.2), Float32Array.from({ length: 10 }, (_, i) => Math.sin(i))], 5, { loop: true });
+  assert.equal(mismatchShortRp[1].length, mismatchShortRp[0].length);
+  assert.ok(mismatchShortRp[1].every(Number.isFinite), 'resamplePitch handles mismatched non-empty ch1 in loop mode');
+  const maxPeakZero = resamplePitch([new Float32Array(200).fill(0.5)], 5, { maxPeak: 0 });
+  assert.ok(Math.max(...maxPeakZero[0].map(Math.abs)) > 0.1, 'resamplePitch guards maxPeak=0');
+
+  assert.equal(cleanInfoText('a'.repeat(400), NaN).length, 255);
+  assert.equal(cleanInfoText('hello world', 0), '');
+  assert.equal(cleanInfoText('hello world', -4), '');
+  const notBytes = { byteLength: 44 };
+  assert.equal(appendWavChunks(notBytes, [new Uint8Array(8)]), notBytes);
+  assert.equal(composePrompt({ prompt: null }).text, '');
+  assert.equal(computeWavePeaks([new Float32Array(100)], NaN).length, 1200);
+  const peakMismatch = computeWavePeaks([new Float32Array(2000), new Float32Array(50).fill(0.5)], 100);
+  assert.equal(peakMismatch[0], 0.5, 'shorter secondary channel aligns at timeline start');
+  assert.equal(peakMismatch[99], 0, 'shorter secondary channel does not stretch past its length');
+  const peakShort = computeWavePeaks([new Float32Array(20), new Float32Array(5).fill(0.4)], 100);
+  assert.equal(peakShort[0], Math.fround(0.4));
+  assert.equal(peakShort[99], 0);
+
+  let startThrowDisconnects = 0;
+  let throwChanges = 0;
+  const throwPlayer = new SamplePlayer(() => { throwChanges += 1; }, {
+    createContext: () => ({
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      addEventListener() {},
+      removeEventListener() {},
+      close() {},
+      async resume() {},
+      createGain() {
+        return {
+          gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+          connect() {},
+          disconnect() { startThrowDisconnects += 1; },
+        };
+      },
+      createBufferSource() {
+        return {
+          buffer: null,
+          loop: false,
+          loopEnd: 0,
+          playbackRate: { value: 1 },
+          connect() {},
+          start() { throw new Error('start failed'); },
+          stop() {},
+          disconnect() { startThrowDisconnects += 1; },
+          onended: null,
+        };
+      },
+    }),
+    document: { addEventListener() {}, removeEventListener() {} },
+  });
+  throwPlayer.setBuffer(0, { duration: 2.0 });
+  throwPlayer.play(0, 0);
+  assert.equal(throwPlayer.playing, false, 'play recovers cleanly when source.start throws');
+  assert.equal(startThrowDisconnects, 2, 'play disconnects source and gain when source.start throws');
+  throwPlayer.dispose();
+  const afterDisposeChanges = throwChanges;
+  throwPlayer.seek(0, 1.0);
+  assert.equal(throwChanges, afterDisposeChanges, 'seek is a no-op after dispose');
 }
 
 console.log('Samplay engine checks passed.');

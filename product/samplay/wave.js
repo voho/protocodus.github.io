@@ -6,19 +6,24 @@ const COLUMNS = 1200;
  * per-sample floating-point division or clamping in the inner loop.
  */
 export function computeWavePeaks(channels, columns = COLUMNS) {
-  const cols = Math.max(1, Math.floor(columns));
+  const cols = Number.isFinite(columns) && columns >= 1 ? Math.floor(columns) : COLUMNS;
   const peaks = new Float32Array(cols);
   if (!channels?.length) return peaks;
-  const len = channels[0]?.length || 0;
+  let len = 0;
+  for (let c = 0; c < channels.length; c++) {
+    const chLen = channels[c]?.length || 0;
+    if (chLen > len) len = chLen;
+  }
   if (!len) return peaks;
   const step = len / cols;
   for (let c = 0; c < channels.length; c++) {
     const data = channels[c];
     const chLen = data?.length || 0;
     if (!chLen) continue;
-    if (chLen < cols) {
+    if (len < cols) {
       for (let col = 0; col < cols; col++) {
-        const idx = Math.min(chLen - 1, Math.floor(col * step));
+        const idx = Math.floor(col * step);
+        if (idx >= chLen) break;
         const abs = Math.abs(data[idx]);
         if (abs > peaks[col] && abs !== Infinity) peaks[col] = abs;
       }
@@ -26,7 +31,8 @@ export function computeWavePeaks(channels, columns = COLUMNS) {
     }
     for (let col = 0; col < cols; col++) {
       const start = Math.floor(col * step);
-      const end = col === cols - 1 ? chLen : Math.floor((col + 1) * step);
+      if (start >= chLen) break;
+      const end = Math.min(chLen, col === cols - 1 ? len : Math.floor((col + 1) * step));
       let max = peaks[col];
       for (let i = start; i < end; i++) {
         const abs = Math.abs(data[i]);
