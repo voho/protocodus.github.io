@@ -1027,16 +1027,26 @@ export function resonanceTrack(track, cfg, ctx = {}) {
     // smoothGain applies attack when value decreases and release when it increases;
     // because `depth` rises 0 -> 1 to cut deeper, pass (relBlocks, attBlocks) for fast 5 ms engage / 60 ms release.
     const smoothed = smoothGain(depth, relBlocks, attBlocks);
-    const env = gainToSamples(smoothed, RES_DYN_HOP, y.length);
     const notched = sosfiltfilt([rbjPeaking(p.hz, p.q, -0.5 * p.cutDb, sr)], y, Math.round(sr * 0.04));
-    // Reuse a single mutable output buffer after the first peak to halve full-length allocations.
-    if (y === audio) {
-      const next = new Float32Array(y.length);
-      for (let i = 0; i < y.length; i++) next[i] = y[i] + env[i] * (notched[i] - y[i]);
-      y = next;
-    } else {
-      for (let i = 0; i < y.length; i++) y[i] += env[i] * (notched[i] - y[i]);
+    // Inline gainToSamples interpolation eliminates a full-length Float32Array env allocation per peak.
+    const out = y === audio ? new Float32Array(y.length) : y;
+    const m = smoothed.length;
+    const halfHop = RES_DYN_HOP * 0.5;
+    const lastCenter = (m - 1) * RES_DYN_HOP + halfHop;
+    const invHop = 1.0 / RES_DYN_HOP;
+    let k = 0;
+    for (let i = 0; i < y.length; i++) {
+      let e;
+      if (m === 0) e = 1.0;
+      else if (m === 1 || i <= halfHop) e = smoothed[0];
+      else if (i >= lastCenter) e = smoothed[m - 1];
+      else {
+        while (k + 1 < m && (k + 1) * RES_DYN_HOP + halfHop <= i) k++;
+        e = smoothed[k] + (smoothed[k + 1] - smoothed[k]) * ((i - (k * RES_DYN_HOP + halfHop)) * invHop);
+      }
+      out[i] = y[i] + e * (notched[i] - y[i]);
     }
+    y = out;
     ctx.checkAbort?.();
   }
 

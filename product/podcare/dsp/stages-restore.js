@@ -1260,6 +1260,7 @@ function gccPhat(a, b, smears, effSr = 0) {
   const kLo = useBand ? Math.max(1, Math.floor(loHz / df)) : 1;
   const kHi = useBand ? Math.min(nBins - 1, Math.ceil(hiHz / df)) : nBins - 1;
 
+  const magBuf = new Float64Array(nBins);
   let bandMagSum = 0.0;
   let bandCount = 0;
   for (let k = 0; k < nBins; k++) {
@@ -1269,26 +1270,52 @@ function gccPhat(a, b, smears, effSr = 0) {
     const ri = ai * br - ar * bi;
     rRe[k] = rr;
     rIm[k] = ri;
+    const mag = Math.sqrt(rr * rr + ri * ri);
+    magBuf[k] = mag;
     if (k >= kLo && k <= kHi) {
-      bandMagSum += Math.hypot(rr, ri);
+      bandMagSum += mag;
       bandCount++;
     }
   }
   const reg = Math.max(1e-12, 1e-4 * (bandCount > 0 ? bandMagSum / bandCount : 0.0));
   const outBandFloor = 0.15; // -16.5 dB shelf outside [150, 4500] Hz avoids hard-notch Gibbs edge spikes
-  for (let k = 0; k < nBins; k++) {
-    let w = 1.0;
-    if (useBand) {
-      const f = k * df;
-      if (f <= loTaper || f >= hiTaper) w = outBandFloor;
-      else if (f < loHz) w = outBandFloor + (1.0 - outBandFloor) * (0.5 - 0.5 * Math.cos(Math.PI * (f - loTaper) / (loHz - loTaper)));
-      else if (f > hiHz) w = outBandFloor + (1.0 - outBandFloor) * (0.5 + 0.5 * Math.cos(Math.PI * (f - hiHz) / Math.max(1e-6, hiTaper - hiHz)));
+  if (useBand) {
+    const kLoT = Math.max(0, Math.min(nBins, Math.floor(loTaper / df) + 1));
+    const kLoEnd = Math.max(kLoT, Math.min(nBins, Math.ceil(loHz / df)));
+    const kHiStart = Math.max(kLoEnd, Math.min(nBins, Math.floor(hiHz / df) + 1));
+    const kHiT = Math.max(kHiStart, Math.min(nBins, Math.ceil(hiTaper / df)));
+    const loSpan = Math.PI / (loHz - loTaper);
+    const hiSpan = Math.PI / Math.max(1e-6, hiTaper - hiHz);
+    const taperSpan = 1.0 - outBandFloor;
+    for (let k = 0; k < kLoT; k++) {
+      const s = outBandFloor / (magBuf[k] + reg);
+      rRe[k] *= s; rIm[k] *= s;
     }
-    const rr = rRe[k];
-    const ri = rIm[k];
-    const scale = w / (Math.hypot(rr, ri) + reg);
-    rRe[k] = rr * scale;
-    rIm[k] = ri * scale;
+    for (let k = kLoT; k < kLoEnd; k++) {
+      const f = k * df;
+      const w = outBandFloor + taperSpan * (0.5 - 0.5 * Math.cos((f - loTaper) * loSpan));
+      const s = w / (magBuf[k] + reg);
+      rRe[k] *= s; rIm[k] *= s;
+    }
+    for (let k = kLoEnd; k < kHiStart; k++) {
+      const s = 1.0 / (magBuf[k] + reg);
+      rRe[k] *= s; rIm[k] *= s;
+    }
+    for (let k = kHiStart; k < kHiT; k++) {
+      const f = k * df;
+      const w = outBandFloor + taperSpan * (0.5 + 0.5 * Math.cos((f - hiHz) * hiSpan));
+      const s = w / (magBuf[k] + reg);
+      rRe[k] *= s; rIm[k] *= s;
+    }
+    for (let k = kHiT; k < nBins; k++) {
+      const s = outBandFloor / (magBuf[k] + reg);
+      rRe[k] *= s; rIm[k] *= s;
+    }
+  } else {
+    for (let k = 0; k < nBins; k++) {
+      const s = 1.0 / (magBuf[k] + reg);
+      rRe[k] *= s; rIm[k] *= s;
+    }
   }
 
   // irfft(A * conj(B)) peaks at -d when b lags a by d samples: read it backwards, so +lag = b delayed.
@@ -1384,17 +1411,52 @@ function refineLag(ref, x, coarseLag, sr, radius, centre = null, seconds = 5) {
   let bestLag = coarseLag, bestR = 0, bestIdx = 0;
   const rLen = 2 * radius + 1;
   const rAbs = new Float64Array(rLen);
-  for (let idx = 0; idx < rLen; idx++) {
+  const invWin = 1.0 / win;
+  const end = start + win;
+  let idx = 0;
+  // Evaluate 4 adjacent lags per pass, sharing ref[i] and sliding x[i + lag] in registers.
+  for (; idx + 3 < rLen; idx += 4) {
+    const baseLag = coarseLag - radius + idx;
+    let d0 = 0, d1 = 0, d2 = 0, d3 = 0;
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0;
+    let bb0 = 0, bb1 = 0, bb2 = 0, bb3 = 0;
+    for (let i = start; i < end; i++) {
+      const rv = ref[i];
+      const xi = i + baseLag;
+      const v0 = x[xi];
+      const v1 = x[xi + 1];
+      const v2 = x[xi + 2];
+      const v3 = x[xi + 3];
+      d0 += rv * v0; b0 += v0; bb0 += v0 * v0;
+      d1 += rv * v1; b1 += v1; bb1 += v1 * v1;
+      d2 += rv * v2; b2 += v2; bb2 += v2 * v2;
+      d3 += rv * v3; b3 += v3; bb3 += v3 * v3;
+    }
+    const ds = [d0, d1, d2, d3];
+    const bs = [b0, b1, b2, b3];
+    const bbs = [bb0, bb1, bb2, bb3];
+    for (let k = 0; k < 4; k++) {
+      const r = (ds[k] - sum * bs[k] * invWin) / Math.sqrt(power * Math.max(0, bbs[k] - bs[k] * bs[k] * invWin) + 1e-20);
+      const ar = r < 0 ? -r : r;
+      rAbs[idx + k] = ar;
+      if (ar > Math.abs(bestR)) {
+        bestR = r;
+        bestLag = baseLag + k;
+        bestIdx = idx + k;
+      }
+    }
+  }
+  for (; idx < rLen; idx++) {
     const lag = coarseLag - radius + idx;
     let dot = 0, b = 0, bb = 0;
-    for (let i = start; i < start + win; i++) {
+    for (let i = start; i < end; i++) {
       const v = x[i + lag];
       dot += ref[i] * v;
       b += v;
       bb += v * v;
     }
-    const r = (dot - sum * b / win) / Math.sqrt(power * Math.max(0, bb - b * b / win) + 1e-20);
-    const ar = Math.abs(r);
+    const r = (dot - sum * b * invWin) / Math.sqrt(power * Math.max(0, bb - b * b * invWin) + 1e-20);
+    const ar = r < 0 ? -r : r;
     rAbs[idx] = ar;
     if (ar > Math.abs(bestR)) {
       bestR = r;
@@ -1653,7 +1715,7 @@ export function alignSession(session, cfg, ctx = {}) {
 
 const DN_NFFT = 1024;
 const DN_HOP = 256;
-const DN_CHUNK_S = 60.0;
+const DN_CHUNK_S = 20.0;
 const DN_ALPHA_DD = 0.98;
 const DN_XI_H1 = Math.pow(10.0, 15.0 / 10.0); // 15 dB optimal fixed SNR (Gerkmann-Hendriks 2012)
 // Time constants scaled from the paper's 16 ms frame step to 48 kHz / 256 hop (5.33 ms):
@@ -1766,15 +1828,24 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
   const minXiLogGH1 = !Number.isFinite(rawMinXiLogGH1) || rawMinXiLogGH1 > 0.0
     ? 0.0 : rawMinXiLogGH1 < logMinGain ? logMinGain : rawMinXiLogGH1;
 
+  const minReadyAt = DN_MIN_FRAMES * DN_MIN_WINDOWS;
+  const nBinsM1 = nBins - 1;
+  const oneMinusMinSmooth = 1.0 - DN_MIN_SMOOTH;
+  const oneMinusAlphaP = 1.0 - DN_ALPHA_P;
+  const oneMinusMaxSpp = 1.0 - DN_MAX_SPP;
+  const oneMinusAlphaPsd = 1.0 - DN_ALPHA_PSD;
+  const oneMinusAlphaDd = 1.0 - DN_ALPHA_DD;
+
   for (let t = 0; t < nFrames; t++) {
     if ((t & 127) === 0) checkAbort(ctx);
     const base = t * nBins;
+    const minReady = t >= minReadyAt;
     if (t > 0 && t % DN_MIN_FRAMES === 0) {
       const slot = ((t / DN_MIN_FRAMES - 1) % DN_MIN_WINDOWS) * nBins;
       minRing.set(minNow, slot);
       minNow.fill(Infinity);
       // Until the ring is full the lowest power may still be the voice.
-      if (t >= DN_MIN_FRAMES * DN_MIN_WINDOWS) {
+      if (minReady) {
         minPast.fill(Infinity);
         for (let s = 0; s < DN_MIN_WINDOWS; s++) {
           const sOff = s * nBins;
@@ -1787,23 +1858,39 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
     }
 
     // Pass 1: power, minimum-statistics floor, and raw Gerkmann-Hendriks SPP.
-    for (let k = 0; k < nBins; k++) {
-      const rr = re[base + k];
-      const ii = im[base + k];
-      const y2 = rr * rr + ii * ii;
-      y2Buf[k] = y2;
+    if (minReady) {
+      for (let k = 0; k < nBins; k++) {
+        const rr = re[base + k];
+        const ii = im[base + k];
+        const y2 = rr * rr + ii * ii;
+        y2Buf[k] = y2;
 
-      const sm = t === 0 ? y2 : DN_MIN_SMOOTH * smooth[k] + (1.0 - DN_MIN_SMOOTH) * y2;
-      smooth[k] = sm;
-      if (sm < minNow[k]) minNow[k] = sm;
-      const past = minPast[k];
-      if (past < Infinity) {
-        const lowest = DN_MIN_BIAS * (sm < past ? sm : past);
-        if (noisePsd[k] < lowest) noisePsd[k] = lowest;
+        const sm = DN_MIN_SMOOTH * smooth[k] + oneMinusMinSmooth * y2;
+        smooth[k] = sm;
+        if (sm < minNow[k]) minNow[k] = sm;
+        const past = minPast[k];
+        if (past < Infinity) {
+          const lowest = DN_MIN_BIAS * (sm < past ? sm : past);
+          if (noisePsd[k] < lowest) noisePsd[k] = lowest;
+        }
+
+        const arg = (y2 / noisePsd[k]) * xiFactor;
+        pH1Raw[k] = arg > 40.0 ? 1.0 : 1.0 / (1.0 + xiPlus1 * Math.exp(-arg));
       }
+    } else {
+      for (let k = 0; k < nBins; k++) {
+        const rr = re[base + k];
+        const ii = im[base + k];
+        const y2 = rr * rr + ii * ii;
+        y2Buf[k] = y2;
 
-      const arg = (y2 / noisePsd[k]) * xiFactor;
-      pH1Raw[k] = arg > 40.0 ? 1.0 : 1.0 / (1.0 + xiPlus1 * Math.exp(-arg));
+        const sm = t === 0 ? y2 : DN_MIN_SMOOTH * smooth[k] + oneMinusMinSmooth * y2;
+        smooth[k] = sm;
+        if (sm < minNow[k]) minNow[k] = sm;
+
+        const arg = (y2 / noisePsd[k]) * xiFactor;
+        pH1Raw[k] = arg > 40.0 ? 1.0 : 1.0 / (1.0 + xiPlus1 * Math.exp(-arg));
+      }
     }
 
     // Pass 2: 3-bin frequency-neighborhood SPP smoothing + adaptive decision-directed
@@ -1813,40 +1900,40 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
       const nPsd = noisePsd[k];
       const pL = pH1Raw[k > 0 ? k - 1 : 0];
       const pC = pH1Raw[k];
-      const pR = pH1Raw[k + 1 < nBins ? k + 1 : nBins - 1];
+      const pR = pH1Raw[k < nBinsM1 ? k + 1 : nBinsM1];
       const pH1 = 0.2 * pL + 0.6 * pC + 0.2 * pR;
       // Protect sharp narrow speech harmonics (pC > 0.7) from empty neighbor bins in
       // both noise-PSD tracking and OM-LSA gain weighting, while keeping 3-bin smoothing
       // on weak/noise bins to suppress isolated musical-noise blips.
-      const harmBlend = pC > 0.7 ? Math.min(1.0, (pC - 0.7) / 0.2) : 0.0;
+      const harmBlend = pC > 0.7 ? (pC >= 0.9 ? 1.0 : (pC - 0.7) * 5.0) : 0.0;
       const pGain = pH1 + harmBlend * (pC - pH1);
 
       // Stagnation prevention: avoid locking SPP at 1.0 when noise rises permanently,
       // but cap the upward step multiplicatively so high-SNR sustained vowels aren't absorbed.
-      const ps = DN_ALPHA_P * pSmooth[k] + (1.0 - DN_ALPHA_P) * pGain;
+      const ps = DN_ALPHA_P * pSmooth[k] + oneMinusAlphaP * pGain;
       pSmooth[k] = ps;
       let estNoise;
       if (ps > DN_MAX_SPP && pC > DN_MAX_SPP) {
-        const rawEst = (1.0 - DN_MAX_SPP) * y2 + DN_MAX_SPP * nPsd;
+        const rawEst = oneMinusMaxSpp * y2 + DN_MAX_SPP * nPsd;
         const capEst = nPsd * DN_STAG_STEP;
         estNoise = rawEst < capEst ? rawEst : capEst;
       } else {
         estNoise = (1.0 - pGain) * y2 + pGain * nPsd;
       }
-      const nextPsd = Math.max(DN_ALPHA_PSD * nPsd + (1.0 - DN_ALPHA_PSD) * estNoise, 1e-20);
+      const nextPsd = Math.max(DN_ALPHA_PSD * nPsd + oneMinusAlphaPsd * estNoise, 1e-20);
       noisePsd[k] = nextPsd;
 
       const postSnr = Math.min(y2 / nextPsd, 1e6);
       const excess = postSnr > 1.0 ? postSnr - 1.0 : 0.0;
       let xi;
       if (t === 0) {
-        xi = DN_ALPHA_DD + (1.0 - DN_ALPHA_DD) * excess;
+        xi = DN_ALPHA_DD + oneMinusAlphaDd * excess;
       } else {
         const pg = prevGain[k];
         const pp = prevPost[k];
         // Lower alpha_dd briefly on fast consonant/transient onsets so attacks stay crisp.
         const onset = postSnr > 2.5 * pp && pGain > 0.65
-          ? Math.min(1.0, (postSnr / (2.5 * Math.max(pp, 1.0)) - 1.0) / 3.0)
+          ? Math.min(1.0, (postSnr / (2.5 * (pp > 1.0 ? pp : 1.0)) - 1.0) * (1.0 / 3.0))
           : 0.0;
         const alphaDd = DN_ALPHA_DD - 0.14 * onset;
         xi = alphaDd * (pg * pg * pp) + (1.0 - alphaDd) * excess;
@@ -1869,9 +1956,13 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
           else if (logGH1 < logMinGain) logGH1 = logMinGain;
         }
 
-        // Cohen OM-LSA geometric combination strictly bounded within [minGain, 1.0].
-        const g = Math.exp(pGain * logGH1 + (1.0 - pGain) * logMinGain);
-        gSafe = !Number.isFinite(g) || g > 1.0 ? 1.0 : g < minGain ? minGain : g;
+        if (pGain >= 1.0 && logGH1 === 0.0) {
+          gSafe = 1.0;
+        } else {
+          // Cohen OM-LSA geometric combination strictly bounded within [minGain, 1.0].
+          const g = Math.exp(pGain * logGH1 + (1.0 - pGain) * logMinGain);
+          gSafe = !Number.isFinite(g) || g > 1.0 ? 1.0 : g < minGain ? minGain : g;
+        }
       }
 
       prevGain[k] = gSafe;

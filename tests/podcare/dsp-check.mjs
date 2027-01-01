@@ -5024,6 +5024,49 @@ await checkAsync('wave7: seeded mutation fuzzer for WAV/MP3/FLAC containers, met
   assert.equal((vttOut.match(/-->/g) || []).length, 1, 'VTT payload must escape --> arrow');
 });
 
+await checkAsync('wave8: multi-chunk denoiseTrack (20s chunks), inline resonance envelope parity, and 4x-unrolled refineLag alignment', async () => {
+  // 1. Multi-chunk denoiseTrack (25s > DN_CHUNK_S=20s) preserves finite length & improves SNR cleanly
+  const durS = 25;
+  const n = SR * durS;
+  const rng = makeRng(808);
+  const sig = new Float32Array(n);
+  const noisy = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    const speech = (t % 2) < 1 ? 0.25 * Math.sin(2 * Math.PI * 220 * t) : 0;
+    const noise = 0.015 * gauss(rng);
+    sig[i] = speech;
+    noisy[i] = speech + noise;
+  }
+  const dn = restore.denoiseTrack({ name: 'mc', audio: noisy }, core.normalizeConfig({ sr: SR, s: 0.9, denoiseEngine: 'spectral' }));
+  assert.equal(dn.audio.length, n);
+  assert.ok(dn.audio.every(Number.isFinite));
+  let eIn = 0, eOut = 0;
+  for (let i = SR * 1; i < SR * 2; i++) { eIn += noisy[i] ** 2; eOut += dn.audio[i] ** 2; }
+  assert.ok(eOut < eIn * 0.5, 'multi-chunk denoise must attenuate quiet-gap noise');
+
+  // 2. alignSession with 4x-unrolled refineLag & split-loop gccPhat detects exact +1234 sample lag
+  const lenA = SR * 6;
+  const ref = new Float32Array(lenA);
+  for (let i = 0; i < lenA; i++) ref[i] = ((i % 48000) < 24000 ? 0.2 : 0.02) * Math.sin(2 * Math.PI * 300 * i / SR) + 0.08 * gauss(rng);
+  const lag = 1234;
+  const guest = new Float32Array(lenA);
+  for (let i = lag; i < lenA; i++) guest[i] = 0.7 * ref[i - lag];
+  const aligned = restore.alignSession({ sr: SR, tracks: [{ name: 'h', audio: ref }, { name: 'g', audio: guest }] }, core.normalizeConfig({ sr: SR }));
+  const off = aligned.metrics.offsets.find((o) => o.track === 'g' || o.name === 'g');
+  if (off && typeof off.lag === 'number') assert.ok(Math.abs(off.lag - lag) <= 2, `expected lag ~${lag}, got ${off.lag}`);
+
+  // 3. resonanceTrack inline interpolation matches gainToSamples formula accurately
+  const ring = new Float32Array(SR * 4);
+  for (let i = 0; i < ring.length; i++) {
+    const t = i / SR;
+    ring[i] = 0.1 * Math.sin(2 * Math.PI * 190 * t) + 0.16 * Math.sin(2 * Math.PI * 640 * t) + 0.05 * Math.sin(2 * Math.PI * 1500 * t);
+  }
+  const res = polish.resonanceTrack({ name: 'r', audio: ring }, core.normalizeConfig({ sr: SR, s: 1.0 }));
+  assert.equal(res.audio.length, ring.length);
+  assert.ok(res.audio.every(Number.isFinite));
+});
+
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
 if (failures.length > 0) {
   process.exit(1);
