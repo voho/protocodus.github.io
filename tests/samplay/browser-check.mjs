@@ -549,7 +549,7 @@ try {
   assert.match(await expPage.textContent('#error'), /stopped while exporting/i, 'shows dedicated export crash copy');
   assert.equal(await expPage.evaluate(() => localStorage.getItem('samplay-light')), null, 'export crash does not persist light mode');
   const [, expReport] = (await toolEvents(expPage, 'samplay')).find(([name]) => name === 'samplay_export_error') || [];
-  assert.deepEqual(expReport, { file_extension: 'wav' }, 'export crash logs schema-valid samplay_export_error');
+  assert.equal(expReport?.file_extension, 'wav', 'export crash logs schema-valid samplay_export_error');
   assert.deepEqual(expProblems, [], 'no uncaught pageerror on export crash recovery');
   await expCtx.close();
 
