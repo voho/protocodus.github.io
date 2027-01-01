@@ -471,7 +471,7 @@ export function createAudio() {
         // fragment of the old cue to play on the next resume.
         gain.cancelScheduledValues(t);
         gain.setValueAtTime(0, t);
-        shot.source.stop(t);
+        try { shot.source.stop(t); } catch { /* Already stopped or closed. */ }
         continue;
       }
       if (typeof gain.cancelAndHoldAtTime === 'function') {
@@ -491,7 +491,7 @@ export function createAudio() {
       }
       const stop = Math.min(t + ONE_SHOT_FADE, shot.stop);
       gain.linearRampToValueAtTime(0, stop);
-      shot.source.stop(stop);
+      try { shot.source.stop(stop); } catch { /* Already stopped or closed. */ }
     }
   }
 

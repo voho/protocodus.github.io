@@ -1570,7 +1570,12 @@ canvas.addEventListener('pointerdown', event => {
   if (busy() || (pointer && (!pointer.touch || event.pointerType !== 'touch'))) return;
   if (event.pointerType === 'touch') {
     if (touches.size >= 2) return;
-    canvas.setPointerCapture(event.pointerId); touches.set(event.pointerId, localPoint(event)); pinchDistance = 0;
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+      if (event.isTrusted) return;
+    }
+    touches.set(event.pointerId, localPoint(event)); pinchDistance = 0;
     if (touches.size === 2 && pointer?.touch) {
       const [a, b] = touches.values();
       pinchDistance = Math.hypot(a.x - b.x, a.y - b.y);
@@ -1581,7 +1586,11 @@ canvas.addEventListener('pointerdown', event => {
   if (pointer) return;
   event.preventDefault(); canvas.focus({ preventScroll: true });
   const point = localPoint(event), world = renderer.screenToWorld(point.x, point.y, view);
-  canvas.setPointerCapture(event.pointerId);
+  try {
+    canvas.setPointerCapture(event.pointerId);
+  } catch {
+    if (event.isTrusted) return;
+  }
   pointer = { id: event.pointerId, button: event.button, touch: event.pointerType === 'touch', start: point, last: point, startWorld: world, shift: event.shiftKey, dragged: false, pan: event.button === 1 || event.pointerType === 'touch' };
   if (event.button === 2 && event.pointerType !== 'touch' && !view.placement && !orderMode) {
     const units = selectedUnits();
@@ -1726,7 +1735,13 @@ minimap.addEventListener('pointerdown', event => {
   if (event.button === 2) { if (orderMode || view.placement) cancelOrder(); else if (inside && !view.formationPreview) commandAt(point, undefined, event.shiftKey); return; }
   if (event.button === 0 && orderMode && inside) { commandAt(point, orderMode, event.shiftKey); return; }
   if (!inside || event.button !== 0) return;
-  mapPointer = event.pointerId; minimap.setPointerCapture(mapPointer); navigateMinimap(event);
+  mapPointer = event.pointerId;
+  try {
+    minimap.setPointerCapture(mapPointer);
+  } catch {
+    if (event.isTrusted) { mapPointer = null; return; }
+  }
+  navigateMinimap(event);
 });
 minimap.addEventListener('pointermove', event => { if (mapPointer === event.pointerId && !busy()) navigateMinimap(event); });
 for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) minimap.addEventListener(name, event => {

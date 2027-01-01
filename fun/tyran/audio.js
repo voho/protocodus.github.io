@@ -142,7 +142,11 @@ export class AudioEngine {
   // A gale howls through a filter that rises with its force.
   playGale(force) {
     if (force <= 0) {
-      if (this.gale) { this.gale.noise.stop(); this.gale = null; }
+      if (this.gale) {
+        const { noise, filter, gain } = this.gale;
+        this.gale = null;
+        try { noise.stop(); } catch { noise.disconnect(); filter.disconnect(); gain.disconnect(); }
+      }
       return;
     }
     const c = this.context, t = c.currentTime;
@@ -159,7 +163,17 @@ export class AudioEngine {
   // A dreadnought is heard before it is seen: slow engines that swell as it nears.
   playEngines(near) {
     if (near <= 0) {
-      if (this.engines) { for (const voice of this.engines.voices) voice.stop(); this.engines = null; }
+      if (this.engines) {
+        const { voices, filter, gain } = this.engines;
+        this.engines = null;
+        for (let i = 0; i < voices.length; i++) {
+          try { voices[i].stop(); }
+          catch {
+            voices[i].disconnect();
+            if (i === 0) { filter?.disconnect(); gain?.disconnect(); }
+          }
+        }
+      }
       return;
     }
     const c = this.context, t = c.currentTime;
@@ -168,7 +182,7 @@ export class AudioEngine {
       const voices = [31, 31.7, 62.4, 93.5].map(frequency => { const voice = c.createOscillator(); voice.type = 'sawtooth'; voice.frequency.value = frequency; voice.connect(filter); voice.start(t); return voice; });
       filter.connect(gain); gain.connect(this.master);
       voices[0].onended = () => { for (const node of [...voices, filter, gain]) node.disconnect(); };
-      this.engines = { voices, gain };
+      this.engines = { voices, filter, gain };
     }
     this.engines.gain.gain.setTargetAtTime(near * .11, t, .35);
   }
@@ -177,7 +191,7 @@ export class AudioEngine {
     const { bus, sources } = this.ambience, t = this.context.currentTime;
     this.ambience = null;
     if (fade) { bus.gain.cancelScheduledValues(t); bus.gain.setTargetAtTime(0, t, fade / 4); }
-    for (const source of sources) source.stop(t + fade);
+    for (const source of sources) { try { source.stop(t + fade); } catch { source.disconnect(); } }
   }
   stopVoices() {
     for (const voice of [...this.sampleVoices, ...this.synthVoices]) {
