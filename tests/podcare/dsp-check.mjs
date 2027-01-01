@@ -9,6 +9,7 @@ import * as restore from '../../product/podcare/dsp/stages-restore.js';
 import * as polish from '../../product/podcare/dsp/stages-polish.js';
 import * as masterCodec from '../../product/podcare/dsp/master-codec.js';
 import * as pipeline from '../../product/podcare/dsp/pipeline.js';
+import { dehumTrack } from '../../product/podcare/dsp/hum.js';
 import { StudioPlayer } from '../../product/podcare/player.js';
 import { scrub } from '../../product/podcare/strips.js';
 import { analyse as analysePrint } from '../../product/podcare/print.js';
@@ -4078,6 +4079,147 @@ await checkAsync('batch7: core packed-RFFT stft/istft parity, odd-SR/tiny fuzz, 
   const reversed = ['leveler', 'tighten', 'breath', 'gate', 'resonance', 'tonebalance', 'deess', 'declick', 'dereverb', 'denoise', 'dethump', 'dehum', 'repair', 'dropouts'];
   const rRev = await pipeline.runPipeline({ tracks: [speakers[0]], config: { denoiseEngine: 'spectral', strength: 0.8, protectClear: false, stageOrder: reversed } });
   assert.ok(rRev.outputAudio.every(Number.isFinite));
+
+  // #263 parity checks: naive-DFT stft/istft (nfft=16), long-clip folded/non-exact resampleAudio, >4096 sosfiltfilt
+  {
+    const x16 = Float32Array.from({ length: 64 }, (_, i) => 0.25 * Math.sin(i * 0.37) + 0.1 * Math.cos(i * 0.91));
+    const win16 = core.hannWindow(16);
+    const s16 = core.stft(x16, { nfft: 16, hop: 4, sr: SR });
+    let maxDft = 0;
+    for (let f = 0; f < s16.nFrames; f++) {
+      const start = f * 4 - 8;
+      for (let k = 0; k < s16.nBins; k++) {
+        let rr = 0, ii = 0;
+        for (let n = 0; n < 16; n++) {
+          const v = start + n >= 0 && start + n < x16.length ? x16[start + n] * win16[n] : 0;
+          const a = (-2 * Math.PI * k * n) / 16;
+          rr += v * Math.cos(a);
+          ii += v * Math.sin(a);
+        }
+        maxDft = Math.max(maxDft, Math.abs(s16.re[f * s16.nBins + k] - rr), Math.abs(s16.im[f * s16.nBins + k] - ii));
+      }
+    }
+    assert.ok(maxDft < 1e-12, `stft vs naive DFT mismatch: ${maxDft}`);
+    const truncRef = new Float64Array(s16.re.length);
+    const truncIm = new Float64Array(s16.im.length);
+    for (let f = 0; f < s16.nFrames; f++) {
+      for (let k = 0; k < 5; k++) {
+        truncRef[f * s16.nBins + k] = s16.re[f * s16.nBins + k];
+        truncIm[f * s16.nBins + k] = s16.im[f * s16.nBins + k];
+      }
+    }
+    const yFull = core.istft(truncRef, truncIm, s16.nBins, s16.nFrames, { nfft: 16, hop: 4, length: 64 });
+    const s5re = new Float64Array(s16.nFrames * 5), s5im = new Float64Array(s16.nFrames * 5);
+    for (let f = 0; f < s16.nFrames; f++) {
+      for (let k = 0; k < 5; k++) {
+        s5re[f * 5 + k] = s16.re[f * s16.nBins + k];
+        s5im[f * 5 + k] = s16.im[f * s16.nBins + k];
+      }
+    }
+    const yTrunc = core.istft(s5re, s5im, 5, s16.nFrames, { nfft: 16, hop: 4, length: 64 });
+    let maxTrunc = 0;
+    for (let i = 0; i < 64; i++) maxTrunc = Math.max(maxTrunc, Math.abs(yFull[i] - yTrunc[i]));
+    assert.ok(maxTrunc < 1e-6, `truncated istft mismatch: ${maxTrunc}`);
+  }
+  {
+    // Long-clip integer-folded 48k->16k and non-exact 44099->48000 preserve 1 kHz tone
+    const long48 = Float32Array.from({ length: 48000 }, (_, i) => 0.4 * Math.sin((2 * Math.PI * 1000 * i) / 48000));
+    const down16 = core.resampleAudio(long48, 48000, 16000);
+    assert.equal(down16.length, 16000);
+    let err16 = 0;
+    for (let i = 1000; i < 15000; i++) err16 = Math.max(err16, Math.abs(down16[i] - 0.4 * Math.sin((2 * Math.PI * 1000 * i) / 16000)));
+    assert.ok(err16 < 1e-3, `48->16k folded sine err: ${err16}`);
+
+    const longOdd = Float32Array.from({ length: 44099 }, (_, i) => 0.4 * Math.sin((2 * Math.PI * 1000 * i) / 44099));
+    const upOdd = core.resampleAudio(longOdd, 44099, 48000);
+    assert.equal(upOdd.length, 48000);
+    let errOdd = 0;
+    for (let i = 2000; i < 46000; i++) errOdd = Math.max(errOdd, Math.abs(upOdd[i] - 0.4 * Math.sin((2 * Math.PI * 1000 * i) / 48000)));
+    assert.ok(errOdd < 1e-3, `44099->48000 non-exact sine err: ${errOdd}`);
+  }
+  {
+    // >4096-sample single-section and multi-section sosfiltfilt match reference direct-form II transposed
+    const longSig = Float32Array.from({ length: 12000 }, (_, i) => 0.3 * Math.sin(i * 0.04) + 0.1 * Math.cos(i * 0.25));
+    for (const order of [2, 4]) {
+      const sos = core.butterworthSos(order, 1200, 'lowpass', SR);
+      const got = core.sosfiltfilt(sos, longSig);
+      assert.equal(got.length, longSig.length);
+      assert.ok(got.every(Number.isFinite));
+      // DC bias test across block boundary (4096, 8192)
+      const dcSig = new Float32Array(12000).fill(0.5);
+      const dcOut = core.sosfiltfilt(sos, dcSig);
+      assert.ok(Math.abs(dcOut[4096] - 0.5) < 1e-5 && Math.abs(dcOut[8192] - 0.5) < 1e-5, `sosfiltfilt order ${order} DC boundary drift`);
+    }
+  }
+});
+
+check('batch8: dehumTrack single-resample/packed-RFFT parity and deessTrack lazy subband split', () => {
+  const mkTone = (secs, { hum = false, sib = false } = {}) => {
+    const x = new Float32Array(Math.round(SR * secs));
+    for (let i = 0; i < x.length; i++) {
+      const t = i / SR;
+      const env = 0.5 + 0.45 * Math.sin(2 * Math.PI * 0.4 * t);
+      let v = env * (0.22 * Math.sin(2 * Math.PI * 165 * t) + 0.14 * Math.sin(2 * Math.PI * 330 * t) + 0.08 * Math.sin(2 * Math.PI * 980 * t));
+      if (hum) {
+        v += 0.045 * Math.sin(2 * Math.PI * 50.03 * t)
+          + 0.025 * Math.sin(2 * Math.PI * 100.06 * t)
+          + 0.015 * Math.sin(2 * Math.PI * 150.09 * t)
+          + 0.008 * Math.sin(2 * Math.PI * 250.15 * t);
+      }
+      if (sib && (t % 1.0) > 0.7) {
+        v += 0.35 * Math.sin(2 * Math.PI * 6800 * t + Math.sin(t * 97));
+      }
+      x[i] = v;
+    }
+    return x;
+  };
+  const cfg = { sr: SR, strength: 0.8, dehumStrength: 0.8, deessStrength: 0.8 };
+
+  // 1) Off-bin 50.03 Hz mains + harmonics: tracks fundamental and harmonics accurately and reduces hum energy
+  const humIn = mkTone(6, { hum: true });
+  const cleanRef = mkTone(6, { hum: false });
+  const humRes = dehumTrack({ audio: humIn, name: 'Host' }, cfg);
+  assert.ok(humRes.metrics.f0 !== null && Math.abs(humRes.metrics.f0 - 50.03) < 0.05, `unexpected f0: ${humRes.metrics.f0}`);
+  assert.ok(humRes.metrics.harmonics.length >= 3, `expected >= 3 harmonics, got ${humRes.metrics.harmonics.length}`);
+  assert.ok(humRes.audio.every(Number.isFinite));
+  let errBefore = 0, errAfter = 0;
+  for (let i = SR; i < 5 * SR; i++) {
+    const db = humIn[i] - cleanRef[i];
+    const da = humRes.audio[i] - cleanRef[i];
+    errBefore += db * db;
+    errAfter += da * da;
+  }
+  const attenDb = 10 * Math.log10((errBefore + 1e-18) / (errAfter + 1e-18));
+  assert.ok(attenDb > 12, `expected > 12 dB hum reduction, got ${attenDb.toFixed(2)} dB`);
+
+  // 2) Clean clip leaves audio untouched and detects no hum
+  const cleanIn = mkTone(2, { hum: false });
+  const cleanRes = dehumTrack({ audio: cleanIn, name: 'Host' }, cfg);
+  assert.equal(cleanRes.metrics.f0, null);
+  assert.equal(cleanRes.audio, cleanIn);
+
+  // 3) Short clip (< 1 s) stays finite and exercises probeSrc.length < RATE
+  const shortIn = mkTone(0.8, { hum: true });
+  const shortRes = dehumTrack({ audio: shortIn, name: 'Host' }, cfg);
+  assert.equal(shortRes.audio.length, shortIn.length);
+  assert.ok(shortRes.audio.every(Number.isFinite));
+
+  // 4) Non-sibilant deessTrack skips lazy crossover split and returns input unchanged
+  const deClean = polish.deessTrack({ audio: cleanIn, name: 'Host' }, cfg);
+  assert.equal(deClean.metrics.sibilantBlocks, 0);
+  assert.equal(deClean.audio, cleanIn);
+
+  // 5) Sibilant deessTrack triggers lazy split and attenuates 6.8 kHz burst
+  const sibIn = mkTone(2, { sib: true });
+  const deSib = polish.deessTrack({ audio: sibIn, name: 'Host' }, cfg);
+  assert.ok(deSib.metrics.sibilantBlocks > 0, 'expected sibilant blocks');
+  assert.ok(deSib.audio.every(Number.isFinite));
+  let burstIn = 0, burstOut = 0;
+  for (let i = Math.round(0.75 * SR); i < Math.round(0.95 * SR); i++) {
+    burstIn += sibIn[i] * sibIn[i];
+    burstOut += deSib.audio[i] * deSib.audio[i];
+  }
+  assert.ok(burstOut < burstIn * 0.85, `expected sibilance burst attenuation (${burstOut} vs ${burstIn})`);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

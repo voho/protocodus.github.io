@@ -768,17 +768,22 @@ export function deessTrack(track, cfg, ctx = {}) {
   const nBands = span >= 1800 ? 3 : 2;
   const cuts = nBands === 3 ? [lo + 0.35 * span, lo + 0.68 * span] : [lo + 0.5 * span];
   const ov = 0.14 * span;
-
-  const bands = [];
-  let rest = totalBand;
-  for (let b = 0; b < cuts.length; b++) {
-    const lp = sosfiltfilt(butterworthSos(4, cuts[b], 'lowpass', sr), rest);
-    const rem = new Float32Array(rest.length);
-    for (let i = 0; i < rest.length; i++) rem[i] = rest[i] - lp[i];
-    bands.push(lp);
-    rest = rem;
-  }
-  bands.push(rest);
+  // Split subbands lazily only if at least one detector triggers (saves 2x order-4 sosfiltfilt on clean tracks).
+  let bands = null;
+  const getBands = () => {
+    if (bands !== null) return bands;
+    bands = [];
+    let rest = totalBand;
+    for (let k = 0; k < cuts.length; k++) {
+      const lp = sosfiltfilt(butterworthSos(4, cuts[k], 'lowpass', sr), rest);
+      const rem = new Float32Array(rest.length);
+      for (let i = 0; i < rest.length; i++) rem[i] = rest[i] - lp[i];
+      bands.push(lp);
+      rest = rem;
+    }
+    bands.push(rest);
+    return bands;
+  };
 
   const detRanges = nBands === 3
     ? [[lo, Math.min(hi, cuts[0] + ov)], [Math.max(lo, cuts[0] - ov), Math.min(hi, cuts[1] + ov)], [Math.max(lo, cuts[1] - ov), hi]]
@@ -813,7 +818,7 @@ export function deessTrack(track, cfg, ctx = {}) {
     const smoothed = deessSmoothProgramDependent(reduction, hopS);
     const env = gainToSamples(smoothed.map(dbToLin), DEESS_HOP, audio.length);
     if (out === null) out = Float32Array.from(audio);
-    const sub = bands[b];
+    const sub = getBands()[b];
     for (let i = 0; i < audio.length; i++) out[i] -= sub[i] * (1.0 - env[i]);
     totalSibBlocks = Math.max(totalSibBlocks, nSib);
     ctx.checkAbort?.();
