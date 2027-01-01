@@ -2233,6 +2233,20 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
         /state\.sample = prevSample;\s*showMemoryWarning\(state\.song\?\.buffer\?\.duration \|\| 0\);/,
         'app.js openSong restores previous sample and memory warning on failure',
       );
+      // Regression (Round 4c Slice 3): reading export guards + rows snapshot, repeat/IME/Alt-[/] guards,
+      // beginExport clears stale errors, Safari -webkit-user-select, worker clears job on completion.
+      assert.match(appSrc, /async function saveZip\(format\)[\s\S]*?state\.reading[\s\S]*?const targetRows = rows\.slice\(\);/, 'saveZip guards state.reading and snapshots rows');
+      assert.match(appSrc, /async function saveMix\(format\)[\s\S]*?state\.reading/, 'saveMix guards state.reading');
+      assert.match(appSrc, /async function save\(list, format\)[\s\S]*?state\.reading[\s\S]*?const targetList = list\.slice\(\);/, 'save guards state.reading and snapshots list');
+      assert.match(appSrc, /const busy = state\.saving \|\| state\.reading;/, 'renderDownloads disables download controls during state.reading');
+      assert.match(appSrc, /function beginExport\(runner\)\s*\{\s*showError\(''\);/, 'beginExport clears stale export errors');
+      assert.match(appSrc, /event\.isComposing \|\| event\.keyCode === 229/, 'document keydown guards IME composition');
+      assert.match(appSrc, /if \(event\.altKey && event\.key !== '\[' && event\.key !== '\]'\) return;/, 'document keydown allows Option+[ / Option+] on Mac layouts');
+      assert.match(appSrc, /if \(event\.repeat\) return;\s*mixer\.toggleLoop\(\);/, 'L toggle ignores key repeat');
+      const cssSrc = await readFile(new URL('../../product/stemmer/style.css', import.meta.url), 'utf8');
+      assert.match(cssSrc, /-webkit-user-select:\s*all;\s*user-select:\s*all;/, 'style.css adds -webkit-user-select: all for Safari .youtube-cmd');
+      const workerSrc = await readFile(new URL('../../product/stemmer/engine/worker.js', import.meta.url), 'utf8');
+      assert.match(workerSrc, /finally\s*\{\s*if \(job === id\) job = undefined;/, 'worker.js clears job ID in finally so later GPU device loss is not dropped');
     }
     assert.equal(isRetryableDownloadError(new Error('TypeError: Load failed')), true, 'Safari Load failed is retryable');
     assert.equal(isRetryableDownloadError(new Error('TypeError: Error in input stream')), true, 'Firefox input stream error is retryable');

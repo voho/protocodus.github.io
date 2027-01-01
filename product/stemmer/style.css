@@ -199,6 +199,7 @@
   font-size: 0.8125rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
+  -webkit-user-select: all;
   user-select: all;
 }
 .youtube-cmd[hidden] { display: none; }

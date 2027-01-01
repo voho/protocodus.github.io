@@ -841,6 +841,7 @@ if (typeof postMessage === 'function') {
         postMessage({ type: 'error', id, message: error?.message || String(error) });
       }
     } finally {
+      if (job === id) job = undefined;
       scratch = null;
       channels = null;
     }
