@@ -622,11 +622,11 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     }
     if (broadSun)
       renderer.shadowMap.needsUpdate = sun.shadow.needsUpdate || broadSun.shadow.needsUpdate || carSun.shadow.needsUpdate;
-    spray.update(s, dt, sceneHeight, camera.fov);
     // Nothing falls under a roof: the sky is closed inside a covered bridge
     // and half open in a wood.
     const above = THREE.MathUtils.smoothstep(world.lightAt(camera.position.x, camera.position.z), 0.27, 0.45);
     openSky = dt <= 0 ? above : openSky + (above - openSky) * (1 - Math.exp(-dt * 6));
+    spray.update(s, dt, sceneHeight, camera.fov, openSky);
     effects?.update(s, dt, camera, sceneHeight, camera.fov, activeDetail, route.character(s.distance), seated, shot?.still, openSky);
     marks.update(s, route);
     const onward = route === base ? 1 : -1, along = onward > 0 ? s.distance : base.length - s.distance;

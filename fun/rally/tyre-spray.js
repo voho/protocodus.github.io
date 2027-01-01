@@ -179,7 +179,7 @@ export function makeTyreSpray(scene, car) {
     }
   }
 
-  function update(state, dt, height, fov) {
+  function update(state, dt, height, fov, openSky = 1) {
     const speed = Math.abs(state.speed || 0);
     const sn = Math.sin(state.heading);
     const cs = Math.cos(state.heading);
@@ -188,7 +188,8 @@ export function makeTyreSpray(scene, car) {
 
     for (let i = 0; i < 4; i++) {
       const wOff = state.wheelOff ? state.wheelOff[i] : i < 2 ? state.frontOff || 0 : state.rearOff || 0;
-      const wWet = state.wheelWet ? state.wheelWet[i] : state.wetness || 0;
+      // The boards under a roof stay dry.
+      const wWet = (state.wheelWet ? state.wheelWet[i] : state.wetness || 0) * openSky;
       const wSlip = state.wheelSlip ? state.wheelSlip[i] : state.slip || 0;
       const wLock = state.wheelLock ? state.wheelLock[i] : 0;
 
