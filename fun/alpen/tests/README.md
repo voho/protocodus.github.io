@@ -546,6 +546,13 @@ halfpipes and the rivals' courses, and runs one: announced once, read and paid
 on the way through, the record kept for the next visit, and nothing read for
 a rider sliding through on their back.
 
+The ways check walks thirty kilometres of four seeds a metre at a time: one to
+four ways, left to right and never crossing; three or four only inside a grand
+fork, which opens and closes on one line and has an island either side of
+every way halfway down; the top two windows left with their ordinary forks; no
+way crossing the hill faster than a rider can follow; the racing line inside
+its own way; and a ridge standing on the islands.
+
 The realism pass on light was compared in Chromium against the previous commit
 from fixed, deterministic-time captures (golden hour and midday; chase, rider
 close-up, into the sun and across the slope) with no shader or console errors.
