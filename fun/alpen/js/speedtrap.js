@@ -1,0 +1,132 @@
+/* Speed traps: an arch across the piste every couple of kilometres that reads
+   how fast a rider comes through it.
+
+   It pays for every kilometre an hour over a floor, and it remembers the
+   fastest anybody on this device has been through one, so there is a number
+   to beat on a hill that otherwise only counts tricks. Coming up to it is a
+   decision: the tuck that makes the speed spends the flow that multiplies it.
+
+   `trapAt` says where they stand, as a pure function of the seed. */
+
+import { archGeometry, bannerTexture, builtIn } from './bigair.js';
+import { RIVAL, rivalAt } from './rivals.js';
+import { guideAt, heightAt } from './terrain.js';
+import { hash2 } from './noise.js';
+
+export const TRAP = {
+  first: 1500,           // metres down the hill to the first
+  every: 2100,
+  jitter: 400,
+  floor: 60,             // km/h below which it pays nothing
+  perKmh: 12,            // points for each km/h over that
+  warn: 320,             // metres before it that it is announced
+};
+const KEY = 'alpen.trap';
+
+/* Where the k-th one stands: clear of anything built, and of the arch a
+   rival is raced to, so two arches never stand in one frame. */
+export function trapAt(k) {
+  let z = -(TRAP.first + k * TRAP.every + hash2(k, 7349, 1) * TRAP.jitter);
+  const nearRival = (at) => {
+    const about = Math.round((-at - RIVAL.first - RIVAL.course) / RIVAL.every);
+    for (let r = Math.max(0, about - 2); r <= about + 2; r++) {
+      if (Math.abs(rivalAt(r).to - at) < 160) return true;
+    }
+    return false;
+  };
+  while (builtIn(z - 40, z + 90) || nearRival(z)) z -= 20;
+  return { k, z };
+}
+
+export const trapPoints = (kmh) => Math.round(Math.max(0, kmh - TRAP.floor) * TRAP.perKmh);
+
+/* The rules and the record, with nothing drawn. */
+export function createTrapRun(storage = null) {
+  let best = 0;
+  try {
+    const saved = Number(storage?.getItem(KEY));
+    if (Number.isFinite(saved) && saved > 0) best = saved;
+  } catch { /* an unreadable record is no record */ }
+  const run = { slot: trapAt(0), warned: false, get best() { return best; } };
+
+  function reset(z) {
+    let k = 0;
+    while (trapAt(k).z > z - 30) k++;
+    run.slot = trapAt(k);
+    run.warned = false;
+  }
+
+  /* Returns nothing, 'ahead' once as it comes into range, or the reading
+     `{ kmh, points, record, previous }` on the step the rider goes through.
+     `counts` is false for a rider who is sliding through on their back. */
+  function update(z, speed, counts = true) {
+    const { z: at } = run.slot;
+    if (z > at) {
+      if (!run.warned && z - at < TRAP.warn) {
+        run.warned = true;
+        return 'ahead';
+      }
+      return null;
+    }
+    run.slot = trapAt(run.slot.k + 1);
+    run.warned = false;
+    if (!counts) return null;
+    const kmh = Math.round(speed * 3.6);
+    const previous = best;
+    const record = kmh > best;
+    if (record) {
+      best = kmh;
+      try { storage?.setItem(KEY, String(best)); } catch { /* kept for the visit */ }
+    }
+    return { kmh, points: trapPoints(kmh), record, previous };
+  }
+
+  return Object.assign(run, { reset, update });
+}
+
+export function createSpeedTraps(THREE, shading, storage, on) {
+  const run = createTrapRun(storage);
+  const inflated = shading.apply(new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.55, emissive: '#ff7a3c', emissiveIntensity: 0,
+  }));
+  const map = bannerTexture(THREE, 'SPEED  TRAP');
+  const printed = shading.apply(new THREE.MeshLambertMaterial({
+    map, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0,
+  }));
+  const arch = new THREE.Mesh(archGeometry(THREE), inflated);
+  arch.name = 'speed-trap';
+  arch.castShadow = arch.receiveShadow = true;
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.3), printed);
+  banner.position.set(0, 6.3, 0.72);
+  arch.add(banner);
+  let placed = -1;
+
+  function place() {
+    placed = run.slot.k;
+    const { z } = run.slot;
+    const x = guideAt(z);
+    arch.position.set(x, heightAt(x, z), z);
+  }
+
+  function reset(z) {
+    run.reset(z);
+    place();
+  }
+
+  function update(rider, night, playing) {
+    const event = playing ? run.update(rider.pos.z, rider.speed, rider.state !== 'fall') : null;
+    if (event === 'ahead') on.ahead(run);
+    else if (event) on.through(event);
+    // A demo rider, or a paused one, that is past it: the next one
+    if (!playing && rider.pos.z < run.slot.z - 60) run.reset(rider.pos.z);
+    // Left standing behind until it is out of sight
+    if (run.slot.k !== placed && rider.pos.z < arch.position.z - 160) place();
+    const to = rider.pos.z - arch.position.z;
+    arch.visible = to < 900 && to > -170;
+    inflated.emissiveIntensity = 0.55 * night;
+    printed.emissiveIntensity = 0.7 * night;
+  }
+
+  place();
+  return { group: arch, run, reset, update };
+}

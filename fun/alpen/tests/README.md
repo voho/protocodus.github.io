@@ -25,6 +25,7 @@ node tests/rivals-check.mjs
 node tests/letters-check.mjs
 node tests/snowmen-check.mjs
 node tests/session-check.mjs
+node tests/speedtrap-check.mjs
 node tests/music-check.mjs
 node tests/terrain-shadow-check.mjs
 node tests/terrain-worker-check.mjs
@@ -534,6 +535,11 @@ direct light only as the sun's shadows fade. The window stays on the world's
 metre lattice and is reused across short moves. A redraw stores the same value
 at the same world point. The terrain shader check applies the production
 `canopy` option, so the field's fetch is covered by the fog-exit rule.
+
+The speed trap check stands the traps on three seeds, clear of kickers,
+halfpipes and the rivals' arches, and runs one: announced once, read and paid
+on the way through, the record kept for the next visit, and nothing read for
+a rider sliding through on their back.
 
 The realism pass on light was compared in Chromium against the previous commit
 from fixed, deterministic-time captures (golden hour and midday; chase, rider

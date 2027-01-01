@@ -48,6 +48,7 @@ import { clockText, createRace, dayName, gapText, raceDay, today } from './race.
 import { createRivals } from './rivals.js';
 import { createLetters, letterCue, LETTERS } from './letters.js';
 import { createSnowmen } from './snowmen.js';
+import { createSpeedTraps } from './speedtrap.js';
 import { countdownText, createSession, SESSION } from './session.js';
 import { createPhotoMode } from './photo.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
@@ -700,6 +701,26 @@ const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) 
 });
 if (snowmen) scene.add(snowmen.mesh);
 
+// Not in the daily race, where an arch is the finish
+const traps = race ? null : createSpeedTraps(THREE, shading, goalStore, {
+  ahead(run) {
+    hud.banner('Speed trap ahead', 0, 'near', {
+      kicker: run.best ? `Your fastest · ${run.best} km/h` : 'As fast as you dare', hold: 2.2,
+    });
+    audio.chime(2);
+  },
+  through({ kmh, points, record, previous }) {
+    const kicker = record && previous ? `A new fastest · was ${previous} km/h`
+      : record ? 'Your first reading' : `Your fastest · ${previous} km/h`;
+    if (points) award(points * game.combo, `${kmh} KM/H`, 'near', { kicker, hold: 2.6 });
+    else hud.banner(`${kmh} km/h`, 0, 'near', { kicker: 'Too slow to pay', hold: 2 });
+    audio.chime(record ? 5 : 3);
+    if (record && previous) audio.cheer(1);
+    goal('trap', kmh);
+  },
+});
+if (traps) scene.add(traps.group);
+
 // Two minutes, counted down where the race's clock runs up
 function showSession() {
   const [clock, behind] = raceClock.children;
@@ -1085,6 +1106,7 @@ function restart(fullReset = false) {
   rivals?.reset(rider.pos.z);
   letters?.reset(rider.pos.z);
   snowmen?.reset(rider.pos.z);
+  traps?.reset(rider.pos.z);
   mountainLife.reset(rider.pos.z);
   model.reset();
   shading.reset();
@@ -2534,6 +2556,7 @@ function frame(now) {
       }
       letters.update(dt, rider, camera, w, playing);
       snowmen.update(rider, playing);
+      traps.update(rider, w.night, playing);
       showLetters(playing);
       yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals?.run.phase !== 'racing',
         camera.aspect);
@@ -2930,7 +2953,7 @@ window.__alpen = {
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
   wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, groomer, mountainLife, fireworks, rivals, model,
-  letters, snowmen, session,
+  letters, snowmen, session, traps,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture
