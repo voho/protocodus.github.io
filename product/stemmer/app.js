@@ -1133,7 +1133,10 @@ function renderMixDownloads() {
     button.disabled = busyMix;
   }
   $('mix-summary').textContent = abRange ? `${summary} · A–B ${clock(abRange.start)}–${clock(abRange.end)}` : summary;
-  updateDownloads(mixDownloads, [mixTrackMeta], busyMix || list.length === 0);
+  updateDownloads(mixDownloads, [mixTrackMeta], state.saving || list.length === 0);
+  if (state.reading && !state.saving) {
+    for (const button of mixDownloads.children) button.disabled = true;
+  }
 }
 
 function applyMixPreset(preset) {
@@ -1171,14 +1174,12 @@ function clearExportCaches() {
   lastAbKey = '';
 }
 
+function setGroupDisabled(group, disabled) {
+  for (const button of group.children) button.disabled = disabled;
+}
+
 function renderDownloads() {
-  if (!state.stems) {
-    if (!state.reading) {
-      updateDownloads(allDownloads, [], false);
-      updateDownloads(mixDownloads, [], false);
-    }
-    return;
-  }
+  if (!state.stems) return;
   const abRange = exportAbRange();
   const abKey = abKeyFor(abRange);
   let targets;
@@ -1195,9 +1196,13 @@ function renderDownloads() {
     abTargetsCache.targets = null;
     targets = rows;
   }
+  rows.forEach((row, i) => {
+    updateDownloads(row.downloads, [targets[i]], state.saving);
+    if (state.reading && !state.saving) setGroupDisabled(row.downloads, true);
+  });
+  updateDownloads(allDownloads, targets, state.saving);
+  if (state.reading && !state.saving) setGroupDisabled(allDownloads, true);
   const busy = state.saving || state.reading;
-  rows.forEach((row, i) => updateDownloads(row.downloads, [targets[i]], busy));
-  updateDownloads(allDownloads, targets, busy);
   $('zip-format').disabled = busy;
   $('save-zip').disabled = busy;
   renderMixDownloads();

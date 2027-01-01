@@ -2266,8 +2266,13 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
       );
       assert.match(
         appSrc,
-        /function renderDownloads\(\)\s*\{\s*if \(!state\.stems\)\s*\{\s*if \(!state\.reading\)\s*\{\s*updateDownloads\(allDownloads, \[\], false\);\s*updateDownloads\(mixDownloads, \[\], false\);/,
-        'app.js renderDownloads resets updateDownloads wasSaving state when switching to a new song',
+        /updateDownloads\(allDownloads, targets, state\.saving\);\s*if \(state\.reading && !state\.saving\) setGroupDisabled\(allDownloads, true\);/,
+        'app.js disables download buttons directly during state.reading without setting updateDownloads wasSaving',
+      );
+      assert.match(
+        appSrc,
+        /function renderDownloads\(\)\s*\{\s*if \(!state\.stems\) return;/,
+        'app.js renderDownloads leaves hidden download groups untouched when !state.stems',
       );
     }
     assert.equal(isRetryableDownloadError(new Error('TypeError: Load failed')), true, 'Safari Load failed is retryable');
