@@ -49,7 +49,7 @@ import { createRivals } from './rivals.js';
 import { createLetters, letterCue, LETTERS } from './letters.js';
 import { createDays } from './days.js';
 import { createSnowmen } from './snowmen.js';
-import { createSpeedTraps } from './speedtrap.js';
+import { createSpeedTraps, TRAP } from './speedtrap.js';
 import { countdownText, createSession, SESSION, sessionMedal, sessionTarget } from './session.js';
 import { createPhotoMode } from './photo.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
@@ -664,6 +664,7 @@ const letters = race ? null : createLetters(THREE, shading, (x, z, r) => world.b
     input.rumble(0.25, 0.1, 120);
     letterBurst.set(letter.x, y, letter.z);
     spray.sparks(letterBurst, rider.vel.x * 0.1, rider.vel.z * 0.1, 26);
+    game.lettersGot++;
     goal('letter');
   },
   word(run, text) {
@@ -692,15 +693,21 @@ function showLetters(playing) {
   const { run } = letters;
   const z = rider.pos.z;
   const double = Math.ceil(game.double);
-  const shown = playing && (double > 0 || z - run.letters[0].z < LETTERS.ahead);
+  // The line also counts a rider in to a speed trap, when no letter needs it
+  const toTrap = z - traps.run.slot.z;
+  const trap = toTrap > 0 && toTrap < TRAP.warn ? 1 + Math.round(toTrap / 10) : 0;
+  const shown = playing && (double > 0 || trap > 0 || z - run.letters[0].z < LETTERS.ahead);
   const next = run.letters.find((l) => !((run.got | run.missed) & (1 << l.i)));
   const near = shown && next && z > next.z && z - next.z < LETTERS.cueWithin;
   const state = !shown ? 0
     : 1 + run.got + (run.missed << 5) + (run.k % 64 << 10) + ((near ? 1 + Math.round((z - next.z) / 10) : 0) << 16)
-      + (double << 22);
+      + (double << 22) + trap * 2 ** 26;
   if (state === lettersShown) return;
   lettersShown = state;
-  hud.showLetters(run, shown, double ? `Double points · ${double} s` : near ? letterCue(next, z) : '', double > 0);
+  // Of a letter and a trap, the one that comes first
+  const cue = trap && (!near || toTrap < z - next.z) ? `Speed trap · ${Math.max(10, (trap - 1) * 10)} m`
+    : near ? letterCue(next, z) : '';
+  hud.showLetters(run, shown, double ? `Double points · ${double} s` : cue, double > 0);
 }
 
 const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) => {
@@ -714,6 +721,7 @@ const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) 
   audio.chime(row);
   input.rumble(0.45, 0.2, 140);
   snowmanHinted = true;
+  game.snowmenGot++;
   goal('snowman');
   if (man.gold) goal('goldSnowman');
   goal('snowmenRow', inRow);
@@ -736,6 +744,7 @@ const traps = race ? null : createSpeedTraps(THREE, shading, goalStore, {
     else hud.banner(`${kmh} km/h`, 0, 'near', { kicker: 'Too slow to pay', hold: 2 });
     audio.chime(record ? 5 : 3);
     if (record && previous) audio.cheer(1);
+    game.trapBest = Math.max(game.trapBest, kmh);
     goal('trap', kmh);
   },
 });
@@ -760,6 +769,7 @@ function showSession() {
   // The last five seconds are counted out loud
   if (second !== sessionSecond) {
     if (second <= 5 && second > 0 && second < sessionSecond) audio.chime(1);
+    raceClock.classList.toggle('last', second <= 10);
     sessionSecond = second;
   }
 }
@@ -808,7 +818,15 @@ if (race) {
 }
 const sessionLink = curtain.querySelector('[data-session]');
 function showSessionMenu() {
-  for (const line of raceTagline) line.textContent = `Trick session of ${dayName(session.day)}. ${session.status()}${daysText()}`;
+  const took = !session.over ? [] : [
+    game.lettersGot && `${game.lettersGot} ${game.lettersGot === 1 ? 'letter' : 'letters'}`,
+    game.snowmenGot && `${game.snowmenGot} ${game.snowmenGot === 1 ? 'snowman' : 'snowmen'}`,
+    game.trapBest && `${game.trapBest} km/h through a speed trap`,
+  ].filter(Boolean);
+  for (const line of raceTagline) {
+    line.textContent = `Trick session of ${dayName(session.day)}. ${session.status()}${
+      took.length ? ` ${took.join(', ')}.` : ''}${daysText()}`;
+  }
   // Over, there is nothing to go back to: the button starts the next attempt
   curtain.querySelector('.drop-in .pause-only').textContent = session.over ? 'Ride again' : 'Keep riding';
   const title = curtain.querySelector('.wordmark .pause-only');
@@ -921,6 +939,10 @@ const game = {
   maxSpeedAnnounced: 0,
   topSpeedKmh: 0,
   double: 0,             // seconds left of the double points a whole word gives
+  // What this run took, for the line a finished session is summed up in
+  lettersGot: 0,
+  snowmenGot: 0,
+  trapBest: 0,
   pendingMilestones: [], // earned during a tumble; celebrate once back in control
   manualWeather: 0,
   pisteOffset: 0,
@@ -1123,6 +1145,7 @@ function restart(fullReset = false) {
   game.score = 0;
   game.topSpeedKmh = 0;
   game.double = 0;
+  game.lettersGot = game.snowmenGot = game.trapBest = 0;
   game.combo = 1;
   game.gateRun = 0;
   game.liveTrick = '';

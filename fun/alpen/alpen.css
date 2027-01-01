@@ -142,6 +142,7 @@ kbd {
 .race-clock strong { font-size: calc(var(--ui-label) * 2.2); font-weight: 600; }
 .race-clock span { font-size: var(--ui-copy); color: var(--accent); }
 .race-clock .ahead { color: #8fd0a8; }
+.race-clock.last strong { color: var(--accent); }
 .ride-guide { position: absolute; right: var(--right); top: calc(var(--top) + 9.5em); font-size: var(--ui-copy); color: var(--accent); }
 .ride-hint { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 2.2em); font-size: var(--ui-copy); color: var(--paper); }
 .ride-hint > span > span { margin: 0 9px; color: var(--muted); }
