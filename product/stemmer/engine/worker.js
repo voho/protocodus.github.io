@@ -32,7 +32,7 @@ export function isRetryableDownloadError(error) {
     const code = Number(http[1]);
     return code >= 500 || code === 408 || code === 429;
   }
-  return /fetch|network|incomplete|timeout|stalled|reset|econn/i.test(msg);
+  return /fetch|network|incomplete|timeout|stalled|reset|econn|load failed|input stream/i.test(msg);
 }
 
 function abortableSleep(ms, signal) {

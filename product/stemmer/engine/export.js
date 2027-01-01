@@ -251,6 +251,10 @@ export function downmixToStereo(channels) {
     // 5.1: FL, FR, C, LFE, SL, SR (Web Audio speaker order)
     add(outL, channels[0], 1); add(outL, channels[2], sq); add(outL, channels[3], 0.5); add(outL, channels[4], sq);
     add(outR, channels[1], 1); add(outR, channels[2], sq); add(outR, channels[3], 0.5); add(outR, channels[5], sq);
+  } else if (count === 7) {
+    // 6.1: FL, FR, C, LFE, BC, SL, SR
+    add(outL, channels[0], 1); add(outL, channels[2], sq); add(outL, channels[3], 0.5); add(outL, channels[4], sq); add(outL, channels[5], sq);
+    add(outR, channels[1], 1); add(outR, channels[2], sq); add(outR, channels[3], 0.5); add(outR, channels[4], sq); add(outR, channels[6], sq);
   } else if (count === 8) {
     // 7.1: FL, FR, C, LFE, BL, BR, SL, SR
     add(outL, channels[0], 1); add(outL, channels[2], sq); add(outL, channels[3], 0.5); add(outL, channels[4], sq); add(outL, channels[6], sq);

@@ -39,6 +39,8 @@ export class Mixer {
       const gain = this.ctx.createGain();
       const panner = typeof this.ctx.createStereoPanner === 'function' ? this.ctx.createStereoPanner() : null;
       if (panner) {
+        panner.channelCount = 2;
+        panner.channelCountMode = 'explicit';
         gain.connect(panner);
         panner.connect(bus);
       } else {
@@ -146,6 +148,8 @@ export class Mixer {
       const gain = this.context.createGain();
       const panner = typeof this.context.createStereoPanner === 'function' ? this.context.createStereoPanner() : null;
       if (panner) {
+        panner.channelCount = 2;
+        panner.channelCountMode = 'explicit';
         gain.connect(panner);
         panner.connect(bus);
       } else {
@@ -345,6 +349,7 @@ export class Mixer {
     try {
       for (const { buffer, gain } of this.tracks) {
         const fade = context.createGain();
+        fade.gain.value = 0;
         fade.gain.setValueAtTime(0, this.startedAt);
         fade.gain.linearRampToValueAtTime(1, this.startedAt + FADE_S);
         fade.connect(gain);
@@ -431,8 +436,16 @@ export class Mixer {
 
   seek(to) {
     if (!Number.isFinite(to)) return;
-    if (this.playing) this.play(to);
-    else {
+    if (this.playing) {
+      if (!this.loopRange() && this.duration > 0 && to >= this.duration - 0.05) {
+        this.position = this.duration;
+        this.playing = false;
+        this._stop();
+        this.onChange();
+        return;
+      }
+      this.play(to);
+    } else {
       this.position = clampTime(to, this.duration);
       this.onChange();
     }

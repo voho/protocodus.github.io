@@ -69,7 +69,7 @@ function setModel(name, title, note = '', percent = state.percent) {
 const FAILURES = [
   ['no_webgpu', /no-gpu/, 'Stemmer needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer. An iPhone needs iOS 26 or later.'],
   ['graphics', /memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics card ran out of memory or stopped. Close other tabs and apps, then try again.'],
-  ['network', /fetch|network|HTTP|Incomplete|stalled/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
+  ['network', /fetch|network|HTTP|Incomplete|stalled|load failed|input stream/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
 ];
 const failure = (message) => FAILURES.find(([, pattern]) => pattern.test(message)) || ['other', null, 'Something went wrong. Try again, or reload the page.'];
 // The first line is enough to report a problem from a screenshot.
@@ -206,7 +206,7 @@ function probeMediaDuration(file, isVideo) {
   });
 }
 
-async function openSong(file, sampleKey = '') {
+async function openSong(file, sampleKey = '', prevSample = state.sample) {
   if (!file || state.reading || state.job || state.saving) return;
   showError('');
   showMemoryWarning(0);
@@ -265,7 +265,8 @@ async function openSong(file, sampleKey = '') {
     showSong();
     track('stemmer_start');
   } catch (error) {
-    state.sample = '';
+    state.sample = prevSample;
+    showMemoryWarning(state.song?.buffer?.duration || 0);
     showError(error.message);
     track('stemmer_import_error');
   } finally {
@@ -278,6 +279,7 @@ async function openSong(file, sampleKey = '') {
 async function openSample(key) {
   const sample = SAMPLES[key];
   if (!sample || state.reading || state.job || state.saving) return;
+  const prevSample = state.sample;
   showError('');
   state.reading = true;
   state.sample = key;
@@ -288,9 +290,9 @@ async function openSample(key) {
     const blob = await response.blob();
     const file = new File([blob], sample.filename, { type: 'audio/mpeg' });
     state.reading = false;
-    await openSong(file, key);
+    await openSong(file, key, prevSample);
   } catch (error) {
-    state.sample = '';
+    state.sample = prevSample;
     state.reading = false;
     showError(error.message);
     track('stemmer_import_error');
@@ -557,7 +559,7 @@ function showRows(list) {
       mixer.play(positionFromClientX(event.clientX));
     });
     paper.addEventListener('keydown', (event) => {
-      if (state.job) return;
+      if (state.job || event.ctrlKey || event.metaKey || event.altKey) return;
       const delta = event.shiftKey ? 1 : 5;
       const step = { ArrowLeft: -delta, ArrowDown: -delta, ArrowRight: delta, ArrowUp: delta }[event.key];
       if (step) {

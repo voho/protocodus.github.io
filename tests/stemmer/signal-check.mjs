@@ -2212,6 +2212,84 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
         /const exportSource = rows\[0\]\?\.buffer;[\s\S]*?const exportMixKey = lastMixKey;[\s\S]*?if \(mixTrackMeta\.source === exportSource && lastMixKey === exportMixKey\)/,
         'app.js saveMix() guards mixTrackMeta.sizes against stale writes when mix/A-B changes mid-export',
       );
+      // Regression (Round 4 Slice 4): Safari/Firefox download retries, waveform modifier guard, openSong/openSample restore.
+      assert.match(
+        appSrc,
+        /load failed\|input stream/,
+        'app.js FAILURES network regex matches Safari Load failed and Firefox input stream errors',
+      );
+      assert.match(
+        appSrc,
+        /paper\.addEventListener\('keydown',\s*\(event\)\s*=>\s*\{\s*if \(state\.job \|\| event\.ctrlKey \|\| event\.metaKey \|\| event\.altKey\) return;/,
+        'app.js focused waveform keydown ignores Ctrl/Meta/Alt browser shortcuts',
+      );
+      assert.match(
+        appSrc,
+        /async function openSong\(file, sampleKey = '', prevSample = state\.sample\)/,
+        'app.js openSong/openSample preserve previous sample selection on failed load',
+      );
+      assert.match(
+        appSrc,
+        /state\.sample = prevSample;\s*showMemoryWarning\(state\.song\?\.buffer\?\.duration \|\| 0\);/,
+        'app.js openSong restores previous sample and memory warning on failure',
+      );
+    }
+    assert.equal(isRetryableDownloadError(new Error('TypeError: Load failed')), true, 'Safari Load failed is retryable');
+    assert.equal(isRetryableDownloadError(new Error('TypeError: Error in input stream')), true, 'Firefox input stream error is retryable');
+    // Regression (Round 4 Slice 4): 6.1 (7-ch) downmix routes C, LFE, and BC to both L and R.
+    {
+      const z7 = new Float32Array(2);
+      const c7 = Float32Array.of(0.5, 0);
+      const dmC = downmixToStereo([z7, z7, c7, z7, z7, z7, z7]);
+      assert.ok(Math.abs(dmC[0][0] - 0.5 * Math.SQRT1_2) < 1e-6 && Math.abs(dmC[1][0] - 0.5 * Math.SQRT1_2) < 1e-6, '6.1 C goes equally to L and R');
+      const dmLfe = downmixToStereo([z7, z7, z7, c7, z7, z7, z7]);
+      assert.ok(Math.abs(dmLfe[0][0] - 0.25) < 1e-6 && Math.abs(dmLfe[1][0] - 0.25) < 1e-6, '6.1 LFE goes equally to L and R at 0.5');
+      const dmBc = downmixToStereo([z7, z7, z7, z7, c7, z7, z7]);
+      assert.ok(Math.abs(dmBc[0][0] - 0.5 * Math.SQRT1_2) < 1e-6 && Math.abs(dmBc[1][0] - 0.5 * Math.SQRT1_2) < 1e-6, '6.1 BC goes equally to L and R');
+    }
+    // Regression (Round 4 Slice 4): Mixer end-seek stops when !loop, fade.gain starts at 0, panner uses explicit stereo upmix.
+    {
+      let fadeInitValue = null;
+      const param = (init = 1, onSet) => ({
+        value: init,
+        setValueAtTime(v, t) { onSet?.('set', v, t); this.value = v; },
+        linearRampToValueAtTime(v, t) { onSet?.('ramp', v, t); this.value = v; },
+        setTargetAtTime(v) { this.value = v; },
+        cancelScheduledValues() {},
+        cancelAndHoldAtTime() {},
+      });
+      const createdGains = [];
+      const createdPanners = [];
+      const mockCtx = {
+        currentTime: 0, state: 'running', destination: {},
+        resume: () => Promise.resolve(), addEventListener() {}, removeEventListener() {},
+        createGain: () => {
+          const g = {
+            gain: param(1, (_op, _v) => { if (fadeInitValue === null && createdGains.length === 1) fadeInitValue = g.gain.value; }),
+            connect() {}, disconnect() {}, channelCount: 2, channelCountMode: 'max', channelInterpretation: 'speakers',
+          };
+          createdGains.push(g);
+          return g;
+        },
+        createStereoPanner: () => { const p = { pan: param(0), connect() {}, disconnect() {}, channelCount: 2, channelCountMode: 'clamped-max' }; createdPanners.push(p); return p; },
+        createBufferSource: () => ({ buffer: null, playbackRate: param(1), loop: false, loopStart: 0, loopEnd: 0, onended: null, connect() {}, disconnect() {}, start() {}, stop() {} }),
+      };
+      const m4 = new Mixer(() => {}, function () { return mockCtx; });
+      m4.load([{ duration: 10 }]);
+      assert.equal(createdPanners[0].channelCount, 2, 'panner channelCount is 2');
+      assert.equal(createdPanners[0].channelCountMode, 'explicit', 'panner uses explicit stereo mode so mono songs match stereo level');
+      createdGains.length = 0;
+      fadeInitValue = null;
+      m4.play(2);
+      assert.equal(fadeInitValue, 0, 'play() fade gain starts at 0 before scheduling ramp (no 30 ms click)');
+      m4.seek(10);
+      assert.equal(m4.playing, false, 'seek to end stops playback when !loop');
+      assert.equal(m4.position, 10, 'seek to end keeps playhead at duration');
+      m4.setLoopIn(2);
+      m4.setLoopOut(6);
+      m4.play(3);
+      m4.seek(10);
+      assert.equal(m4.playing, true, 'seek while looping stays playing');
     }
     const origFetch = globalThis.fetch;
     const origCaches = globalThis.caches;
