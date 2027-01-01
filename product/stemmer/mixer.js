@@ -275,23 +275,38 @@ export class Mixer {
       this.position = this.duration > 0 && target >= this.duration - 0.05 ? 0 : clampTime(target, this.duration);
     }
     this.startedAt = context.currentTime + 0.03;
-    const nodes = this.tracks.map(({ buffer, gain }) => {
-      const fade = context.createGain();
-      fade.gain.setValueAtTime(0, this.startedAt);
-      fade.gain.linearRampToValueAtTime(1, this.startedAt + FADE_S);
-      fade.connect(gain);
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      if (source.playbackRate) source.playbackRate.value = this.rate;
-      if (range) {
-        source.loop = true;
-        source.loopStart = range.start;
-        source.loopEnd = range.end;
+    const nodes = [];
+    try {
+      for (const { buffer, gain } of this.tracks) {
+        const fade = context.createGain();
+        fade.gain.setValueAtTime(0, this.startedAt);
+        fade.gain.linearRampToValueAtTime(1, this.startedAt + FADE_S);
+        fade.connect(gain);
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        if (source.playbackRate) source.playbackRate.value = this.rate;
+        if (range) {
+          source.loop = true;
+          source.loopStart = range.start;
+          source.loopEnd = range.end;
+        }
+        source.connect(fade);
+        const entry = { source, fade, fadeStart: this.startedAt };
+        nodes.push(entry);
+        source.start(this.startedAt, this.position);
       }
-      source.connect(fade);
-      source.start(this.startedAt, this.position);
-      return { source, fade, fadeStart: this.startedAt };
-    });
+    } catch (err) {
+      console.warn?.('Mixer start failed:', err);
+      for (const { source } of nodes) {
+        source.onended = null;
+        try { source.stop(0); } catch {}
+      }
+      this._disconnectNodes(nodes);
+      this.playing = false;
+      this._awaitingResume = false;
+      this.onChange();
+      return;
+    }
     this.nodes = nodes;
     nodes[0].source.onended = () => {
       if (this.nodes !== nodes) return;

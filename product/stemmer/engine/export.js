@@ -97,11 +97,14 @@ export function sliceWithFades(channels, sr, startS, endS, fadeMs = 5) {
   const scale = fadeLen > 1 ? Math.PI / (fadeLen - 1) : 0;
   return channels.map((src) => {
     const out = src.slice(i0, i1);
-    if (fadeLen > 1) {
-      for (let i = 0; i < fadeLen; i++) {
-        const w = 0.5 * (1 - Math.cos(i * scale));
+    const chLen = out.length;
+    const chFade = Math.min(fadeLen, chLen >> 2);
+    if (chFade > 1) {
+      const chScale = chFade === fadeLen ? scale : Math.PI / (chFade - 1);
+      for (let i = 0; i < chFade; i++) {
+        const w = 0.5 * (1 - Math.cos(i * chScale));
         out[i] *= w;
-        out[outLen - 1 - i] *= w;
+        out[chLen - 1 - i] *= w;
       }
     }
     return out;
@@ -128,6 +131,50 @@ function accumulateStem(out, channels, gain, p, maxLen, sanitize) {
   const len = Math.min(maxLen, srcL.length, srcR.length);
   const dstL = out[0];
   const dstR = out[1];
+  const tail = () => {
+    if (isMono || srcL.length === srcR.length) return;
+    const lEnd = Math.min(maxLen, srcL.length);
+    const rEnd = Math.min(maxLen, srcR.length);
+    if (p === 0) {
+      for (let i = len; i < lEnd; i++) {
+        const l = srcL[i];
+        if (!sanitize || Number.isFinite(l)) dstL[i] += l * gain;
+      }
+      for (let i = len; i < rEnd; i++) {
+        const r = srcR[i];
+        if (!sanitize || Number.isFinite(r)) dstR[i] += r * gain;
+      }
+    } else {
+      const x = (p <= 0 ? p + 1 : p) * (Math.PI / 2);
+      const cosX = Math.cos(x) * gain;
+      const sinX = Math.sin(x) * gain;
+      if (p <= 0) {
+        for (let i = len; i < lEnd; i++) {
+          const l = srcL[i];
+          if (!sanitize || Number.isFinite(l)) dstL[i] += l * gain;
+        }
+        for (let i = len; i < rEnd; i++) {
+          const r = srcR[i];
+          if (!sanitize || Number.isFinite(r)) {
+            dstL[i] += r * cosX;
+            dstR[i] += r * sinX;
+          }
+        }
+      } else {
+        for (let i = len; i < lEnd; i++) {
+          const l = srcL[i];
+          if (!sanitize || Number.isFinite(l)) {
+            dstL[i] += l * cosX;
+            dstR[i] += l * sinX;
+          }
+        }
+        for (let i = len; i < rEnd; i++) {
+          const r = srcR[i];
+          if (!sanitize || Number.isFinite(r)) dstR[i] += r * gain;
+        }
+      }
+    }
+  };
   if (p === 0) {
     if (sanitize) {
       if (gain === 1) {
@@ -154,6 +201,7 @@ function accumulateStem(out, channels, gain, p, maxLen, sanitize) {
         dstR[i] += srcR[i] * gain;
       }
     }
+    tail();
     return;
   }
   if (isMono) {
@@ -212,12 +260,14 @@ function accumulateStem(out, channels, gain, p, maxLen, sanitize) {
       dstR[i] += r + l * sinX;
     }
   }
+  tail();
 }
 
 /** Sums audible stem buffers with optional per-stem linear gains and WebAudio constant-power pan. */
 export function mixStems(stemList, format = 'wav_24') {
   if (!stemList.length) throw new Error('No audible stems to mix.');
-  const len = stemList[0].channels[0].length;
+  const firstCh = stemList[0].channels;
+  const len = Math.max(firstCh[0]?.length || 0, firstCh[1]?.length || 0);
   const out = [new Float32Array(len), new Float32Array(len)];
   // Optimistic branch-free pass; falls back to per-sample finite sanitization only if non-finite data appears.
   for (const { channels, gain = 1, pan = 0 } of stemList) {

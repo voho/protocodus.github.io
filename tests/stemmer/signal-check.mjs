@@ -1179,5 +1179,76 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
     globalThis.ResizeObserver = origRO;
     globalThis.devicePixelRatio = origDpr;
   }
+
+  // Round 2 Batch 14 regressions:
+  // 1. applyMasks() Float32 overflow guard covers R-channel and olaDrainTail frames.
+  const hugeMask = new Float32Array(16 * plane).fill(1e20);
+  const hugeSpec = new Float32Array(4 * plane);
+  hugeSpec[2 * plane + 800 * BINS + 50] = 1e38; // R-channel near tail -> drains via olaDrainTail
+  const hugeOut = applyMasks(hugeMask, hugeSpec);
+  for (let s = 0; s < STEMS.length; s++) {
+    assert.ok(hugeOut[s][1].every(Number.isFinite), `stem ${s} R-channel drainTail stays finite on Float32 overflow`);
+  }
+
+  // 2. mixStems() preserves longer L/R channel tail across mismatched channel lengths (center and panned).
+  const unevenCenter = mixStems([
+    { channels: [new Float32Array(6).fill(0.25), new Float32Array(3).fill(0.5)], gain: 1, pan: 0 },
+  ], 'wav_32');
+  assert.ok(Math.abs(unevenCenter.channels[0][5] - 0.25) < 1e-6 && unevenCenter.channels[1][5] === 0);
+  const unevenPanR = mixStems([
+    { channels: [new Float32Array(6).fill(0.25), new Float32Array(3).fill(0.5)], gain: 1, pan: 1 },
+  ], 'wav_32');
+  assert.ok(Math.abs(unevenPanR.channels[1][5] - 0.25) < 1e-6 && Math.abs(unevenPanR.channels[0][5]) < 1e-6);
+  const unevenPanL = mixStems([
+    { channels: [new Float32Array(3).fill(0.2), new Float32Array(6).fill(0.4)], gain: 1, pan: -1 },
+  ], 'wav_32');
+  assert.ok(Math.abs(unevenPanL.channels[0][5] - 0.4) < 1e-6 && Math.abs(unevenPanL.channels[1][5]) < 1e-6);
+
+  // 3. sliceWithFades() fades shorter secondary channel symmetrically to 0 at its end.
+  const unevenSlice = sliceWithFades([new Float32Array(1000).fill(0.5), new Float32Array(200).fill(0.5)], 44100, 0, 1, 5);
+  assert.equal(unevenSlice[0][999], 0);
+  assert.equal(unevenSlice[1][199], 0);
+
+  // 4. scanPeaksInto() guards non-positive length and non-finite from.
+  assert.equal(scanPeaksInto(new Float32Array(WAVE_COLUMNS), [Float32Array.of(0.5)], -10, 0), 0);
+  assert.equal(scanPeaksInto(new Float32Array(WAVE_COLUMNS), [Float32Array.of(0.5)], 10, NaN), 0);
+
+  // 5. Mixer.play() cleans up already-started tracks if a later track's source.start() throws.
+  let starts = 0;
+  let stops = 0;
+  let disconnects = 0;
+  const fakeMixerCtx = {
+    state: 'running',
+    currentTime: 0,
+    destination: {},
+    addEventListener() {},
+    removeEventListener() {},
+    resume: () => Promise.resolve(),
+    createGain() {
+      return {
+        gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+        connect() {},
+        disconnect() { disconnects += 1; },
+      };
+    },
+    createBufferSource() {
+      const idx = starts++;
+      return {
+        buffer: null,
+        playbackRate: { value: 1 },
+        connect() {},
+        start() { if (idx === 1) throw new Error('second track failed'); },
+        stop() { stops += 1; },
+        disconnect() { disconnects += 1; },
+        onended: null,
+      };
+    },
+  };
+  const failMixer = new Mixer(() => {}, function FakeCtx() { return fakeMixerCtx; });
+  failMixer.load([{ duration: 4 }, { duration: 4 }]);
+  failMixer.play(0);
+  assert.equal(failMixer.playing, false, 'Mixer.play resets playing=false when a track fails to start');
+  assert.equal(stops, 2, 'Mixer.play stops both tracks on partial start failure');
+  assert.equal(disconnects, 4, 'Mixer.play disconnects both sources and fade gains on partial start failure');
 }
 console.log('Stemmer signal and model file checks passed.');

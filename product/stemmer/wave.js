@@ -6,7 +6,7 @@ const MAX_DPR = 2;
  * Returns the maximum absolute sample value seen in `channels` (for zero-extra-pass headroom). */
 export function scanPeaksInto(peaks, channels, length, from = 0) {
   const columns = peaks.length;
-  if (!length || !columns) return 0;
+  if (!(length > 0) || !columns || !Number.isFinite(from)) return 0;
   let maxLevel = 0;
   const invStep = columns / length;
   const step = length / columns;
@@ -58,7 +58,7 @@ export class Wave {
     this._height = 0;
     this._dpr = 0;
     this.resize = new ResizeObserver(() => {
-      const dpr = Math.min(MAX_DPR, globalThis.devicePixelRatio || 1);
+      const dpr = Math.min(MAX_DPR, Math.max(1, globalThis.devicePixelRatio || 1));
       const width = Math.round(canvas.clientWidth * dpr);
       const height = Math.round(canvas.clientHeight * dpr);
       if (width === this._width && height === this._height && dpr === this._dpr) return;
@@ -88,7 +88,7 @@ export class Wave {
 
   draw() {
     const { canvas, peaks } = this;
-    const dpr = Math.min(MAX_DPR, globalThis.devicePixelRatio || 1);
+    const dpr = Math.min(MAX_DPR, Math.max(1, globalThis.devicePixelRatio || 1));
     const width = Math.round(canvas.clientWidth * dpr);
     const height = Math.round(canvas.clientHeight * dpr);
     if (!width || !height) return;
