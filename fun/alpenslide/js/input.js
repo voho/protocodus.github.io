@@ -7,7 +7,11 @@ export function createInput(act) {
     ArrowDown: 'toes', KeyS: 'toes',
   };
   const TAPS = { Space: 'go', Enter: 'go', KeyR: 'restart', KeyC: 'camera', KeyM: 'mute', Escape: 'pause', KeyP: 'pause' };
-  const use = (device) => { if (input.device !== device) { input.device = device; document.body.dataset.device = device; } };
+  // The page shows the help for whatever was last used, and the touch buttons once a finger has been.
+  const use = (device) => {
+    if (device === 'touch') document.body.classList.add('touch');
+    if (input.device !== device) { input.device = device; document.body.dataset.inputDevice = device; }
+  };
 
   if (matchMedia('(hover: none) and (pointer: coarse)').matches) use('touch');
 
@@ -34,12 +38,12 @@ export function createInput(act) {
       e.preventDefault();
       pad.setPointerCapture(e.pointerId);
       use('touch');
-      touch.add(name);
-      pad.classList.add('down');
+      touch.add(pad);
+      pad.classList.add('on');
       act(name);
     });
     for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-      pad.addEventListener(end, () => { touch.delete(name); pad.classList.remove('down'); });
+      pad.addEventListener(end, () => { touch.delete(pad); pad.classList.remove('on'); });
     }
     pad.addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -60,7 +64,8 @@ export function createInput(act) {
   };
 
   input.read = (dt) => {
-    const held = (name) => keys.has(name) || touch.has(name);
+    // Each thumb has its own Toes button, so it is buttons that are held, not names.
+    const held = (name) => keys.has(name) || [...touch].some((button) => button.dataset.hold === name);
     let steer = held('right') - held('left');
     let toes = held('toes') ? 1 : 0;
     // A thumb or a finger is on or off; a shoulder is not.
@@ -81,6 +86,6 @@ export function createInput(act) {
     input.toes += (toes - input.toes) * Math.min(1, dt * 12);
     return input;
   };
-  input.calm = () => { keys.clear(); touch.clear(); input.steer = 0; input.toes = 0; };
+  input.calm = () => { keys.clear(); for (const pad of touch) pad.classList.remove('on'); touch.clear(); input.steer = 0; input.toes = 0; };
   return input;
 }

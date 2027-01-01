@@ -7,8 +7,12 @@ export const clockText = (t) => (t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toF
 export const gapText = (d) => `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`;
 
 export function createHud(track) {
-  const time = $('time'), delta = $('delta'), bend = $('bend'), speed = $('speed'), load = $('load'), bar = $('g'), hint = $('hint'), map = $('map');
-  const next = bend.parentElement, canvas = $('section'), c = canvas.getContext('2d');
+  const ride = $('ride'), time = $('time'), delta = $('delta'), speed = $('speed'), load = $('load'), bar = $('g'), map = $('map');
+  const event = $('event'), kicker = $('event-kicker'), name = $('event-name'), bestLine = $('best-line');
+  const canvas = $('section'), c = canvas.getContext('2d');
+  // The gauge is drawn, so it takes the page's colours from where the page keeps them.
+  const css = getComputedStyle(document.documentElement), ink = (of) => css.getPropertyValue(of).trim();
+  const PAPER = ink('--paper'), ICE = ink('--ice'), ACCENT = ink('--accent');
 
   // The run from above, north up.
   const points = [];
@@ -24,7 +28,7 @@ export function createHud(track) {
   const shown = new Map();
   const put = (node, text) => { if (shown.get(node) !== text) { shown.set(node, text); node.textContent = text; } };
   const mid = {}, side = {};
-  let deltaFor = 0, hintFor = 0, easedG = 1;
+  let deltaFor = 0, saidFor = 0, easedG = 1, wasLow = false;
 
   /* A slice through the ice at the sled: where it is on the wall, and how much wall is left. */
   function section(sled, line) {
@@ -38,7 +42,7 @@ export function createHud(track) {
       track.across((Math.abs(i) / 30) * lipOf(rise), rise, side);
       c[i === -30 ? 'moveTo' : 'lineTo'](x + Math.sign(i) * side.a * k, y - side.h * k);
     }
-    c.strokeStyle = '#fff'; c.lineWidth = 9; c.stroke();
+    c.strokeStyle = PAPER; c.lineWidth = 9; c.stroke();
     const at = (q, lift) => {
       const rise = q < 0 ? mid.left : mid.right;
       track.across(Math.min(Math.abs(q), lipOf(rise)), rise, side);
@@ -46,20 +50,24 @@ export function createHud(track) {
       return [x + n * (side.a * k - Math.sin(t) * lift), y - side.h * k - Math.cos(t) * lift];
     };
     const [lx, ly] = at(line, 0);
-    c.beginPath(); c.arc(lx, ly, 9, 0, 7); c.fillStyle = '#f3c34b'; c.fill();
+    c.beginPath(); c.arc(lx, ly, 9, 0, 7); c.fillStyle = ICE; c.fill();
     const [sx, sy] = at(sled.q, 21);
-    c.beginPath(); c.arc(sx, sy, 15, 0, 7); c.fillStyle = '#c8102e'; c.fill();
+    c.beginPath(); c.arc(sx, sy, 15, 0, 7); c.fillStyle = ACCENT; c.fill();
     c.lineWidth = 5; c.stroke();
   }
 
   return {
-    hint(text, seconds = Infinity) { if (text) put(hint, text); hint.classList.toggle('on', !!text); hintFor = seconds; },
+    show(on) { ride.hidden = !on; },
+    best(seconds) { bestLine.hidden = !seconds; if (seconds) put(bestLine, `Best ${clockText(seconds)}`); },
+    /* Something to tell the slider, in the upper middle, where the next bend is named when there is nothing to tell. */
+    say(head, text, seconds = Infinity, tone = '') { put(kicker, head); put(name, text); event.dataset.tone = tone; saidFor = seconds; },
     split(gap) {
-      delta.className = gap === null ? 'on even' : gap <= 0 ? 'on up' : 'on down';
+      if (gap === null) delete delta.dataset.ahead; else delta.dataset.ahead = String(gap <= 0);
       delta.textContent = gap === null ? time.textContent : gapText(gap);
+      delta.hidden = false;
       deltaFor = 3.2;
     },
-    reset() { delta.className = ''; deltaFor = 0; },
+    reset() { delta.hidden = true; deltaFor = 0; saidFor = 0; },
     update(run, line, dt) {
       const { sled } = run;
       put(time, clockText(run.time));
@@ -68,12 +76,15 @@ export function createHud(track) {
       put(load, easedG.toFixed(1));
       bar.style.transform = `scaleX(${Math.min(1, easedG / 6).toFixed(3)})`;
       bar.classList.toggle('hard', easedG > 3.5);
-      if (deltaFor > 0 && (deltaFor -= dt) <= 0) delta.classList.remove('on');
-      if (hintFor > 0 && (hintFor -= dt) <= 0) hint.classList.remove('on');
+      if (deltaFor > 0 && (deltaFor -= dt) <= 0) delta.hidden = true;
+      if (saidFor > 0) saidFor -= dt;
       const far = sled.s + 10 + sled.speed * 1.5;
-      const coming = track.bends.find((b) => far > b.from && sled.s < b.to - 8 && Math.abs(b.turn) > 10);
-      next.classList.toggle('on', !!coming && run.phase !== 'done');
-      if (coming) { put(bend, coming.name); next.classList.toggle('left', coming.turn > 0); }
+      const coming = saidFor <= 0 && run.phase !== 'done' && track.bends.find((b) => far > b.from && sled.s < b.to - 8 && Math.abs(b.turn) > 10);
+      if (coming) { put(kicker, coming.turn > 0 ? '← Left' : 'Right →'); put(name, coming.name); event.dataset.tone = ''; }
+      event.hidden = saidFor <= 0 && !coming;
+      // At the start the upper middle is the start house's board, so the word goes under the slider.
+      const low = run.phase === 'block' || run.phase === 'push';
+      if (low !== wasLow) event.classList.toggle('low', wasLow = low);
       const go = Math.min(1, sled.s / track.finish);
       done.style.strokeDashoffset = whole * (1 - go);
       const p = done.getPointAtLength(whole * go);

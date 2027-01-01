@@ -13,6 +13,7 @@ import { createAudio } from './audio.js';
 import { createInput } from './input.js';
 import { createHud, clockText, gapText } from './hud.js';
 import { clock } from './light.js';
+import { createFramePacer } from '../../alpen/js/frame-pacer.js';
 
 const $ = (name) => document.querySelector(`[data-${name}]`);
 const STORE = 'alpenslide-best-2';
@@ -38,10 +39,13 @@ async function boot() {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, 1, 0.08, 60000);
-  const bar = $('bar'), startButton = $('start');
-  const progress = (share) => { bar.firstElementChild.style.transform = `scaleX(${share})`; bar.setAttribute('aria-valuenow', Math.round(share * 100)); };
+  const progress = (share) => {
+    const percent = Math.round(share * 100);
+    $('loading-fill').style.width = `${percent}%`;
+    $('loading-bar').setAttribute('aria-valuenow', percent);
+    $('loading-label').textContent = `Preparing the ice · ${percent}%`;
+  };
 
-  await document.fonts.load('600 40px "Barlow Condensed"').catch(() => {});
   const world = await loadWorld(renderer, scene, progress);
   const { track: ice, line, sky, ground, forest, village } = world;
   const rider = createRider(world.rider), rival = createRider(world.rider);
@@ -70,16 +74,24 @@ async function boot() {
   let screen = 'loading', mode = 'chase', best = readBest();
   let tape = null, tapeTime = 0, cardIn = 0, time = 0, shown = {};
 
+  // One curtain is the menu, the pause and the result; off it, the ride and its HUD.
+  const curtain = document.querySelector('.curtain'), PLACE = 'Skeleton · St. Moritz to Celerina';
+  const CURTAIN = { loading: 'start', title: 'start', pause: 'paused', result: 'result' };
   const show = (name) => {
     screen = name;
-    body.dataset.screen = name;
-    if (name !== 'run') document.querySelector(`[data-card="${name}"] .main`)?.focus({ preventScroll: true });
-    else document.activeElement?.blur();
+    curtain.classList.toggle('on', name !== 'run');
+    hud.show(name === 'run');
+    if (name === 'run') { document.activeElement?.blur(); return; }
+    curtain.dataset.screen = CURTAIN[name];
+    if (name !== 'result') $('eyebrow').textContent = PLACE;
+    curtain.querySelector('.drop-in').focus({ preventScroll: true });
   };
+  const capital = (word) => `${word[0].toUpperCase()}${word.slice(1)}`;
+  const stat = (label, value, unit = '') => `<p><span>${label}</span><strong>${value}${unit && ` <small>${unit}</small>`}</strong></p>`;
 
   function paintBest() {
-    $('best').innerHTML = (best ? `<div><dt>Your best</dt><dd>${clockText(best.time)}</dd></div>` : '')
-      + MEDALS.map(([name, limit]) => `<div><dt>${name[0].toUpperCase()}${name.slice(1)}</dt><dd>${clockText(limit)}</dd></div>`).join('');
+    $('best').innerHTML = (best ? stat('Your best', clockText(best.time)) : '') + MEDALS.map(([name, limit]) => stat(capital(name), clockText(limit))).join('');
+    hud.best(best?.time);
   }
 
   function begin(action) {
@@ -90,7 +102,7 @@ async function boot() {
     input.calm();
     audio.start();
     show('run');
-    hud.hint({ keyboard: 'Tap ← → ← → to sprint', touch: 'Tap left, right, left, right to sprint', gamepad: 'LB, RB, LB, RB to sprint' }[input.device]);
+    hud.say('On the block', { keyboard: 'Tap ← → ← → to sprint', touch: 'Tap left, right, left, right to sprint', gamepad: 'LB, RB, LB, RB to sprint' }[input.device]);
     track('game_start', { action });
   }
 
@@ -104,7 +116,7 @@ async function boot() {
     demo();
   }
 
-  /* Behind the title the pilot rides, already on the sled. */
+  /* Behind the menu the pilot rides, already on the sled. */
   function demo() {
     run.phase = 'ride'; run.on = 1;
     run.sled.place(210, 0, 17);
@@ -124,15 +136,14 @@ async function boot() {
 
   function result() {
     const medal = medalFor(run.time), old = best;
-    $('medal').className = `medal ${medal || ''}`;
-    $('medal').textContent = medal ? `${medal[0].toUpperCase()}${medal.slice(1)}` : '';
+    $('eyebrow').textContent = medal ? `${capital(medal)} medal` : 'Finish';
     $('final').textContent = clockText(run.time);
     const goal = MEDALS.filter(([, limit]) => run.time > limit).pop();
     $('verdict').textContent = old && run.time >= old.time ? `${(run.time - old.time).toFixed(2)} s off your best, ${clockText(old.time)}.`
       : goal ? `${old ? `Your best by ${(old.time - run.time).toFixed(2)} s. ` : ''}${(run.time - goal[1]).toFixed(2)} s from ${goal[0]}.` : 'Your best, and nothing left above it but the clock.';
     $('splits').innerHTML = hud.table(run.splits, old?.splits);
-    const times = (n, one) => (n === 1 ? one : `${n || 'no'} ${one.replace(/^one /, '')}s`);
-    $('facts').textContent = `Push ${Math.round(run.start * 3.6)} km/h, top speed ${Math.round(run.top * 3.6)} km/h, ${run.peak.toFixed(1)} g at most, ${times(run.slams, 'one hit')} on the walls${run.crashes ? `, thrown off the run ${run.crashes === 1 ? 'once' : `${run.crashes} times`}` : ''}.`;
+    $('facts').innerHTML = stat('Push', Math.round(run.start * 3.6), 'km/h') + stat('Top speed', Math.round(run.top * 3.6), 'km/h') + stat('Hardest', run.peak.toFixed(1), 'g')
+      + stat('Wall hits', run.slams) + (run.crashes ? stat('Off the run', run.crashes) : '');
     if (!old || run.time < old.time) { saveBest(run); best = { time: run.time, splits: run.splits.slice(), top: run.top, tape: run.tape.slice() }; }
     track('game_end', { result: run.crashes ? 'finish_after_crash' : 'finish', score: Math.round(run.time * 100), duration_seconds: Math.round(run.since) });
     tape = run.tape; tapeTime = 0;
@@ -141,11 +152,7 @@ async function boot() {
   }
 
   const act = (name) => {
-    if (name === 'mute') {
-      const off = audio.toggle();
-      document.querySelector('[data-do="mute"]').setAttribute('aria-pressed', String(!off));
-      return;
-    }
+    if (name === 'mute') { sound(audio.toggle()); return; }
     if (screen === 'loading') return;
     if (name === 'go') {
       if (screen === 'run') run.dive();
@@ -155,7 +162,7 @@ async function boot() {
     else if (name === 'title') toTitle();
     else if (name === 'camera') { mode = mode === 'chase' ? 'helmet' : 'chase'; cameras.cut(); post.cut(); }
     else if (name === 'pause') {
-      if (screen === 'run') { show('pause'); audio.sleep(); input.calm(); }
+      if (screen === 'run') { show('pause'); audio.sleep(); input.calm(); stale = true; }
       else if (screen === 'pause') { show('run'); audio.wake(); }
     } else if ((name === 'left' || name === 'right') && screen === 'run' && (run.phase === 'block' || run.phase === 'push')) {
       run.foot(name === 'left' ? -1 : 1);
@@ -163,13 +170,20 @@ async function boot() {
     }
   };
   const input = createInput(act);
+  function sound(off) {
+    document.querySelector('[data-do="mute"]').setAttribute('aria-pressed', String(off));
+    $('muted').hidden = !off;
+  }
+  sound(audio.muted);
   for (const button of document.querySelectorAll('[data-do]')) button.addEventListener('click', () => act(button.dataset.do));
-  document.querySelector('[data-do="mute"]').setAttribute('aria-pressed', String(!audio.muted));
+  // The whole menu is its main button, as the hint under it says.
+  curtain.addEventListener('click', (e) => { if (!e.target.closest('a, button, details')) act('go'); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'run') act('pause'); });
 
   // ---- size and pace: fewer pixels before fewer frames
-  let scale = 1, slow = 0, quick = 0;
+  let scale = 1, slow = 0, quick = 0, stale = true;
   function resize() {
+    stale = true;
     const ratio = Math.min(devicePixelRatio || 1, 1.75) * scale;
     renderer.setPixelRatio(1);
     const w = Math.max(2, Math.round(innerWidth * ratio)), h = Math.max(2, Math.round(innerHeight * ratio));
@@ -226,13 +240,13 @@ async function boot() {
           audio.thud(a); cameras.knock(a);
           if (run.sled.off) spray.throw(900 * a, 0.1, run.sled.pos, [0, 2.5, 0], 3.5, 0.08, 1.1);
         }
-        else if (what === 'on') { audio.thud(0.35); hud.hint({ keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device], best ? 2 : 4.5); }
+        else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device], best ? 2 : 4.5); }
         else if (what === 'split') { hud.split(best ? b - best.splits[a] : null); audio.beep(a === SPLITS.length - 1); }
-        else if (what === 'finish') { audio.fanfare(medalFor(a)); hud.hint(medalFor(a) ? `${medalFor(a)[0].toUpperCase()}${medalFor(a).slice(1)}. ${clockText(a)}` : clockText(a), 4); cardIn = 4; }
-        else if (what === 'crash') { audio.thud(1); hud.hint('Off the run!', 2.5); }
-        else if (what === 'back') { cameras.cut(); post.cut(); hud.hint('Back on the ice, and slower. Steer down the wall before it throws you', 4.5); }
+        else if (what === 'finish') { audio.fanfare(medalFor(a)); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
+        else if (what === 'crash') { audio.thud(1); hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
+        else if (what === 'back') { cameras.cut(); post.cut(); hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
       }
-      if (before === 'block' && run.phase === 'push') hud.hint('Faster! Left, right, left, right', 3.5);
+      if (before === 'block' && run.phase === 'push') hud.say('Sprint', 'Faster! Left, right, left, right', 3.5);
       if (screen === 'run' && cardIn > 0 && (cardIn -= dt) <= 0) { result(); return { sled: run.sled, phase: 'cut', on: 1, stride: 0 }; }
     } else if (screen === 'result' && tape) {
       tapeTime += dt;
@@ -296,7 +310,7 @@ async function boot() {
 
   resize();
   toTitle();
-  // Every shader is built here, behind the card, rather than in the first bend.
+  // Every shader is built here, behind the loading picture, rather than in the first bend.
   rival.group.visible = true;
   await renderer.compileAsync(scene, camera);
   rival.group.visible = false;
@@ -308,25 +322,32 @@ async function boot() {
   rider.group.visible = true;
   for (const mesh of world.land) mesh.castShadow = false;
   progress(1);
-  body.classList.add('ready');
-  startButton.disabled = false;
-  startButton.textContent = 'To the start';
-  startButton.focus({ preventScroll: true });
+  $('loading').hidden = true;
+  // The loading picture gives way to the run itself, and the menu gains its buttons.
+  body.classList.add('ready', 'loaded');
+  curtain.querySelector('.drop-in').focus({ preventScroll: true });
 
-  let last = performance.now();
+  // Alpen's pacing: a panel faster than sixty a second is not a reason to draw more.
+  const skip = createFramePacer(17.2);
+  let last = 0;
   renderer.setAnimationLoop((now) => {
-    const raw = Math.max(0.0005, (now - last) / 1000);
+    // A paused run is not drawn twice, unless the window has changed under it.
+    if (screen === 'pause' && !stale) { last = 0; return; }
+    if (skip(now, last)) return;
+    stale = false;
+    const raw = last ? Math.max(0.0005, (now - last) / 1000) : 0.016;
     last = now;
     frame(raw);
     watchPace(raw);
   });
-  // for the checks, and for stills: view is what a picture is taken with
-  window.alpenslide = { run, act, frame, renderer, view: { scene, camera, post }, get screen() { return screen; } };
+  // For the checks, and for tools/stills.mjs: what a picture is taken with.
+  window.alpenslide = { run, act, frame, renderer, scene, camera, post, line, get screen() { return screen; } };
 }
 
 boot().catch((error) => {
   console.error(error);
-  const note = $('failed');
-  if (document.createElement('canvas').getContext('webgl2')) note.textContent = 'The run could not be loaded. Reload the page to try again.';
-  note.hidden = false;
+  const webgl = !!document.createElement('canvas').getContext('webgl2');
+  $('loading').classList.add('failed');
+  $('loading-label').textContent = webgl ? 'The run could not be loaded · try reloading' : 'Alpenslide needs WebGL 2 · try another browser, or turn on hardware acceleration';
+  body.classList.toggle('no-webgl', !webgl);
 });

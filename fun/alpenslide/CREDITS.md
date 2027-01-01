@@ -4,10 +4,11 @@ Everything shipped here may be used commercially.
 
 | What | From | Licence | Credit |
 |---|---|---|---|
-| The run's centre line, the houses, the railway and the woods (`data/track.json`, `data/world.json`, `data/trees.bin`) | OpenStreetMap, read from Overture Maps release 2026-12-16.0 | ODbL 1.0 | © OpenStreetMap contributors, Overture Maps Foundation (shown on the title card) |
+| The run's centre line, the houses, the railway and the woods (`data/track.json`, `data/world.json`, `data/trees.bin`) | OpenStreetMap, read from Overture Maps release 2026-12-16.0 | ODbL 1.0 | © OpenStreetMap contributors, Overture Maps Foundation (shown on the menu) |
 | The ground and the mountains (`data/near.*`, `data/far.*`) | Terrain Tiles on AWS Open Data (Mapzen) | Open data, attribution asked for | Mapzen Terrain Tiles and the surveys its attribution page lists |
 | The slider's body and the spectators' bodies, skeleton and skin weights (`data/rider.glb`, `data/crowd.glb`) | MakeHuman base mesh, macro targets and game-engine rig, taken from the MPFB2 repository at commit `3527e72` (`LICENSE.ASSETS.md`) | CC0 1.0 | MakeHuman community (no credit required) |
 | Suit, helmet, sled, clothes, start house, gantry, barriers, camera, mast (`data/rider.glb`, `data/crowd.glb`, `data/venue.glb`) | Built for this game by `tools/models/*.py` with Blender's Python module | The site's own | none needed |
+| The loading screen's picture and the card (`alpenslide-art*.webp`, `alpenslide-card.webp`) | Taken in the game itself by `tools/stills.mjs` | The site's own | none needed |
 | Snow relief (`data/snow.webp`) | Grown by `tools/textures.py` | The site's own | none needed |
 | Trees, dwarf pine, alder scrub, boulders | Alpen's own models (`fun/alpen/assets/models/MODELS.md`) | The site's own | none needed |
 | three.js r185 | `/assets/vendor/three` | MIT | three.js authors |
