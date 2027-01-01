@@ -7,13 +7,13 @@ that a Shop page is public.
 
 ## New page layout — 1 January 2027
 
-All 31 device pages now follow [docs/product-pages.md](product-pages.md) (owner, 2027-01-01): availability and a claim, panels and demos, five answers, and a version history for players. Everything newer than the Shop's version is one Next update entry. The notes below on "source only" versions and introductions to the histories describe the pages before this. The device facts are unchanged: Rack main `2af587fb`, and `16c0f912` for Furry, Streng and Perec.
+All 31 device pages now follow [docs/product-pages.md](product-pages.md) (owner, 2027-01-01): availability and a claim, panels and demos, five answers, and a version history for players. Everything newer than the Shop's version is one Next update entry. The notes below on "source only" versions and introductions to the histories describe the pages before this. The original device references were Rack main `2af587fb` and `16c0f912` for Furry, Streng and Perec.
 
 ## New pages — 1 January 2027
 
 Furry, Streng and Perec have pages (owner, 2027-01-01), so every device on Rack main (`16c0f912`) now has one. None is in the Shop, so none has a Buy or Try button.
 
-- Furry 0.2.0d1 is built; its panels and cover come from `dist/`.
+- Furry 0.2.2d4 is a verified local development build. Its panels and cover come from Rack `db05467e8` in `dist/`. The page includes matched dry, expansion and compression examples and documents Color CV and the removal of factory presets.
 - Streng's page shows 0.54.1d1, which is source only. Its latest build, 0.46.0d1, predates the panel, and the page says so. When a newer build lands, update the note, the history and the captions.
 - Perec 0.7.8d1 is source only; there is no build yet.
 - Streng's and Perec's covers are composed for the site from their front panels, because `dist/` has none. Replace them when it does.

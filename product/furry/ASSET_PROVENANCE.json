@@ -3,19 +3,19 @@
  "availability": "in_development",
  "development_panels": {
   "reviewed": "2027-01-01",
-  "build_version": "0.2.0d1",
-  "source_version": "0.2.0d1",
-  "version_on_panel": "0.2.0d1",
+  "build_version": "0.2.2d4",
+  "source_version": "0.2.2d4",
+  "version_on_panel": "0.2.2d4",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "16c0f91296faea6082819a21623a62999c797fb2",
-  "note": "The panels in dist/ on Rack origin/main (16c0f9129), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "db05467e8cfdbd937c7e11cf37dccc870cffebb7",
+  "note": "Full-size PNG panels from the verified Rack development build, encoded with cwebp in lossless mode. The decoded pixels match the originals.",
   "assets": [
    {
     "file": "furry-rack-front.webp",
-    "sha256": "e6cd64eacfc3a87cb1dd0c72b47ef6297e22910f7f68abb8162afa3f753f0e86",
+    "sha256": "cfb3ba0f73c7b74cd80a92b3d9d6237cf954b661d3e9bd6f693b597e93502450",
     "source": "dist/Furry_Front.png",
-    "source_sha256": "f53022ae22f72bb4e640dc429a276fda9c08708f600edb7a116337d142961c19",
+    "source_sha256": "3b32dd1d6f588f99da8eb1acca9548af5b11e6148289a299bcdc4eb2324e0214",
     "pixels": [
      1508,
      276
@@ -23,9 +23,9 @@
    },
    {
     "file": "furry-rack-rear.webp",
-    "sha256": "f949994ef354a28f608674c2b35c29758a95c12b9ae79cebef91b1b2f60a9d91",
+    "sha256": "df1a79e4a705f3802a7c69fb1bf44a4236ccea962974df2e524f3c59270be41f",
     "source": "dist/Furry_Back.png",
-    "source_sha256": "235b51a922683462b93700c09cc9c2e177f42840a0124614750d1a1f99074ae0",
+    "source_sha256": "ee1ecd63aa97e8938118c8b34890bdcbc24b169f8e46c7489e129c76508e31a6",
     "pixels": [
      1508,
      276
@@ -35,11 +35,11 @@
  },
  "cover": {
   "file": "Furry_Thumbnail_800.png",
-  "sha256": "91f7fef860da67e00a25a723b116e9cc2cdfda2daafa265406d7e75d678dfe12",
+  "sha256": "d9c70d64400f4e0bdd4cba1eaf5e3e7163d21b02c031f044add1a089b82e7b83",
   "source": "dist/Furry_Thumbnail_800.png",
-  "source_sha256": "91f7fef860da67e00a25a723b116e9cc2cdfda2daafa265406d7e75d678dfe12",
-  "note": "The Shop thumbnail in dist/ on Rack origin/main, copied unchanged.",
-  "source_commit": "16c0f91296faea6082819a21623a62999c797fb2",
+  "source_sha256": "d9c70d64400f4e0bdd4cba1eaf5e3e7163d21b02c031f044add1a089b82e7b83",
+  "note": "The Rack cover from dist/, copied unchanged.",
+  "source_commit": "db05467e8cfdbd937c7e11cf37dccc870cffebb7",
   "pixels": [
    800,
    800
@@ -50,5 +50,38 @@
   "dist/Furry-SHOP.md",
   "Examples/Furry/README.md",
   "Examples/Furry/CHANGELOG.md"
- ]
+ ],
+ "audio_demos": {
+  "build_version": "0.2.2d4",
+  "source_repository": "protocodus/reason-rack-extensions",
+  "source_commit": "db05467e8cfdbd937c7e11cf37dccc870cffebb7",
+  "source_module_sha256": "14c850c869d03da2f40751d4214eec74824d72d8f14c5b9431d7ea6539610d94",
+  "note": "Original four-bar stereo breakbeat synthesized with oscillators, filtered noise and a short generated room response. The two processed clips use the native arm64 Deployment module at 48 kHz, with Input and Output at 0 dB, Color at 20% and Mix at 100%. The second pass follows a warm-up loop with latency compensated. Short edge fades and a constant gain per clip precede 256 kb/s MP3 encoding. Levels measured after decoding.",
+  "assets": [
+   {
+    "file": "product/furry/audio/furry-dry.mp3",
+    "length_s": 5.6,
+    "tension_percent": null,
+    "integrated_lufs": -23.15,
+    "true_peak_dbtp": -5.49,
+    "sha256": "bcb7337437c364e37365b87c603b83edf10abfdd046f441b5afc9e157a8b0ffd"
+   },
+   {
+    "file": "product/furry/audio/furry-expand.mp3",
+    "length_s": 5.6,
+    "tension_percent": -70,
+    "integrated_lufs": -23.13,
+    "true_peak_dbtp": -2.55,
+    "sha256": "f91aff8681bf63495851fcecf583ac6b52756351c591f03a12a99351726876ed"
+   },
+   {
+    "file": "product/furry/audio/furry-compress.mp3",
+    "length_s": 5.6,
+    "tension_percent": 70,
+    "integrated_lufs": -23.13,
+    "true_peak_dbtp": -13.54,
+    "sha256": "bb5cb806b641e834f662b66c8fa2e9e1721b8532ba5f168979782cf2e23f2b19"
+   }
+  ]
+ }
 }
