@@ -1180,6 +1180,7 @@ export async function runPipeline({
   beforeStage,
   cache,
   checkAbort,
+  releaseTracks = false,
   runStage = (stage, track, cfg, ctx) => stage.fn(track, cfg, ctx),
 }) {
   if (!Array.isArray(tracks) || tracks.length === 0) {
@@ -1307,6 +1308,7 @@ export async function runPipeline({
   let session = { sr: cfg.sr, tracks: workingTracks };
   // Drop local reference to raw input tracks so Stage 1 outputs can release them immediately.
   workingTracks = null;
+  if (releaseTracks && Array.isArray(tracks)) tracks.length = 0;
   preview('original');
   const stageLogs = [];
   let stageIndex = 0;

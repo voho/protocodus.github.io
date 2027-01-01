@@ -5025,7 +5025,7 @@ await checkAsync('wave7: seeded mutation fuzzer for WAV/MP3/FLAC containers, met
 });
 
 await checkAsync('wave8: multi-chunk denoiseTrack (20s chunks), inline resonance envelope parity, and 4x-unrolled refineLag alignment', async () => {
-  // 1. Multi-chunk denoiseTrack (25s > DN_CHUNK_S=20s) preserves finite length & improves SNR cleanly
+  // 1. Multi-chunk denoiseTrack preserves finite length & improves SNR cleanly
   const durS = 25;
   const n = SR * durS;
   const rng = makeRng(808);
@@ -5053,8 +5053,9 @@ await checkAsync('wave8: multi-chunk denoiseTrack (20s chunks), inline resonance
   const guest = new Float32Array(lenA);
   for (let i = lag; i < lenA; i++) guest[i] = 0.7 * ref[i - lag];
   const aligned = restore.alignSession({ sr: SR, tracks: [{ name: 'h', audio: ref }, { name: 'g', audio: guest }] }, core.normalizeConfig({ sr: SR }));
-  const off = aligned.metrics.offsets.find((o) => o.track === 'g' || o.name === 'g');
-  if (off && typeof off.lag === 'number') assert.ok(Math.abs(off.lag - lag) <= 2, `expected lag ~${lag}, got ${off.lag}`);
+  const off = aligned.metrics.offsets.find((o) => o.name === 'g');
+  assert.ok(off && typeof off.lagSamples === 'number', 'expected align offset entry for g with lagSamples');
+  assert.ok(Math.abs(off.lagSamples - lag) <= 2, `expected lagSamples ~${lag}, got ${off.lagSamples}`);
 
   // 3. resonanceTrack inline interpolation matches gainToSamples formula accurately
   const ring = new Float32Array(SR * 4);
@@ -5082,8 +5083,8 @@ await checkAsync('wave10: async race & re-entrancy guards (live preview, encode 
 
   // 3. goToStep() cancels directly without bouncing through Step 2; downloadResult/downloadReport guard missing result
   assert.match(appSrc, /function goToStep\(step\)\s*\{[\s\S]*dropWorker\('Cancelled', 'cancelled', null\);/);
-  assert.match(appSrc, /async function downloadResult\(button\)\s*\{[\s\S]*if \(!result \|\| button\.disabled\) return;/);
-  assert.match(appSrc, /function downloadReport\(\)\s*\{\s*if \(!state\.result\) return;/);
+  assert.match(appSrc, /async function downloadResult\(button\)\s*\{[\s\S]*if \(!result \|\| button\.disabled \|\| state\.reading\) return;/);
+  assert.match(appSrc, /function downloadReport\(\)\s*\{\s*if \(!state\.result \|\| state\.reading\) return;/);
 
   // 4. bfcache pageshow restores live preview after persisted pagehide
   assert.match(appSrc, /addEventListener\('pageshow',\s*\(event\)\s*=>\s*\{\s*if \(!event\.persisted\) return;\s*if \(state\.step === 2 && state\.tracks\.length && !state\.job\) scheduleLive\(\);/);
@@ -5155,7 +5156,7 @@ await checkAsync('wave12: normalizeConfig bounds, pause overlap clamping, runSer
 
   // 4. Source checks for worker helper termination, drop-before-navigate, beforeunload, and WeakMap cache
   const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
-  assert.match(workerSrc, /finally\s*\{\s*helpers\.terminate\(\);\s*\}/);
+  assert.match(workerSrc, /finally\s*\{[\s\S]*helpers\.terminate\(\);[\s\S]*\}/);
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /addFiles\(\[\.\.\.e\.dataTransfer\.files\],\s*\(\) => goToStep\(1\)\);/);
   assert.match(appSrc, /beforeunload[\s\S]*state\.encodeWaiting\.size > 0 \|\| Boolean\(transcript\.job\)/);
@@ -5196,14 +5197,91 @@ await checkAsync('wave12b: zero-copy appendWavInfoParts parity, live full-track 
   const dnLog = res.stageLogs.find((s) => s.stageId === 'denoise');
   assert.equal(dnLog?.metrics?.t?.protected, true, 'precomputed full-track profile must protect live preview');
 
-  // 3. app.js tracks state.downloaded for beforeunload warning & passes asParts: true
+  // 3. app.js tracks state.downloaded for beforeunload warning, passes asParts: true, and delegates profiling to worker.js
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /state\.downloaded = true;/);
-  assert.match(appSrc, /beforeunload[\s\S]*state\.result && !state\.downloaded/);
+  assert.match(appSrc, /beforeunload[\s\S]*state\.result && state\.result\.action !== 'sample' && !state\.downloaded/);
   assert.match(appSrc, /asParts: true/);
-  assert.match(appSrc, /config\.protectClear && config\.strength > 0 \? fullTrackProfile\(audio, sr\)/);
+  assert.match(appSrc, /worker\.postMessage\(\{ type: 'profile', id, audio, sr \}\);/);
   assert.match(appSrc, /sanitizeFilename\(result\.name,\s*'podcast-podcare',\s*\{\s*suffix:\s*`\$\{format\.tag\}\.\$\{format\.ext\}`\s*\}\)/);
   assert.match(appSrc, /sanitizeFilename\(state\.result\.name,\s*'podcast-podcare',\s*\{\s*suffix:\s*'-report\.json'\s*\}\)/);
+});
+
+await checkAsync('wave13c: worker-offloaded profile, DN_CHUNK_S=60 continuity, releaseTracks, crash-marker stack, sample beforeunload, deferred remove', async () => {
+  const { readFileSync } = await import('node:fs');
+
+  // 1. DN_CHUNK_S=60.0 avoids the 20s/40s seam jump on stationary noise + speech
+  const durS = 44;
+  const n = SR * durS;
+  const rng = makeRng(1303);
+  const sig = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    const tone = ((t % 2) < 1) ? 0.18 * Math.sin(2 * Math.PI * 220 * t) : 0;
+    sig[i] = tone + 0.015 * gauss(rng);
+  }
+  const dn = restore.denoiseTrack({ name: 'seam', audio: sig }, core.normalizeConfig({ sr: SR, s: 0.9, denoiseEngine: 'spectral' }));
+  const windowRmsDb = (fromS, toS) => {
+    const a = Math.round(fromS * SR);
+    const b = Math.round(toS * SR);
+    let sum = 0;
+    for (let i = a; i < b; i++) sum += dn.audio[i] * dn.audio[i];
+    return 10 * Math.log10(sum / (b - a) + 1e-20);
+  };
+  for (const seam of [20, 40]) {
+    // Compare matched noise windows and matched tone windows straddling the 20s/40s marks.
+    const noiseBeforeDb = windowRmsDb(seam - 1, seam);
+    const noiseAfterDb = windowRmsDb(seam + 1, seam + 2);
+    const toneBeforeDb = windowRmsDb(seam - 2, seam - 1);
+    const toneAfterDb = windowRmsDb(seam, seam + 1);
+    assert.ok(Number.isFinite(noiseBeforeDb) && Number.isFinite(noiseAfterDb));
+    assert.ok(Number.isFinite(toneBeforeDb) && Number.isFinite(toneAfterDb));
+    assert.ok(Math.abs(noiseAfterDb - noiseBeforeDb) < 3.0, `unexpected noise seam jump at ${seam}s: ${noiseBeforeDb.toFixed(2)} -> ${noiseAfterDb.toFixed(2)} dB`);
+    assert.ok(Math.abs(toneAfterDb - toneBeforeDb) < 3.0, `unexpected tone seam jump at ${seam}s: ${toneBeforeDb.toFixed(2)} -> ${toneAfterDb.toFixed(2)} dB`);
+  }
+
+  // 2. runPipeline empties caller tracks only when releaseTracks: true
+  const raw = Float32Array.from({ length: SR }, (_, i) => 0.1 * Math.sin(2 * Math.PI * 200 * i / SR));
+  const keepTracks = [{ name: 'keep', audio: raw, sr: SR }];
+  await pipeline.runPipeline({ tracks: keepTracks, config: { denoiseEngine: 'spectral', strength: 0.2, protectClear: false } });
+  assert.equal(keepTracks.length, 1, 'default runPipeline must not mutate caller tracks array');
+  const dropTracks = [{ name: 'drop', audio: raw.slice(), sr: SR }];
+  await pipeline.runPipeline({ tracks: dropTracks, releaseTracks: true, config: { denoiseEngine: 'spectral', strength: 0.2, protectClear: false } });
+  assert.equal(dropTracks.length, 0, 'releaseTracks: true must empty caller tracks after intake');
+
+  // 3. app.js & worker.js source contracts for W13c fixes
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
+  const transcriptSrc = readFileSync(new URL('../../product/podcare/transcript.js', import.meta.url), 'utf8');
+  const restoreSrc = readFileSync(new URL('../../product/podcare/dsp/stages-restore.js', import.meta.url), 'utf8');
+
+  assert.doesNotMatch(appSrc, /import\s*\{\s*inspectRecording\s*\}/, 'app.js must not import inspectRecording');
+  assert.doesNotMatch(appSrc, /\bfullTrackProfile\b/, 'app.js must not run fullTrackProfile on main thread');
+  assert.match(workerSrc, /import\s*\{\s*inspectRecording\s*\}\s*from\s*'\.\/recording\.js';/);
+  assert.match(workerSrc, /if\s*\(type === 'profile'\)/);
+  assert.match(workerSrc, /releaseTracks:\s*true/);
+  assert.match(restoreSrc, /const DN_CHUNK_S = 60\.0;/);
+
+  // Crash-marker stack helper
+  assert.match(appSrc, /const activeWork = new Map\(\);/);
+  assert.match(appSrc, /setWork\('transcript',/);
+  assert.match(appSrc, /setWork\('export',/);
+  assert.doesNotMatch(appSrc, /if \(!state\.job\) working\(/);
+
+  // Visible reading status & Step 3 blocking while reading
+  assert.match(appSrc, /head\.after\(status\)/);
+  assert.match(appSrc, /if \(!result \|\| button\.disabled \|\| state\.reading\) return;/);
+  assert.match(appSrc, /function downloadReport\(\)\s*\{\s*if \(!state\.result \|\| state\.reading\) return;/);
+  assert.match(appSrc, /\$\('wizard-start-over'\)\.disabled = state\.reading;/);
+  assert.match(appSrc, /\$\('wizard-back'\)\.disabled = state\.reading;/);
+  assert.match(transcriptSrc, /canWrite = \(\) => true/);
+  assert.match(transcriptSrc, /if \(!this\.canWrite\(\)\) return;/);
+
+  // Sample beforeunload exclusion
+  assert.match(appSrc, /state\.result\.action !== 'sample' && !state\.downloaded/);
+
+  // Deferred per-row track removal
+  assert.match(appSrc, /setTimeout\(\(\) => \{\s*if \(state\.reading \|\| state\.job\) return;\s*const idx = state\.tracks\.indexOf\(targetTrack\);/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

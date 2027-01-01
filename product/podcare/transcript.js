@@ -197,10 +197,11 @@ function lastUpTo(list, x, value = (v) => v) {
 }
 
 export class Transcript {
-  constructor(player, onStart, onDone) {
+  constructor(player, onStart, onDone, canWrite = () => true) {
     this.player = player;
     this.onStart = onStart;
     this.onDone = onDone;
+    this.canWrite = canWrite;
     this.section = document.getElementById('transcript');
     this.box = $('text');
     this.requests = 0;
@@ -322,6 +323,7 @@ export class Transcript {
   }
 
   async write() {
+    if (!this.canWrite()) return;
     if (this.activeEditor) this.activeEditor.commit();
     const finalSource = this.player.sources.get('final');
     if (!finalSource) return;

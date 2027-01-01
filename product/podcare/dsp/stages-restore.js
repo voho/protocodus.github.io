@@ -1715,7 +1715,7 @@ export function alignSession(session, cfg, ctx = {}) {
 
 const DN_NFFT = 1024;
 const DN_HOP = 256;
-const DN_CHUNK_S = 20.0;
+const DN_CHUNK_S = 60.0;
 const DN_ALPHA_DD = 0.98;
 const DN_XI_H1 = Math.pow(10.0, 15.0 / 10.0); // 15 dB optimal fixed SNR (Gerkmann-Hendriks 2012)
 // Time constants scaled from the paper's 16 ms frame step to 48 kHz / 256 hop (5.33 ms):

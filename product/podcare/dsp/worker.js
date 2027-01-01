@@ -6,6 +6,7 @@
 
 import { normalizeConfig, resampleAudio } from './core.js';
 import { runPipeline, STAGE_CATALOG } from './pipeline.js';
+import { inspectRecording } from './recording.js';
 import { encodeFormat, loadMp3Decoder } from './delivery.js';
 import { measureLoudness } from './master-codec.js';
 import { loadMp3WasmModule } from '../vendor/mp3-encoder.js';
@@ -231,7 +232,7 @@ async function helpWith({ stageId, track, cfg }) {
 }
 
 // The live preview: one passage, cleaned again whenever a setting changes.
-const live = { jobId: null, passage: null, cache: [], queue: Promise.resolve() };
+const live = { jobId: null, passage: null, cache: [], profiles: new Map(), skipProfile: false, queue: Promise.resolve() };
 
 async function runLive({ jobId, passage, tracks, config }) {
   if (live.jobId !== jobId) return;
@@ -239,10 +240,19 @@ async function runLive({ jobId, passage, tracks, config }) {
     live.passage = passage;
     live.cache = [];
   }
+  const activeIds = new Set(tracks.map((t) => t.id).filter(Boolean));
+  for (const id of live.profiles.keys()) {
+    if (!activeIds.has(id)) live.profiles.delete(id);
+  }
+  const preparedTracks = tracks.map((t) => (
+    !t.profile && t.id && live.profiles.has(t.id)
+      ? { ...t, profile: live.profiles.get(t.id) }
+      : t
+  ));
   const superseded = new Error('superseded');
   try {
     const { outputAudio, outputSr } = await runPipeline({
-      tracks,
+      tracks: preparedTracks,
       config,
       cache: live.cache,
       // Live previews are short 5 s snippets: run in-worker to avoid spawning nested WASM heaps.
@@ -277,6 +287,18 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
     return;
   }
 
+  if (type === 'profile') {
+    const { id, audio, sr } = msg;
+    if (!id || !audio) return;
+    live.queue = live.queue.then(async () => {
+      if (live.skipProfile || live.profiles.has(id)) return;
+      await new Promise((resolve) => { setTimeout(resolve); });
+      if (live.skipProfile || live.profiles.has(id)) return;
+      live.profiles.set(id, inspectRecording(audio, sr));
+    }).catch(() => {});
+    return;
+  }
+
   if (type === 'live') {
     live.jobId = jobId;
     // One at a time, because they share the cache.
@@ -291,6 +313,7 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
 
   if (type === 'process') {
     live.jobId = null;
+    live.skipProfile = true;
     let shown = 0;
     const finishing = (overallProgress, statusText) => self.postMessage({
       type: 'progress', jobId, stageId: 'master', overallProgress, statusText,
@@ -300,12 +323,23 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
       // its per-stage audio alive while rendering a long recording.
       await live.queue;
       live.cache = [];
+      const inputTracks = msg.tracks;
+      msg.tracks = null;
+      const tracks = inputTracks.map((t) => (
+        !t.profile && t.id && live.profiles.has(t.id)
+          ? { ...t, profile: live.profiles.get(t.id) }
+          : t
+      ));
+      inputTracks.length = 0;
+      live.profiles.clear();
+      live.skipProfile = false;
       const result = await runPipeline({
-        tracks: msg.tracks,
+        tracks,
+        releaseTracks: true,
         intro: msg.intro || null,
         outro: msg.outro || null,
         config: msg.config || {},
-        runStage: await pickRunner(msg.tracks),
+        runStage: await pickRunner(tracks),
         onProgress: (evt) => {
           // Delivery-rate conversion and the reference meter can take seconds.
           // Leave space for them and keep the bar moving forward across fallbacks.
@@ -377,6 +411,8 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
+      live.skipProfile = false;
+      live.profiles.clear();
       helpers.terminate();
     }
     return;

@@ -22,7 +22,6 @@ import { StudioPlayer, formatTime } from './player.js';
 import { Strips } from './strips.js';
 import { Transcript } from './transcript.js';
 import { mp3Info, readMp3 } from './dsp/mp3-input.js';
-import { inspectRecording } from './dsp/recording.js';
 import { localNumber, preferredLanguage, setLanguage, startLanguage, t } from './i18n.js';
 import { audioButton, audioSize, fileButton, sanitizeFilename, triggerDownload } from '../../assets/js/audio-downloads.js';
 import { BROWSER, IN_APP, IOS, crashWatch } from '../../assets/js/crash.js';
@@ -57,6 +56,17 @@ const LIVE_WAIT_MS = 3000; // it starts by itself this long after the last chang
 // iOS ends a page at about 2 GB. A cleanup takes about 0.4 GB and 0.1 GB per minute of each recording (measured in Chrome).
 const IOS_SAFE_S = 600;
 const { isLight, keepLight, lastCrash, working } = crashWatch('podcare');
+const activeWork = new Map();
+function setWork(id, label) {
+  if (label) {
+    activeWork.delete(id);
+    activeWork.set(id, label);
+  } else {
+    activeWork.delete(id);
+  }
+  const values = [...activeWork.values()];
+  working(values.length ? values[values.length - 1] : null);
+}
 
 const DELIVERY = { podcast: -16, streaming: -14, broadcast: -23 };
 
@@ -152,10 +162,15 @@ const player = new StudioPlayer({
   },
 });
 const strips = new Strips(player);
-const transcript = new Transcript(player, () => working(`transcript ${state.result.action}`), (result) => {
-  working(null);
-  if (state.result) count('podcare_transcript', { action: state.result.action, result });
-});
+const transcript = new Transcript(
+  player,
+  () => setWork('transcript', `transcript ${state.result.action}`),
+  (result) => {
+    setWork('transcript', null);
+    if (state.result) count('podcare_transcript', { action: state.result.action, result });
+  },
+  () => !state.reading,
+);
 const heardDemo = new Set();
 player.matchLoudness = saved?.loudnessMatch ?? true;
 
@@ -298,11 +313,27 @@ function addTrack(track) {
 
 function setReading(text) {
   state.reading = Boolean(text);
-  working(text ? `reading ${state.opening ? 'sample' : 'own_recording'}` : null);
-  $('decode-status').textContent = text;
-  $('decode-status').hidden = !text;
+  setWork('reading', text ? `reading ${state.opening ? 'sample' : 'own_recording'}` : null);
+  const status = $('decode-status');
+  status.textContent = text;
+  status.hidden = !text;
+  if (text && state.step !== 1) {
+    const head = $(`wizard-step-${state.step}`)?.querySelector('.step-head');
+    if (head && status.previousElementSibling !== head) head.after(status);
+  } else {
+    const panel = $('wizard-step-1').querySelector('.file-panel');
+    if (panel && status.previousElementSibling !== panel) panel.after(status);
+  }
   $('dropzone').setAttribute('aria-busy', String(state.reading));
-  for (const control of $('wizard-step-1').querySelectorAll('button:not(.strip-play), input, select')) {
+  const controls = [
+    ...$('wizard-step-1').querySelectorAll('button:not(.strip-play), input, select'),
+    ...$('downloads').querySelectorAll('.format'),
+    $('download-qc'),
+    $('transcript-write'),
+    $('transcript-language'),
+    ...$('wizard-step-3').querySelectorAll('#transcript-exports button:not(.strip-play)'),
+  ].filter(Boolean);
+  for (const control of controls) {
     if (state.reading) {
       if (!control.disabled) control.dataset.reading = '';
       control.disabled = true;
@@ -459,10 +490,18 @@ function renderTracks() {
       actions: () => [
         tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: i === 0, dataset: { analyticsCta: 'track-up' }, 'aria-label': t('Move {name} up', { name: t(track.name) }) }) : '',
         tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: i === tracks.length - 1, dataset: { analyticsCta: 'track-down' }, 'aria-label': t('Move {name} down', { name: t(track.name) }) }) : '',
-        button('Remove', () => {
-          state.tracks.splice(i, 1);
-          recordingsChanged();
-          ($('track-list').children[Math.min(i, state.tracks.length - 1)]?.querySelector('.strip-actions button:last-child') || $('browse-tracks')).focus();
+        button('Remove', (e) => {
+          if (!state.reading && !state.job) e.currentTarget.disabled = true;
+          const rowIndex = i;
+          const targetTrack = track;
+          setTimeout(() => {
+            if (state.reading || state.job) return;
+            const idx = state.tracks.indexOf(targetTrack);
+            if (idx === -1) return;
+            state.tracks.splice(idx, 1);
+            recordingsChanged();
+            ($('track-list').children[Math.min(rowIndex, state.tracks.length - 1)]?.querySelector('.strip-actions button:last-child') || $('browse-tracks')).focus();
+          }, 0);
         }, { dataset: { analyticsCta: 'track-remove' }, 'aria-label': t('Remove {name}', { name: t(track.name) }) }),
       ],
     });
@@ -962,13 +1001,14 @@ function scheduleLive() {
   live.timer = setTimeout(runLive, player.playing || live.waiting.length ? 120 : LIVE_WAIT_MS);
 }
 
-const trackProfileCache = new WeakMap();
-function fullTrackProfile(audio, sr) {
-  const cached = trackProfileCache.get(audio);
-  if (cached && cached.sr === sr) return cached.profile;
-  const profile = inspectRecording(audio, sr);
-  trackProfileCache.set(audio, { sr, profile });
-  return profile;
+const workerProfiled = new WeakMap();
+function ensureWorkerProfiles(worker) {
+  let sent = workerProfiled.get(worker);
+  if (!sent) {
+    sent = new Set();
+    workerProfiled.set(worker, sent);
+  }
+  return sent;
 }
 
 function runLive() {
@@ -983,18 +1023,27 @@ function runLive() {
   live.jobId = `live-${++state.jobSeq}`;
   showLiveUpdating(true);
   try {
-    getWorker().postMessage({
+    const worker = getWorker();
+    if (config.protectClear && config.strength > 0) {
+      const sent = ensureWorkerProfiles(worker);
+      for (const { id, audio, sr } of state.tracks) {
+        if (sent.has(id)) continue;
+        worker.postMessage({ type: 'profile', id, audio, sr });
+        sent.add(id);
+      }
+    }
+    worker.postMessage({
       type: 'live',
       jobId: live.jobId,
       passage,
       config,
-      tracks: state.tracks.map(({ name, audio, sr, lowRateMp3 }) => ({
-        name, sr, lowRateMp3,
-        profile: config.protectClear && config.strength > 0 ? fullTrackProfile(audio, sr) : undefined,
+      tracks: state.tracks.map(({ id, name, audio, sr, lowRateMp3 }) => ({
+        id, name, sr, lowRateMp3,
         audio: audio.slice(Math.round(live.start * sr), Math.round((live.start + LIVE_S) * sr)),
       })),
     });
   } catch {
+    if (state.worker) workerProfiled.delete(state.worker);
     stopLive();
     showError(t('The preview could not start. Try closing other tabs and playing it again.'));
   }
@@ -1070,6 +1119,7 @@ function getWorker() {
 
 /** Ends the worker and everything waiting for it. The next job starts a fresh one. */
 function dropWorker(reason, outcome = 'error', nextStep = 2) {
+  if (state.worker) workerProfiled.delete(state.worker);
   state.worker?.terminate();
   state.worker = null;
   for (const { reject } of state.encodeWaiting.values()) reject(new Error(t(reason)));
@@ -1086,7 +1136,7 @@ function finishJob(result) {
   const { job } = state;
   clearInterval(job.timer);
   job.endedAt = performance.now();
-  working(null);
+  setWork('cleanup', null);
   state.job = null;
   count('podcare_cleanup', { action: job.action, result, duration_seconds: (job.endedAt - job.startedAt) / 1000 });
 }
@@ -1133,7 +1183,7 @@ function startJob() {
   };
   state.job = job;
   count('podcare_cleanup_start', { action: job.action });
-  working(`cleanup ${job.action}`);
+  setWork('cleanup', `cleanup ${job.action}`);
   job.timer = setInterval(() => renderProgress(job), 500);
   $('progress-stage').textContent = t('Starting');
   renderProgress(job);
@@ -1142,10 +1192,12 @@ function startJob() {
 
   const clip = (c) => c && { name: c.name, audio: c.audio, sr: c.sr, lowRateMp3: c.lowRateMp3 };
   try {
-    getWorker().postMessage({
+    const worker = getWorker();
+    workerProfiled.delete(worker);
+    worker.postMessage({
       type: 'process',
       jobId: job.id,
-      tracks: state.tracks.map(clip),
+      tracks: state.tracks.map((c) => ({ ...clip(c), id: c.id })),
       intro: clip(state.intro),
       outro: clip(state.outro),
       config,
@@ -1409,13 +1461,13 @@ function encode(format) {
 
 async function downloadResult(button) {
   const { result } = state;
-  if (!result || button.disabled) return;
+  if (!result || button.disabled || state.reading) return;
   const format = FORMATS.find((f) => f.value === button.dataset.format);
   const buttons = [...$('downloads').querySelectorAll('.format')];
   for (const each of buttons) each.disabled = true;
   button.classList.add('is-busy');
   $('export-status').textContent = t('Preparing and checking {type}…', { type: format.ext.toUpperCase() });
-  if (!state.job) working(`export ${result.action}`);
+  setWork('export', `export ${result.action}`);
   try {
     const { bytes, trailer, mimeType, effectiveSr, qc } = await encode(format.value);
     if (result !== state.result) return;
@@ -1437,8 +1489,11 @@ async function downloadResult(button) {
       showError(`${t('The file could not be made.')} ${err.message}`);
     }
   } finally {
-    if (!state.job) working(null);
-    for (const each of buttons) each.disabled = false;
+    setWork('export', null);
+    for (const each of buttons) {
+      if (state.reading) each.dataset.reading = '';
+      else each.disabled = false;
+    }
     button.classList.remove('is-busy');
   }
 }
@@ -1449,7 +1504,7 @@ function reportText() {
 }
 
 function downloadReport() {
-  if (!state.result) return;
+  if (!state.result || state.reading) return;
   triggerDownload(reportText(), sanitizeFilename(state.result.name, 'podcast-podcare', { suffix: '-report.json' }), 'application/json');
 }
 
@@ -1517,7 +1572,9 @@ function renderWizard() {
   if ($('step-nav').parentNode !== head) head.append($('step-nav'));
   $('step-nav').hidden = step === 1 && !shownTracks().length;
   $('wizard-start-over').hidden = step !== 3 || !state.result;
+  $('wizard-start-over').disabled = state.reading;
   $('wizard-back').hidden = step === 1;
+  $('wizard-back').disabled = state.reading;
   $('wizard-next').hidden = step === 3 || !shownTracks().length;
   $('wizard-next-name').textContent = step < 3 ? t(STEP_NAMES[step]) : '';
   $('wizard-next').disabled = state.reading;
@@ -1852,7 +1909,7 @@ $('wizard-next').addEventListener('click', () => {
 $('wizard-start-over').addEventListener('click', startOver);
 $('process-cancel').addEventListener('click', cancelJob);
 window.addEventListener('beforeunload', (e) => {
-  if (state.job || state.encodeWaiting.size > 0 || Boolean(transcript.job) || (state.result && !state.downloaded)) {
+  if (state.job || state.encodeWaiting.size > 0 || Boolean(transcript.job) || (state.result && state.result.action !== 'sample' && !state.downloaded)) {
     e.preventDefault();
     e.returnValue = '';
   }
