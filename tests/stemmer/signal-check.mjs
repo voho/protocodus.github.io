@@ -2133,6 +2133,63 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
     );
     assert.equal(await stemsTruePeakGainAsync([stemA], 'wav_32'), 1, 'wav_32 skips scan and returns 1');
 
+    // Regression: stemsTruePeakGainAsync matches stemsTruePeakGain bit-for-bit on integer sample peaks
+    // (Dirac impulse / 1-sample stem after a quieter stem) and slice boundaries without padding-edge clamping.
+    {
+      const quiet = [new Float32Array(1000).fill(0.5)];
+      const dirac = [new Float32Array(1000)];
+      dirac[0][500] = 2.0;
+      const syncDirac = stemsTruePeakGain([quiet, dirac], 'wav_24');
+      const asyncDirac = await stemsTruePeakGainAsync([quiet, dirac], 'wav_24', { yieldFn: async () => {} });
+      assert.equal(asyncDirac, syncDirac, 'stemsTruePeakGainAsync catches integer sample peak after quieter stem');
+      assert.ok(2.0 * asyncDirac <= MIX_TRUE_PEAK_CEIL + 1e-6, 'Dirac impulse export stays <= -0.1 dBTP');
+
+      const oneSample = [new Float32Array([2.0])];
+      assert.equal(
+        await stemsTruePeakGainAsync([quiet, oneSample], 'wav_24', { yieldFn: async () => {} }),
+        stemsTruePeakGain([quiet, oneSample], 'wav_24'),
+        'stemsTruePeakGainAsync catches 1-sample stem peak after quieter stem',
+      );
+
+      const hf = Float32Array.from({ length: 2000 }, (_, i) => 0.9 * Math.sin(Math.PI * 0.7 * i));
+      assert.equal(
+        await stemsTruePeakGainAsync([[hf]], 'wav_24', { sliceSamples: 300, yieldFn: async () => {} }),
+        stemsTruePeakGain([[hf]], 'wav_24'),
+        'stemsTruePeakGainAsync does not inflate peak from clamped internal slice padding',
+      );
+
+      const tail = new Float32Array(300);
+      tail[299] = 2.5;
+      const mockQuiet = { numberOfChannels: 1, length: 300, copyFromChannel(dst) { dst.fill(0.5); } };
+      const mockHot = { numberOfChannels: 1, length: 300, copyFromChannel(dst, _c, off) { dst.set(tail.subarray(off, off + dst.length)); } };
+      assert.equal(
+        await stemsTruePeakGainAsync([mockQuiet, mockHot], 'wav_24', { range: { startSample: 299, endSample: 300 }, yieldFn: async () => {} }),
+        stemsTruePeakGain([[new Float32Array([0.5])], [new Float32Array([2.5])]], 'wav_24'),
+        'stemsTruePeakGainAsync catches 1-sample A-B range peak on AudioBuffer after quieter stem',
+      );
+    }
+
+    // Regression: mixStems() mono equal-power pan is continuous across pan=0 and pan=±1e-6 (no +3.01 dB jump).
+    {
+      const monoCenterSrc = [new Float32Array(64).fill(0.5)];
+      const m0 = mixStems([{ channels: monoCenterSrc, gain: 1, pan: 0 }], 'wav_32');
+      const mTiny = mixStems([{ channels: monoCenterSrc, gain: 1, pan: 1e-6 }], 'wav_32');
+      assert.ok(Math.abs(m0.channels[0][0] - 0.5 * Math.SQRT1_2) < 1e-6, 'mono pan=0 L uses equal-power SQRT1_2');
+      assert.ok(Math.abs(m0.channels[1][0] - 0.5 * Math.SQRT1_2) < 1e-6, 'mono pan=0 R uses equal-power SQRT1_2');
+      assert.ok(Math.abs(m0.channels[0][0] - mTiny.channels[0][0]) < 1e-5, 'mono pan is continuous at center');
+      assert.ok(Math.abs(m0.channels[1][0] - mTiny.channels[1][0]) < 1e-5, 'mono pan R is continuous at center');
+    }
+
+    // Regression: downmixToStereo() scrubs Float32 overflow from large finite multichannel sums to 0.
+    {
+      const huge = Float32Array.of(3e38, -3e38, 0.5);
+      const dm = downmixToStereo([huge, huge, huge, huge, huge, huge]);
+      assert.ok(dm[0].every(Number.isFinite) && dm[1].every(Number.isFinite), 'downmixToStereo scrubs Float32 overflow to finite values');
+      assert.equal(dm[0][0], 0);
+      assert.equal(dm[0][1], 0);
+      assert.ok(dm[0][2] > 0 && dm[0][2] <= 1 + 1e-6, 'downmixToStereo preserves finite normal samples');
+    }
+
     assert.equal(isRetryableDownloadError(new Error('Download stalled — no progress for 30 s.')), true, 'stalled error is retryable');
     const origFetch = globalThis.fetch;
     const origCaches = globalThis.caches;
