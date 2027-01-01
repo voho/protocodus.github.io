@@ -706,9 +706,9 @@ function mixerChanged() {
   $('reset-mix').hidden = !state.stems;
   $('reset-mix').disabled = !state.stems || !mixer.hasChanges();
   const dur = mixer.duration;
-  const showBand = dur > 0 && hasMarks;
   const bStart = mixer.loopStart ?? 0;
   const bEnd = mixer.loopEnd ?? dur;
+  const showBand = dur > 0 && hasMarks && bEnd - bStart >= 0.25;
   for (const row of rows) {
     row.loopBand.hidden = !showBand;
     if (showBand) {
@@ -1220,6 +1220,8 @@ async function saveMix(format) {
   const { suffix } = mixInfo(list);
   const abRange = exportAbRange();
   const tag = abSuffix(abRange);
+  const exportSource = rows[0]?.buffer;
+  const exportMixKey = lastMixKey;
   const runner = createExportRunner();
   beginExport(runner);
   try {
@@ -1233,7 +1235,9 @@ async function saveMix(format) {
     })), format);
     const { blob, byteLength } = await runner.encodeBlob(sum.channels, format, sum.gain, { title: `${name} - ${suffix}${tag}` });
     if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
-    mixTrackMeta.sizes[format] = { bytes: byteLength };
+    if (mixTrackMeta.source === exportSource && lastMixKey === exportMixKey) {
+      mixTrackMeta.sizes[format] = { bytes: byteLength };
+    }
     triggerDownload(blob, sanitizeFilename(name, 'song', { suffix: ` - ${suffix}${tag}.${type}` }), MIME_TYPES[type]);
     track('stemmer_download', { file_extension: type });
     $('mixer-note').textContent = sum.gain < 1
@@ -1270,6 +1274,7 @@ async function save(list, format) {
       $('mixer-note').textContent = `Preparing ${row.name}${count} as ${type.toUpperCase()}…`;
       const channels = bufferChannels(row.buffer, abRange);
       const { blob, byteLength } = await runner.encodeBlob(channels, format, gain, { title: `${name} - ${row.name}${tag}` });
+      if (runner.aborted) throw new DOMException('Export cancelled', 'AbortError');
       if (!abRange) row.sizes[format] = { bytes: byteLength };
       triggerDownload(blob, sanitizeFilename(name, 'song', { suffix: ` - ${row.name}${tag}.${type}` }), MIME_TYPES[type]);
       track('stemmer_download', { file_extension: type });

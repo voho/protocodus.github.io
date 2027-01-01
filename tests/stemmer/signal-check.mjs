@@ -2191,6 +2191,28 @@ assert.equal(effectiveGain('wav_24', Infinity), 1, 'Infinity gain falls back to 
     }
 
     assert.equal(isRetryableDownloadError(new Error('Download stalled — no progress for 30 s.')), true, 'stalled error is retryable');
+
+    // Regression (Round 2): app.js UI/export race guards.
+    {
+      const appSrc = await readFile(new URL('../../product/stemmer/app.js', import.meta.url), 'utf8');
+      assert.match(
+        appSrc,
+        /const showBand = dur > 0 && hasMarks && bEnd - bStart >= 0\.25;/,
+        'app.js hides loop band when span < 0.25 s (matches Mixer.loopRange full-song fallback)',
+      );
+      const saveFn = appSrc.slice(appSrc.indexOf('async function save(list, format)'));
+      assert.match(
+        saveFn,
+        /encodeBlob\([\s\S]*?if \(runner\.aborted\) throw new DOMException\('Export cancelled', 'AbortError'\);[\s\S]*?triggerDownload\(/,
+        'app.js save() aborts before updating sizes or triggering download when cancelled mid-encode',
+      );
+      const saveMixFn = appSrc.slice(appSrc.indexOf('async function saveMix(format)'), appSrc.indexOf('async function save(list, format)'));
+      assert.match(
+        saveMixFn,
+        /const exportSource = rows\[0\]\?\.buffer;[\s\S]*?const exportMixKey = lastMixKey;[\s\S]*?if \(mixTrackMeta\.source === exportSource && lastMixKey === exportMixKey\)/,
+        'app.js saveMix() guards mixTrackMeta.sizes against stale writes when mix/A-B changes mid-export',
+      );
+    }
     const origFetch = globalThis.fetch;
     const origCaches = globalThis.caches;
     globalThis.caches = undefined;
