@@ -9,65 +9,63 @@ const MP3_160_HEADROOM = 10 ** (-1 / 20);
 const MP3_320_HEADROOM = 10 ** (-0.5 / 20);
 export const MIX_TRUE_PEAK_CEIL = 10 ** (-0.1 / 20); // -0.1 dBTP
 
-/** Fast 4x Catmull-Rom inter-sample true-peak estimator with block bound-skipping. */
+/** Fast 4x Catmull-Rom inter-sample true-peak estimator with per-block bound-skipping and non-finite isolation. */
 export function estimateTruePeak(channels) {
   let peak = 0;
-  let hasNonFinite = false;
-  for (const ch of channels) {
-    const n = ch.length;
-    for (let i = 0; i < n; i++) {
+  for (let c = 0; c < channels.length; c++) {
+    const ch = channels[c];
+    for (let i = 0, n = ch.length; i < n; i++) {
       const v = ch[i];
       const a = v < 0 ? -v : v;
-      if (a > peak) {
-        if (a === Infinity) hasNonFinite = true;
-        else peak = a;
-      } else if (v !== v) {
-        hasNonFinite = true;
-      }
+      if (a > peak && a !== Infinity) peak = a;
     }
   }
   if (!peak) return 0;
-  const thresh = peak / 1.25;
+  const thresh = peak * 0.8; // exact 1 / 1.25 Catmull-Rom bound
+  const inv128 = 1 / 128;
+  const inv16 = 1 / 16;
   const BLOCK = 64;
-  for (const ch of channels) {
+  for (let c = 0; c < channels.length; c++) {
+    const ch = channels[c];
     const n = ch.length;
     if (n < 4) continue;
-    for (let start = 1; start < n - 2; start += BLOCK) {
-      const end = start + BLOCK < n - 2 ? start + BLOCK : n - 2;
-      if (!hasNonFinite) {
-        let hi = 0;
-        const jEnd = end + 2 < n ? end + 2 : n;
-        for (let j = start - 1; j < jEnd; j++) {
-          const v = ch[j];
-          const a = v < 0 ? -v : v;
-          if (a > hi) hi = a;
+    const limit = n - 2;
+    for (let start = 1; start < limit; start += BLOCK) {
+      const end = start + BLOCK < limit ? start + BLOCK : limit;
+      let hi = 0;
+      let blockDirty = false;
+      const jEnd = end + 2 < n ? end + 2 : n;
+      for (let j = start - 1; j < jEnd; j++) {
+        const v = ch[j];
+        const a = v < 0 ? -v : v;
+        if (a > hi) {
+          if (a === Infinity) blockDirty = true;
+          else hi = a;
+        } else if (v !== v) {
+          blockDirty = true;
         }
-        if (hi <= thresh) continue;
       }
+      if (!blockDirty && hi <= thresh) continue;
       for (let i = start; i < end; i++) {
         const p0 = ch[i - 1];
         const p1 = ch[i];
         const p2 = ch[i + 1];
         const p3 = ch[i + 2];
-        if (hasNonFinite && (!Number.isFinite(p0) || !Number.isFinite(p1) || !Number.isFinite(p2) || !Number.isFinite(p3))) continue;
+        if (blockDirty && (!Number.isFinite(p0) || !Number.isFinite(p1) || !Number.isFinite(p2) || !Number.isFinite(p3))) continue;
         // Cubic Catmull-Rom cannot exceed 1.25x the local 4-sample max magnitude.
         const a0 = p0 < 0 ? -p0 : p0;
         const a1 = p1 < 0 ? -p1 : p1;
         const a2 = p2 < 0 ? -p2 : p2;
         const a3 = p3 < 0 ? -p3 : p3;
         if (a0 <= thresh && a1 <= thresh && a2 <= thresh && a3 <= thresh) continue;
-        const c0 = 2 * p1;
-        const c1 = -p0 + p2;
-        const c2 = 2 * p0 - 5 * p1 + 4 * p2 - p3;
-        const c3 = -p0 + 3 * p1 - 3 * p2 + p3;
-        // Evaluate t = 0.25, 0.5, 0.75
-        let v = 0.5 * (c0 + c1 * 0.25 + c2 * 0.0625 + c3 * 0.015625);
+        // Direct 4-tap Catmull-Rom FIR at t = 0.25, 0.5, 0.75.
+        let v = (-9 * p0 + 111 * p1 + 29 * p2 - 3 * p3) * inv128;
         if (v < 0) v = -v;
         if (v > peak) peak = v;
-        v = 0.5 * (c0 + c1 * 0.5 + c2 * 0.25 + c3 * 0.125);
+        v = (-p0 + 9 * p1 + 9 * p2 - p3) * inv16;
         if (v < 0) v = -v;
         if (v > peak) peak = v;
-        v = 0.5 * (c0 + c1 * 0.75 + c2 * 0.5625 + c3 * 0.421875);
+        v = (-3 * p0 + 29 * p1 + 111 * p2 - 9 * p3) * inv128;
         if (v < 0) v = -v;
         if (v > peak) peak = v;
       }
@@ -189,7 +187,8 @@ function cleanMetaText(text, maxBytes = 255) {
   let out = '';
   let bytes = 0;
   for (const ch of cleaned) {
-    const len = utf8.encode(ch).byteLength;
+    const cp = ch.codePointAt(0);
+    const len = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
     if (bytes + len > maxBytes) break;
     out += ch;
     bytes += len;
@@ -252,12 +251,15 @@ function buildInfoSubchunk(id, text) {
 
 /** Appends a standard RIFF LIST/INFO metadata chunk after `data`, keeping offsets 0..43 untouched. */
 export function appendWavInfo(wavBytes, meta = {}) {
+  if (wavBytes.byteLength < 44) return wavBytes;
+  if (wavBytes[0] !== 0x52 || wavBytes[1] !== 0x49 || wavBytes[2] !== 0x46 || wavBytes[3] !== 0x46) return wavBytes; // 'RIFF'
+  if (wavBytes[8] !== 0x57 || wavBytes[9] !== 0x41 || wavBytes[10] !== 0x56 || wavBytes[11] !== 0x45) return wavBytes; // 'WAVE'
   const subchunks = [];
   const title = cleanMetaText(meta?.title, 255);
   const software = cleanMetaText(meta?.software ?? 'Protocodus Stemmer', 128);
   if (title) subchunks.push(buildInfoSubchunk('INAM', title));
   if (software) subchunks.push(buildInfoSubchunk('ISFT', software));
-  if (!subchunks.length || wavBytes.byteLength < 44) return wavBytes;
+  if (!subchunks.length) return wavBytes;
 
   let bodyLen = 4; // 'INFO'
   for (const sc of subchunks) bodyLen += sc.byteLength;

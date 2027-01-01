@@ -21,6 +21,9 @@ export class Mixer {
     this.loopEnd = null;
     this.bus = null;
     this.nodes = null;
+    this._awaitingResume = false;
+    this._pendingTimers = new Set();
+    this._pendingNodes = new Set();
     this._onStateChange = () => this._handleStateChange();
   }
 
@@ -37,10 +40,16 @@ export class Mixer {
   _handleStateChange() {
     if (!this.playing) return;
     const state = this.ctx?.state;
+    if (state === 'running') {
+      this._awaitingResume = false;
+      return;
+    }
+    if (state === 'suspended' && this._awaitingResume) return;
     if (state === 'interrupted' || state === 'suspended') {
       // Snapshot position while this.playing is still true before stopping.
       this.position = this.time();
       this.playing = false;
+      this._awaitingResume = false;
       this._stop(true);
       this.onChange();
     }
@@ -127,9 +136,11 @@ export class Mixer {
     const clamped = Number.isFinite(nextRate) ? Math.max(0.5, Math.min(1.5, nextRate)) : 1;
     if (Math.abs(clamped - this.rate) < 1e-4) return;
     if (this.playing) {
-      // Snapshot song position before updating rate so the playhead never jumps.
+      // Snapshot song position before updating rate so the playhead never jumps,
+      // and avoid pulling startedAt earlier than a pending 30 ms start lookahead.
+      const now = this.context.currentTime;
       this.position = this.time();
-      this.startedAt = this.context.currentTime;
+      this.startedAt = Math.max(this.startedAt, now);
       this.rate = clamped;
       for (const { source } of this.nodes || []) {
         if (source.playbackRate?.setValueAtTime) source.playbackRate.setValueAtTime(clamped, this.startedAt);
@@ -199,20 +210,34 @@ export class Mixer {
   }
 
   setLevel(track, level) {
-    track.level = clampLevel(level);
-    track.gain.gain.setTargetAtTime(this.targetGain(track), this.context.currentTime, FADE_S);
+    if (!track) return;
+    const next = clampLevel(level);
+    if (Math.abs(next - (track.level ?? 1)) === 0) return;
+    track.level = next;
+    const param = track.gain.gain;
+    const now = this.context.currentTime;
+    if (typeof param.cancelAndHoldAtTime === 'function') param.cancelAndHoldAtTime(now);
+    else param.cancelScheduledValues?.(now);
+    param.setTargetAtTime(this.targetGain(track), now, FADE_S);
     this.onChange();
   }
 
   _syncPan(track, pan) {
-    if (!track.panner?.pan) return;
-    if (track.panner.pan.setTargetAtTime) track.panner.pan.setTargetAtTime(pan, this.context.currentTime, FADE_S);
-    else track.panner.pan.value = pan;
+    const param = track.panner?.pan;
+    if (!param) return;
+    const now = this.context.currentTime;
+    if (typeof param.cancelAndHoldAtTime === 'function') param.cancelAndHoldAtTime(now);
+    else param.cancelScheduledValues?.(now);
+    if (param.setTargetAtTime) param.setTargetAtTime(pan, now, FADE_S);
+    else param.value = pan;
   }
 
   setPan(track, pan) {
-    track.pan = clampPan(pan);
-    this._syncPan(track, track.pan);
+    if (!track) return;
+    const next = clampPan(pan);
+    if (Math.abs(next - (track.pan ?? 0)) === 0) return;
+    track.pan = next;
+    this._syncPan(track, next);
     this.onChange();
   }
 
@@ -230,7 +255,7 @@ export class Mixer {
   }
 
   play(from = this.position) {
-    if (!this.tracks.length) return;
+    if (!this.tracks.length || !this.duration) return;
     try {
       if (globalThis.navigator?.audioSession) globalThis.navigator.audioSession.type = 'playback';
     } catch { /* Read-only or unsupported audioSession must not block playback. */ }
@@ -265,24 +290,33 @@ export class Mixer {
     nodes[0].source.onended = () => {
       if (this.nodes !== nodes) return;
       this.nodes = null;
+      this._awaitingResume = false;
       this._disconnectNodes(nodes);
       this.playing = false;
       this.position = 0;
       this.onChange();
     };
     this.playing = true;
+    this._awaitingResume = context.state === 'suspended';
     try {
       const resumed = context.resume?.();
-      if (resumed && typeof resumed.catch === 'function') {
-        resumed.catch(() => {
-          if (this.nodes !== nodes) return;
-          this.playing = false;
-          this._stop(true);
-          this.onChange();
-        });
+      if (resumed && typeof resumed.then === 'function') {
+        resumed.then(
+          () => { if (this.nodes === nodes) this._awaitingResume = false; },
+          () => {
+            if (this.nodes !== nodes) return;
+            this.playing = false;
+            this._awaitingResume = false;
+            this._stop(true);
+            this.onChange();
+          },
+        );
+      } else {
+        this._awaitingResume = false;
       }
     } catch {
       this.playing = false;
+      this._awaitingResume = false;
       this._stop(true);
       this.onChange();
       return;
@@ -309,6 +343,16 @@ export class Mixer {
 
   dispose() {
     this.pause();
+    for (const timer of this._pendingTimers) clearTimeout(timer);
+    this._pendingTimers.clear();
+    for (const nodes of this._pendingNodes) {
+      for (const { source } of nodes) {
+        source.onended = null;
+        try { source.stop(0); } catch {}
+      }
+      this._disconnectNodes(nodes);
+    }
+    this._pendingNodes.clear();
     for (const { gain, panner } of this.tracks) {
       try { gain.disconnect(); } catch {}
       try { panner?.disconnect(); } catch {}
@@ -319,7 +363,14 @@ export class Mixer {
       this.bus = null;
     }
     this.mono = false;
-    this.ctx?.removeEventListener?.('statechange', this._onStateChange);
+    this._awaitingResume = false;
+    const ctx = this.ctx;
+    this.ctx = null;
+    ctx?.removeEventListener?.('statechange', this._onStateChange);
+    try {
+      const closed = ctx?.close?.();
+      if (closed && typeof closed.catch === 'function') closed.catch(() => {});
+    } catch {}
   }
 
   _disconnectNodes(nodes) {
@@ -331,6 +382,7 @@ export class Mixer {
   }
 
   _stop(immediate = false) {
+    this._awaitingResume = false;
     if (!this.nodes) return;
     const nodes = this.nodes;
     this.nodes = null;
@@ -347,11 +399,22 @@ export class Mixer {
     const stopAt = now + 2 * FADE_S;
     for (const { source, fade } of nodes) {
       source.onended = null;
-      fade.gain.cancelScheduledValues(now);
+      if (typeof fade.gain.cancelAndHoldAtTime === 'function') {
+        fade.gain.cancelAndHoldAtTime(now);
+      } else {
+        fade.gain.cancelScheduledValues(now);
+        fade.gain.setValueAtTime(fade.gain.value, now);
+      }
       fade.gain.setTargetAtTime(0, now, FADE_S / 3);
       try { source.stop(stopAt); } catch {}
     }
-    const timer = setTimeout(() => this._disconnectNodes(nodes), Math.ceil(2.5 * FADE_S * 1000));
+    this._pendingNodes.add(nodes);
+    const timer = setTimeout(() => {
+      this._pendingTimers.delete(timer);
+      this._pendingNodes.delete(nodes);
+      this._disconnectNodes(nodes);
+    }, Math.ceil(2.5 * FADE_S * 1000));
+    this._pendingTimers.add(timer);
     timer?.unref?.();
   }
 }

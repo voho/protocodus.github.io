@@ -51,15 +51,23 @@ compare('stems', Float32Array.from(applyMasks(masks, spectrum).flat().flatMap((c
       assert.deepEqual(b[s][c], a[s][c], `Uint16 mask path matches float32 exactly (stem ${s} ch ${c})`);
     }
   }
-  // WebGPU FP16 NaN/Infinity mask guard: corrupting any real/imag bin must not leak NaN/Inf into output stems.
-  for (const [planeIdx, bin, badVal] of [[0, 0, NaN], [1, 500, Infinity], [8, 500, NaN], [9, 512, -Infinity], [0, 1024, NaN]]) {
+  // WebGPU FP16 NaN/Infinity mask guard: corrupting any real/imag bin at start/mid/end frames must not leak NaN/Inf into output stems.
+  for (const [planeIdx, frameIdx, bin, badVal] of [
+    [0, 0, 0, NaN],
+    [0, 400, 0, NaN],
+    [1, 400, 500, Infinity],
+    [8, 400, 500, NaN],
+    [9, 400, 512, -Infinity],
+    [0, 400, 1024, NaN],
+    [8, 800, 512, Infinity],
+  ]) {
     const dirtyF32 = f32Quarter.slice();
-    dirtyF32[planeIdx * plane + 400 * BINS + bin] = badVal;
+    dirtyF32[planeIdx * plane + frameIdx * BINS + bin] = badVal;
     const out = applyMasks(dirtyF32, spectrum);
     for (let s = 0; s < STEMS.length; s++) {
       for (let c = 0; c < 2; c++) {
         for (let i = 0; i < out[s][c].length; i++) {
-          if (!Number.isFinite(out[s][c][i])) assert.fail(`non-finite leaked for plane=${planeIdx} bin=${bin} val=${badVal}`);
+          if (!Number.isFinite(out[s][c][i])) assert.fail(`non-finite leaked for plane=${planeIdx} frame=${frameIdx} bin=${bin} val=${badVal}`);
         }
       }
     }
@@ -79,7 +87,7 @@ compare('stems', Float32Array.from(applyMasks(masks, spectrum).flat().flatMap((c
 }
 
 // Chunks that come back unchanged have to join into the same song, whatever its length.
-for (const length of [1, 1000, HOP, HOP + 1, CHUNK, 3 * HOP + 12345]) {
+for (const length of [1, 1000, HOP - 1, HOP, HOP + 1, CHUNK - 1, CHUNK, CHUNK + 1, 2 * CHUNK, 3 * HOP + 12345]) {
   const song = [0, 1].map((c) => Float32Array.from({ length }, (_, i) => Math.sin(i * 0.013 + c)));
   const joiner = new Joiner(length);
   assert.equal(joiner.count, chunkCount(length));
@@ -699,7 +707,78 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   mixer.dispose();
   assert.equal(mixer.bus, null, 'dispose releases master bus node');
   assert.equal(mixer.mono, false, 'dispose resets mono check');
+  assert.equal(mixer.ctx, null, 'dispose closes and nulls AudioContext');
   assert.ok(changes >= 4);
+
+  // Additional resilience checks: setRate during lookahead, zero-duration play, duplicate setLevel/setPan,
+  // suspended resume grace period, reload after dispose, and pending timer cleanup.
+  let closed = 0;
+  let heldCount = 0;
+  let heldFallbackSet = 0;
+  class ResilienceCtx extends MockAudioContext {
+    close() { closed++; return Promise.resolve(); }
+    createGain() {
+      return {
+        gain: {
+          value: 0.7,
+          setValueAtTime() { heldFallbackSet++; },
+          linearRampToValueAtTime() {},
+          cancelScheduledValues() {},
+          cancelAndHoldAtTime() { heldCount++; },
+          setTargetAtTime(v) { this.lastTarget = v; this.value = v; },
+        },
+        connect() {},
+        disconnect() { disconnects++; },
+      };
+    }
+  }
+  let resChanges = 0;
+  const rMixer = new Mixer(() => { resChanges++; }, ResilienceCtx);
+  rMixer.load([{ duration: 0 }, { duration: 0 }]);
+  rMixer.play(0);
+  assert.equal(rMixer.playing, false, 'zero-duration buffer play is a safe no-op');
+
+  rMixer.load([{ duration: 10 }, { duration: 10 }]);
+  const c0 = resChanges;
+  rMixer.setLevel(rMixer.tracks[0], 1);
+  rMixer.setPan(rMixer.tracks[0], 0);
+  assert.equal(resChanges, c0, 'duplicate level/pan updates skip redundant onChange');
+
+  // setRate within 30 ms start lookahead must not pull startedAt before scheduled audio start.
+  rMixer.play(2.0);
+  const scheduledStart = rMixer.startedAt;
+  latestCtx.currentTime = scheduledStart - 0.02;
+  rMixer.setRate(1.25);
+  assert.equal(rMixer.startedAt, scheduledStart, 'setRate preserves pending lookahead startedAt');
+  assert.equal(rMixer.position, 2.0, 'setRate during lookahead keeps exact position');
+
+  // pause() cancels future ramps click-free using cancelAndHoldAtTime when available.
+  const heldBefore = heldCount;
+  rMixer.pause();
+  assert.ok(heldCount >= heldBefore + 2, 'pause uses cancelAndHoldAtTime on active fade nodes');
+
+  // Starting while suspended must not abort on an intermediate suspended statechange.
+  latestCtx.state = 'suspended';
+  rMixer.play(1.5);
+  latestCtx.emit('statechange');
+  assert.equal(rMixer.playing, true, 'suspended statechange during active resume does not abort playback');
+  latestCtx.state = 'interrupted';
+  latestCtx.emit('statechange');
+  assert.equal(rMixer.playing, false, 'interrupted statechange still pauses playback even while resuming');
+
+  // dispose() closes ctx, clears pending timers, and allows clean reload with a new ctx.
+  latestCtx.state = 'running';
+  rMixer.play(1.0);
+  rMixer.pause(); // schedules pending disconnect timer
+  assert.ok(rMixer._pendingTimers.size > 0, 'pause queues pending disconnect timer');
+  rMixer.dispose();
+  assert.equal(rMixer._pendingTimers.size, 0, 'dispose cancels all pending disconnect timers');
+  assert.equal(closed, 1, 'dispose closes AudioContext');
+  assert.equal(rMixer.ctx, null);
+  rMixer.load([{ duration: 8 }, { duration: 8 }]);
+  assert.ok(rMixer.ctx !== null, 'mixer can reload cleanly after dispose');
+  rMixer.dispose();
+  assert.equal(closed, 2, 'second dispose closes the reloaded AudioContext');
   if (origSession) Object.defineProperty(globalThis.navigator, 'audioSession', origSession);
 }
 
