@@ -6,6 +6,9 @@ import { appendWavChunks, buildAcidChunk, buildListInfoChunk, buildSmplChunk, fo
 
 onmessage = ({ data: { id, channels, sr, format, meta } }) => {
   try {
+    if (!channels?.length || !channels[0]?.length) {
+      throw new Error('Sample audio is empty.');
+    }
     const [type, detail] = format.split('_');
     const loop = Boolean(meta?.loop);
     const semitones = Number.isFinite(meta?.semitones) ? Math.max(-12, Math.min(12, Math.round(meta.semitones))) : 0;

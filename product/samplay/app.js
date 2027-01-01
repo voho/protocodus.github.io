@@ -395,6 +395,13 @@ function prepareSampleBuffer(index) {
   player.loopBuffers[index] = player.loop ? getRenderedBuffer(sample, { forLoop: true }) : null;
 }
 
+function cancelWidthRaf() {
+  if (widthRaf) {
+    cancelAnimationFrame(widthRaf);
+    widthRaf = 0;
+  }
+}
+
 function setWidth(percent, { commit = true } = {}) {
   const w = Number.isFinite(percent) ? Math.max(0, Math.min(150, Math.round(percent))) : 100;
   state.width = w;
@@ -406,10 +413,7 @@ function setWidth(percent, { commit = true } = {}) {
     : `Reset stereo width from ${formatWidthText(w)} to 100%`);
   const hasStereo = state.samples.some((s) => s?.buffer?.numberOfChannels === 2);
   $('width-reset').disabled = !hasStereo || w === 100;
-  if (widthRaf) {
-    cancelAnimationFrame(widthRaf);
-    widthRaf = 0;
-  }
+  cancelWidthRaf();
   if (commit) {
     syncStereoBuffers({ activeOnly: false });
   } else {
@@ -421,6 +425,7 @@ function setWidth(percent, { commit = true } = {}) {
 }
 
 function setTrimStart(enabled) {
+  cancelWidthRaf();
   state.trimStart = Boolean(enabled);
   $('trim-start').setAttribute('aria-pressed', String(state.trimStart));
   state.samples.forEach((sample, i) => {
@@ -868,6 +873,7 @@ function generate(sourceIndex, noise) {
   const seedSpec = parseSeedInput($('seed').value);
   if (spec.error || seedSpec.error || !spec.text || state.saving || state.model !== 'ready' || state.job) return;
   showError('');
+  cancelWidthRaf();
   player.stop();
   if (state.takeComplete) {
     state.history = pushTake(state.history, state.samples, HISTORY_LIMIT);
@@ -992,6 +998,7 @@ function restorePreviousTake() {
   if (state.job || state.saving || !state.history.length) return;
   const { take, history } = popTake(state.history);
   if (!take) return;
+  cancelWidthRaf();
   state.history = history;
   state.takeComplete = true;
   state.pinned.fill(false);

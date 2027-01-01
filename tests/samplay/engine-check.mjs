@@ -111,6 +111,12 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(f1Car.text, 'f1 race car passing by fast, note F1', '"f1 race car" must not suppress note F1');
   const f1Note = composePrompt({ prompt: 'deep bass hit note f1', note: 'F1', durationMode: 'seconds', seconds: 3 });
   assert.equal(f1Note.text, 'deep bass hit note f1', 'explicit "note f1" is recognized');
+  const fmSynth = composePrompt({ prompt: 'warm FM synth bassline', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(fmSynth.text, 'warm FM synth bassline, F minor', '"FM synth" must not suppress F minor');
+  const fmKey = composePrompt({ prompt: 'warm pad in Fm', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(fmKey.text, 'warm pad in Fm', 'explicit "Fm" key is recognized');
+  const inFmLower = composePrompt({ prompt: 'deep bass in fm', key: 'F minor', durationMode: 'seconds', seconds: 3 });
+  assert.equal(inFmLower.text, 'deep bass in fm', 'explicit "in fm" key is recognized');
   const longText = 'warm expressive vintage analog polyphonic synthesizer pad slowly evolving with shimmering lush hall reverb and subtle stereo tape chorus modulation';
   const longSpec = composePrompt({ prompt: `${longText} ${longText}`, bpm: '124', key: 'G minor', note: 'G2', durationMode: 'seconds', seconds: 4 });
   assert.equal(longSpec.likelyTruncated, true);
@@ -862,6 +868,10 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.deepEqual(lru.get('c'), { cross: 3 });
   lru.clear();
   assert.equal(lru.size, 0);
+  // Non-finite maxEntries falls back to bounded default (8) instead of disabling eviction.
+  const nanLru = createCondCache(NaN);
+  for (let i = 0; i < 12; i++) nanLru.set(`k${i}`, i);
+  assert.equal(nanLru.size, 8, 'createCondCache(NaN) bounds size to default 8');
 }
 
 // 17. Production modifier chips toggle cleanly without duplication or orphan commas.
@@ -995,6 +1005,10 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.equal(noteToMidi('H2'), null);
 
   assert.equal(buildSmplChunk({ sr: 44100, frames: 88200, loop: false, midiNote: null }), null);
+  const badSrSmpl = buildSmplChunk({ sr: NaN, frames: 44100, loop: true, midiNote: 60 });
+  assert.equal(new DataView(badSrSmpl.buffer).getUint32(16, true), Math.round(1e9 / 44100), 'NaN sample rate falls back to 44100 Hz');
+  const zeroSrSmpl = buildSmplChunk({ sr: 0, frames: 44100, loop: true, midiNote: 60 });
+  assert.equal(new DataView(zeroSrSmpl.buffer).getUint32(16, true), Math.round(1e9 / 44100), 'zero sample rate falls back to 44100 Hz');
 
   const noteOnly = buildSmplChunk({ sr: 44100, frames: 44100, loop: false, midiNote: 43 });
   assert.equal(noteOnly.byteLength, 44, 'note-only smpl chunk is 44 bytes');

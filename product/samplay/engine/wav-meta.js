@@ -68,7 +68,8 @@ export function buildSmplChunk({ sr = 44100, frames = 0, loop = false, midiNote 
   // Fixed 36-byte sampler header
   view.setUint32(8, 0, true);                                 // dwManufacturer
   view.setUint32(12, 0, true);                                // dwProduct
-  view.setUint32(16, Math.round(1e9 / Math.max(1, sr)), true); // dwSamplePeriod (ns)
+  const safeSr = Number.isFinite(sr) && sr > 0 ? sr : 44100;
+  view.setUint32(16, Math.round(1e9 / safeSr), true); // dwSamplePeriod (ns)
   view.setUint32(20, hasNote ? midiNote : 60, true);          // dwMIDIUnityNote (default C4)
   view.setUint32(24, 0, true);                                // dwMIDIPitchFraction
   view.setUint32(28, 0, true);                                // dwSMPTEFormat

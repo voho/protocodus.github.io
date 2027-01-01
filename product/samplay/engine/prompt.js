@@ -172,10 +172,12 @@ function hasKey(raw, keyValue) {
   if (mode === 'minor') {
     const full = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*min(?:or)?(?:$|[^a-zA-Z])`, 'i');
     if (full.test(norm)) return true;
-    // Avoid matching the English verb "am" (e.g. "I am playing guitar") as A minor.
+    // Avoid matching English "am" as A minor and audio term "FM" (FM synth/radio) as F minor.
     const compact = root === 'A'
       ? new RegExp(`(?:(?:^|[^a-zA-Z#])Am|(?:\\bin\\s+)am)(?:$|[^a-zA-Z])`)
-      : new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*m(?:$|[^a-zA-Z])`, 'i');
+      : root === 'F'
+        ? new RegExp(`(?:(?:^|[^a-zA-Z#])Fm|(?:\\bin\\s+)fm)(?:$|[^a-zA-Z])`)
+        : new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*m(?:$|[^a-zA-Z])`, 'i');
     return compact.test(norm);
   }
   const re = new RegExp(`(?:^|[^a-zA-Z#])${r}\\s*maj(?:or)?(?:$|[^a-zA-Z])`, 'i');
