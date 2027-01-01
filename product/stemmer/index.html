@@ -115,11 +115,11 @@
               <p class="youtube-warning" role="note">Stemmer runs entirely in your browser and does not download from YouTube directly. Using downloaded material is your responsibility — only download and split audio you own or have permission to use.</p>
               <div class="youtube-row">
                 <label class="sr-only" for="youtube-url">YouTube video URL</label>
-                <input id="youtube-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=...">
+                <input id="youtube-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=..." aria-describedby="youtube-status">
                 <button id="youtube-copy" type="button" class="btn" disabled>Copy command</button>
               </div>
               <code id="youtube-cmd" class="youtube-cmd" hidden></code>
-              <p id="youtube-status" class="hint" role="status"></p>
+              <p id="youtube-status" class="hint" role="status" aria-live="polite"></p>
               <p class="youtube-steps hint">1. Install <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener noreferrer">yt-dlp</a> and run the command above in your terminal. 2. Drop the saved WAV file here.</p>
             </div>
           </details>
