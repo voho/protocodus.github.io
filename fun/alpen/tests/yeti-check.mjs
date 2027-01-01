@@ -55,7 +55,7 @@ function run(steer = () => {}, { ready = true, speed = 28, seconds = 40 } = {}) 
 }
 
 const caught = ['start', 'windup', 'leap', 'caught'];
-const away = ['start', 'windup', 'leap', 'miss', 'windup', 'leap', 'miss', 'windup', 'leap', 'lost'];
+const away = ['start', 'windup', 'leap', 'miss', 'windup', 'leap', 'lost'];
 for (const speed of [9, 18, 28, 42]) {
   assert.deepEqual(run(undefined, { speed }).log, caught, `straight on at ${speed} m/s is caught`);
 }

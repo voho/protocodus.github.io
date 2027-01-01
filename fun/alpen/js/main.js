@@ -487,13 +487,26 @@ const avalanche = createAvalanche(THREE, shading, {
 scene.add(avalanche.group);
 const yetiPan = (s) => Math.max(-1, Math.min(1, (s.x - rider.pos.x) / 12));
 const yeti = createYeti(THREE, shading, spray, {
+  howl(s) {
+    audio.yetiHowl(yetiPan(s));
+    input.rumble(0.2, 0.5, 900);
+  },
   start(s) {
     audio.yetiRoar(1, yetiPan(s));
     hud.banner('YETI!', 0, 'bad', { kicker: 'When it leaps, change your line or jump', hold: 2.4, urgent: true });
-    input.rumble(0.5, 0.2, 380);
+    input.rumble(0.7, 0.4, 500);
+    chase.kick(0.5);
   },
-  step(s) { audio.yetiStep(yetiPan(s)); },
-  windup(s) { audio.yetiRoar(0.6, yetiPan(s)); },
+  // Each stride is felt: in the lens, and in the hands
+  step(s) {
+    audio.yetiStep(yetiPan(s));
+    chase.kick(0.16);
+    input.rumble(0.3, 0.1, 70);
+  },
+  windup(s) {
+    audio.yetiRoar(1, yetiPan(s));
+    chase.kick(0.35);
+  },
   leap() { audio.whoosh(0); },
   miss(s) {
     audio.yetiLand();
