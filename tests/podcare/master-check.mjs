@@ -515,4 +515,11 @@ check('bookends: dynamic jingle on audiobook (-19/-3) stays within limiter ceili
   assert.ok(qc.truePeakDb <= -3.3 + 0.01, `audiobook TP ${qc.truePeakDb.toFixed(2)} > -3.3`);
 });
 
+check('effExciterAmount: clamps negative cfg.exciterAmount to 0', () => {
+  const c = core.normalizeConfig({ exciterAmount: -1.5 });
+  assert.equal(core.effExciterAmount(c), 0);
+  const cOv = core.normalizeConfig({ stageOverrides: { master: { exciterAmount: -1.5 } } });
+  assert.equal(core.effExciterAmount(cOv), 0);
+});
+
 console.log(`master-check: ${passed} passed, 0 failed`);

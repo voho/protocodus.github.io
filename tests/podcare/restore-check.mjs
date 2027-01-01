@@ -737,5 +737,24 @@ check('dereverb: CPU benchmark (10s reverberant track @ 48 kHz)', () => {
   console.log(`      CPU dereverb 10s (Cholesky WPE + sub-band DD Wiener): ${dt.toFixed(2)} ms, tail drop ${dropDb.toFixed(2)} dB`);
 });
 
+check('denoise: rising noise adapts within same physical time at 16 kHz and 24 kHz as 48 kHz', () => {
+  for (const sr of [16000, 24000, 48000, 96000]) {
+    const rng = makeRng(901);
+    const n = 12 * sr;
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) x[i] = (i / sr < 3 ? 0.001 : 0.05) * (rng() * 2 - 1);
+    const res = restore.denoiseTrack({ name: 'rise', audio: x }, { sr, strength: 0.8 });
+    assert.ok(allFinite(res.audio));
+    const rmsDb = (a, t0, t1) => {
+      let s = 0;
+      const i0 = Math.round(t0 * sr), i1 = Math.round(t1 * sr);
+      for (let i = i0; i < i1; i++) s += a[i] * a[i];
+      return 10 * Math.log10(s / (i1 - i0) + 1e-20);
+    };
+    const delta = rmsDb(res.audio, 7, 9) - rmsDb(x, 7, 9);
+    assert.ok(delta < -6.0, `expected >6 dB noise reduction by 7–9 s at sr=${sr}, got ${delta.toFixed(2)} dB`);
+  }
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exitCode = 1;

@@ -1755,12 +1755,12 @@ function expIntE1(x) {
   return (num / den) / (x * Math.exp(x));
 }
 
-function initNoisePsd(re, im, nBins, nFrames) {
+function initNoisePsd(re, im, nBins, nFrames, sr = 48000) {
   const psd = new Float64Array(nBins);
   const initWin = Math.min(5, nFrames);
-  // Scan up to the first ~2 s (<= 375 frames) to find the quietest 5-frame block
+  // Scan up to the first ~2 s (375 frames at 48 kHz) to find the quietest 5-frame block
   // so speech starting immediately at t=0 doesn't inflate the initial noise estimate.
-  const searchLimit = Math.min(nFrames, 375);
+  const searchLimit = Math.min(nFrames, Math.max(initWin, Math.round((2.0 * sr) / DN_HOP)));
   let bestStart = 0;
   if (searchLimit > initWin) {
     const frameE = new Float64Array(searchLimit);
@@ -1804,7 +1804,7 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
     return chunk;
   }
   const { re, im, nBins, nFrames } = stft(chunk, { nfft: DN_NFFT, hop: DN_HOP, sr });
-  const noisePsd = initNoisePsd(re, im, nBins, nFrames);
+  const noisePsd = initNoisePsd(re, im, nBins, nFrames, sr);
   const pSmooth = new Float64Array(nBins);
   const prevGain = new Float64Array(nBins);
   const prevPost = new Float64Array(nBins);
@@ -1828,20 +1828,25 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
   const minXiLogGH1 = !Number.isFinite(rawMinXiLogGH1) || rawMinXiLogGH1 > 0.0
     ? 0.0 : rawMinXiLogGH1 < logMinGain ? logMinGain : rawMinXiLogGH1;
 
-  const minReadyAt = DN_MIN_FRAMES * DN_MIN_WINDOWS;
+  const hopScale = 48000 / sr;
+  const alphaPsd = DN_ALPHA_PSD ** hopScale;
+  const alphaP = DN_ALPHA_P ** hopScale;
+  const stagStep = DN_STAG_STEP ** hopScale;
+  const minFrames = Math.max(1, Math.round(DN_MIN_FRAMES * (sr / 48000)));
+  const minReadyAt = minFrames * DN_MIN_WINDOWS;
   const nBinsM1 = nBins - 1;
   const oneMinusMinSmooth = 1.0 - DN_MIN_SMOOTH;
-  const oneMinusAlphaP = 1.0 - DN_ALPHA_P;
+  const oneMinusAlphaP = 1.0 - alphaP;
   const oneMinusMaxSpp = 1.0 - DN_MAX_SPP;
-  const oneMinusAlphaPsd = 1.0 - DN_ALPHA_PSD;
+  const oneMinusAlphaPsd = 1.0 - alphaPsd;
   const oneMinusAlphaDd = 1.0 - DN_ALPHA_DD;
 
   for (let t = 0; t < nFrames; t++) {
     if ((t & 127) === 0) checkAbort(ctx);
     const base = t * nBins;
     const minReady = t >= minReadyAt;
-    if (t > 0 && t % DN_MIN_FRAMES === 0) {
-      const slot = ((t / DN_MIN_FRAMES - 1) % DN_MIN_WINDOWS) * nBins;
+    if (t > 0 && t % minFrames === 0) {
+      const slot = ((t / minFrames - 1) % DN_MIN_WINDOWS) * nBins;
       minRing.set(minNow, slot);
       minNow.fill(Infinity);
       // Until the ring is full the lowest power may still be the voice.
@@ -1910,17 +1915,17 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
 
       // Stagnation prevention: avoid locking SPP at 1.0 when noise rises permanently,
       // but cap the upward step multiplicatively so high-SNR sustained vowels aren't absorbed.
-      const ps = DN_ALPHA_P * pSmooth[k] + oneMinusAlphaP * pGain;
+      const ps = alphaP * pSmooth[k] + oneMinusAlphaP * pGain;
       pSmooth[k] = ps;
       let estNoise;
       if (ps > DN_MAX_SPP && pC > DN_MAX_SPP) {
         const rawEst = oneMinusMaxSpp * y2 + DN_MAX_SPP * nPsd;
-        const capEst = nPsd * DN_STAG_STEP;
+        const capEst = nPsd * stagStep;
         estNoise = rawEst < capEst ? rawEst : capEst;
       } else {
         estNoise = (1.0 - pGain) * y2 + pGain * nPsd;
       }
-      const nextPsd = Math.max(DN_ALPHA_PSD * nPsd + oneMinusAlphaPsd * estNoise, 1e-20);
+      const nextPsd = Math.max(alphaPsd * nPsd + oneMinusAlphaPsd * estNoise, 1e-20);
       noisePsd[k] = nextPsd;
 
       const postSnr = Math.min(y2 / nextPsd, 1e6);

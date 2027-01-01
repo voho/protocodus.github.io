@@ -477,7 +477,7 @@ export function effExciterAmount(cfg) {
   if (!s) return 0;
   const o = getOverride(cfg, 'master', 'exciterAmount');
   if (o !== undefined) return Math.max(0, o);
-  if (Number.isFinite(cfg?.exciterAmount)) return cfg.exciterAmount;
+  if (Number.isFinite(cfg?.exciterAmount)) return Math.max(0, cfg.exciterAmount);
   return lerp(0.0, 1.0, s);
 }
 
