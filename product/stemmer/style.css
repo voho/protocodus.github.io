@@ -224,3 +224,35 @@
   .tool-studio .rows > li { column-gap: 0.4rem; }
   #samples .sample-chip { padding-inline: 0.5rem; font-size: 0.8125rem; }
 }
+@media print {
+  .mixer .transport,
+  .save-all,
+  .save-mix,
+  .save-zip,
+  .row-switches,
+  .row-faders,
+  .ab-export,
+  #cancel-export,
+  #shortcuts-btn,
+  #shortcuts-dialog { display: none !important; }
+  .row-loop { background: none; border-inline: 1.5px solid #000; }
+}
+@media (forced-colors: active) {
+  .toggle-loop[aria-pressed='true'],
+  .row-switches button[aria-pressed='true'],
+  .sample-chip[aria-pressed='true'] {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+  .toggle-loop[aria-pressed='true']:focus-visible,
+  .row-switches button[aria-pressed='true']:focus-visible,
+  .sample-chip[aria-pressed='true']:focus-visible {
+    outline-color: CanvasText;
+  }
+  .row-loop {
+    border-inline-color: Highlight;
+    background: transparent;
+  }
+}

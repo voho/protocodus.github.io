@@ -209,6 +209,7 @@ export class Mixer {
   }
 
   toggle(track, what) {
+    if (!track) return;
     track[what] = !track[what];
     this._syncGains();
     this.onChange();

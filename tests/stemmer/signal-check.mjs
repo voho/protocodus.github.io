@@ -854,6 +854,7 @@ assert.equal(effectiveGain('mp3_320', 1), mp3ScaleForBitrate(320));
   }
   const sMixer = new Mixer(() => {}, SyncHoldCtx);
   sMixer.load([{ duration: 10 }, { duration: 10 }]);
+  sMixer.toggle(null, 'muted');
   sMixer.toggle(sMixer.tracks[0], 'muted');
   assert.equal(syncHeld, 2, '_syncGains calls cancelAndHoldAtTime on every track');
   sMixer.dispose();

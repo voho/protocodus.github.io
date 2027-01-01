@@ -995,25 +995,28 @@ $('file').addEventListener('change', () => {
   openSong($('file').files[0]);
   $('file').value = '';
 });
-let dragDepth = 0;
-document.addEventListener('dragenter', (event) => {
-  event.preventDefault();
-  dragDepth++;
-  $('dropzone').classList.add('is-over');
-});
+let dragTimer = 0;
+const clearDropHighlight = () => {
+  if (dragTimer) {
+    clearTimeout(dragTimer);
+    dragTimer = 0;
+  }
+  $('dropzone').classList.remove('is-over');
+};
 document.addEventListener('dragover', (event) => {
   event.preventDefault();
   $('dropzone').classList.add('is-over');
+  if (dragTimer) clearTimeout(dragTimer);
+  // Watchdog (above the HTML spec's 350 +/- 200 ms dragover cadence) clears .is-over even if dragleave is skipped.
+  dragTimer = setTimeout(clearDropHighlight, 650);
 });
 document.addEventListener('dragleave', (event) => {
   event.preventDefault();
-  dragDepth = Math.max(0, dragDepth - 1);
-  if (dragDepth === 0) $('dropzone').classList.remove('is-over');
+  if (event.target === document.documentElement) clearDropHighlight();
 });
 document.addEventListener('drop', (event) => {
   event.preventDefault();
-  dragDepth = 0;
-  $('dropzone').classList.remove('is-over');
+  clearDropHighlight();
   const file = event.dataTransfer?.files?.[0];
   if (file) openSong(file);
 });
