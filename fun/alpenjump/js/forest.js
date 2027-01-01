@@ -2,6 +2,7 @@
    has them. The trees are Alpen's own (fun/alpen/assets/models/MODELS.md). */
 import * as THREE from 'three';
 import { dress } from './light.js';
+import { HILL } from './model.js';
 
 const KINDS = [   // node, height range, share of the forest
   ['tree_swissHighPine', 15, 22, 0.13], ['tree_swissHighPine_2', 14, 21, 0.11],
@@ -98,7 +99,8 @@ export function buildForest(list, nodes, sprigs, photos) {
     const node = kinds[kind], [, short, tall] = KINDS[kind];
     const scale = ((short + (tall - short) * (((i * 7919) % 101) / 101)) * size) / node.extras.height;
     const tree = { x, y: y - 0.25, z, kind, scale, turn: (i * 2.399) % (Math.PI * 2) };
-    if (Math.max(Math.abs(x), Math.abs(z)) < 620) trees.push(tree);
+    // Only trees a camera can come near get a whole model; the huge hill runs out twice as far.
+    if (x > -620 && x < Math.max(620, HILL.end + 200) && Math.abs(z) < 620) trees.push(tree);
     const key = `${Math.floor(x / PATCH)},${Math.floor(z / PATCH)}`;
     if (!patches.has(key)) patches.set(key, []);
     patches.get(key).push(tree);
