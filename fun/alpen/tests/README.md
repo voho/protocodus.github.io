@@ -537,7 +537,7 @@ at the same world point. The terrain shader check applies the production
 `canopy` option, so the field's fetch is covered by the fog-exit rule.
 
 The speed trap check stands the traps on three seeds, clear of kickers,
-halfpipes and the rivals' arches, and runs one: announced once, read and paid
+halfpipes and the rivals' courses, and runs one: announced once, read and paid
 on the way through, the record kept for the next visit, and nothing read for
 a rider sliding through on their back.
 

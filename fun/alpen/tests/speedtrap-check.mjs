@@ -11,11 +11,12 @@ for (const seed of [0x1EE9566, 0xA11CE, 0x5EED5]) {
   for (let k = 0; k < 12; k++) {
     const trap = trapAt(k);
     assert.deepEqual(trap, trapAt(k), 'the same seed stands the same traps');
-    assert.ok(trap.z < above - 1000, 'a couple of kilometres apart');
+    assert.ok(trap.z < above - 500, 'well apart');
     above = trap.z;
     assert.ok(!builtIn(trap.z - 40, trap.z + 90), 'clear of kickers and halfpipes');
     for (let r = 0; r < 14; r++) {
-      assert.ok(Math.abs(rivalAt(r).to - trap.z) >= 160, 'and of a rival\'s arch');
+      const { from, to } = rivalAt(r);
+      assert.ok(trap.z >= from + TRAP.clearOfRace || trap.z <= to - TRAP.clearOfRace, 'and of a rival\'s course');
     }
   }
 }

@@ -14,27 +14,29 @@ import { guideAt, heightAt } from './terrain.js';
 import { hash2 } from './noise.js';
 
 export const TRAP = {
-  first: 1500,           // metres down the hill to the first
+  first: 500,            // metres down the hill to the first, above where the first rival waits
   every: 2100,
-  jitter: 400,
+  jitter: 300,
   floor: 60,             // km/h below which it pays nothing
   perKmh: 12,            // points for each km/h over that
+  clearOfRace: 160,      // metres above where a rival waits and below their arch
   warn: 320,             // metres before it that it is announced
 };
 const KEY = 'alpen.trap';
 
-/* Where the k-th one stands: clear of anything built, and of the arch a
-   rival is raced to, so two arches never stand in one frame. */
+/* Where the k-th one stands: clear of anything built, and below the whole of
+   a rival's course, because "first to the arch" has to mean the next arch. */
 export function trapAt(k) {
   let z = -(TRAP.first + k * TRAP.every + hash2(k, 7349, 1) * TRAP.jitter);
-  const nearRival = (at) => {
+  const inRace = (at) => {
     const about = Math.round((-at - RIVAL.first - RIVAL.course) / RIVAL.every);
     for (let r = Math.max(0, about - 2); r <= about + 2; r++) {
-      if (Math.abs(rivalAt(r).to - at) < 160) return true;
+      const { from, to } = rivalAt(r);
+      if (at < from + TRAP.clearOfRace && at > to - TRAP.clearOfRace) return true;
     }
     return false;
   };
-  while (builtIn(z - 40, z + 90) || nearRival(z)) z -= 20;
+  while (builtIn(z - 40, z + 90) || inRace(z)) z -= 20;
   return { k, z };
 }
 
