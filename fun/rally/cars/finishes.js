@@ -215,6 +215,9 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
             float _speck = smoothstep(.62, .78, grimeNoise(vBodyPos * 95.)) * (_wheel + _rear);
             float _splat = clamp((_low * 0.8 + _rear * 0.75 + _wheel * 0.7) * (.35 + 1.3 * _cloud) + _speck * .5, 0.0, 1.0);
             _grime = smoothstep(0.1, 0.95, carDirt * (0.3 + 1.15 * _splat));
+            // Falling snow settles on the roof, the bonnet and the boot lid.
+            vec3 _face = normalize(cross(dFdx(vBodyPos), dFdy(vBodyPos)));
+            _grime = max(_grime, carSnow * smoothstep(.8, .97, abs(_face.y)) * step(.45, vBodyPos.y) * smoothstep(.25, .75, carDirt * (.6 + 1.2 * _cloud)));
             ${
               kind === 'glass'
                 ? 'float _wiper = smoothstep(0.42, 0.82, abs(vBodyPos.x)) + smoothstep(-0.25, 0.85, vBodyPos.z); _grime *= 0.36 * clamp(_wiper, 0.0, 1.0);'
