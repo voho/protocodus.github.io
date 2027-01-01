@@ -1,7 +1,6 @@
 {
   "verified_at": "2027-01-01",
   "youtube_channel": "https://www.youtube.com/@protocodus",
-  "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
     {
       "id": "4ScJwkIMv2o",
@@ -450,99 +449,6 @@
       "id": "_Lp1B12YdmY",
       "product": "reelism",
       "reason": "Replaced by RT2qBYVwhAs, which has the tape echo (owner, 29 December 2026)."
-    }
-  ],
-  "playlists": [
-    {
-      "id": 2349313650,
-      "title": "Keyra sound demos - v3",
-      "product": "keyra",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/keyra-sound-demos-v3",
-      "track_count": 74
-    },
-    {
-      "id": 2345858310,
-      "title": "Reboot sound demos - v1",
-      "product": "reboot",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/reboot-sound-demos-v1",
-      "track_count": 5
-    },
-    {
-      "id": 2345788479,
-      "title": "Binaurel sound demos - v2",
-      "product": "binaurel",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/binaurel-sound-demos-v2",
-      "track_count": 18
-    },
-    {
-      "id": 2335726782,
-      "title": "Acukoto sound demos - v1",
-      "product": "acukoto",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/acukoto-sound-demos-v1",
-      "track_count": 1
-    },
-    {
-      "id": 2333467050,
-      "title": "Oregana sound demos - v1",
-      "product": "oregana",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/oregana-sound-demos-v1",
-      "track_count": 13
-    },
-    {
-      "id": 2330776866,
-      "title": "Aculele sound demos - v1",
-      "product": "aculele",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/aculele-sound-demos-v1",
-      "track_count": 8
-    },
-    {
-      "id": 2324647203,
-      "title": "Ceres sound demos - v1",
-      "product": "ceres",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/ceres-sound-demos-v1",
-      "track_count": 1
-    },
-    {
-      "id": 2324646870,
-      "title": "Press78 sound demos - v1",
-      "product": "press78",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/press78-sound-demos-v1",
-      "track_count": 1
-    },
-    {
-      "id": 2322979656,
-      "title": "Binaurel Sound Demos (binaural panning for Reason)",
-      "product": "binaurel",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/binaurel-sound-demos",
-      "track_count": 2
-    },
-    {
-      "id": 2308692153,
-      "title": "Maremba sound demos - v1",
-      "product": "maremba",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/maremba-sound-demos-v1",
-      "track_count": 5
-    },
-    {
-      "id": 2307313401,
-      "title": "Acustra sound demos - v1",
-      "product": "acustra",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/acustra-sound-demos-v1",
-      "track_count": 1
-    },
-    {
-      "id": 2299308180,
-      "title": "YouKnow sound demos - v1",
-      "product": "youknow",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/youknow-sound-demos-v1",
-      "track_count": 7
-    },
-    {
-      "id": 2346681978,
-      "title": "Reelism sound demo - v1",
-      "product": "reelism",
-      "permalink_url": "https://soundcloud.com/protocodus/sets/reelism-sound-demo-v1",
-      "track_count": 7
     }
   ]
 }

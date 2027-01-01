@@ -1,10 +1,12 @@
 // Every device page follows docs/product-pages.md (owner, 2027-01-01).
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
 const shop = new Map(JSON.parse(read('product/STORE_SNAPSHOT.json')).products.map(entry => [entry.product, entry]));
+const demos = JSON.parse(read('product/DEMOS.json'));
 // The audio tools are not devices: their pages are the tool itself or its own landing page.
 const tools = ['podcare', 'stemmer', 'samplay', 'samplibro'];
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, '&').replace(/\s+/g, ' ').trim();
@@ -15,7 +17,20 @@ for (const { name: slug } of readdirSync(new URL('product/', root), { withFileTy
   if (tools.includes(slug) || !existsSync(new URL(`product/${slug}/index.html`, root))) continue;
   const html = read(`product/${slug}/index.html`);
   const sections = new Map([...html.matchAll(/<section\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/section>/g)].map(match => [match[1], match[2]]));
-  assert.match([...sections.keys()].join(' '), /^top rack( (listen|watch|demo|presets))* details versions support$/, `${slug}: sections follow the page order`);
+  assert.match([...sections.keys()].join(' '), /^top rack listen( watch)?( demo)? details versions support$/, `${slug}: sections follow the page order`);
+
+  // Recordings are the site's own files: every device has them, and none comes from an outside player.
+  const tracks = demos[slug]?.tracks || [];
+  assert.ok(tracks.length >= 2, `${slug}: at least two recordings in product/DEMOS.json`);
+  assert.deepEqual([...sections.get('listen').matchAll(/<audio [^>]*src="audio\/([^"]+)"/g)].map(match => match[1]), tracks.map(track => track.file), `${slug}: the page plays its recordings`);
+  for (const track of tracks) {
+    const file = readFileSync(new URL(`product/${slug}/audio/${track.file}`, root));
+    assert.equal(createHash('sha256').update(file).digest('hex'), track.sha256, `${slug}: ${track.file} is the recording in product/DEMOS.json`);
+  }
+  assert.deepEqual(readdirSync(new URL(`product/${slug}/audio/`, root)).sort(), tracks.map(track => track.file).sort(), `${slug}: no unused recordings`);
+  assert.doesNotMatch(html, /w\.soundcloud\.com/, `${slug}: no SoundCloud player`);
+  assert.match(html, /<body class="[^"]*\bdevice-page\b/, `${slug}: uses the shared device layout`);
+  assert.equal(html.match(/<nav class="product-bar"/g)?.length, 1, `${slug}: has the product bar`);
 
   const hero = sections.get('top');
   const claim = hero.match(/<p class="hero-claim">([^<]+)<\/p>/)?.[1];

@@ -40,7 +40,9 @@
   }
 }
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20270101">
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20270102">
+  <link rel="stylesheet" href="/assets/css/device.css?v=20270102">
+  <script defer src="/assets/js/demo-player.js?v=20270102"></script>
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -70,7 +72,7 @@
   </script>
 </head>
 
-<body class="product-page p-fluxor">
+<body class="product-page device-page p-fluxor">
   <!-- Google Tag Manager (noscript) -->
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
 
@@ -146,6 +148,16 @@
       </div>
     </section>
 
+    <!-- product-bar:start -->
+    <nav class="product-bar" aria-label="Fluxor page">
+      <div class="wrap">
+        <a class="product-bar-name" href="#top" data-analytics-cta="bar_top" data-analytics-action="navigate_section">Fluxor</a>
+        <div class="product-bar-links"><a href="#rack" data-analytics-cta="bar_rack" data-analytics-action="navigate_section">Back panel</a><a href="#listen" data-analytics-cta="bar_listen" data-analytics-action="navigate_section">Listen</a><a href="#watch" data-analytics-cta="bar_watch" data-analytics-action="navigate_section">Watch</a><a href="#details" data-analytics-cta="bar_details" data-analytics-action="navigate_section">Details</a><a href="#versions" data-analytics-cta="bar_versions" data-analytics-action="navigate_section">Versions</a></div>
+        <span class="product-bar-status">In development</span>
+      </div>
+    </nav>
+    <!-- product-bar:end -->
+
     <section class="band band-well" id="rack">
       <div class="wrap edition-layout">
         <div class="edition-copy">
@@ -169,16 +181,91 @@
     </section>
 
     <!-- product-media:start -->
-    <section class="band product-media" id="listen">
+    <section class="band band-well" id="listen">
       <div class="wrap">
-        <div class="media-heading"><div><span class="tag">Watch &amp; listen</span><h2 class="title">Fluxor in action.</h2></div></div>
+        <div class="head">
+          <span class="tag">Listen</span>
+          <h2 class="title">Hear Fluxor.</h2>
+          <p class="lede">Each clip plays a phrase dry, then the same phrase through a factory patch, matched in level.</p>
+          <p class="lede">Played by the Fluxor 1.6.3 engine.</p>
+        </div>
+        <ol class="tracks">
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Drums that rattle and orbit" data-analytics-cta="fluxor_demo_01" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Drums that rattle and orbit</h3><p>Patch: Init Rattle Orbit</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="fluxor-demo-01"><path d="M1 7.5v21M3 5.5v25M5 6.5v23M7 8.5v19M9 9v18M11 11.5v13M13 11.5v13M15 4v28M17 7v22M19 7v22M21 9.5v17M23 11.5v13M25 16v4M27 16.5v3M29 3v30M31 4v28M33 10.5v15M35 8v20M37 10.5v15M39 2v32M41 5v26M43 7.5v21M45 1.5v33M47 7.5v21M49 3.5v29M51 4.5v27M53 7v22M55 3.5v29M57 5.5v25M59 6.5v23M61 7.5v21M63 12v12M65 10.5v15M67 4.5v27M69 2.5v31M71 4v28M73 5.5v25M75 8v20M77 13v10M79 11.5v13M81 3.5v29M83 5.5v25M85 6v24M87 4.5v27M89 9v18M91 2v32M93 4v28M95 5.5v25M97 1.5v33M99 3.5v29M101 3v30M103 5v26M105 3.5v29M107 3v30M109 13v10M111 10.5v15M113 9v18M115 10.5v15M117 10.5v15M119 13.5v9M121 14v8M123 10.5v15M125 11.5v13M127 10v16M129 10v16M131 11v14M133 16v4M135 16.5v3M137 6v24M139 4.5v27M141 10.5v15M143 8.5v19M145 10.5v15M147 3v30M149 3v30M151 8.5v19M153 8v20M155 7v22M157 4.5v27M159 4v28M161 6.5v23M163 3.5v29M165 5v26M167 7.5v21M169 6.5v23M171 10v16M173 10v16M175 9v18M177 3.5v29M179 4v28M181 5.5v25M183 5.5v25M185 11v14M187 10v16M189 6v24M191 6.5v23M193 6.5v23M195 4v28M197 7.5v21M199 0.5v35M201 4v28M203 7v22M205 3.5v29M207 2.5v31M209 1v34M211 5.5v25M213 5.5v25M215 2v32M217 16.5v3M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#fluxor-demo-01)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+              <div class="track-parts"><button type="button" hidden data-seek="0" style="left:0.0%" data-analytics-cta="fluxor_demo_01_part_1" data-analytics-action="toggle_demo">Dry</button><button type="button" hidden data-seek="4.5" style="left:45.0%" data-analytics-cta="fluxor_demo_01_part_2" data-analytics-action="toggle_demo">Through Fluxor</button></div>
+            </div>
+            <time datetime="PT10S">0:10</time>
+            <audio controls preload="none" data-media-id="fluxor-demo-01" aria-label="Fluxor: Drums that rattle and orbit" src="audio/01-drums-that-rattle-and-orbit.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Breakbeat through the arc" data-analytics-cta="fluxor_demo_02" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Breakbeat through the arc</h3><p>Patch: Arc &amp; Brake Extreme</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="fluxor-demo-02"><path d="M1 2v32M3 5.5v25M5 11.5v13M7 12v12M9 11.5v13M11 11.5v13M13 11.5v13M15 3v30M17 9.5v17M19 2v32M21 5v26M23 13.5v9M25 10v16M27 13v10M29 2v32M31 2.5v31M33 9v18M35 11.5v13M37 13v10M39 14v8M41 14v8M43 12v12M45 13.5v9M47 12v12M49 2v32M51 7.5v21M53 10.5v15M55 12.5v11M57 4.5v27M59 2v32M61 14v8M63 14v8M65 13.5v9M67 2v32M69 2v32M71 10.5v15M73 8v20M75 15v6M77 2v32M79 2v32M81 10.5v15M83 13v10M85 13.5v9M87 13v10M89 12.5v11M91 2v32M93 3.5v29M95 10v16M97 2v32M99 13.5v9M101 13v10M103 13.5v9M105 2v32M107 2v32M109 6v24M111 8.5v19M113 8.5v19M115 10v16M117 9.5v17M119 8v20M121 9v18M123 9v18M125 6.5v23M127 6v24M129 6v24M131 12v12M133 11.5v13M135 11v14M137 8v20M139 0.5v35M141 3.5v29M143 8v20M145 13v10M147 12.5v11M149 14.5v7M151 10.5v15M153 11.5v13M155 12.5v11M157 5v26M159 2.5v31M161 8v20M163 9v18M165 10v16M167 11v14M169 10.5v15M171 14v8M173 12v12M175 4.5v27M177 2.5v31M179 7.5v21M181 9.5v17M183 12v12M185 5.5v25M187 2.5v31M189 4.5v27M191 7.5v21M193 13.5v9M195 12.5v11M197 11.5v13M199 8v20M201 3v30M203 8v20M205 8v20M207 15v6M209 11.5v13M211 13v10M213 6.5v23M215 1.5v33M217 6v24M219 12.5v11M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#fluxor-demo-02)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+              <div class="track-parts"><button type="button" hidden data-seek="0" style="left:0.0%" data-analytics-cta="fluxor_demo_02_part_1" data-analytics-action="toggle_demo">Dry</button><button type="button" hidden data-seek="4.5" style="left:45.0%" data-analytics-cta="fluxor_demo_02_part_2" data-analytics-action="toggle_demo">Through Fluxor</button></div>
+            </div>
+            <time datetime="PT10S">0:10</time>
+            <audio controls preload="none" data-media-id="fluxor-demo-02" aria-label="Fluxor: Breakbeat through the arc" src="audio/02-breakbeat-through-the-arc.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Bass spitting sparks" data-analytics-cta="fluxor_demo_03" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Bass spitting sparks</h3><p>Patch: Brass Tacks</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="fluxor-demo-03"><path d="M1 8v20M3 9.5v17M5 11v14M7 14.5v7M9 11.5v13M11 8v20M13 7.5v21M15 9.5v17M17 12.5v11M19 8.5v19M21 9v18M23 11.5v13M25 9.5v17M27 8.5v19M29 10.5v15M31 6.5v23M33 9v18M35 10.5v15M37 12.5v11M39 8.5v19M41 10v16M43 12.5v11M45 8.5v19M47 10v16M49 10v16M51 7.5v21M53 10v16M55 11.5v13M57 15v6M59 7.5v21M61 8.5v19M63 7.5v21M65 11v14M67 13.5v9M69 8.5v19M71 9.5v17M73 12.5v11M75 8.5v19M77 9.5v17M79 11v14M81 7v22M83 9v18M85 10.5v15M87 7v22M89 9v18M91 11v14M93 6.5v23M95 9v18M97 10.5v15M99 7.5v21M101 8.5v19M103 11v14M105 13v10M107 15.5v5M109 9v18M111 13.5v9M113 15.5v5M115 17v2M117 15v6M119 9v18M121 12.5v11M123 14.5v7M125 15.5v5M127 1.5v33M129 11.5v13M131 14v8M133 0.5v35M135 2.5v31M137 11.5v13M139 0.5v35M141 3v30M143 11.5v13M145 15v6M147 1v34M149 11v14M151 14.5v7M153 1.5v33M155 10.5v15M157 5.5v25M159 7v22M161 12.5v11M163 14.5v7M165 16v4M167 1v34M169 8v20M171 10v16M173 13v10M175 15.5v5M177 0.5v35M179 10v16M181 13.5v9M183 1.5v33M185 8.5v19M187 12.5v11M189 2v32M191 7.5v21M193 12v12M195 1v34M197 3.5v29M199 12.5v11M201 1v34M203 1v34M205 11.5v13M207 7.5v21M209 11v14M211 14v8M213 15.5v5M215 16.5v3M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#fluxor-demo-03)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+              <div class="track-parts"><button type="button" hidden data-seek="0" style="left:0.0%" data-analytics-cta="fluxor_demo_03_part_1" data-analytics-action="toggle_demo">Dry</button><button type="button" hidden data-seek="4.5" style="left:45.0%" data-analytics-cta="fluxor_demo_03_part_2" data-analytics-action="toggle_demo">Through Fluxor</button></div>
+            </div>
+            <time datetime="PT10S">0:10</time>
+            <audio controls preload="none" data-media-id="fluxor-demo-03" aria-label="Fluxor: Bass spitting sparks" src="audio/03-bass-spitting-sparks.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Arp in stereo motion" data-analytics-cta="fluxor_demo_04" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Arp in stereo motion</h3><p>Patch: Orbiting Magnet</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="fluxor-demo-04"><path d="M1 5v26M3 4.5v27M5 4v28M7 5.5v25M9 2.5v31M11 6v24M13 2.5v31M15 6.5v23M17 7v22M19 7v22M21 0.5v35M23 3v30M25 4v28M27 4.5v27M29 4v28M31 4v28M33 4.5v27M35 5v26M37 6v24M39 3.5v29M41 6.5v23M43 6.5v23M45 3v30M47 5.5v25M49 4.5v27M51 6v24M53 4v28M55 4.5v27M57 3v30M59 5.5v25M61 2.5v31M63 3.5v29M65 7v22M67 4v28M69 4.5v27M71 3.5v29M73 5v26M75 2v32M77 4v28M79 7v22M81 5.5v25M83 4.5v27M85 3v30M87 6.5v23M89 3v30M91 6v24M93 5.5v25M95 4v28M97 1.5v33M99 6v24M101 6v24M103 5v26M105 3.5v29M107 4.5v27M109 5.5v25M111 5v26M113 4.5v27M115 6v24M117 3v30M119 7v22M121 3.5v29M123 7v22M125 8v20M127 7.5v21M129 1.5v33M131 3.5v29M133 5v26M135 5.5v25M137 5v26M139 5v26M141 5.5v25M143 6v24M145 7v22M147 4v28M149 6.5v23M151 7v22M153 4.5v27M155 6v24M157 5v26M159 6.5v23M161 4v28M163 4.5v27M165 3v30M167 5.5v25M169 2.5v31M171 3v30M173 7v22M175 3.5v29M177 4v28M179 3.5v29M181 5.5v25M183 2.5v31M185 4.5v27M187 6.5v23M189 6v24M191 5v26M193 4v28M195 6.5v23M197 4v28M199 6.5v23M201 6v24M203 4.5v27M205 2v32M207 6.5v23M209 6v24M211 6v24M213 4.5v27M215 5v26M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#fluxor-demo-04)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+              <div class="track-parts"><button type="button" hidden data-seek="0" style="left:0.0%" data-analytics-cta="fluxor_demo_04_part_1" data-analytics-action="toggle_demo">Dry</button><button type="button" hidden data-seek="4.5" style="left:45.0%" data-analytics-cta="fluxor_demo_04_part_2" data-analytics-action="toggle_demo">Through Fluxor</button></div>
+            </div>
+            <time datetime="PT10S">0:10</time>
+            <audio controls preload="none" data-media-id="fluxor-demo-04" aria-label="Fluxor: Arp in stereo motion" src="audio/04-arp-in-stereo-motion.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Guitar with copper tails" data-analytics-cta="fluxor_demo_05" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Guitar with copper tails</h3><p>Patch: Copper Afterimage</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="fluxor-demo-05"><path d="M1 0.5v35M3 2.5v31M5 5v26M7 6v24M9 7.5v21M11 8v20M13 9v18M15 9.5v17M17 9.5v17M19 10.5v15M21 10v16M23 10.5v15M25 12v12M27 12v12M29 12v12M31 12.5v11M33 12.5v11M35 13v10M37 13v10M39 13.5v9M41 14v8M43 13.5v9M45 14.5v7M47 14.5v7M49 14.5v7M51 15v6M53 10.5v15M55 12v12M57 13v10M59 10v16M61 10.5v15M63 11v14M65 11v14M67 9v18M69 10v16M71 11v14M73 12.5v11M75 12v12M77 12.5v11M79 12.5v11M81 13v10M83 10.5v15M85 12.5v11M87 13v10M89 6v24M91 6.5v23M93 7.5v21M95 9.5v17M97 8v20M99 9v18M101 11.5v13M103 4v28M105 4.5v27M107 5v26M109 5.5v25M111 4.5v27M113 7.5v21M115 8v20M117 8.5v19M119 10v16M121 10.5v15M123 11.5v13M125 11v14M127 11.5v13M129 12v12M131 12.5v11M133 12v12M135 12v12M137 12v12M139 12.5v11M141 13v10M143 13.5v9M145 14v8M147 14.5v7M149 14.5v7M151 14.5v7M153 14.5v7M155 12v12M157 12.5v11M159 13.5v9M161 14v8M163 10.5v15M165 11.5v13M167 11v14M169 12v12M171 9.5v17M173 10.5v15M175 12v12M177 13v10M179 13.5v9M181 13.5v9M183 13.5v9M185 11v14M187 12.5v11M189 13v10M191 14v8M193 6.5v23M195 7v22M197 8.5v19M199 11v14M201 8v20M203 11v14M205 11.5v13M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#fluxor-demo-05)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+              <div class="track-parts"><button type="button" hidden data-seek="0" style="left:0.0%" data-analytics-cta="fluxor_demo_05_part_1" data-analytics-action="toggle_demo">Dry</button><button type="button" hidden data-seek="4.5" style="left:42.9%" data-analytics-cta="fluxor_demo_05_part_2" data-analytics-action="toggle_demo">Through Fluxor</button></div>
+            </div>
+            <time datetime="PT11S">0:11</time>
+            <audio controls preload="none" data-media-id="fluxor-demo-05" aria-label="Fluxor: Guitar with copper tails" src="audio/05-guitar-with-copper-tails.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Bells in steps" data-analytics-cta="fluxor_demo_06" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Bells in steps</h3><p>Patch: Quantum Hall Steps</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="fluxor-demo-06"><path d="M1 4v28M3 11v14M5 11.5v13M7 12v12M9 6.5v23M11 10v16M13 10.5v15M15 11v14M17 12.5v11M19 5v26M21 7.5v21M23 9.5v17M25 11v14M27 12v12M29 8v20M31 10v16M33 12.5v11M35 14v8M37 14.5v7M39 5v26M41 9v18M43 10.5v15M45 11v14M47 13v10M49 5v26M51 10v16M53 10.5v15M55 11.5v13M57 6.5v23M59 7.5v21M61 7.5v21M63 11v14M65 12.5v11M67 1.5v33M69 8.5v19M71 10v16M73 11.5v13M75 13.5v9M77 7v22M79 7.5v21M81 10.5v15M83 11v14M85 11v14M87 2.5v31M89 8v20M91 9v18M93 10.5v15M95 12.5v11M97 2.5v31M99 7v22M101 9.5v17M103 10.5v15M105 6v24M107 9.5v17M109 11.5v13M111 13.5v9M113 12v12M115 13.5v9M117 8.5v19M119 12v12M121 11v14M123 11v14M125 12.5v11M127 8.5v19M129 10.5v15M131 9.5v17M133 11v14M135 12v12M137 9v18M139 10v16M141 12.5v11M143 14v8M145 14.5v7M147 7v22M149 10v16M151 12v12M153 11.5v13M155 14v8M157 7v22M159 10.5v15M161 8.5v19M163 9.5v17M165 7.5v21M167 8.5v19M169 8v20M171 11v14M173 13v10M175 0.5v35M177 5.5v25M179 7v22M181 10.5v15M183 12.5v11M185 8.5v19M187 9v18M189 10v16M191 9.5v17M193 10v16M195 4v28M197 9v18M199 7v22M201 7.5v21M203 11.5v13M205 5.5v25M207 7v22M209 9v18M211 10.5v15M213 7v22M215 8v20M217 17v2M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#fluxor-demo-06)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+              <div class="track-parts"><button type="button" hidden data-seek="0" style="left:0.0%" data-analytics-cta="fluxor_demo_06_part_1" data-analytics-action="toggle_demo">Dry</button><button type="button" hidden data-seek="4.5" style="left:45.0%" data-analytics-cta="fluxor_demo_06_part_2" data-analytics-action="toggle_demo">Through Fluxor</button></div>
+            </div>
+            <time datetime="PT10S">0:10</time>
+            <audio controls preload="none" data-media-id="fluxor-demo-06" aria-label="Fluxor: Bells in steps" src="audio/06-bells-in-steps.mp3"></audio>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="band" id="watch">
+      <div class="wrap">
+        <div class="head">
+          <span class="tag">Watch</span>
+          <h2 class="title">See Fluxor at work.</h2>
+        </div>
         <div class="video-grid">
           <figure class="demo-video">
             <iframe class="youtube-player" data-media-id="fluxor-aglMxTcjKU0" width="560" height="315" loading="lazy" title="Protocodus Fluxor for Reason | Hear a Beat Bounce, Bend and Spin" src="https://www.youtube-nocookie.com/embed/aglMxTcjKU0?enablejsapi=1&amp;origin=https%3A%2F%2Fprotocodus.cz&amp;playsinline=1&amp;rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
             <figcaption><span>Protocodus Fluxor for Reason | Hear a Beat Bounce, Bend and Spin</span><a href="https://www.youtube.com/watch?v=aglMxTcjKU0" data-analytics-cta="youtube_aglmxtcjku0" data-analytics-action="watch_demo">Watch on YouTube ↗</a></figcaption>
           </figure>
         </div>
-
       </div>
     </section>
     <!-- product-media:end -->
@@ -216,7 +303,7 @@
         </div>
         <div class="version-history">
           <article data-development-version="1.6.3f1">
-            <h3>1.6.3f1 <span>Latest version · 29 December 2026</span></h3>
+            <h3>1.6.3f1 <span>Latest version<br>29 December 2026</span></h3>
             <ul>
               <li>Steps and Latch move more smoothly at the start of soft notes.</li>
             </ul>

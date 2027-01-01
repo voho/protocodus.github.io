@@ -40,7 +40,9 @@
   }
 }
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20270101">
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20270102">
+  <link rel="stylesheet" href="/assets/css/device.css?v=20270102">
+  <script defer src="/assets/js/demo-player.js?v=20270102"></script>
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -70,7 +72,7 @@
   </script>
 </head>
 
-<body class="product-page p-reika">
+<body class="product-page device-page p-reika">
   <!-- Google Tag Manager (noscript) -->
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
 
@@ -146,6 +148,16 @@
       </div>
     </section>
 
+    <!-- product-bar:start -->
+    <nav class="product-bar" aria-label="Reika page">
+      <div class="wrap">
+        <a class="product-bar-name" href="#top" data-analytics-cta="bar_top" data-analytics-action="navigate_section">Reika</a>
+        <div class="product-bar-links"><a href="#rack" data-analytics-cta="bar_rack" data-analytics-action="navigate_section">Back panel</a><a href="#listen" data-analytics-cta="bar_listen" data-analytics-action="navigate_section">Listen</a><a href="#watch" data-analytics-cta="bar_watch" data-analytics-action="navigate_section">Watch</a><a href="#details" data-analytics-cta="bar_details" data-analytics-action="navigate_section">Details</a><a href="#versions" data-analytics-cta="bar_versions" data-analytics-action="navigate_section">Versions</a></div>
+        <span class="product-bar-status">In development</span>
+      </div>
+    </nav>
+    <!-- product-bar:end -->
+
     <section class="band band-well" id="rack">
       <div class="wrap edition-layout">
         <div class="edition-copy">
@@ -173,75 +185,133 @@
     </section>
 
     <!-- product-media:start -->
-    <section class="band product-media" id="listen">
+    <section class="band band-well" id="listen">
       <div class="wrap">
-        <div class="media-heading"><div><span class="tag">Watch &amp; listen</span><h2 class="title">Reika in action.</h2></div></div>
+        <div class="head">
+          <span class="tag">Listen</span>
+          <h2 class="title">Hear Reika.</h2>
+          <p class="lede">One name sung from robot to human, all 101 syllables, one held breath, then eight factory patches.</p>
+          <p class="lede">Played by the Reika 1.0.1 engine.</p>
+        </div>
+        <ol class="tracks">
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Robot to human" data-analytics-cta="reika_demo_01" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Robot to human</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="reika-demo-01"><path d="M1 9v18M3 7v22M5 7.5v21M7 7.5v21M9 7v22M11 7v22M13 6.5v23M15 7.5v21M17 7.5v21M19 7.5v21M21 7.5v21M23 7v22M25 6.5v23M27 7v22M29 5.5v25M31 6v24M33 6v24M35 5.5v25M37 6v24M39 5.5v25M41 6v24M43 12.5v11M45 17v2M47 17.5v1M49 10v16M51 5.5v25M53 6.5v23M55 7v22M57 7.5v21M59 7v22M61 7v22M63 6.5v23M65 7.5v21M67 7.5v21M69 7v22M71 7.5v21M73 7v22M75 7v22M77 6.5v23M79 6v24M81 6v24M83 5.5v25M85 6v24M87 6v24M89 6v24M91 6v24M93 16v4M95 17.5v1M97 17.5v1M99 5.5v25M101 5.5v25M103 7v22M105 6v24M107 5v26M109 5v26M111 7v22M113 7v22M115 6.5v23M117 6.5v23M119 5.5v25M121 5.5v25M123 6v24M125 6v24M127 6.5v23M129 5v26M131 5.5v25M133 5.5v25M135 5.5v25M137 5.5v25M139 6v24M141 15v6M143 17v2M145 17.5v1M147 7.5v21M149 1v34M151 1v34M153 0.5v35M155 2.5v31M157 3.5v29M159 8v20M161 6v24M163 7v22M165 6v24M167 6.5v23M169 5.5v25M171 5v26M173 4.5v27M175 5v26M177 5.5v25M179 4.5v27M181 5v26M183 4.5v27M185 4.5v27M187 5v26M189 11v14M191 17v2M193 17.5v1M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#reika-demo-01)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT11S">0:11</time>
+            <audio controls preload="none" data-media-id="reika-demo-01" aria-label="Reika: Robot to human" src="audio/more-01-robot-to-human.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play One breath" data-analytics-cta="reika_demo_02" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>One breath</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="reika-demo-02"><path d="M1 11v14M3 5v26M5 5v26M7 4.5v27M9 4v28M11 4v28M13 3.5v29M15 4v28M17 3.5v29M19 3.5v29M21 3.5v29M23 3.5v29M25 4v28M27 7v22M29 5.5v25M31 5v26M33 5v26M35 5v26M37 3v30M39 0.5v35M41 0.5v35M43 0.5v35M45 0.5v35M47 1v34M49 4v28M51 3.5v29M53 3v30M55 3.5v29M57 3.5v29M59 4v28M61 8v20M63 6.5v23M65 6.5v23M67 5v26M69 5v26M71 6v24M73 5v26M75 5v26M77 5v26M79 5v26M81 5v26M83 6.5v23M85 5v26M87 4.5v27M89 5v26M91 5v26M93 5v26M95 4v28M97 4v28M99 5v26M101 3v30M103 6v24M105 17v2M107 17.5v1M109 17.5v1M111 4.5v27M113 5.5v25M115 5.5v25M117 5.5v25M119 5.5v25M121 5.5v25M123 4.5v27M125 8v20M127 8.5v19M129 8v20M131 8.5v19M133 8v20M135 9v18M137 9.5v17M139 9.5v17M141 9v18M143 9.5v17M145 9.5v17M147 7.5v21M149 8v20M151 7.5v21M153 7.5v21M155 7.5v21M157 7.5v21M159 7.5v21M161 7.5v21M163 7.5v21M165 7.5v21M167 7v22M169 6.5v23M171 4v28M173 5.5v25M175 5.5v25M177 5.5v25M179 4v28M181 7.5v21M183 8v20M185 9.5v17M187 9.5v17M189 9.5v17M191 5.5v25M193 5v26M195 5.5v25M197 5.5v25M199 5.5v25M201 5.5v25M203 5.5v25M205 5.5v25M207 5.5v25M209 5.5v25M211 5.5v25M213 14v8M215 17v2M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#reika-demo-02)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT12S">0:12</time>
+            <audio controls preload="none" data-media-id="reika-demo-02" aria-label="Reika: One breath" src="audio/more-03-one-breath.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Every syllable" data-analytics-cta="reika_demo_03" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Every syllable</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="reika-demo-03"><path d="M1 12v12M3 5.5v25M5 13v10M7 17.5v1M9 15v6M11 14v8M13 14.5v7M15 14.5v7M17 12v12M19 7.5v21M21 5v26M23 5.5v25M25 6.5v23M27 8v20M29 13v10M31 6v24M33 10v16M35 7v22M37 6v24M39 8v20M41 15v6M43 15v6M45 16.5v3M47 15v6M49 15.5v5M51 15v6M53 13v10M55 10v16M57 7.5v21M59 8.5v19M61 8.5v19M63 8v20M65 11.5v13M67 10v16M69 11.5v13M71 15.5v5M73 14.5v7M75 15.5v5M77 6.5v23M79 13.5v9M81 12.5v11M83 14v8M85 7.5v21M87 7.5v21M89 10.5v15M91 11.5v13M93 8v20M95 7v22M97 8.5v19M99 10v16M101 6v24M103 5v26M105 7.5v21M107 14v8M109 15v6M111 10v16M113 15.5v5M115 7.5v21M117 5v26M119 8v20M121 9v18M123 5.5v25M125 12.5v11M127 10v16M129 6.5v23M131 6v24M133 6.5v23M135 8.5v19M137 13.5v9M139 13v10M141 14.5v7M143 17.5v1M145 5v26M147 3v30M149 5v26M151 12v12M153 7.5v21M155 10.5v15M157 10.5v15M159 9v18M161 0.5v35M163 1v34M165 8.5v19M167 1v34M169 9v18M171 4v28M173 12.5v11M175 10v16M177 10.5v15M179 5.5v25M181 10v16M183 11.5v13M185 2.5v31M187 3.5v29M189 11.5v13M191 11v14M193 17v2M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#reika-demo-03)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT12S">0:12</time>
+            <audio controls preload="none" data-media-id="reika-demo-03" aria-label="Reika: Every syllable" src="audio/more-02-every-syllable.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Double NU" data-analytics-cta="reika_demo_04" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Double NU</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="reika-demo-04"><path d="M1 7v22M3 4.5v27M5 8.5v19M7 8v20M9 7.5v21M11 9.5v17M13 8.5v19M15 6.5v23M17 8v20M19 8v20M21 6v24M23 8v20M25 7.5v21M27 5.5v25M29 8v20M31 2.5v31M33 6.5v23M35 5.5v25M37 5.5v25M39 7v22M41 6v24M43 6v24M45 6v24M47 7.5v21M49 5.5v25M51 6.5v23M53 5v26M55 5.5v25M57 6.5v23M59 5v26M61 5.5v25M63 6v24M65 6.5v23M67 6.5v23M69 7v22M71 7v22M73 3.5v29M75 0.5v35M77 5.5v25M79 4v28M81 5v26M83 6v24M85 5v26M87 4.5v27M89 3v30M91 6v24M93 6v24M95 6.5v23M97 7v22M99 6.5v23M101 7v22M103 6v24M105 5v26M107 5.5v25M109 6v24M111 5v26M113 6v24M115 10.5v15M117 6v24M119 9.5v17M121 8v20M123 7v22M125 5.5v25M127 4v28M129 7.5v21M131 7.5v21M133 7.5v21M135 5.5v25M137 6v24M139 6.5v23M141 7.5v21M143 7.5v21M145 4.5v27M147 3v30M149 3.5v29M151 6.5v23M153 5v26M155 6.5v23M157 6v24M159 8v20M161 5.5v25M163 10.5v15M165 8v20M167 7v22M169 8v20M171 6v24M173 9.5v17M175 8v20M177 7v22M179 8v20M181 8.5v19M183 8v20M185 9v18M187 8v20M189 6v24M191 5.5v25M193 3v30M195 3.5v29M197 3v30M199 2.5v31M201 2.5v31M203 7.5v21M205 4.5v27M207 2.5v31M209 4.5v27M211 5v26M213 6v24M215 14.5v7M217 16v4M219 17v2M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#reika-demo-04)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT12S">0:12</time>
+            <audio controls preload="none" data-media-id="reika-demo-04" aria-label="Reika: Double NU" src="audio/01-double-nu.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Robot" data-analytics-cta="reika_demo_05" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Robot</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="reika-demo-05"><path d="M1 8v20M3 2v32M5 2v32M7 2v32M9 0.5v35M11 2v32M13 2v32M15 6.5v23M17 7.5v21M19 8.5v19M21 5v26M23 4v28M25 4.5v27M27 4.5v27M29 4.5v27M31 4.5v27M33 5v26M35 4.5v27M37 5v26M39 5v26M41 8.5v19M43 10v16M45 10v16M47 6v24M49 6.5v23M51 6.5v23M53 5v26M55 5.5v25M57 5.5v25M59 5.5v25M61 8v20M63 8.5v19M65 6v24M67 5v26M69 4.5v27M71 4.5v27M73 4v28M75 4v28M77 4v28M79 4v28M81 4v28M83 4v28M85 14.5v7M87 17v2M89 17.5v1M91 7v22M93 8.5v19M95 9v18M97 4.5v27M99 5v26M101 6v24M103 5.5v25M105 9v18M107 9v18M109 9v18M111 9v18M113 9v18M115 8v20M117 6.5v23M119 6.5v23M121 6.5v23M123 12.5v11M125 16.5v3M127 16.5v3M129 7v22M131 8.5v19M133 9v18M135 5.5v25M137 6.5v23M139 7v22M141 6v24M143 9v18M145 9v18M147 9v18M149 9v18M151 9v18M153 7v22M155 7.5v21M157 9v18M159 9v18M161 9v18M163 9v18M165 9v18M167 9v18M169 9v18M171 9v18M173 9v18M175 9v18M177 9v18M179 15v6M181 17.5v1M183 17.5v1M185 17.5v1M187 17.5v1M189 17.5v1M191 17.5v1M193 17.5v1M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#reika-demo-05)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT9S">0:09</time>
+            <audio controls preload="none" data-media-id="reika-demo-05" aria-label="Reika: Robot" src="audio/02-robot.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Android" data-analytics-cta="reika_demo_06" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Android</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="reika-demo-06"><path d="M1 7.5v21M3 3.5v29M5 4v28M7 4.5v27M9 4.5v27M11 3.5v29M13 3.5v29M15 4v28M17 4v28M19 4v28M21 5.5v25M23 5.5v25M25 5.5v25M27 5.5v25M29 5.5v25M31 5v26M33 5.5v25M35 6v24M37 5v26M39 4.5v27M41 4.5v27M43 3.5v29M45 3.5v29M47 3.5v29M49 4v28M51 5.5v25M53 6.5v23M55 6.5v23M57 2v32M59 1.5v33M61 3v30M63 3v30M65 3v30M67 5.5v25M69 6.5v23M71 6v24M73 6v24M75 6v24M77 6v24M79 7v22M81 7v22M83 6.5v23M85 6.5v23M87 7v22M89 4.5v27M91 4.5v27M93 4.5v27M95 7v22M97 7.5v21M99 8v20M101 8v20M103 8v20M105 4.5v27M107 5.5v25M109 5v26M111 5v26M113 3.5v29M115 5.5v25M117 5.5v25M119 5v26M121 5v26M123 5v26M125 5v26M127 7.5v21M129 6v24M131 6v24M133 8.5v19M135 5.5v25M137 4.5v27M139 5v26M141 5.5v25M143 5v26M145 6.5v23M147 6.5v23M149 6.5v23M151 3v30M153 4v28M155 4.5v27M157 4.5v27M159 4.5v27M161 5v26M163 5v26M165 5v26M167 5v26M169 5v26M171 4.5v27M173 5v26M175 5.5v25M177 5v26M179 5.5v25M181 5.5v25M183 0.5v35M185 0.5v35M187 1.5v33M189 11v14M191 16.5v3M193 17.5v1M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#reika-demo-06)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT11S">0:11</time>
+            <audio controls preload="none" data-media-id="reika-demo-06" aria-label="Reika: Android" src="audio/03-android.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Half Human" data-analytics-cta="reika_demo_07" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Half Human</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="reika-demo-07"><path d="M1 17.5v1M3 7v22M5 7v22M7 7v22M9 10.5v15M11 6.5v23M13 6.5v23M15 7.5v21M17 9v18M19 7.5v21M21 8v20M23 8v20M25 7.5v21M27 7.5v21M29 7v22M31 7v22M33 5v26M35 5.5v25M37 6.5v23M39 6v24M41 6v24M43 10.5v15M45 10.5v15M47 10.5v15M49 7v22M51 7v22M53 7.5v21M55 7.5v21M57 7v22M59 7.5v21M61 7.5v21M63 7v22M65 6.5v23M67 6v24M69 6.5v23M71 6v24M73 6.5v23M75 6v24M77 6v24M79 6v24M81 3.5v29M83 6v24M85 5.5v25M87 11v14M89 5.5v25M91 7v22M93 8.5v19M95 7.5v21M97 6.5v23M99 7v22M101 7.5v21M103 7.5v21M105 6.5v23M107 8v20M109 7.5v21M111 3v30M113 3v30M115 5v26M117 4.5v27M119 6.5v23M121 6.5v23M123 7v22M125 7v22M127 9.5v17M129 15.5v5M131 17v2M133 11.5v13M135 0.5v35M137 0.5v35M139 2.5v31M141 2v32M143 3.5v29M145 8v20M147 8v20M149 8v20M151 8v20M153 7.5v21M155 8v20M157 7.5v21M159 7.5v21M161 7.5v21M163 7v22M165 7.5v21M167 7.5v21M169 7v22M171 7.5v21M173 7v22M175 7v22M177 7.5v21M179 11.5v13M181 16v4M183 17.5v1M185 17.5v1M187 17.5v1M189 17.5v1M191 17.5v1M193 17.5v1M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#reika-demo-07)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT9S">0:09</time>
+            <audio controls preload="none" data-media-id="reika-demo-07" aria-label="Reika: Half Human" src="audio/04-half-human.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Nearly Human" data-analytics-cta="reika_demo_08" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Nearly Human</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="reika-demo-08"><path d="M1 6.5v23M3 1.5v33M5 1.5v33M7 1.5v33M9 1.5v33M11 1v34M13 1v34M15 0.5v35M17 1v34M19 0.5v35M21 6v24M23 6v24M25 6v24M27 6.5v23M29 6v24M31 6v24M33 6v24M35 5.5v25M37 5.5v25M39 4.5v27M41 4v28M43 4v28M45 4v28M47 4v28M49 3.5v29M51 3.5v29M53 8.5v19M55 4.5v27M57 5v26M59 4.5v27M61 5v26M63 4.5v27M65 4.5v27M67 4.5v27M69 4v28M71 4v28M73 4v28M75 4v28M77 4v28M79 1.5v33M81 4.5v27M83 3v30M85 2.5v31M87 3v30M89 2.5v31M91 2.5v31M93 2.5v31M95 2.5v31M97 2.5v31M99 2.5v31M101 2v32M103 2.5v31M105 5.5v25M107 3.5v29M109 3v30M111 3v30M113 9.5v17M115 5.5v25M117 5v26M119 5v26M121 5v26M123 4v28M125 4.5v27M127 4v28M129 4v28M131 3.5v29M133 4v28M135 3v30M137 3v30M139 3v30M141 3.5v29M143 2.5v31M145 2.5v31M147 3v30M149 4.5v27M151 5v26M153 6v24M155 5.5v25M157 5.5v25M159 5v26M161 5v26M163 5v26M165 5v26M167 5v26M169 4.5v27M171 4.5v27M173 4.5v27M175 5v26M177 5v26M179 4.5v27M181 4v28M183 4v28M185 4v28M187 4v28M189 12v12M191 16.5v3M193 17.5v1M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#reika-demo-08)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT11S">0:11</time>
+            <audio controls preload="none" data-media-id="reika-demo-08" aria-label="Reika: Nearly Human" src="audio/05-nearly-human.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Human" data-analytics-cta="reika_demo_09" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Human</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="reika-demo-09"><path d="M1 13v10M3 6v24M5 7v22M7 5v26M9 4v28M11 4.5v27M13 15.5v5M15 4v28M17 4v28M19 3.5v29M21 3v30M23 2.5v31M25 5.5v25M27 2v32M29 3v30M31 4v28M33 4.5v27M35 5v26M37 4.5v27M39 5v26M41 4.5v27M43 4.5v27M45 4v28M47 5.5v25M49 7v22M51 7v22M53 5.5v25M55 4.5v27M57 4v28M59 15v6M61 4v28M63 4.5v27M65 3.5v29M67 3v30M69 3.5v29M71 4.5v27M73 2.5v31M75 3v30M77 4v28M79 4v28M81 5v26M83 4.5v27M85 4v28M87 4v28M89 4v28M91 3.5v29M93 5v26M95 4.5v27M97 3.5v29M99 3.5v29M101 4.5v27M103 4.5v27M105 6.5v23M107 3.5v29M109 2v32M111 2.5v31M113 2.5v31M115 2.5v31M117 3.5v29M119 5v26M121 4.5v27M123 4.5v27M125 3.5v29M127 2.5v31M129 8v20M131 2.5v31M133 2v32M135 2.5v31M137 3v30M139 3v30M141 6v24M143 4v28M145 3.5v29M147 3v30M149 2.5v31M151 3.5v29M153 3v30M155 3v30M157 3v30M159 3.5v29M161 2v32M163 0.5v35M165 5v26M167 4.5v27M169 4v28M171 4v28M173 3.5v29M175 3.5v29M177 2.5v31M179 3v30M181 3v30M183 3.5v29M185 3v30M187 3v30M189 3v30M191 7v22M193 17v2M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#reika-demo-09)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT12S">0:12</time>
+            <audio controls preload="none" data-media-id="reika-demo-09" aria-label="Reika: Human" src="audio/06-human.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Human Double" data-analytics-cta="reika_demo_10" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Human Double</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="reika-demo-10"><path d="M1 14.5v7M3 5.5v25M5 6.5v23M7 6v24M9 2.5v31M11 3.5v29M13 6v24M15 5.5v25M17 3v30M19 3.5v29M21 6v24M23 5.5v25M25 5v26M27 4v28M29 7.5v21M31 8v20M33 8.5v19M35 8v20M37 7v22M39 6.5v23M41 5v26M43 3.5v29M45 2.5v31M47 3v30M49 3v30M51 6v24M53 6.5v23M55 6.5v23M57 6.5v23M59 6v24M61 5.5v25M63 5.5v25M65 0.5v35M67 2v32M69 5v26M71 6v24M73 5.5v25M75 7.5v21M77 8.5v19M79 6v24M81 4.5v27M83 4v28M85 4v28M87 6v24M89 7.5v21M91 11.5v13M93 11v14M95 11v14M97 7v22M99 5v26M101 9.5v17M103 10v16M105 10v16M107 9.5v17M109 13.5v9M111 3.5v29M113 5v26M115 6.5v23M117 3.5v29M119 4.5v27M121 3.5v29M123 8v20M125 5v26M127 6.5v23M129 9.5v17M131 6.5v23M133 6.5v23M135 5v26M137 5.5v25M139 7.5v21M141 9.5v17M143 9v18M145 9.5v17M147 9v18M149 9.5v17M151 9.5v17M153 9v18M155 10v16M157 10v16M159 8.5v19M161 7v22M163 6.5v23M165 6v24M167 6v24M169 5.5v25M171 5.5v25M173 6v24M175 7.5v21M177 8v20M179 5.5v25M181 5v26M183 5.5v25M185 5.5v25M187 9v18M189 16.5v3M191 17v2M193 17v2M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#reika-demo-10)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT11S">0:11</time>
+            <audio controls preload="none" data-media-id="reika-demo-10" aria-label="Reika: Human Double" src="audio/07-human-double.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Small Girls" data-analytics-cta="reika_demo_11" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Small Girls</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="reika-demo-11"><path d="M1 17.5v1M3 9v18M5 5.5v25M7 5.5v25M9 7.5v21M11 6.5v23M13 7.5v21M15 0.5v35M17 0.5v35M19 6v24M21 5.5v25M23 11v14M25 11v14M27 11.5v13M29 11v14M31 10v16M33 10v16M35 15v6M37 16.5v3M39 14v8M41 6.5v23M43 6.5v23M45 13v10M47 7v22M49 8v20M51 10.5v15M53 6.5v23M55 9v18M57 10v16M59 9.5v17M61 5.5v25M63 4.5v27M65 9.5v17M67 3v30M69 4v28M71 9.5v17M73 16v4M75 15.5v5M77 4.5v27M79 7v22M81 6.5v23M83 7v22M85 10.5v15M87 10.5v15M89 10.5v15M91 3.5v29M93 6v24M95 10v16M97 8v20M99 9v18M101 9v18M103 6v24M105 6.5v23M107 12v12M109 7.5v21M111 5v26M113 4v28M115 2.5v31M117 3.5v29M119 6v24M121 4.5v27M123 2.5v31M125 7v22M127 13v10M129 16v4M131 16.5v3M133 6.5v23M135 4v28M137 9.5v17M139 7v22M141 5v26M143 3.5v29M145 11.5v13M147 12.5v11M149 5v26M151 6v24M153 6.5v23M155 5.5v25M157 7.5v21M159 6.5v23M161 2v32M163 3.5v29M165 3v30M167 4.5v27M169 3v30M171 3.5v29M173 5.5v25M175 3.5v29M177 14.5v7M179 15.5v5M181 16.5v3M183 17v2M185 17v2M187 17.5v1M189 17.5v1M191 17.5v1M193 17.5v1M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#reika-demo-11)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT9S">0:09</time>
+            <audio controls preload="none" data-media-id="reika-demo-11" aria-label="Reika: Small Girls" src="audio/08-small-girls.mp3"></audio>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="band" id="watch">
+      <div class="wrap">
+        <div class="head">
+          <span class="tag">Watch</span>
+          <h2 class="title">See Reika at work.</h2>
+        </div>
         <div class="video-grid">
           <figure class="demo-video">
             <iframe class="youtube-player" data-media-id="reika-llLsU2rT9nI" width="560" height="315" loading="lazy" title="Protocodus Reika | Japanese Vocal Synth for Reason" src="https://www.youtube-nocookie.com/embed/llLsU2rT9nI?enablejsapi=1&amp;origin=https%3A%2F%2Fprotocodus.cz&amp;playsinline=1&amp;rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
             <figcaption><span>Protocodus Reika | Japanese Vocal Synth for Reason</span><a href="https://www.youtube.com/watch?v=llLsU2rT9nI" data-analytics-cta="youtube_lllsu2rt9ni" data-analytics-action="watch_demo">Watch on YouTube ↗</a></figcaption>
           </figure>
         </div>
-
       </div>
     </section>
     <!-- product-media:end -->
-
-    <section class="band band-well preset-demos" id="presets" aria-labelledby="presets-title">
-      <div class="wrap">
-        <div class="head">
-          <span class="tag">Demos</span>
-          <h2 class="title" id="presets-title">Hear her sing.</h2>
-          <p class="lede">Robot to human sings one name four times as Naturalism rises. One breath turns a single held note through a line of syllables with the mod wheel, and Every syllable runs through all 101. The other eight each play a factory patch as a freshly loaded Reika plays it. Rendered with the Reika 1.0.0 engine, with nothing added afterwards.</p>
-        </div>
-        <ol class="preset-list">
-          <li>
-            <h3>Robot to human <span>11 s</span></h3>
-            <audio controls preload="none" data-media-id="reika-more-01" aria-label="Reika Robot to human demo" src="audio/more-01-robot-to-human.mp3"></audio>
-          </li>
-          <li>
-            <h3>One breath <span>12 s</span></h3>
-            <audio controls preload="none" data-media-id="reika-more-03" aria-label="Reika One breath demo" src="audio/more-03-one-breath.mp3"></audio>
-          </li>
-          <li>
-            <h3>Every syllable <span>12 s</span></h3>
-            <audio controls preload="none" data-media-id="reika-more-02" aria-label="Reika Every syllable demo" src="audio/more-02-every-syllable.mp3"></audio>
-          </li>
-          <li>
-            <h3>Double NU <span>12 s</span></h3>
-            <audio controls preload="none" data-media-id="reika-preset-01" aria-label="Reika Double NU preset demo" src="audio/01-double-nu.mp3"></audio>
-          </li>
-          <li>
-            <h3>Robot <span>9 s</span></h3>
-            <audio controls preload="none" data-media-id="reika-preset-02" aria-label="Reika Robot preset demo" src="audio/02-robot.mp3"></audio>
-          </li>
-          <li>
-            <h3>Android <span>11 s</span></h3>
-            <audio controls preload="none" data-media-id="reika-preset-03" aria-label="Reika Android preset demo" src="audio/03-android.mp3"></audio>
-          </li>
-          <li>
-            <h3>Half Human <span>9 s</span></h3>
-            <audio controls preload="none" data-media-id="reika-preset-04" aria-label="Reika Half Human preset demo" src="audio/04-half-human.mp3"></audio>
-          </li>
-          <li>
-            <h3>Nearly Human <span>11 s</span></h3>
-            <audio controls preload="none" data-media-id="reika-preset-05" aria-label="Reika Nearly Human preset demo" src="audio/05-nearly-human.mp3"></audio>
-          </li>
-          <li>
-            <h3>Human <span>12 s</span></h3>
-            <audio controls preload="none" data-media-id="reika-preset-06" aria-label="Reika Human preset demo" src="audio/06-human.mp3"></audio>
-          </li>
-          <li>
-            <h3>Human Double <span>11 s</span></h3>
-            <audio controls preload="none" data-media-id="reika-preset-07" aria-label="Reika Human Double preset demo" src="audio/07-human-double.mp3"></audio>
-          </li>
-          <li>
-            <h3>Small Girls <span>9 s</span></h3>
-            <audio controls preload="none" data-media-id="reika-preset-08" aria-label="Reika Small Girls preset demo" src="audio/08-small-girls.mp3"></audio>
-          </li>
-        </ol>
-      </div>
-    </section>
 
     <section class="band" id="details">
       <div class="wrap">
@@ -276,7 +346,7 @@
         </div>
         <div class="version-history">
           <article data-development-version="1.0.2f1">
-            <h3>1.0.2f1 <span>Latest version · 31 December 2026</span></h3>
+            <h3>1.0.2f1 <span>Latest version<br>31 December 2026</span></h3>
             <ul>
               <li>Moving the wheel for an older note no longer changes the syllable of the next chord.</li>
             </ul>

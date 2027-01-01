@@ -89,10 +89,6 @@ assert.equal(helpers.window.protocodusAnalytics.status().scripts.performance, 'l
 assert.equal(helpers.gaEvents('page_view').length, 1, 'Optional helper failure does not lose the page view');
 helpers.run();
 assert.equal(helpers.scripts.filter((script) => new URL(script.src).pathname.endsWith('/analytics-media.js')).length, 1, 'Duplicate entry includes do not duplicate media requests');
-const soundCloudPage = browser('https://protocodus.cz/product/youknow/', undefined, {
-  setup({ document, Element }) { document.body.appendChild(new Element('iframe', { class: 'soundcloud-player' })); },
-});
-assert.equal(soundCloudPage.scripts.filter((script) => new URL(script.src).pathname.endsWith('/analytics-media.js')).length, 1, 'SoundCloud widgets also enable the shared media helper');
 const youtubePage = browser('https://protocodus.cz/product/acustra/', undefined, {
   setup({ document, Element }) { document.body.appendChild(new Element('iframe', { class: 'youtube-player' })); },
 });

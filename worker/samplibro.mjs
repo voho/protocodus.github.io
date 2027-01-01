@@ -113,7 +113,7 @@ export default {
     const target = canonicalRedirect(url);
     if (target) return Response.redirect(target, 301);
     const isRead = request.method === 'GET' || request.method === 'HEAD';
-    if (isRead && /^\/product\/bloomer\/audio\/[a-z-]+\.mp3$/.test(url.pathname)) {
+    if (isRead && /^\/product\/[a-z0-9-]+\/audio\/[a-z0-9-]+\.mp3$/.test(url.pathname)) {
       return demoAudio(request, env.ASSETS);
     }
     if (url.pathname !== '/api/samplibro') return env.ASSETS.fetch(request);

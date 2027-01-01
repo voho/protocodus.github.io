@@ -1,31 +1,5 @@
 /* Shared product presentation; preserve native panel proportions. */
 .p-samplibro { --signal: #eab24e; }
-.media-heading { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 2rem; margin-bottom: 2.5rem; }
-.media-heading .lede { max-width: 45ch; margin-top: 0; font-size: 1rem; }
-.media-heading .title { font-size: clamp(2rem, 3.5vw, 3.5rem); }
-.video-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem; }
-.demo-video { min-width: 0; margin: 0; background: #ffffff03; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.demo-video:only-child { grid-column: 1 / -1; max-width: 940px; width: 100%; }
-.youtube-player { display: block; width: 100%; height: auto; min-height: 200px; aspect-ratio: 16 / 9; border: 0; background: #060909; }
-.demo-video-short .youtube-player { aspect-ratio: 16 / 9; }
-.demo-video figcaption { padding: 1.15rem 1.3rem; display: grid; gap: .8rem; }
-.demo-video figcaption span { font-size: .9rem; line-height: 1.55; }
-.demo-video figcaption a { font-size: .76rem; color: var(--accent); }
-.demo-playlist { margin-top: 2.5rem; border: 1px solid var(--line); border-radius: 12px; padding: 1.4rem; background: #ffffff03; contain: layout style; }
-.playlist-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem 1rem; margin-bottom: 1rem; }
-.playlist-heading h3 { font-size: 1rem; font-weight: 500; }
-.playlist-heading a { font-size: .8rem; color: var(--accent); }
-.demo-playlist .soundcloud-player { display: block; width: 100%; border: 0; border-radius: 6px; }
-.product-page .instrument-hero { padding-bottom: 5rem; }
-@media (max-width: 760px) {
-  .media-heading { display: block; }
-  .media-heading .lede { margin-top: 1rem; }
-  .video-grid { grid-template-columns: 1fr; gap: 1.5rem; }
-  .demo-playlist { padding: 1rem; }
-}
-/* Latest development panels beside a published release's history. */
-.dev-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1rem, 3vw, 2rem); margin-block: 0 2rem; align-items: start; }
-@media (max-width: 760px) { .dev-panels { grid-template-columns: 1fr; } }
 /* Lamer interactive audio-video comparison and chapter controls. */
 .lamer-demo { margin: 0; }
 .lamer-demo video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--bg-well); border-radius: var(--radius-md); border: 1px solid var(--line); }
@@ -49,33 +23,3 @@
 .shop-cta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; margin-top: clamp(2rem, 4vw, 3rem); padding-top: clamp(1.25rem, 2.5vw, 1.75rem); border-top: 1px solid var(--line); }
 .shop-cta-note { color: var(--fg-faint); font-size: 0.875rem; }
 @media (max-width: 560px) { .shop-cta .btn { flex: 1 1 auto; } .shop-cta-note { flex-basis: 100%; } }
-/* Factory preset demos: one native player per preset. */
-.preset-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 1rem; list-style: none; padding: 0; }
-.preset-list li { padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
-.preset-list h3 { display: flex; justify-content: space-between; gap: 1rem; font-size: 1rem; font-weight: 500; }
-.preset-list h3 span { color: var(--fg-faint); font-size: 0.875rem; font-weight: 400; }
-.preset-list audio { color-scheme: dark; display: block; width: 100%; margin-top: 0.75rem; }
-/* Device pages: availability and claim, panels and sound, five answers, versions (docs/product-pages.md). */
-.hero-claim { margin-top: 1rem; max-width: 22ch; color: var(--fg); font-size: clamp(1.5rem, 1.1rem + 1.5vw, 2.15rem); font-weight: 500; line-height: 1.2; letter-spacing: -0.035em; text-wrap: balance; }
-.instrument-hero .shop-badge { margin: 0 calc(100% - 11rem) 0 0; padding-left: 0; }
-.product-page .instrument-facts { margin-top: 1.25rem; }
-.answers { max-width: 64rem; }
-.answers li { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 0.5rem 2rem; padding-block: 1.25rem; border-top: 1px solid var(--line-lift); }
-.answers h3, .key-features-title { color: var(--fg); font-size: 1.0625rem; font-weight: 500; line-height: 1.6; letter-spacing: -0.015em; }
-.answers p { max-width: 68ch; color: var(--fg-muted); line-height: 1.7; }
-.key-features-title { margin-top: 2.5rem; }
-.key-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem 2.5rem; max-width: 64rem; margin-top: 1rem; }
-.key-features li, .version-history li { position: relative; padding-left: 1.1rem; color: var(--fg-muted); line-height: 1.6; }
-.key-features li::before, .version-history li::before { content: ""; position: absolute; left: 0; top: 0.65em; width: 5px; height: 5px; border-radius: 50%; background: var(--signal, var(--accent)); }
-.version-history ul { display: grid; gap: 0.4rem; margin-top: 0.85rem; }
-.version-history .dev-panels { margin-block: 1.5rem 0; }
-.specs { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0 2rem; margin-top: 0; }
-.specs > div { display: block; padding-block: 1rem; border-top: 1px solid var(--line-lift); border-bottom: 0; }
-.specs dd { margin-top: 0.3rem; }
-.edition-layout:has(.specs) { row-gap: 2rem; }
-.edition-layout .shop-cta { margin-top: 0; }
-.specs + .availability-note { grid-column: 1 / -1; max-width: 80ch; margin-top: 0; }
-@media (max-width: 880px) { .instrument-hero .hero-actions { margin-top: 1.25rem; } }
-@media (max-width: 640px) {
-  .answers li, .key-features { grid-template-columns: 1fr; }
-}

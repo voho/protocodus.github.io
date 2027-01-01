@@ -69,56 +69,10 @@
  "night_garden": {
   "source": "Bloomer Night Garden (64-second film, 2026-12-19)",
   "build_version": "1.0.0f6",
-  "artwork": {
-   "file": "night-garden.webp",
-   "sha256": "cc66bb60c2c8acae4fd9f6d40a3f0b7cfc9f018cc564e3001e4bd6ec2b385a90",
-   "pixels": [
-    960,
-    540
-   ],
-   "source": "Night Garden flower renderer, three blooms at 18.1, 8.48 and 27.8 seconds."
-  },
   "audio_master": "audio/Night Garden.wav",
   "master_sha256": "8d9a3447e78795624d5a71d0f492cef0c3b733e3799c2c0258840296d67b25f4",
   "encoding": "Stereo MP3, 48 kHz, 256 kbps, encoded directly from the master with libmp3lame. Only the standalone clips at the 50-second transition have fades (60 ms out and 12 ms in).",
-  "audio": [
-   {
-    "file": "audio/night-garden.mp3",
-    "start_seconds": 0,
-    "end_seconds": 64,
-    "sha256": "dd352f9295dddfbd25f196caf2c84bbc4824c98c239fd7c381988b62a68aaa43"
-   },
-   {
-    "file": "audio/glass-halo.mp3",
-    "start_seconds": 0,
-    "end_seconds": 15,
-    "sha256": "c56e7d582326a1e988e0dcc13efd6ad472c47ce39a8ac3c054cdac8683b3cb0e"
-   },
-   {
-    "file": "audio/night-creature.mp3",
-    "start_seconds": 15,
-    "end_seconds": 25,
-    "sha256": "b1fe6acfff4d9e2aa6e6fd77919d8e0cedba8bff4162fbbb21a62c89c651f8bb"
-   },
-   {
-    "file": "audio/black-tide.mp3",
-    "start_seconds": 25,
-    "end_seconds": 34,
-    "sha256": "f00b6d27f5385ee0bb0fbfc4a83cc7cb71128e3db34bed32aa4609c5ec287a81"
-   },
-   {
-    "file": "audio/in-the-mix.mp3",
-    "start_seconds": 34,
-    "end_seconds": 50,
-    "sha256": "d4980ba239a71f02474574e8199887aebe07ebfd3c82b4a18b1c2480d18dba40"
-   },
-   {
-    "file": "audio/freeze.mp3",
-    "start_seconds": 50,
-    "end_seconds": 64,
-    "sha256": "5a282812bac3af5403410730026ff853159d0e8e67e6ff34f4faa9ef00caf5a1"
-   }
-  ]
+  "clips": "product/DEMOS.json"
  },
  "development_panels": {
   "reviewed": "2026-12-29",

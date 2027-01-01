@@ -40,7 +40,9 @@
   }
 }
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20270101">
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20270102">
+  <link rel="stylesheet" href="/assets/css/device.css?v=20270102">
+  <script defer src="/assets/js/demo-player.js?v=20270102"></script>
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -70,7 +72,7 @@
   </script>
 </head>
 
-<body class="product-page p-perec">
+<body class="product-page device-page p-perec">
   <!-- Google Tag Manager (noscript) -->
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
 
@@ -128,7 +130,7 @@
             <p class="hero-claim">33 instruments on 16 pads. Not one sample.</p>
             <div class="hero-actions">
               <span class="product-status">In development · not in the Reason Shop yet</span>
-              <a href="#presets" class="detail-link" data-analytics-cta="hero_listen" data-analytics-action="listen_demo">Hear Perec <span aria-hidden="true">↓</span></a>
+              <a href="#listen" class="detail-link" data-analytics-cta="hero_listen" data-analytics-action="listen_demo">Hear Perec <span aria-hidden="true">↓</span></a>
             </div>
             <p class="availability-note">Made for Reason 14 or later. Latest version 0.7.8d1, 31 December 2026. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
           </div>
@@ -145,6 +147,16 @@
         </figure>
       </div>
     </section>
+
+    <!-- product-bar:start -->
+    <nav class="product-bar" aria-label="Perec page">
+      <div class="wrap">
+        <a class="product-bar-name" href="#top" data-analytics-cta="bar_top" data-analytics-action="navigate_section">Perec</a>
+        <div class="product-bar-links"><a href="#rack" data-analytics-cta="bar_rack" data-analytics-action="navigate_section">Back panel</a><a href="#listen" data-analytics-cta="bar_listen" data-analytics-action="navigate_section">Listen</a><a href="#details" data-analytics-cta="bar_details" data-analytics-action="navigate_section">Details</a><a href="#versions" data-analytics-cta="bar_versions" data-analytics-action="navigate_section">Versions</a></div>
+        <span class="product-bar-status">In development</span>
+      </div>
+    </nav>
+    <!-- product-bar:end -->
 
     <section class="band band-well" id="rack">
       <div class="wrap edition-layout">
@@ -167,57 +179,110 @@
       </div>
     </section>
 
-    <section class="band preset-demos" id="presets" aria-labelledby="presets-title">
+    <!-- product-media:start -->
+    <section class="band band-well" id="listen">
       <div class="wrap">
         <div class="head">
-          <span class="tag">Demos</span>
-          <h2 class="title" id="presets-title">Hear the kits.</h2>
-          <p class="lede">Ten of the thirteen kits, each playing the first eight of its sixteen pads at the kit’s own settings. Rendered dry with the Perec 0.7.0 engine, with nothing added afterwards.</p>
+          <span class="tag">Listen</span>
+          <h2 class="title">Hear Perec.</h2>
+          <p class="lede">Ten of the kits, each playing its first eight pads.</p>
+          <p class="lede">Played by the Perec 0.7.0 engine.</p>
         </div>
-        <ol class="preset-list">
-          <li>
-            <h3>Latin <span>12 s</span></h3>
-            <audio controls preload="none" data-media-id="perec-preset-01" aria-label="Perec Latin preset demo" src="audio/02-latin.mp3"></audio>
+        <ol class="tracks">
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Latin" data-analytics-cta="perec_demo_01" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Latin</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="perec-demo-01"><path d="M1 2v32M3 14.5v7M5 17v2M7 9.5v17M9 15.5v5M11 15v6M13 8.5v19M15 15.5v5M17 5.5v25M19 5.5v25M21 15v6M23 8v20M25 7.5v21M27 15.5v5M29 10v16M31 9.5v17M33 15.5v5M35 5v26M37 7.5v21M39 14.5v7M41 8.5v19M43 7v22M45 15v6M47 1v34M49 2v32M51 14.5v7M53 10v16M55 12.5v11M57 16v4M59 7.5v21M61 11v14M63 15.5v5M65 7.5v21M67 9.5v17M69 15.5v5M71 5.5v25M73 9v18M75 15.5v5M77 8.5v19M79 13.5v9M81 15.5v5M83 7v22M85 9v18M87 14.5v7M89 8v20M91 8.5v19M93 15.5v5M95 1v34M97 6v24M99 15.5v5M101 9v18M103 13.5v9M105 15.5v5M107 9v18M109 13v10M111 16v4M113 5v26M115 9.5v17M117 15.5v5M119 3v30M121 10v16M123 16v4M125 10.5v15M127 13.5v9M129 16v4M131 6.5v23M133 10v16M135 15.5v5M137 7v22M139 12v12M141 15.5v5M143 0.5v35M145 7.5v21M147 15.5v5M149 10.5v15M151 15v6M153 15.5v5M155 7v22M157 13.5v9M159 16v4M161 7v22M163 12v12M165 16v4M167 5.5v25M169 11.5v13M171 16v4M173 9.5v17M175 14.5v7M177 16v4M179 5v26M181 10v16M183 9v18M185 5v26M187 12.5v11M189 15.5v5M191 16.5v3M193 17v2M195 17v2M197 17v2M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#perec-demo-01)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT12S">0:12</time>
+            <audio controls preload="none" data-media-id="perec-demo-01" aria-label="Perec: Latin" src="audio/02-latin.mp3"></audio>
           </li>
-          <li>
-            <h3>Middle East <span>11 s</span></h3>
-            <audio controls preload="none" data-media-id="perec-preset-02" aria-label="Perec Middle East preset demo" src="audio/03-middle-east.mp3"></audio>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Middle East" data-analytics-cta="perec_demo_02" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Middle East</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="perec-demo-02"><path d="M1 1v34M3 14.5v7M5 15.5v5M7 11v14M9 14v8M11 13.5v9M13 12v12M15 14v8M17 16v4M19 10.5v15M21 10.5v15M23 16v4M25 16.5v3M27 1v34M29 14v8M31 16v4M33 13v10M35 15v6M37 16v4M39 10.5v15M41 12v12M43 13.5v9M45 16v4M47 12v12M49 15.5v5M51 16.5v3M53 0.5v35M55 10v16M57 13v10M59 8.5v19M61 12v12M63 11.5v13M65 13.5v9M67 11v14M69 15v6M71 16v4M73 9.5v17M75 13v10M77 14.5v7M79 0.5v35M81 9.5v17M83 13.5v9M85 12.5v11M87 13v10M89 16v4M91 16.5v3M93 9.5v17M95 13v10M97 12.5v11M99 11.5v13M101 14v8M103 16v4M105 2.5v31M107 5v26M109 15v6M111 16v4M113 10v16M115 14v8M117 15v6M119 11.5v13M121 14.5v7M123 15.5v5M125 11.5v13M127 13.5v9M129 16v4M131 17v2M133 1.5v33M135 14.5v7M137 16.5v3M139 12.5v11M141 15v6M143 16.5v3M145 10v16M147 12v12M149 13.5v9M151 12v12M153 12.5v11M155 15.5v5M157 16.5v3M159 3.5v29M161 16v4M163 17.5v1M165 12.5v11M167 15.5v5M169 13v10M171 12.5v11M173 14v8M175 13.5v9M177 16v4M179 12v12M181 11v14M183 13v10M185 15.5v5M187 15.5v5M189 16v4M191 16v4M193 16.5v3M195 16.5v3M197 16.5v3M199 16.5v3M201 17v2M203 17v2M205 17v2M207 17v2M209 17v2M211 17v2M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#perec-demo-02)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT11S">0:11</time>
+            <audio controls preload="none" data-media-id="perec-demo-02" aria-label="Perec: Middle East" src="audio/03-middle-east.mp3"></audio>
           </li>
-          <li>
-            <h3>India <span>10 s</span></h3>
-            <audio controls preload="none" data-media-id="perec-preset-03" aria-label="Perec India preset demo" src="audio/04-india.mp3"></audio>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play India" data-analytics-cta="perec_demo_03" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>India</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="perec-demo-03"><path d="M1 2v32M3 10v16M5 15.5v5M7 16.5v3M9 5.5v25M11 14.5v7M13 9.5v17M15 16.5v3M17 4.5v27M19 14v8M21 12.5v11M23 15.5v5M25 5v26M27 10.5v15M29 9.5v17M31 17v2M33 1.5v33M35 13v10M37 16v4M39 17v2M41 5v26M43 9.5v17M45 8.5v19M47 16v4M49 5v26M51 13.5v9M53 11.5v13M55 14.5v7M57 4.5v27M59 12.5v11M61 9v18M63 15.5v5M65 1.5v33M67 3v30M69 14v8M71 16.5v3M73 6v24M75 11.5v13M77 10v16M79 15v6M81 5.5v25M83 11.5v13M85 12.5v11M87 13.5v9M89 10v16M91 5v26M93 9.5v17M95 14v8M97 0.5v35M99 10v16M101 15v6M103 16.5v3M105 9.5v17M107 5v26M109 9.5v17M111 11v14M113 6.5v23M115 4.5v27M117 14v8M119 11.5v13M121 16.5v3M123 6v24M125 15v6M127 9v18M129 16.5v3M131 11v14M133 16.5v3M135 17.5v1M137 17.5v1M139 11.5v13M141 16.5v3M143 11v14M145 16.5v3M147 12.5v11M149 15.5v5M151 17v2M153 17.5v1M155 12.5v11M157 16v4M159 9v18M161 16v4M163 4v28M165 11v14M167 15v6M169 16.5v3M171 6.5v23M173 12v12M175 7v22M177 11.5v13M179 1.5v33M181 7.5v21M183 13v10M185 16.5v3M187 17.5v1M189 17.5v1M191 17.5v1M193 17.5v1M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#perec-demo-03)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT11S">0:11</time>
+            <audio controls preload="none" data-media-id="perec-demo-03" aria-label="Perec: India" src="audio/04-india.mp3"></audio>
           </li>
-          <li>
-            <h3>Asia <span>11 s</span></h3>
-            <audio controls preload="none" data-media-id="perec-preset-04" aria-label="Perec Asia preset demo" src="audio/05-asia.mp3"></audio>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Asia" data-analytics-cta="perec_demo_04" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Asia</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="perec-demo-04"><path d="M1 10.5v15M3 10.5v15M5 11v14M7 11v14M9 11.5v13M11 10.5v15M13 11.5v13M15 6.5v23M17 8v20M19 11.5v13M21 12.5v11M23 7v22M25 8.5v19M27 12v12M29 12.5v11M31 9v18M33 7v22M35 12.5v11M37 13v10M39 1v34M41 5.5v25M43 13v10M45 13.5v9M47 6v24M49 8.5v19M51 13.5v9M53 14v8M55 0.5v35M57 4.5v27M59 14v8M61 14.5v7M63 5.5v25M65 7v22M67 12v12M69 14v8M71 9.5v17M73 11.5v13M75 15v6M77 15.5v5M79 5v26M81 7v22M83 14v8M85 15.5v5M87 2v32M89 7.5v21M91 14.5v7M93 15v6M95 1v34M97 8.5v19M99 13v10M101 14.5v7M103 7.5v21M105 9.5v17M107 15v6M109 16v4M111 5v26M113 10.5v15M115 14v8M117 15.5v5M119 1.5v33M121 8v20M123 14v8M125 15.5v5M127 2.5v31M129 10v16M131 13v10M133 16v4M135 8v20M137 12v12M139 16v4M141 16.5v3M143 4v28M145 7.5v21M147 14.5v7M149 16v4M151 2.5v31M153 9v18M155 14v8M157 16.5v3M159 7.5v21M161 9.5v17M163 13v10M165 16v4M167 4v28M169 11.5v13M171 15.5v5M173 16.5v3M175 1.5v33M177 9v18M179 14v8M181 15.5v5M183 4v28M185 9.5v17M187 12v12M189 14v8M191 14.5v7M193 15v6M195 15v6M197 15.5v5M199 16v4M201 16.5v3M203 16v4M205 16v4M207 16.5v3M209 16.5v3M211 16.5v3M213 16.5v3M215 16.5v3M217 16.5v3M219 16.5v3M221 16.5v3M223 17v2M225 17v2M227 17v2M229 17v2M231 17v2M233 17.5v1M235 17.5v1M237 17v2M239 17v2" stroke="#fff"/></mask><g mask="url(#perec-demo-04)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT11S">0:11</time>
+            <audio controls preload="none" data-media-id="perec-demo-04" aria-label="Perec: Asia" src="audio/05-asia.mp3"></audio>
           </li>
-          <li>
-            <h3>Africa and the Americas <span>10 s</span></h3>
-            <audio controls preload="none" data-media-id="perec-preset-05" aria-label="Perec Africa and the Americas preset demo" src="audio/06-africa-and-the-americas.mp3"></audio>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Africa and the Americas" data-analytics-cta="perec_demo_05" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Africa and the Americas</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="perec-demo-05"><path d="M1 2v32M3 11.5v13M5 13.5v9M7 14.5v7M9 15v6M11 10.5v15M13 14v8M15 5.5v25M17 9v18M19 12.5v11M21 14.5v7M23 4.5v27M25 10.5v15M27 14v8M29 11v14M31 13.5v9M33 16v4M35 17.5v1M37 4.5v27M39 7v22M41 10v16M43 15v6M45 3v30M47 9v18M49 13.5v9M51 0.5v35M53 4.5v27M55 11v14M57 14.5v7M59 1.5v33M61 9.5v17M63 13v10M65 14.5v7M67 9v18M69 14.5v7M71 11v14M73 9.5v17M75 12.5v11M77 15.5v5M79 17v2M81 6v24M83 12v12M85 16v4M87 17v2M89 9v18M91 13.5v9M93 16.5v3M95 17.5v1M97 4v28M99 11.5v13M101 14v8M103 4.5v27M105 11.5v13M107 14.5v7M109 16v4M111 8.5v19M113 13v10M115 16v4M117 17v2M119 1.5v33M121 12v12M123 13.5v9M125 14.5v7M127 14.5v7M129 11v14M131 13.5v9M133 5.5v25M135 8.5v19M137 12.5v11M139 14.5v7M141 4.5v27M143 10.5v15M145 14v8M147 11v14M149 12.5v11M151 15v6M153 17.5v1M155 5v26M157 6.5v23M159 10v16M161 15v6M163 3.5v29M165 9v18M167 13.5v9M169 4.5v27M171 1v34M173 11.5v13M175 14.5v7M177 3v30M179 5.5v25M181 9.5v17M183 14v8M185 14.5v7M187 14.5v7M189 16v4M191 16.5v3M193 16.5v3M195 17v2M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#perec-demo-05)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT10S">0:10</time>
+            <audio controls preload="none" data-media-id="perec-demo-05" aria-label="Perec: Africa and the Americas" src="audio/06-africa-and-the-americas.mp3"></audio>
           </li>
-          <li>
-            <h3>Pop Kit <span>11 s</span></h3>
-            <audio controls preload="none" data-media-id="perec-preset-06" aria-label="Perec Pop Kit preset demo" src="audio/09-pop-kit.mp3"></audio>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Pop Kit" data-analytics-cta="perec_demo_06" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Pop Kit</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="perec-demo-06"><path d="M1 4v28M3 12v12M5 14v8M7 14.5v7M9 15v6M11 1v34M13 6.5v23M15 14v8M17 15v6M19 16v4M21 15.5v5M23 4.5v27M25 11v14M27 14.5v7M29 15v6M31 15.5v5M33 17v2M35 1v34M37 12.5v11M39 15.5v5M41 14.5v7M43 15.5v5M45 8v20M47 4.5v27M49 13.5v9M51 15.5v5M53 16.5v3M55 16v4M57 1v34M59 7v22M61 14.5v7M63 15v6M65 16.5v3M67 14v8M69 5v26M71 10.5v15M73 14.5v7M75 15.5v5M77 16.5v3M79 17v2M81 0.5v35M83 12.5v11M85 16v4M87 5v26M89 12.5v11M91 5v26M93 6v24M95 13.5v9M97 15.5v5M99 16.5v3M101 16v4M103 1v34M105 9.5v17M107 14v8M109 15v6M111 16v4M113 16.5v3M115 5v26M117 11v14M119 15.5v5M121 15v6M123 16v4M125 17v2M127 1v34M129 12.5v11M131 14.5v7M133 15v6M135 15.5v5M137 4.5v27M139 8v20M141 12.5v11M143 14v8M145 15v6M147 15.5v5M149 1v34M151 8.5v19M153 13v10M155 14.5v7M157 15v6M159 15v6M161 4.5v27M163 12v12M165 14.5v7M167 14.5v7M169 15v6M171 15v6M173 1.5v33M175 7v22M177 11v14M179 8.5v19M181 9v18M183 1.5v33M185 6.5v23M187 11v14M189 13.5v9M191 14.5v7M193 14.5v7M195 14v8M197 15v6M199 15v6M201 15.5v5M203 16v4M205 15.5v5M207 16v4M209 16v4M211 16.5v3M213 16.5v3M215 16.5v3M217 16.5v3M219 17v2M221 17v2M223 17v2M225 17v2M227 17v2M229 17v2M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#perec-demo-06)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT11S">0:11</time>
+            <audio controls preload="none" data-media-id="perec-demo-06" aria-label="Perec: Pop Kit" src="audio/09-pop-kit.mp3"></audio>
           </li>
-          <li>
-            <h3>Rock Kit <span>10 s</span></h3>
-            <audio controls preload="none" data-media-id="perec-preset-07" aria-label="Perec Rock Kit preset demo" src="audio/10-rock-kit.mp3"></audio>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Rock Kit" data-analytics-cta="perec_demo_07" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Rock Kit</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="perec-demo-07"><path d="M1 4.5v27M3 16v4M5 15v6M7 16.5v3M9 17.5v1M11 5v26M13 12.5v11M15 16.5v3M17 6.5v23M19 15v6M21 17.5v1M23 5v26M25 15v6M27 13v10M29 7v22M31 16.5v3M33 3.5v29M35 9.5v17M37 15.5v5M39 15.5v5M41 17v2M43 17.5v1M45 3.5v29M47 11.5v13M49 12v12M51 12.5v11M53 7v22M55 5.5v25M57 5v26M59 13.5v9M61 14.5v7M63 14.5v7M65 15.5v5M67 5v26M69 12v12M71 16v4M73 6.5v23M75 14.5v7M77 16.5v3M79 5v26M81 14v8M83 15.5v5M85 15v6M87 16v4M89 4.5v27M91 11.5v13M93 14v8M95 7v22M97 13v10M99 14v8M101 4.5v27M103 13v10M105 14.5v7M107 14v8M109 5v26M111 12.5v11M113 13.5v9M115 14v8M117 5.5v25M119 11.5v13M121 14v8M123 5v26M125 11.5v13M127 13.5v9M129 13v10M131 14v8M133 14v8M135 3.5v29M137 10v16M139 8v20M141 12v12M143 7v22M145 0.5v35M147 7v22M149 8v20M151 4v28M153 7.5v21M155 12v12M157 6.5v23M159 9.5v17M161 10.5v15M163 11v14M165 10.5v15M167 8v20M169 9v18M171 11v14M173 8v20M175 9v18M177 11v14M179 4.5v27M181 10v16M183 11v14M185 13v10M187 13.5v9M189 13.5v9M191 14v8M193 14v8M195 15v6M197 15v6M199 15.5v5M201 15.5v5M203 16v4M205 16v4M207 16.5v3M209 16.5v3M211 16.5v3M213 16.5v3M215 17v2M217 17v2M219 17v2M221 17v2M223 17v2M225 17v2M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#perec-demo-07)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT10S">0:10</time>
+            <audio controls preload="none" data-media-id="perec-demo-07" aria-label="Perec: Rock Kit" src="audio/10-rock-kit.mp3"></audio>
           </li>
-          <li>
-            <h3>Jazz Kit <span>10 s</span></h3>
-            <audio controls preload="none" data-media-id="perec-preset-08" aria-label="Perec Jazz Kit preset demo" src="audio/11-jazz-kit.mp3"></audio>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Jazz Kit" data-analytics-cta="perec_demo_08" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Jazz Kit</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="perec-demo-08"><path d="M1 10.5v15M3 11.5v13M5 13.5v9M7 11v14M9 9v18M11 8.5v19M13 12v12M15 12v12M17 13.5v9M19 9v18M21 11.5v13M23 12.5v11M25 13v10M27 8.5v19M29 10v16M31 10v16M33 12.5v11M35 13v10M37 9v18M39 11.5v13M41 12v12M43 13.5v9M45 9.5v17M47 10v16M49 11.5v13M51 9v18M53 13v10M55 9v18M57 11.5v13M59 13v10M61 11.5v13M63 9v18M65 9v18M67 11.5v13M69 3.5v29M71 5.5v25M73 7.5v21M75 10.5v15M77 12.5v11M79 10.5v15M81 9v18M83 9.5v17M85 11.5v13M87 13v10M89 13v10M91 9v18M93 11v14M95 13v10M97 7.5v21M99 9v18M101 9.5v17M103 11.5v13M105 12.5v11M107 12.5v11M109 9.5v17M111 10.5v15M113 12v12M115 12.5v11M117 8v20M119 8v20M121 11.5v13M123 12v12M125 12.5v11M127 8.5v19M129 11v14M131 11.5v13M133 12.5v11M135 8.5v19M137 8.5v19M139 11v14M141 12.5v11M143 13v10M145 8v20M147 9.5v17M149 13v10M151 8.5v19M153 3.5v29M155 9v18M157 6.5v23M159 3.5v29M161 8v20M163 6v24M165 4.5v27M167 8.5v19M169 5.5v25M171 9v18M173 13v10M175 4v28M177 9.5v17M179 11.5v13M181 0.5v35M183 5.5v25M185 8.5v19M187 11v14M189 12.5v11M191 13.5v9M193 14v8M195 15v6M197 15v6M199 15.5v5M201 15.5v5M203 16v4M205 16v4M207 16.5v3M209 16.5v3M211 16.5v3M213 16.5v3M215 16.5v3M217 17v2M219 17v2M221 17v2M223 17v2M225 17v2M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#perec-demo-08)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT11S">0:11</time>
+            <audio controls preload="none" data-media-id="perec-demo-08" aria-label="Perec: Jazz Kit" src="audio/11-jazz-kit.mp3"></audio>
           </li>
-          <li>
-            <h3>Synth Kit 08 <span>12 s</span></h3>
-            <audio controls preload="none" data-media-id="perec-preset-09" aria-label="Perec Synth Kit 08 preset demo" src="audio/more-01-synth-kit-08.mp3"></audio>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Synth Kit 08" data-analytics-cta="perec_demo_09" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Synth Kit 08</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="perec-demo-09"><path d="M1 1.5v33M3 7.5v21M5 9v18M7 9v18M9 10.5v15M11 1.5v33M13 7.5v21M15 12.5v11M17 2.5v31M19 6.5v23M21 13v10M23 15.5v5M25 16.5v3M27 15v6M29 0.5v35M31 8v20M33 11v14M35 3.5v29M37 13v10M39 15.5v5M41 12.5v11M43 12.5v11M45 14v8M47 0.5v35M49 7.5v21M51 8.5v19M53 9.5v17M55 10.5v15M57 4.5v27M59 6v24M61 12v12M63 1.5v33M65 5v26M67 13v10M69 15v6M71 16.5v3M73 15v6M75 1v34M77 8v20M79 11v14M81 8v20M83 11v14M85 14.5v7M87 12v12M89 13v10M91 13.5v9M93 0.5v35M95 7v22M97 8.5v19M99 9.5v17M101 10.5v15M103 11.5v13M105 1.5v33M107 12.5v11M109 2.5v31M111 2v32M113 12.5v11M115 14.5v7M117 16v4M119 15v6M121 1v34M123 7.5v21M125 10.5v15M127 2.5v31M129 11v14M131 14.5v7M133 12.5v11M135 12v12M137 13.5v9M139 1v34M141 6.5v23M143 8v20M145 8.5v19M147 10v16M149 11v14M151 4v28M153 12v12M155 13v10M157 2v32M159 11v14M161 15v6M163 14.5v7M165 15.5v5M167 0.5v35M169 6v24M171 10v16M173 7.5v21M175 6v24M177 6.5v23M179 4.5v27M181 12v12M183 3.5v29M185 0.5v35M187 4.5v27M189 6.5v23M191 7.5v21M193 9v18M195 10v16M197 11v14M199 11.5v13M201 12v12M203 13v10M205 13v10M207 13.5v9M209 14v8M211 14.5v7M213 15v6M215 14.5v7M217 15.5v5M219 15.5v5M221 16v4M223 16v4M225 16v4M227 16v4M229 16.5v3M231 16.5v3M233 16.5v3M235 16.5v3M237 17v2M239 17v2" stroke="#fff"/></mask><g mask="url(#perec-demo-09)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT12S">0:12</time>
+            <audio controls preload="none" data-media-id="perec-demo-09" aria-label="Perec: Synth Kit 08" src="audio/more-01-synth-kit-08.mp3"></audio>
           </li>
-          <li>
-            <h3>Synth Kit 09 <span>10 s</span></h3>
-            <audio controls preload="none" data-media-id="perec-preset-10" aria-label="Perec Synth Kit 09 preset demo" src="audio/more-02-synth-kit-09.mp3"></audio>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Synth Kit 09" data-analytics-cta="perec_demo_10" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Synth Kit 09</h3></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="perec-demo-10"><path d="M1 7v22M3 12.5v11M5 15v6M7 14.5v7M9 14.5v7M11 7v22M13 9v18M15 13.5v9M17 14.5v7M19 14.5v7M21 14.5v7M23 7v22M25 11.5v13M27 15.5v5M29 13.5v9M31 15v6M33 7.5v21M35 8.5v19M37 13.5v9M39 14.5v7M41 14.5v7M43 14.5v7M45 7.5v21M47 10v16M49 14.5v7M51 14.5v7M53 15v6M55 6.5v23M57 8v20M59 13v10M61 14.5v7M63 14v8M65 9.5v17M67 7v22M69 9v18M71 14.5v7M73 8.5v19M75 13.5v9M77 15v6M79 5.5v25M81 11.5v13M83 14v8M85 14v8M87 14.5v7M89 7v22M91 9v18M93 13.5v9M95 14.5v7M97 14v8M99 15v6M101 7v22M103 11v14M105 15v6M107 14v8M109 9.5v17M111 7v22M113 8v20M115 12.5v11M117 9v18M119 13v10M121 14v8M123 6.5v23M125 10v16M127 14.5v7M129 14v8M131 14.5v7M133 14.5v7M135 6.5v23M137 13v10M139 13.5v9M141 15v6M143 14.5v7M145 5.5v25M147 8.5v19M149 13.5v9M151 14.5v7M153 14v8M155 15v6M157 3v30M159 7v22M161 8.5v19M163 9v18M165 7.5v21M167 0.5v35M169 5.5v25M171 6v24M173 6.5v23M175 6.5v23M177 7v22M179 6.5v23M181 9v18M183 14v8M185 15.5v5M187 15.5v5M189 15.5v5M191 15.5v5M193 16v4M195 16v4M197 16v4M199 16v4M201 16.5v3M203 16.5v3M205 16.5v3M207 16.5v3M209 16.5v3M211 16.5v3M213 16.5v3M215 17v2M217 17v2M219 17v2M221 17v2M223 17v2M225 17v2M227 17v2M229 17v2M231 17v2M233 17v2M235 17v2M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#perec-demo-10)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT10S">0:10</time>
+            <audio controls preload="none" data-media-id="perec-demo-10" aria-label="Perec: Synth Kit 09" src="audio/more-02-synth-kit-09.mp3"></audio>
           </li>
         </ol>
       </div>
     </section>
+    <!-- product-media:end -->
 
     <section class="band band-well" id="details">
       <div class="wrap">
@@ -252,7 +317,7 @@
         </div>
         <div class="version-history">
           <article data-development-version="0.7.8d1">
-            <h3>0.7.8d1 <span>Latest version · 31 December 2026</span></h3>
+            <h3>0.7.8d1 <span>Latest version<br>31 December 2026</span></h3>
             <ul>
               <li>The first hit on a pad has the right level, pan and output from its start.</li>
             </ul>

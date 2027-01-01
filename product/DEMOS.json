@@ -1,0 +1,3094 @@
+{
+  "acukoto": {
+    "engine": "1.0.23",
+    "intro": "The opening of Sakura sakura in hirajoshi, and a phrase in hankumoijoshi.",
+    "tracks": [
+      {
+        "title": "Koto Hirajoshi",
+        "note": "Sakura sakura",
+        "source": "dsp-product-lib/Products/Acukoto/Docs/audio/01-koto-hirajoshi.wav",
+        "file": "01-koto-hirajoshi.mp3",
+        "seconds": 11.7,
+        "peaks": "0ushb975uhcb96nlgc965543333vifca7wtgdb96jd9654322222onda865nkeb96rica765umgea7zoiea8kifazlfuolgecb9886655443322111111111",
+        "gain_db": 8.4,
+        "source_sha256": "2d41ca7706a018ada25ffe62a95e9d07507fcea521d3cb9559a4f14c680379a5",
+        "sha256": "174b6cfc4ab358d593316ebb0eb0a996075e106f93e31b16b2e3beabf1943f78"
+      },
+      {
+        "title": "Koto Hankumoijoshi",
+        "note": "A phrase over the retuned strings",
+        "source": "dsp-product-lib/Products/Acukoto/Docs/audio/02-koto-hankumoijoshi.wav",
+        "file": "02-koto-hankumoijoshi.mp3",
+        "seconds": 11.3,
+        "peaks": "00kldamlfdojeauogb8754hb97hga7oh975443noojzqlgonhfkkgdaa98ynearoa7kca7kiqhjkfa7655lha7mgc9igfeca986554433333222211111111",
+        "gain_db": 7.2,
+        "source_sha256": "62ad9b8771b7613b9751bc42a60107f675872fdc7b233b43446624597f203d30",
+        "sha256": "e9dcdffd6d2b15784907a9b30f64aee2ce7869cd78d372f124df7bd2b561c96a"
+      }
+    ]
+  },
+  "aculele": {
+    "engine": "1.0.19",
+    "intro": "Seven factory patches, strummed, picked and plucked with the thumb.",
+    "tracks": [
+      {
+        "title": "Concert Strum",
+        "source": "dsp-product-lib/Products/Aculele/Docs/audio/01-concert-strum.wav",
+        "file": "01-concert-strum.mp3",
+        "seconds": 11.5,
+        "peaks": "qmhgcmjhfa876fblnhgdrvmhfbzkjida9andyrjliupecccvhnicb9ijbqpeeaqrjecepljjda9jhdpnjlirolkgeca97764110000000000000000000000",
+        "gain_db": 1.3,
+        "source_sha256": "8c60deaf48b8e5127c411f54a9f049e12fb4d2e48e3ac9b8e8e420bc26dee841",
+        "sha256": "8f86be8e9e19a41a7ae650d8e862379395fbad6c4764fb49616a8828c93a3f44"
+      },
+      {
+        "title": "Soprano D Tuning",
+        "source": "dsp-product-lib/Products/Aculele/Docs/audio/02-soprano-d-tuning.wav",
+        "file": "02-soprano-d-tuning.mp3",
+        "seconds": 11.7,
+        "peaks": "tkhggukkfdbbmihxkhdyzplgmullkgebjiuwrpkoymgfmunpmhdcmgrvlrkuskhfuniwiecboiuolxizrmggeddbb9887775210000000000000000000000",
+        "gain_db": -0.2,
+        "source_sha256": "dc7ae30991072a32b739351db565ea02e37fa3d202fbf1bbd1bf8e193f621551",
+        "sha256": "9b3c2604fcb70bd79cf0b77f02ad29fb1784eae3946888f8eb946b4397d1b47b"
+      },
+      {
+        "title": "Tenor Fluorocarbon Fingerstyle",
+        "source": "dsp-product-lib/Products/Aculele/Docs/audio/03-tenor-fluorocarbon-fingerstyle.wav",
+        "file": "03-tenor-fluorocarbon-fingerstyle.mp3",
+        "seconds": 11.9,
+        "peaks": "gbarhdjkhjfdbumglgcjkjgslfmhfsmecgfdjdbxkchfb8le8uj9fdbipfajgchgbxvjdridphb8654znkjhgdca87766655210000000000000000000000",
+        "gain_db": 3.2,
+        "source_sha256": "72b90405b59f42ab88901a3ffcc1a9c655d4d970655589ab09eb729447dbddc3",
+        "sha256": "9210ce3491feaa035049289bc8b568decd8cf4be718b3f797d420ac4568cbe12"
+      },
+      {
+        "title": "Low G Tenor",
+        "source": "dsp-product-lib/Products/Aculele/Docs/audio/04-low-g-tenor.wav",
+        "file": "04-low-g-tenor.mp3",
+        "seconds": 11.6,
+        "peaks": "zjedbajheb886oda9bad98fdafvjheeejeb877cmc99baka8ihaktliedapg9776hypjgfdgdbgeamxifggfc98887665554100000000000000000000000",
+        "gain_db": 2.7,
+        "source_sha256": "4cf8c8a5812f93515a84412d04cec1e61995aad3e789f9ca8c3a5631df3e3824",
+        "sha256": "eb300e2104f078f5409b0a2323deab24a52d3aebbc2d37f425b5dc8929f7e8c7"
+      },
+      {
+        "title": "Soprano Thumb",
+        "source": "dsp-product-lib/Products/Aculele/Docs/audio/05-soprano-thumb.wav",
+        "file": "05-soprano-thumb.mp3",
+        "seconds": 11.1,
+        "peaks": "wsligdeloligddbtumjfd98mlhda976zvqnjihjsmifedcvurmiigeoligfcchxumligddcaa98776655444333322222211000000000000000000000000",
+        "gain_db": 2,
+        "source_sha256": "fbbd3453009267097d1ca815fecdb463bb1dd17480057f2e8d39f6caaa376460",
+        "sha256": "d247e21692daf363cac62291d7ee7c64a7a83b916738cd2ec7fd5643f7e80b3a"
+      },
+      {
+        "title": "Tenor Picked Melody",
+        "source": "dsp-product-lib/Products/Aculele/Docs/audio/06-tenor-picked-melody.wav",
+        "file": "06-tenor-picked-melody.mp3",
+        "seconds": 10.8,
+        "peaks": "ogcmedjcahdcld7544lf7ccajfdb98mlejgafieci85fdae86g97543d85ca9gc7443333222kzhfeb99998765454433321000000000000000000000000",
+        "gain_db": 1.2,
+        "source_sha256": "c7a5f4967f9b19611ae845202979d6dd6ea4fe1eb7ca885458641dd7f9807820",
+        "sha256": "169466858a6a23c27320f85943c7bf3233bc51fcd899428dd893d34e8e2c1111"
+      },
+      {
+        "title": "Concert Piezo Stage",
+        "source": "dsp-product-lib/Products/Aculele/Docs/audio/07-concert-piezo-stage.wav",
+        "file": "07-concert-piezo-stage.mp3",
+        "seconds": 10.3,
+        "peaks": "uolia4q70ghec94igfur39leczoie83s80fca983djews29hfcvmkg72pb1fcb972ifcgq30ea9rpjhgfdcba99887664210000000000000000000000000",
+        "gain_db": 1.1,
+        "source_sha256": "8d8eb934ed84ca216d6b12d07dcbd8733cf1e8e815c4b43fc7bf17be8f8a2c85",
+        "sha256": "0822eb2de64c09068edd698e961492042ea14220ff49a4e52b7ad7af7d1f4328"
+      }
+    ]
+  },
+  "aculyre": {
+    "engine": "1.0.24",
+    "intro": "Three factory patches, then single notes, a glissando and a phrase from soft to loud.",
+    "tracks": [
+      {
+        "title": "Lyre Harp",
+        "source": "dsp-product-lib/Products/Aculyre/Docs/audio/01-lyre-harp.wav",
+        "file": "01-lyre-harp.mp3",
+        "seconds": 12,
+        "peaks": "zpnjfffmdbgeb8ca9bb86gb85jccsnffihhpkeacbafdabfb97hb7dccavokhgebgdafea7dba7b98ca97b87szuojedb988667766654443334332111100",
+        "gain_db": 8.7,
+        "source_sha256": "2f9b823046f3eaa622958cf7447d3b559ffb2e1a2316052f6f48da5bf603f7d5",
+        "sha256": "4ef207f7e0e6d099d05ed49348dab09687211696b47a29aae281e7d794f29666"
+      },
+      {
+        "title": "Nylon Lyre Harp",
+        "source": "dsp-product-lib/Products/Aculyre/Docs/audio/02-nylon-lyre-harp.wav",
+        "file": "02-nylon-lyre-harp.mp3",
+        "seconds": 11.9,
+        "peaks": "vmgb97665544qlda775plcaa8ohca87ffa764bpkca86444433hgb753fzpfcb9766655433333jokf97555444332222221111111111110000000000000",
+        "gain_db": 9.1,
+        "source_sha256": "b97b38245c8c4871ade6e3f9a50f24b4902d7941af17eff21884a288cfb7fa6a",
+        "sha256": "277d59a25ff19d0dff8c67eeb0b89b7502b46e483c7bffc7a22944cb55de8b71"
+      },
+      {
+        "title": "Gut Lyre",
+        "source": "dsp-product-lib/Products/Aculyre/Docs/audio/03-gut-lyre.wav",
+        "file": "03-gut-lyre.mp3",
+        "seconds": 9.8,
+        "peaks": "rztijecbfokfkgdcnwpijcb9hljegb99qtpjgdb9jnkdda98kuqnieb9mqldb98777655443222222111111111111000000000000000000000000000000",
+        "gain_db": 4.8,
+        "source_sha256": "7adbf167429864e612c8a4eeb99b1fd1d583d1960786b94f296839d9643ecce7",
+        "sha256": "077890fc9e43e3f368c45c45b0822bbe642282a0417526a7ca69df72ee1dcf7b"
+      },
+      {
+        "title": "Single notes",
+        "source": "dsp-product-lib/Products/Aculyre/Docs/audio/more/01-single-notes.wav",
+        "file": "more-01-single-notes.mp3",
+        "seconds": 12,
+        "peaks": "znlheddbaaa98677655554554okeb877666655544444433222rib7533333222211111111111mge866543332221111111111100000000000000000000",
+        "gain_db": 9.4,
+        "source_sha256": "c95f09125c8fb45efc2e2335fab404d9bab84499bdf60e418e9cb66b24342892",
+        "sha256": "4221b7c82b46fb425fb22ce9e53079936ec1ed0068b855c6151228f1e424fa0d"
+      },
+      {
+        "title": "Glissando",
+        "source": "dsp-product-lib/Products/Aculyre/Docs/audio/more/02-glissando.wav",
+        "file": "more-02-glissando.mp3",
+        "seconds": 10.1,
+        "peaks": "tsvvzwvnrokkiggecbcaa9acjmtsprspsqkkffeecbab9987675qppmkfecb999887666665454454333333333333222111111111111111111110000000",
+        "gain_db": 4.7,
+        "source_sha256": "e5ff63b71b485ad7b8fe580880d25e67f6642f7358633d08726d10ff7b4686b8",
+        "sha256": "e8bd003ea342345fdff20b4d16879f92cbfeab625c90b0977b90f623bfe8fdd5"
+      },
+      {
+        "title": "Soft to loud",
+        "source": "dsp-product-lib/Products/Aculyre/Docs/audio/more/03-dynamics.wav",
+        "file": "more-03-dynamics.mp3",
+        "seconds": 10.4,
+        "peaks": "311111111000000000b763333322222221111ld9556555443333322vpha788876655444432zle8999887655444442222211110000011000000000000",
+        "gain_db": 6.1,
+        "source_sha256": "bb4eef13fabeba1cbb1371719dd7cc605fc3a9f932185813c689a1dc1fd0b194",
+        "sha256": "b3948d98c8352a4a268e9d7cc0459355931704a5126622e45ebc1247250f0970"
+      }
+    ]
+  },
+  "acustra": {
+    "engine": "1.9.115",
+    "intro": "Eight factory patches, each playing a short phrase.",
+    "tracks": [
+      {
+        "title": "Dreadnought Steel",
+        "source": "dsp-product-lib/Products/Acustra/Docs/audio/01-dreadnought-steel.wav",
+        "file": "01-dreadnought-steel.mp3",
+        "seconds": 11.7,
+        "peaks": "qplhiiolijjfe6eihjsmnnkrrlhgfupmplhgd7iiftpnnliqmkihfnliiife65dcjnllmfjzpnmjhgedddcbbba988777766321100000000000000000000",
+        "gain_db": -1.5,
+        "source_sha256": "40b8f21433dc42d9e091ceca3b772f73f22ab372eaf7f32aa3e29deda6e52a62",
+        "sha256": "7fa8e24cef5a12ada2f1b23c8afc816b44e48435716f76fcb091607f8d565db7"
+      },
+      {
+        "title": "Parlor Steel Fingerstyle",
+        "source": "dsp-product-lib/Products/Acustra/Docs/audio/02-parlor-steel-fingerstyle.wav",
+        "file": "02-parlor-steel-fingerstyle.mp3",
+        "seconds": 11.6,
+        "peaks": "lgejiiopfckfcpoijlihqickhehkigiihmojhljhlifkkhhnhhmmkiogbjdckjillihqjeiiecqmiljgrztnjkkiifeeddcb221111111111000000000000",
+        "gain_db": 0.2,
+        "source_sha256": "7f41fa83670e452e4c9086c4a61f20aa78f8b23fda6c66524ee64dbf6f10d8b3",
+        "sha256": "8c46fdde7885582f925c28cae0ee9ef7097d6472abb1becf8d07d7973c384363"
+      },
+      {
+        "title": "Mahogany Steel Thumb",
+        "source": "dsp-product-lib/Products/Acustra/Docs/audio/03-mahogany-steel-thumb.wav",
+        "file": "03-mahogany-steel-thumb.mp3",
+        "seconds": 11.8,
+        "peaks": "hca9776egehjggheba988eebaokigmkedba9ca98lhhlieca97dpicfgfgmfdcba9idbaljinpe85554mdbkjigztplgggee632110000000000000000000",
+        "gain_db": -0.2,
+        "source_sha256": "6c65a76f71afef45c5f4579589d0290ac810f1fe315713a59484cacf2ffab1f0",
+        "sha256": "eb15f7049949ef8636005eb95b6093d2bd872f9dde9f0e03c30340fd273c6713"
+      },
+      {
+        "title": "Jumbo Steel Pick",
+        "source": "dsp-product-lib/Products/Acustra/Docs/audio/04-jumbo-steel-pick.wav",
+        "file": "04-jumbo-steel-pick.mp3",
+        "seconds": 11.1,
+        "peaks": "xsnmiiwpmrmgf5kghusmljgzupljkwsooonj8dlkxzvqnkuzmkegwvlkhmj96ionxqkihuspmgjihgfgffgfddda99777743322222222211111111111111",
+        "gain_db": -2.9,
+        "source_sha256": "d60b5fa882b587d2a5830c7e12fccdb1c5e72f414d848b3d9adfce00dea748b5",
+        "sha256": "9de0cdfce401c4e64ce499763022bff4ac9f7d667324617414a39f8fababc4c2"
+      },
+      {
+        "title": "Palm Muted Steel Pick",
+        "source": "dsp-product-lib/Products/Acustra/Docs/audio/05-palm-muted-steel-pick.wav",
+        "file": "05-palm-muted-steel-pick.mp3",
+        "seconds": 11.2,
+        "peaks": "xiji9yhiiawlalcnkbmdusbqglyjnj7zlni8tekiayopnkjhggfjkafa5pcke6qhjj9vmfmdxxqtqljjhiggghhgfffeecda632111000000000000000000",
+        "gain_db": -1,
+        "source_sha256": "ec8e764cf8e27271934a7f66202957edb6bf3050bf2ddc5b55ebf972f873d45c",
+        "sha256": "f2fd54a74a043be24edfe7eb958204e1c90467f24959bfd7ba575206285bd6e0"
+      },
+      {
+        "title": "DADGAD Mono Mic",
+        "source": "dsp-product-lib/Products/Acustra/Docs/audio/06-dadgad-mono-mic.wav",
+        "file": "06-dadgad-mono-mic.mp3",
+        "seconds": 11.3,
+        "peaks": "smklkijhgenhggheddcaheckifkhfeddcgedlgedecbba9kkhgfedzrpomkkiigihfggifhhgfedhffeic88754444333321111000000000000000000000",
+        "gain_db": -1.1,
+        "source_sha256": "b1ec0ced6af85c9b6dcc7e35b3c71d8de6fb57a767efa185bf3105df90749cf7",
+        "sha256": "4b4c86b5ba24ae455dcec6939828bccf68ebe43a7000e4a2234e3032185d7f27"
+      },
+      {
+        "title": "Open G Slide-ready",
+        "source": "dsp-product-lib/Products/Acustra/Docs/audio/07-open-g-slide-ready.wav",
+        "file": "07-open-g-slide-ready.mp3",
+        "seconds": 11.5,
+        "peaks": "onjhjigeddcbaa9hgfffca876655443ytkgfffdbba8887cgdddcaa9886jjfazxtmjhgjjgdcfecaa99988776655554443211000000000000000000000",
+        "gain_db": 0,
+        "source_sha256": "58776b50541e04ab7c655b489fde1158b35d4623fd0f6a5ed3dd60d13fc05ee4",
+        "sha256": "9de811df71234811ce67cbaa77c93ee029ecf965fa54bb3e08df1e736b275f9d"
+      },
+      {
+        "title": "Piezo Stage Steel",
+        "source": "dsp-product-lib/Products/Acustra/Docs/audio/08-piezo-stage-steel.wav",
+        "file": "08-piezo-stage-steel.mp3",
+        "seconds": 10.6,
+        "peaks": "yurpbtspllhh98liiztrligztrmbxtqtljjd7mhjytqqkiupml9xzoqpmia9ihfzrnlfswpspnliggfgfggfeccaba998543222222111111111000000000",
+        "gain_db": -3.1,
+        "source_sha256": "8825eea5925b74837872512203f73b7054321a337f01bcdda356b4fd57aa21aa",
+        "sha256": "3d06efc863c690407c06f35d78e0985c198e9115e0d737f3e18ca577fa535eb4"
+      }
+    ]
+  },
+  "basstra": {
+    "engine": "3.14.8",
+    "intro": "Eight factory patches, from a clean direct bass to a stack.",
+    "tracks": [
+      {
+        "title": "4x10 Modern",
+        "source": "dsp-product-lib/Products/Basstra/Docs/audio/01-4x10-modern.wav",
+        "file": "01-4x10-modern.mp3",
+        "seconds": 8.7,
+        "peaks": "3xuttsssrrqpnmmmmzvusrrsstttssrrtriihhhhhhhhhgggronnqoooomlllkjwwttuuvvuutttttttttssrrc311000000000000000000000000000000",
+        "gain_db": 1.5,
+        "source_sha256": "b207ae89d5735eef13887dd3478763945b7ea71ae2e0e335a5a616ccdd9b3ac5",
+        "sha256": "f2e407c9829235c0db72c8b575396e78d98874ffbb2f2da408609b5b249e94d1"
+      },
+      {
+        "title": "Bridge Bite",
+        "source": "dsp-product-lib/Products/Basstra/Docs/audio/02-bridge-bite.wav",
+        "file": "02-bridge-bite.mp3",
+        "seconds": 9.9,
+        "peaks": "0tmkiiemjhkkhlkgjhfpqkjhhtqmjigttnkkiutnonlzyqnkjxsoprllnjjd9gkegkgnqjipkioiggfedcccbbbba9200000000000000000000000000000",
+        "gain_db": 4.7,
+        "source_sha256": "153c814a727f5afe4127d7e916c695074d4ed543cf418aa1d7602cbc0bb52387",
+        "sha256": "f297a98c4617ffd1a70bb5499f968273fc9335a750dddfa5c7ac65dfa45f2f53"
+      },
+      {
+        "title": "Clean Studio",
+        "source": "dsp-product-lib/Products/Basstra/Docs/audio/03-clean-studio.wav",
+        "file": "03-clean-studio.mp3",
+        "seconds": 9.7,
+        "peaks": "0vjgh310fdcbl51vdcc200ebba000yjhh711ggcbn721wee7110gbc6000zrpppo7gdcb100zsoomljjjiihhhgggff20000000000000000000000000000",
+        "gain_db": 5.4,
+        "source_sha256": "c011cda959c33542cb15e25f59971856acb7662022037a8fd16d94f9e808cedc",
+        "sha256": "090459e2c02eee1a639b65fb8ad5f7d917903ac2f3d5e6d206dfd53ab018c340"
+      },
+      {
+        "title": "Init",
+        "source": "dsp-product-lib/Products/Basstra/Docs/audio/07-init.wav",
+        "file": "07-init.mp3",
+        "seconds": 11.2,
+        "peaks": "0vqqppnlplljhiiheimlkifffeeoummljpoojjrjjjhgtrnmqklkiiqpnnggghhgfeeeqmkpmjwzomqnmlkjihgfeeeeeed2000000000000000000000000",
+        "gain_db": 3.9,
+        "source_sha256": "182d888cec291dcd2e1267e9d3fdb9f123d0df157dcced306e9c37f8cb885bcb",
+        "sha256": "86d130ae0222d74bfae8d689a33b488ed7a2406585625e9826122439556c531b"
+      },
+      {
+        "title": "J Bridge Bark",
+        "source": "dsp-product-lib/Products/Basstra/Docs/audio/08-j-bridge-bark.wav",
+        "file": "08-j-bridge-bark.mp3",
+        "seconds": 11.1,
+        "peaks": "0qlmdghf4beedd6b4gfgigfggmlokj7nmj4glkii3e4lifjgggfgliffdffedckjhgfdcchgpihlkizvqrrpnlkjihgfedc0000000000000000000000000",
+        "gain_db": 3.8,
+        "source_sha256": "af257016af572187f15086c937f93753dfe4e49c066cfd2a23615d1c8aa7333e",
+        "sha256": "6748b3caa1737d0f741231d2f13751c7320d74bd949b4e8e51adbd509827b178"
+      },
+      {
+        "title": "Rock Stack",
+        "source": "dsp-product-lib/Products/Basstra/Docs/audio/10-rock-stack.wav",
+        "file": "10-rock-stack.mp3",
+        "seconds": 9.6,
+        "peaks": "0xwuwvuuussrpustppsywvxwuzxyvvyxuuusxvwxwvzwuvxwwrsxwvrqqrqrponpnssrwvvsooppponnnnnnnnmmmk311000000000000000000000000000",
+        "gain_db": 4.5,
+        "source_sha256": "ff44b1a580f229b9c2884570632958bbf3e17f823c9e063e7ba6057edabd7fa6",
+        "sha256": "9c5d9fa267560629185ae1d9b84cc023b7619d6692f82f27df7c7303b941270f"
+      },
+      {
+        "title": "Sub Split",
+        "source": "dsp-product-lib/Products/Basstra/Docs/audio/15-sub-split.wav",
+        "file": "15-sub-split.mp3",
+        "seconds": 10.2,
+        "peaks": "0znnqqpmnnnnlljkk7xlllxqppxsrvvutsuznqssspnnooonmnfxnllrxnnnvuwwvsrrrrrrqqqpszrttrnpqqqpoomok300000000000000000000000000",
+        "gain_db": 6.4,
+        "source_sha256": "1b45f5f2f316cea08ea1dacd7c74d9a4508d3758408fa2040eed8f2d954aeb4c",
+        "sha256": "664b78db8805b997a3e2deaaf15325914a38f7059ba61ec26661d3b7ab15dea3"
+      },
+      {
+        "title": "Tube Warmth",
+        "source": "dsp-product-lib/Products/Basstra/Docs/audio/17-tube-warmth.wav",
+        "file": "17-tube-warmth.mp3",
+        "seconds": 10.6,
+        "peaks": "0ljiihkmkhffmjjjfbbbbbbhfffeedffbbigfffeeedddgfeemkkjhffeeedphgfffeedddb10tzooonmlkkjjiihhga1010000000000000000000000000",
+        "gain_db": 6.6,
+        "source_sha256": "272cf0560f885046a5c39fce0e1a2ed228d90860e8486190b0d59d2816584ad5",
+        "sha256": "e66f8376eb712a991290a9c1db0bc0ff0d65fc2fb69d57e3ef5f87d34decbe9c"
+      }
+    ]
+  },
+  "binaurel": {
+    "engine": "1.1.0",
+    "intro": "One dry sound placed around your head. Put on headphones.",
+    "tracks": [
+      {
+        "title": "Dry input",
+        "note": "What goes in, without Binaurel",
+        "source": "reason-rack-extensions/Examples/Binaurel/Docs/audio/01-dry-input.wav",
+        "file": "01-dry-input.mp3",
+        "seconds": 10,
+        "peaks": "rnkrkhyokhgfqnjphgsmkhggrpjmhgrnkihfrkkmifvnlihfqllljhznihigrnhqjhtoijgfrmlsjiynkjhgrpklggwmliigijihhgggggfffff621111100",
+        "gain_db": 3.7,
+        "source_sha256": "1fb0602d187f22c65fd8b793ed5114874b9d6893b8427f4c273e5831f8ba20f2",
+        "sha256": "ae1f83914e9576545fc4558a460f8b8538f3572ec7a0245a0f65a0d6ffb8dda0"
+      },
+      {
+        "title": "Stereo pair ahead",
+        "note": "60 degrees wide, 1 metre away, in a small room",
+        "source": "reason-rack-extensions/Examples/Binaurel/Docs/audio/02-default.wav",
+        "file": "02-default.mp3",
+        "seconds": 10,
+        "peaks": "qnoqlizonkjiqpmrihtnoliipnjmhgunkjhfomkkhgtnkhgfsmojkkzppilitqiqmixokmjhonnrjjxpnljiropljgynolkiiijjihhhhhghggg721111100",
+        "gain_db": 0.5,
+        "source_sha256": "5220d0f6a063ac7ec4a04b1474baa34cca72a66046984a712e860c10d4d34688",
+        "sha256": "918685149e9dd244f08e3acd27f4d2f32b34893a123609d3e44dc04bd007eda2"
+      },
+      {
+        "title": "Orbit",
+        "note": "Once around your head every 8 seconds",
+        "source": "reason-rack-extensions/Examples/Binaurel/Docs/audio/03-orbit.wav",
+        "file": "03-orbit.mp3",
+        "seconds": 10,
+        "peaks": "tppolhznmjhhppmphgznnjhgqokoihvokjhgqmjjgftkkhfftlmlkiynnijgtpkokjvnlligpmlsjfvoljhhqnokhgynoljijkihggggggggfgg621111000",
+        "gain_db": 6.3,
+        "source_sha256": "dab7cd1f2a0a56ed7fd0f5a7e656714eead2bcf037747e87cee49b795a3a66d3",
+        "sha256": "3f44a9ac5b9c345b72fb535e0ad16f17c9d90bc79153bae48637c45f0580d3fa"
+      },
+      {
+        "title": "Over the top",
+        "note": "Ahead, overhead, behind, underneath",
+        "source": "reason-rack-extensions/Examples/Binaurel/Docs/audio/04-over-the-top.wav",
+        "file": "04-over-the-top.mp3",
+        "seconds": 10,
+        "peaks": "soopnjwlkhihoolpihuopliiwqmnkiwpkjihvokjihullhffpkkjgfvmmiigupjpigvmlkggrpnpjjzqnmkjvrpkiivonliihhggfffffgffeff721111100",
+        "gain_db": 6.6,
+        "source_sha256": "4cee55cda3901a2a710143e84db7694e0fb59aaf5dd281b77a873ed981464540",
+        "sha256": "cf3b4fab13bb1d9b832d1760083d58cbdfa2da275de96535d6e9d396a5241823"
+      },
+      {
+        "title": "Fly-by",
+        "note": "From 12 metres away to 2 metres and back, in a hall",
+        "source": "reason-rack-extensions/Examples/Binaurel/Docs/audio/05-fly-by.wav",
+        "file": "05-fly-by.mp3",
+        "seconds": 10,
+        "peaks": "cd9bb9ggaba9dfcc99ikdcbapsljghnqjiggnojlkhrpjkhgmommnmzvnlmjvtlrpkrpknjipmhogfqoffeblmbecaiihdcbedbbaa998888888642100000",
+        "gain_db": 9.6,
+        "source_sha256": "e49ecbd416f833ad463b5fc7bac3232c3589c9bb27f7fab06547c7d60174e1e6",
+        "sha256": "23cda6d2768823271076ad38b04f29c37b90cd1deaf8ecacbba6dc30aa8e96e0"
+      },
+      {
+        "title": "Orbit, KEMAR head",
+        "note": "The same orbit through the other set of measured ears",
+        "source": "reason-rack-extensions/Examples/Binaurel/Docs/audio/06-orbit-kemar.wav",
+        "file": "06-orbit-kemar.mp3",
+        "seconds": 10,
+        "peaks": "vqqpmiznnjihpomohgynnkhgroknhgvnkjhfqljigfskjgfftklmjhxmmiigtojnkjvnllihpmlsigvoljhhqnolhgynoljjlmkihhhhggggggg621111100",
+        "gain_db": 6.2,
+        "source_sha256": "3e9d693a8f181806a4cc4b7b6103ed369235fcc9f880d6fa702f09409edd396a",
+        "sha256": "bcad5147e3abb2b5237314cecbed4485df05c7ab9d51ddf1b0770b2120efba8f"
+      }
+    ]
+  },
+  "bloomer": {
+    "engine": "1.0.0",
+    "intro": "One soundtrack, then the sounds in it on their own. Put on headphones for Night Creature.",
+    "tracks": [
+      {
+        "title": "Night Garden",
+        "note": "The full soundtrack",
+        "file": "night-garden.mp3",
+        "seconds": 64,
+        "peaks": "kl0kjhgbb6643jlkheb775433221oq50onlga9753321111l30mkfic84321100qootronosprqsmatoqpvpqortsqzsekpknlfffedcd965432211110000",
+        "sha256": "dd352f9295dddfbd25f196caf2c84bbc4824c98c239fd7c381988b62a68aaa43"
+      },
+      {
+        "title": "Glass Halo",
+        "note": "Three pings: dry, in a clean hall, then with Shimmer an octave up",
+        "file": "glass-halo.mp3",
+        "seconds": 15,
+        "peaks": "xtivzwg700000opmwutswtqsormklmjffghfcb9978a8876765455431orowvttytwrprpnpmkijhiiffccbbaab98797766555444444333333322222221",
+        "sha256": "c56e7d582326a1e988e0dcc13efd6ad472c47ce39a8ac3c054cdac8683b3cb0e"
+      },
+      {
+        "title": "Night Creature",
+        "note": "Liquid gives four synth blips a voice and Orbit moves it around your head",
+        "file": "night-creature.mp3",
+        "seconds": 10,
+        "peaks": "xue40vtp6zzf740000000000ommkjuswuvvtrtspnlmnmkjkfffdebcdbba8a98879777656556444444444443322222322221112111221111111111110",
+        "sha256": "b1fe6acfff4d9e2aa6e6fd77919d8e0cedba8bff4162fbbb21a62c89c651f8bb"
+      },
+      {
+        "title": "Black Tide",
+        "note": "Magnetic and an octave drop turn a metal strike into thunder",
+        "file": "black-tide.mp3",
+        "seconds": 9,
+        "peaks": "0zvplifd51000000000000rrtxxzxputxqrttpmnooltsimmokjjgjhgfdc8986775664554443443323323222212211111111111111101110010000000",
+        "sha256": "f00b6d27f5385ee0bb0fbfc4a83cc7cb71128e3db34bed32aa4609c5ec287a81"
+      },
+      {
+        "title": "In the mix",
+        "note": "Fold roughens the drums and Duck clears space for brass and glass",
+        "file": "in-the-mix.mp3",
+        "seconds": 16,
+        "peaks": "qmconglfotiqjhfroeoofngcjiojlnslepnhncosjqfeesqfolimca888765tmonloqcooiplljvlpnlomdiroklikspormrtegslqhgdzlnmjssjbbdfcbb",
+        "sha256": "d4980ba239a71f02474574e8199887aebe07ebfd3c82b4a18b1c2480d18dba40"
+      },
+      {
+        "title": "Freeze and release",
+        "note": "Freeze holds the last chord, then the tail drifts up in fifths",
+        "file": "freeze.mp3",
+        "seconds": 14,
+        "peaks": "rwwuzwopsqponwqostlkjllklkjjjjhglkkihiigghifhfifdddcbcb88887776655555444333333322222211211111111111111111100000000000000",
+        "sha256": "5a282812bac3af5403410730026ff853159d0e8e67e6ff34f4faa9ef00caf5a1"
+      }
+    ]
+  },
+  "ceres": {
+    "engine": "1.2.0",
+    "intro": "Eight factory patches, each playing a short phrase.",
+    "tracks": [
+      {
+        "title": "Init",
+        "source": "dsp-product-lib/Products/Ceres/Docs/audio/01-init.wav",
+        "file": "01-init.mp3",
+        "seconds": 10.5,
+        "peaks": "00ffffffffffffeeeffffffeefffffffffgffgfffffffffed00tsuuususqrrrsrrrsuxwwxwxzwwwvvutuwuutvxwr5000000000000000000000000000",
+        "gain_db": 3.4,
+        "source_sha256": "cc38e509a350f79cb732aa5f38abb10b221f4bcdfc7efd3822d9dc9b914c2906",
+        "sha256": "bd4d6276f58d1a2b2a20ece840ddb70d48794ca5131c3b4b1c7c95b79d484836"
+      },
+      {
+        "title": "String 1",
+        "source": "dsp-product-lib/Products/Ceres/Docs/audio/02-string-1.wav",
+        "file": "02-string-1.mp3",
+        "seconds": 11.3,
+        "peaks": "00cmmosrwrruztpssqpqpmqqlqnsuropsswzvvxrrqpqpejnvruruvosrrvqvqqnmpniqtsstpoqpqpnqmvtrquurptopn00000000000000000000000000",
+        "gain_db": 7,
+        "source_sha256": "8e3f73d41d49eaf705cc5a8b83af02446656be0d2efcaf619a3b7c8af0b003bd",
+        "sha256": "e2aea8e6457ba1627e083308aa9420fa9bd5f48df395d0adbed71999acbb32a6"
+      },
+      {
+        "title": "Brass 1",
+        "source": "dsp-product-lib/Products/Ceres/Docs/audio/04-brass-1.wav",
+        "file": "04-brass-1.mp3",
+        "seconds": 10.3,
+        "peaks": "00etsr30nvtqtwturtpzwqppo2wxqn00pyunxuqtutmppklljnqpprompmkojrrsrptqlnmsnilkkklnjkkmqnlkmli00000000000000000000000000000",
+        "gain_db": 6,
+        "source_sha256": "acf4f02d5c65481dbbab1c8344b2eeea4eaa5ffa1febda3b540381bb449f0c36",
+        "sha256": "5ed99a447e58deca519dab10774a1cb1f9949d61d0eac0840151aa5ba70f6fe8"
+      },
+      {
+        "title": "Flute",
+        "source": "dsp-product-lib/Products/Ceres/Docs/audio/06-flute.wav",
+        "file": "06-flute.mp3",
+        "seconds": 9.7,
+        "peaks": "000vxxwvvvzyyxxsyyxzzywxwwvvyzyyxxxyxvxxwzyyxxtxxwwvvuuttssyzyyxwxyyxwwyzzyxxwwvvuuutttsss200000000000000000000000000000",
+        "gain_db": 7.7,
+        "source_sha256": "6e105d4ed382b470f8902ff1568a5f59528f40dd48b321271db13a8da7be1252",
+        "sha256": "43542ecbfb7bdceccaab50c11b31492b55d4526937f95c98a33d30003f443519"
+      },
+      {
+        "title": "Electric Piano",
+        "source": "dsp-product-lib/Products/Ceres/Docs/audio/07-electric-piano.wav",
+        "file": "07-electric-piano.mp3",
+        "seconds": 11,
+        "peaks": "00tysjgdb9lyrjfca9987665zyrkidbawvumfeca887765xuqifdaauwukhcba977665yxmhebb9xyqjfdba987655444200000000000000000000000000",
+        "gain_db": 2.2,
+        "source_sha256": "ed121c66d5f730f271cceb895d4c7ce80dcb705fa4ee3338de15e9652eeacf3b",
+        "sha256": "ce7df83353e502f74df16787a7098ebcd7bb54223f1a973fa7e48cec7ce11f7a"
+      },
+      {
+        "title": "Clavichord",
+        "source": "dsp-product-lib/Products/Ceres/Docs/audio/08-clavichord.wav",
+        "file": "08-clavichord.mp3",
+        "seconds": 11.5,
+        "peaks": "00nk0nllk0lnlmmi00wkntmli0mlnl0lmlkmd00z5nuwlhlklnj0llpml200o0xmpnammlli0lmmlm00or0pttwpihcb9810000000000000000000000000",
+        "gain_db": 12.6,
+        "source_sha256": "1b7317a5792df5a6c046504a1872294e719808dbd76b69b866c374d1c8309ef4",
+        "sha256": "359e6dd48f79384cdafcdced9384ef00d167fc8b4c226e3a46680adad62acb9f"
+      },
+      {
+        "title": "Guitar 1",
+        "source": "dsp-product-lib/Products/Ceres/Docs/audio/10-guitar-1.wav",
+        "file": "10-guitar-1.mp3",
+        "seconds": 11.8,
+        "peaks": "00mjdlfomgpjecddaabc9a9ofnjdphpjgea9abbabccphgkemjelhcb88988889klekhllgnlgfab9aba998xzmgec9a9a83000000000000000000000000",
+        "gain_db": 11.6,
+        "source_sha256": "326b4fb399019c98542f0789fb6940a1004b3e0e2d88cd5fad176d206c968e75",
+        "sha256": "32ba020fe8f0919940a70affc665ce7f0547fa76cc4773efde9ac9028539d748"
+      },
+      {
+        "title": "Funky 1",
+        "source": "dsp-product-lib/Products/Ceres/Docs/audio/12-funky-1.wav",
+        "file": "12-funky-1.mp3",
+        "seconds": 11.5,
+        "peaks": "00vji0ppk2oj0riqj0njolopjj0qoj0rjno5pj0nirjspjj0prj0njvjisj0oiosnsje0snj0peoj0pjnlioqkuotxzzxta0000000000000000000000000",
+        "gain_db": 14.5,
+        "source_sha256": "83ffbb45348d4239d070f79e6ac76ed9f93d3744a6e3f6e53c4eaf2a138c989f",
+        "sha256": "e10f1a6efff01ca1eaa361d42800284022df3e8b2f1f9ede3c3856dca470ecfb"
+      }
+    ]
+  },
+  "churech": {
+    "engine": "1.1.2",
+    "intro": "Each clip plays a phrase dry, then the same phrase through a factory patch, matched in level.",
+    "tracks": [
+      {
+        "title": "Vocal in the chapel",
+        "note": "Patch: Intimate Lead Vocal",
+        "source": "reason-rack-extensions/Examples/Churech/Docs/audio/01-vocal-in-the-chapel.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Churech"
+          ]
+        ],
+        "file": "01-vocal-in-the-chapel.mp3",
+        "seconds": 12,
+        "peaks": "6mvzvzxuoqmnkikhihhihjhikjiffefjieemijlnmnjii6mvyvzytoqknkikhihhihjhijjjfgefjiffmjjlnlnjii432111000000000000000000000000",
+        "gain_db": -4.1,
+        "source_sha256": "86ff5280585ebf7b4b73ae4eb661d864c53f78db8b8634c88760d28a3e124753",
+        "sha256": "75765bfe63fc680caab0a4bc3ac5a15f94e7717d7b813ba10f6881e9a274a87a"
+      },
+      {
+        "title": "Piano in the basilica",
+        "note": "Patch: Concert Grand Basilica",
+        "source": "reason-rack-extensions/Examples/Churech/Docs/audio/02-piano-in-the-basilica.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Churech"
+          ]
+        ],
+        "file": "02-piano-in-the-basilica.mp3",
+        "seconds": 13,
+        "peaks": "ieeegedbefehigfrpmlmljikkiffgfyzvokljjvwtpfggegffegfegfenpnllnnlllighiggtvspomkkusqhhdcb98998777544333222222111111111110",
+        "gain_db": -2.7,
+        "source_sha256": "b66cbf8b350948bd6543b7be5ea0555beef12f02c3281e4b1969b7563a7fa077",
+        "sha256": "896cea2a60e6e4f5a81ed214b1b90f9f84451beebf430942283637b6ad283e3a"
+      },
+      {
+        "title": "Violin in the basilica",
+        "note": "Patch: Solo Cello Basilica",
+        "source": "reason-rack-extensions/Examples/Churech/Docs/audio/03-violin-in-the-basilica.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Churech"
+          ]
+        ],
+        "file": "03-violin-in-the-basilica.mp3",
+        "seconds": 13,
+        "peaks": "pzyjjkbfihghigpoafgfcdbafhe88974akwvgtvotutxwnplglkhkkijphjijgggdcgheccb98doslmvvtthhgcebaa97876555333322222111111111110",
+        "gain_db": -4,
+        "source_sha256": "8cb45fbbc0552eb4a198b8957ac813a6926711c5e2811f8be10d0839de20c3a8",
+        "sha256": "9845228e9a74bee240b75fe5f6e9146f588c55136e66d5e483e49c09066c5663"
+      },
+      {
+        "title": "Guitar in the cathedral",
+        "note": "Patch: Acoustic Guitar Cathedral",
+        "source": "reason-rack-extensions/Examples/Churech/Docs/audio/04-guitar-in-the-cathedral.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Churech"
+          ]
+        ],
+        "file": "04-guitar-in-the-cathedral.mp3",
+        "seconds": 14,
+        "peaks": "rloqoxvhqkgxomsoxzhqnjrqlonmwprrospkqpqpippmxmiqkqwoqppzogpjmrnpqnwunsqorhmsob756533433222221111110000000000000000000000",
+        "gain_db": -3.9,
+        "source_sha256": "d0ecc7d5e0838875858e2e28203b660b0ddb83ba721429b1660dd03bc9c08f5b",
+        "sha256": "f2fce693db62b07857b7e8477e55416aa67cecdca6cf4e7fd893118efad9304e"
+      },
+      {
+        "title": "Drums in a big church",
+        "note": "Patch: Big Church Toms",
+        "source": "reason-rack-extensions/Examples/Churech/Docs/audio/05-drums-in-a-big-church.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Churech"
+          ]
+        ],
+        "file": "05-drums-in-a-big-church.mp3",
+        "seconds": 12,
+        "peaks": "mqljgetknf5qvqlmxsyouqvuplgdwtqlduqpsqytzwtuvmqlkgdtlng7rvqllxsyptrvspohewtqlfuqprpztzvvxw677764543332221111110000000000",
+        "gain_db": -1.4,
+        "source_sha256": "0159786d2227711d9fc38a36763fb5c32e9a627ff5725f67b09ad72478eca654",
+        "sha256": "aec051a777080e24128a36aeeb66bc629524527998d8bf0f3add9d1b765e2de8"
+      },
+      {
+        "title": "Pad in the cathedral",
+        "note": "Patch: Cinematic Pad Cathedral",
+        "source": "reason-rack-extensions/Examples/Churech/Docs/audio/06-pad-in-the-cathedral.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Churech"
+          ]
+        ],
+        "file": "06-pad-in-the-cathedral.mp3",
+        "seconds": 14,
+        "peaks": "qqpqwqnspqnonlqqlmopqjnjzzsurqxpmnoponkjjkpnkjstnnpomsssopslolmrsvprsststsoqqljmlihegfhdcdcdbbbaa97688675555455444444321",
+        "gain_db": -3.1,
+        "source_sha256": "e5d2b0e033d9004c2ea95da3afc9a158ce8dcd6ba979008d3dfea46ef2ad9cb3",
+        "sha256": "1ed598be128824c5c17605cdcec8fe9ed1414e4fbec80a242e16f72f3360a646"
+      }
+    ]
+  },
+  "electry": {
+    "engine": "3.14.15",
+    "intro": "Eight factory patches, from a clean neck pickup to modern metal.",
+    "tracks": [
+      {
+        "title": "Init (S-Style Neck)",
+        "source": "dsp-product-lib/Products/Electry/Docs/audio/01-init-s-style-neck.wav",
+        "file": "01-init-s-style-neck.mp3",
+        "seconds": 11.3,
+        "peaks": "000eecddjhfnmhlhmnjhffeeedebbccldbmifejigljjihgfha9887766655549888777yzwxqlkjjfgfegfddbcaa998872000000000000000000000000",
+        "gain_db": 8.4,
+        "source_sha256": "e4f0bd14d5fb9eb6ba02abce012410369e7f56233341530d5a8b4e3fbaca622a",
+        "sha256": "c7ece47a1cee619bbb98a9009812e4bc24cf4964e75379bfa74c9433671af1bd"
+      },
+      {
+        "title": "S Clean Studio",
+        "source": "dsp-product-lib/Products/Electry/Docs/audio/02-s-clean-studio.wav",
+        "file": "02-s-clean-studio.mp3",
+        "seconds": 10.3,
+        "peaks": "000gplihgfedbbcba9988777665555c976cbaceb89888ba77hgebgc9jgebzonmljihgggdegdddacb9aa8987776676311100000000000000000000000",
+        "gain_db": 2.4,
+        "source_sha256": "a46458fe7640377480fab3b55fd5d7061a77118bda16e321c9010b8862df5180",
+        "sha256": "db9b6765ff48f641607cb306bdb028f1e687370db6254e746ed9e43d190504a0"
+      },
+      {
+        "title": "S Glassy Chime",
+        "source": "dsp-product-lib/Products/Electry/Docs/audio/04-s-glassy-chime.wav",
+        "file": "04-s-glassy-chime.mp3",
+        "seconds": 11.2,
+        "peaks": "000wzsmljgfefddccbab99843rsnmjijhjihgeeedddec4vqrkjkjiihhgeecba9984fxtnnkhiiiifecdba889988877763111000000000000000000000",
+        "gain_db": 3.8,
+        "source_sha256": "78b7c1dd594cfe42c90446212acbf6135edbcd943137837c96d5681ca1c80e99",
+        "sha256": "41f15614de85f3310356c0e9d6be8078911e58eb0ffef1a455b3431fd84c9324"
+      },
+      {
+        "title": "S Funk Quack",
+        "source": "dsp-product-lib/Products/Electry/Docs/audio/06-s-funk-quack.wav",
+        "file": "06-s-funk-quack.mp3",
+        "seconds": 10.4,
+        "peaks": "000icccbbhhdcmgefedbhaahbadb9ccbadcaifefebbxplidcihedgfbs76pb53z75w74ozqqnokjiijgfeedccaaaaaa732110000000000000000000000",
+        "gain_db": 3.4,
+        "source_sha256": "0452c6d5ec158988c71207563c67ae72b1a428670cbd33e2bb3adb9d9dd5b4d4",
+        "sha256": "e04f246121ec63f8d86e89ebf924358bd6e94990c6f91c12bb7fa8687fdb6871"
+      },
+      {
+        "title": "S Warm Blues",
+        "source": "dsp-product-lib/Products/Electry/Docs/audio/08-s-warm-blues.wav",
+        "file": "08-s-warm-blues.mp3",
+        "seconds": 10.7,
+        "peaks": "0000xmhgcbc9oifdca98zokfeeab88887667pggda9887666icbb7887hda9888765444434433333332222222222211000000000000000000000000000",
+        "gain_db": 6.6,
+        "source_sha256": "e5aa9461bad8e59ade97d15e5d07a2b2388f992a414cdec28d2370531f3e7b5b",
+        "sha256": "5d82860eedbfe11457624214f5d63b491d0f83e0801f148758c7d2fa3d0860eb"
+      },
+      {
+        "title": "T British Crunch",
+        "source": "dsp-product-lib/Products/Electry/Docs/audio/11-t-british-crunch.wav",
+        "file": "11-t-british-crunch.mp3",
+        "seconds": 10.9,
+        "peaks": "000nidda89mjheb99ffcaa99hgcc98eiec987gfb98654433ujgeebbb99775rzqlifedbbbbaa999977776666655555432110000000000000000000000",
+        "gain_db": 2.6,
+        "source_sha256": "458dc3d3a95a1b23fba501152f0cd595a52637d30d8f8661d418b45ce0d9abcd",
+        "sha256": "5e603e2b7d46f60175b70bd31302db5dbf0632125a401a6bc6236463deebb25b"
+      },
+      {
+        "title": "S Hot Rod Lead",
+        "source": "dsp-product-lib/Products/Electry/Docs/audio/14-s-hot-rod-lead.wav",
+        "file": "14-s-hot-rod-lead.mp3",
+        "seconds": 9.7,
+        "peaks": "000m6f52k6i53h5g43hffdba988887773j4m43h3u6jugggeba997776663zyommhhfffeegeccbcaaaaa99987666642110000000000000000000000000",
+        "gain_db": 1.5,
+        "source_sha256": "530fd365ce4734ef883237ba806aba9be9ad17dfc2de022451965ba9f2e17457",
+        "sha256": "183e45f38599d1a9705baaac05b9724d79d131afc9c3cf5815fbdbbe8addfcb0"
+      },
+      {
+        "title": "S Modern Metal",
+        "source": "dsp-product-lib/Products/Electry/Docs/audio/18-s-modern-metal.wav",
+        "file": "18-s-modern-metal.mp3",
+        "seconds": 10.5,
+        "peaks": "0000eba876dbaa7655444343232221113443ec98zgba986655444443ceca877665444444333323323322222121111000000000000000000000000000",
+        "gain_db": -0.4,
+        "source_sha256": "a9fc9e2676b03fa6d89b1e79eaaaebc9d6b94413cf93c5951b46f3866c577f45",
+        "sha256": "c70279ee135302b5a58841fa3f1502e73a2841999145b04a063c02284d9263fb"
+      }
+    ]
+  },
+  "fluxor": {
+    "engine": "1.6.3",
+    "intro": "Each clip plays a phrase dry, then the same phrase through a factory patch, matched in level.",
+    "tracks": [
+      {
+        "title": "Drums that rattle and orbit",
+        "note": "Patch: Init Rattle Orbit",
+        "source": "reason-rack-extensions/Examples/Fluxor/Docs/audio/01-drums-that-rattle-and-orbit.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Fluxor"
+          ]
+        ],
+        "file": "01-drums-that-rattle-and-orbit.mp3",
+        "seconds": 10,
+        "peaks": "lpnjiddsmmhd43usfkfwqlxltrmtpnlcfrvspkadtporiwspxtuqtuafiff98fdgge43orfjfuujkmrsntqlnggitsppegonnslzsmtvyppw300000000000",
+        "gain_db": -0.5,
+        "source_sha256": "c69ee33addbc1b066a3f113847c8be0c032a3be4fc61867c8959f7291d60bd8d",
+        "sha256": "e7169442061c110cbf88ef1ba6f277961b5e44487cec41322f3c86c8a131a1dc"
+      },
+      {
+        "title": "Breakbeat through the arc",
+        "note": "Patch: Arc & Brake Extreme",
+        "source": "reason-rack-extensions/Examples/Fluxor/Docs/audio/02-breakbeat-through-the-arc.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Fluxor"
+          ]
+        ],
+        "file": "02-breakbeat-through-the-arc.mp3",
+        "seconds": 10,
+        "peaks": "wpdcddduhwq9gawvida88c9cwlfbrw889wwfk6wwfa9abwtgw9a9wwojjghkiinoocdekztkab7fdbqvkigef8crvlhcpvrl9bdkukk6danxob0000000000",
+        "gain_db": -0.9,
+        "source_sha256": "72dcf9a3425d78e45c1b1a3db7e7a48e234b0b205cce25289aab5036fb9d6665",
+        "sha256": "853d0823f64fcc6f866109319dadb3dfb0053d6cdeaceb97a666b5047c19960a"
+      },
+      {
+        "title": "Bass spitting sparks",
+        "note": "Patch: Brass Tacks",
+        "source": "reason-rack-extensions/Examples/Fluxor/Docs/audio/03-bass-spitting-sparks.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Fluxor"
+          ]
+        ],
+        "file": "03-bass-spitting-sparks.mp3",
+        "seconds": 10,
+        "peaks": "khe7dklhbjidhjfnifbjgbjgglgd6ljle9jhbjhemifmienifljea5i9526ib75xd8zvdzud6ye7xfpmb74ykga5zg9xjbwlcytbyydle853000000000000",
+        "gain_db": 0,
+        "source_sha256": "e6ac014e1b24923d51a01c20390bf9ebcc1451a46c24797bc1c1d020d3d4c58e",
+        "sha256": "f67a94269da13911c0cd4ba414fbb29fa7dcd1a9cb19d1fa88c60de4d49cd8f9"
+      },
+      {
+        "title": "Arp in stereo motion",
+        "note": "Patch: Orbiting Magnet",
+        "source": "reason-rack-extensions/Examples/Fluxor/Docs/audio/04-arp-in-stereo-motion.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Fluxor"
+          ]
+        ],
+        "file": "04-arp-in-stereo-motion.mp3",
+        "seconds": 10,
+        "peaks": "qrspvovnmmzusrssrqotnnuprosrupvtmsrtqwsmprunuopsxooqtrpqroumtmklxtqpqqpomsnmroqnsrupvumtstpvrnoqsnsnorwnoorq000000000000",
+        "gain_db": -4.5,
+        "source_sha256": "0f64af2be440464d3124e88d2ab8f020af2b399d34d72a83e79a4b9f4e382b5b",
+        "sha256": "e28f33d8bc311f88812ff8e459c13b6aa2f209ccaca4930fd710188ef1a7f9f6"
+      },
+      {
+        "title": "Guitar with copper tails",
+        "note": "Patch: Copper Afterimage",
+        "source": "reason-rack-extensions/Examples/Fluxor/Docs/audio/05-guitar-with-copper-tails.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Fluxor"
+          ]
+        ],
+        "file": "05-guitar-with-copper-tails.mp3",
+        "seconds": 10.5,
+        "peaks": "zvqolkihhfgfcccbbaa9897776fcagfeeigebcbbafbaonlhkidsrqprlkjgfdedcbcccba987777cb98fdechfca999eba8nmjeked10000000000000000",
+        "gain_db": -1,
+        "source_sha256": "0ba631ee9eb389904d1a179976f41898e9c2c6fb58d02d3d58aa9cfb019ef9bc",
+        "sha256": "ea7b3bae8b78ca1e38ddd5aaa3c5e6314882032da2e05bb79ee1b63bb930dac1"
+      },
+      {
+        "title": "Bells in steps",
+        "note": "Patch: Quantum Hall Steps",
+        "source": "reason-rack-extensions/Examples/Fluxor/Docs/audio/06-bells-in-steps.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Fluxor"
+          ]
+        ],
+        "file": "06-bells-in-steps.mp3",
+        "seconds": 10,
+        "peaks": "sedcngfebqlheckgb87qifeaqgfdnllebxjgd9mlfeevkifbvmhfohd9c9jceebjfhecigb87mgcd8mfjhljkeazpmfbjighgsimldpmifmk200000000000",
+        "gain_db": 0,
+        "source_sha256": "6862c7f5ac2278d83fed6022d281807f7d7290b806da03438f409853f829b513",
+        "sha256": "e5020dd451747a1213eb8a44345292701f5791175043dce59d77da33e9e406ff"
+      }
+    ]
+  },
+  "furry": {
+    "engine": "0.2.2",
+    "intro": "One drum break, three ways. Listen to the snare tail and the quiet hits just before it. All three clips are matched for loudness.",
+    "tracks": [
+      {
+        "title": "Original break",
+        "note": "Dry",
+        "file": "furry-dry.mp3",
+        "sha256": "bcb7337437c364e37365b87c603b83edf10abfdd046f441b5afc9e157a8b0ffd",
+        "seconds": 5.6,
+        "peaks": "qha64a7zna7543222bqmg9yja95474rha6597yka754nd95brmg9vmc86494rhb6497wlb7542221brng8wnb7nfc7sha6498zja8nga542arng9woa86474"
+      },
+      {
+        "title": "Expansion",
+        "note": "Tension −70, Color 20",
+        "file": "furry-expand.mp3",
+        "sha256": "f91aff8681bf63495851fcecf583ac6b52756351c591f03a12a99351726876ed",
+        "seconds": 5.6,
+        "peaks": "nb42232zk633210104pka3yi643221ob43333zh6321h7425oj93vj833231ob42232wi632110104qj93vl64ib52pb42233zh63ka41205oj93xm633221"
+      },
+      {
+        "title": "Compression",
+        "note": "Tension +70, Color 20",
+        "file": "furry-compress.mp3",
+        "sha256": "bb5cb806b641e834f662b66c8fa2e9e1721b8532ba5f168979782cf2e23f2b19",
+        "seconds": 5.6,
+        "peaks": "vupmbomytljha9877qvvsnypkmhalewtpmbnjtqljhcwtojpwurnxsljkandxtqlbnlzqmkfa9876tvusnxsjjtqpkwtplbmmxqkktspld9nvusnxvjkibie"
+      }
+    ]
+  },
+  "keyra": {
+    "engine": "4.3.0",
+    "intro": "Eight factory patches on different pianos.",
+    "note": "Its pianos sound different from those in the Shop release.",
+    "tracks": [
+      {
+        "title": "Concert Grand",
+        "source": "dsp-product-lib/Products/Keyra/Docs/audio/01-concert-grand.wav",
+        "file": "01-concert-grand.mp3",
+        "seconds": 11.3,
+        "peaks": "caaabb9879aa9bcbajiheefedcdddcaabaanolgddeddlmjhiomihtmlhghffdffffggfeczzswsrqlmiihfhigigihgee84210000000000000000000000",
+        "gain_db": 0.2,
+        "source_sha256": "708cba74fc62b4f47cafe2c3c639bdba270175e3b73d6677d48cf738448457af",
+        "sha256": "f82fce5f35078fe4e739d63e386b2f47d39a40771b19cf89e288f6be7119d2b0"
+      },
+      {
+        "title": "Baby Grand",
+        "source": "dsp-product-lib/Products/Keyra/Docs/audio/04-baby-grand.wav",
+        "file": "04-baby-grand.mp3",
+        "seconds": 9.7,
+        "peaks": "vkkwtjdsqidqidfoecbb88kic9775uymfsokiypgfhfbqqifmhbbqngyujdxulgic8tumeztkeyplhgcb987877677210000000000000000000000000000",
+        "gain_db": 4.1,
+        "source_sha256": "f49ce4b88774522d9e75ca3e012ddc177ebb67548d47e5aebe8d947f3f64dc02",
+        "sha256": "3580fcb0e7067804925734c4fa544586e582ba14b7743fe0dd6ea1bd942ed7ac"
+      },
+      {
+        "title": "Upright",
+        "source": "dsp-product-lib/Products/Keyra/Docs/audio/05-upright.wav",
+        "file": "05-upright.mp3",
+        "seconds": 11.6,
+        "peaks": "hdcdcbliiffeekmgedbaffcjidfkgdfgdcgebkkfligfccdmligedcba8daajigdcbagdcijfdkgdgdczzqkjijhgeecccb4100000000000000000000000",
+        "gain_db": 2.4,
+        "source_sha256": "370d7fbe90dca82ff5759afee73c7a6b9fbed96a8c3089cdeed42f4a70eb5443",
+        "sha256": "aa3963f3531ce0e5f195d2d1257ef63f3e96fc02c2bfff4d33fbf5eea0f31732"
+      },
+      {
+        "title": "Felt Nocturne",
+        "source": "dsp-product-lib/Products/Keyra/Docs/audio/06-felt-nocturne.wav",
+        "file": "06-felt-nocturne.mp3",
+        "seconds": 10.7,
+        "peaks": "phdcbliiheggffcopmjgtunlljkkjjgica8ksmfaaje975pha86ojfecffdcbzwzwrpmkhefccddcddeddcddffeecdde942110000000000000000000000",
+        "gain_db": 13.9,
+        "source_sha256": "2ea855f3817337971685817dd43b9e35d0899bb6d7fa021f57679ea604650ccb",
+        "sha256": "82b72e4da88ab1884ab71b0c93d8e212a1c434f25f24dbc3db0f7c76c47cf95d"
+      },
+      {
+        "title": "Open Strings",
+        "source": "dsp-product-lib/Products/Keyra/Docs/audio/07-open-strings.wav",
+        "file": "07-open-strings.mp3",
+        "seconds": 11.7,
+        "peaks": "1111mj8977bdddca7gecba9hea9766qvwvywvtuurrrstqnqqrqrsttrsrprnpqppotottrtuwtqrpnzoonnmmlgggiiiihb532211100000000000000000",
+        "gain_db": -5.3,
+        "source_sha256": "bb513a6a1d7a51050a9948e278dc14ea328f5db40ad712d9766a9688c47107cf",
+        "sha256": "05602461fc94215ee3eeaf7069d8c49fdbf876929fd1d364b31f929d33ca93d3"
+      },
+      {
+        "title": "Distant Hall",
+        "source": "dsp-product-lib/Products/Keyra/Docs/audio/08-distant-hall.wav",
+        "file": "08-distant-hall.mp3",
+        "seconds": 10.8,
+        "peaks": "nlijjhhgeeededcboolkjjhgfeedddccbtolijjjfgecccbbbbswstrpopmkmjhlgfgzvqrrqlhjnlhjjihijhffggffc975543322211111110000000000",
+        "gain_db": 1.8,
+        "source_sha256": "1a9bb1d67eeca2f541bd069b74f2434e7adcca70fa5cdcfebe343e2797239498",
+        "sha256": "f27aa3d142643ec9094d0563a902a7c8db4b10e67c0cca162957deb97f1f522d"
+      },
+      {
+        "title": "Warm Walnut",
+        "source": "dsp-product-lib/Products/Keyra/Docs/audio/09-warm-walnut.wav",
+        "file": "09-warm-walnut.mp3",
+        "seconds": 11.1,
+        "peaks": "srrpooolljkjihhknjhgcdcdcddedbaigemxtuzyusnlkimmkfhgffgfdeddcduqlovnqrppqrtsnuvuzxoqjmnmjjkilg62100000000000000000000000",
+        "gain_db": 6.1,
+        "source_sha256": "d2ebc4d39c25ebad20212aff034f8bcc29185edf650e568016c8b2a368fb4121",
+        "sha256": "270cc32516cad7e0effed8c139b9b4b5989b2de05868e150492a72713b38df92"
+      },
+      {
+        "title": "Pop Upright",
+        "source": "dsp-product-lib/Products/Keyra/Docs/audio/12-pop-upright.wav",
+        "file": "12-pop-upright.mp3",
+        "seconds": 11.6,
+        "peaks": "xtnnkkkiupysrmkgkjnqjzuokhmqkpqluoomiqqkrojxrjmgrrlqkuvolhfopqskwtnnjmrmmnjronnisskhiczunjfedee5100000000000000000000000",
+        "gain_db": -3.2,
+        "source_sha256": "9ee4bd41d84541d0767be33e0bacc8ec4237a7a095abb00b49abc77bf7877338",
+        "sha256": "9631a47efa78cbbfaff733cd27736f7a20d4726ef78410d913c830dcb899b17b"
+      }
+    ]
+  },
+  "lamer": {
+    "engine": "2.0.5",
+    "intro": "One ten-second groove, dry and then through seven factory patches.",
+    "tracks": [
+      {
+        "title": "Dry input",
+        "note": "What goes in, without Lamer",
+        "source": "reason-rack-extensions/Examples/Lamer/Docs/audio/01-dry-input.wav",
+        "file": "01-dry-input.mp3",
+        "seconds": 10,
+        "peaks": "rnkrkhyokhgfqnjphgsmkhggrpjmhgrnkihfrkkmifvnlihfqllljhznihigrnhqjhtoijgfrmlsjiynkjhgrpklggwmliigijihhgggggfffff621111100",
+        "gain_db": 3.7,
+        "source_sha256": "1fb0602d187f22c65fd8b793ed5114874b9d6893b8427f4c273e5831f8ba20f2",
+        "sha256": "ae1f83914e9576545fc4558a460f8b8538f3572ec7a0245a0f65a0d6ffb8dda0"
+      },
+      {
+        "title": "Init",
+        "source": "reason-rack-extensions/Examples/Lamer/Docs/audio/02-init.wav",
+        "file": "02-init.mp3",
+        "seconds": 10,
+        "peaks": "romnkhzljiggoologgqkjffhqrllfhpmjihfsmlkggvkjigfpljjigwmgfhgslhlhhtnijfespioihwliigfrqhkhftkjhhfghhgiggfffgfggg611110000",
+        "gain_db": 6.5,
+        "source_sha256": "cfa76074129c50a74cfd56b989a9a09231522e58546b6c61c91cb0017281e79b",
+        "sha256": "f521464c3e7e591a9fca85f050903a4af4a94afc266d9ef55165c209edecf9be"
+      },
+      {
+        "title": "Shared Too Often",
+        "source": "reason-rack-extensions/Examples/Lamer/Docs/audio/03-shared-too-often.wav",
+        "file": "03-shared-too-often.mp3",
+        "seconds": 10,
+        "peaks": "zytnjhpokghgxtpohjvnkgffyztpikynhiijvvtmkhtpigfhpoiklgymeehdurhnghrlifghqojqhgzklgffqkknhgoigghgeffeggefghhfjih610000000",
+        "gain_db": 5.8,
+        "source_sha256": "dd26d64f8d9fb7bceed27d435e4eef9be605baa91a237484253f31620da9b09a",
+        "sha256": "4eeb44762f6fccde9969bc61106efcd7216b7167e38d617959d6319f551c6df5"
+      },
+      {
+        "title": "Bad Reception",
+        "source": "reason-rack-extensions/Examples/Lamer/Docs/audio/04-bad-reception.wav",
+        "file": "04-bad-reception.mp3",
+        "seconds": 10,
+        "peaks": "sqktgeylihhhpqnxilypmnlbztjjfmsqiiffqkmigemplifcwnoolhtjgjmiwpgpijvplnjjwsqslkwqllhjuujjgizkjhjihggffhhkiihhfge631100000",
+        "gain_db": 4.8,
+        "source_sha256": "05fa17ce95f7316771f4f8517f1b846cc6ababb2ab7228e48bde6c7efda3446b",
+        "sha256": "0fbc0230d726f56b199fba3d4da6f689a21904185c220687b7dea95bfd37bca3"
+      },
+      {
+        "title": "Corrupt Download",
+        "source": "reason-rack-extensions/Examples/Lamer/Docs/audio/05-corrupt-download.wav",
+        "file": "05-corrupt-download.mp3",
+        "seconds": 10,
+        "peaks": "qnlqjhxnjhgfqnloggulihhfqplmgitnjhggplkmhgrmjkffokkkjfzohghgslhpghrlhjhernkoiivmjiffqqjkggwjkigfhghggfgggggfggf611110000",
+        "gain_db": 4,
+        "source_sha256": "a154bed209b546daae0cd9f4147c178b1ae2da04c3f0c2ad7a5e5c8bf3db4447",
+        "sha256": "59e09a548e68ea41a95849d0dc491c3b9e5b660031477f527ba0467eb79eb91c"
+      },
+      {
+        "title": "Pocket Radio",
+        "source": "reason-rack-extensions/Examples/Lamer/Docs/audio/06-pocket-radio.wav",
+        "file": "06-pocket-radio.mp3",
+        "seconds": 10,
+        "peaks": "nplmjgneeedfkiiujkuhiihauokghgmegefghggofjmeehhhoqmxkhphggihhggiihkghhiftqmzngkighfhjgfweangfegdkjhfgghjjghgfeg511111100",
+        "gain_db": 2.6,
+        "source_sha256": "2b039fc5365a1de4de212e61f1e3b44199c785757ad53d34a54429648ee6b5c7",
+        "sha256": "fa6453357ab1d291feced1cc958d82d554e97b832afbb0076b4bffabab94ad07"
+      },
+      {
+        "title": "Loud Parts Break",
+        "source": "reason-rack-extensions/Examples/Lamer/Docs/audio/07-loud-parts-break.wav",
+        "file": "07-loud-parts-break.mp3",
+        "seconds": 10,
+        "peaks": "qljsihzkkhfeqmipihrkigfdpmjifhpkiiferljmfhsmgheepmiiiisnehfeqmfqfjpklhefnjjqfhrnhhegqnhkfgqligfefhgffdeefddeedc311110000",
+        "gain_db": 5.6,
+        "source_sha256": "803529b816bc661030af71eb2f2a0de42a1fcf35770ebbcb7ee83bde866ef49d",
+        "sha256": "fad63f4dc8c6e9192d2a20e125f377736258bb5f76c3caee50805bb1189d41e6"
+      },
+      {
+        "title": "Only What Was Lost",
+        "note": "The part the codec threw away",
+        "source": "reason-rack-extensions/Examples/Lamer/Docs/audio/08-only-what-was-lost.wav",
+        "file": "08-only-what-was-lost.mp3",
+        "seconds": 10,
+        "peaks": "pjhrgeuohhffnhepgoyojkfepldmlhtpighfhidlfgtnjighmnijkgzqkifiqmjrhgwkjigermoxolrrjheipniniivriiheljihihghiigfefd621111110",
+        "gain_db": 4.5,
+        "source_sha256": "f52e3f935a9f33fdb44e78c5cda13087e985f412a5b2a7bda204a80fb1215e4a",
+        "sha256": "367dd52217e7e181d75c2c586f6b9f8852155d20c607e1c1d8bebab54c39be79"
+      }
+    ]
+  },
+  "maremba": {
+    "engine": "1.10.0",
+    "intro": "Eight factory patches, from a rosewood marimba to a kalimba and a handpan.",
+    "note": "The Handpan is not in the Shop release.",
+    "tracks": [
+      {
+        "title": "Ambient Cathedral Bloom",
+        "source": "dsp-product-lib/Products/Maremba/Docs/audio/01-ambient-cathedral-bloom.wav",
+        "file": "01-ambient-cathedral-bloom.mp3",
+        "seconds": 12,
+        "peaks": "0mjfpokgfcb9pjgeligdb98wqlutojgecbsmkfjlgec99utoqupmjhecbtpmjljheca9sqmsrnkihecbmzxsonjffdbb8997676554443332222211111100",
+        "gain_db": 8.9,
+        "source_sha256": "46d669ce34c4595692ab910cb91104fb0b1cd9596cbbb58b4fc6e23239583cdf",
+        "sha256": "d2176960d3ac9458c6bf0369eead2bc370e06fa7fb489fe46b19f1ab99bc97af"
+      },
+      {
+        "title": "Concert Grand Rosewood",
+        "source": "dsp-product-lib/Products/Maremba/Docs/audio/02-concert-grand-rosewood.wav",
+        "file": "02-concert-grand-rosewood.mp3",
+        "seconds": 12,
+        "peaks": "0yriwsjfd8rhjjwmezrjdtpfuphrrkgb9re7hsmdwsidpoezqhnsngc9sf8etmdzwlfvshusjqsvmf97qgb75qfa75rjeb86433221111100000000000000",
+        "gain_db": 4.5,
+        "source_sha256": "3854fa2335d4c88e4065332cc9565cf64ebc63b16e9ac6a4babdd60c007bbac0",
+        "sha256": "c51d8b788a8cfb514e6ae26edfed6403c6b125786dcd5428866d51e429fe544f"
+      },
+      {
+        "title": "Rosewood Roll Chorale",
+        "source": "dsp-product-lib/Products/Maremba/Docs/audio/06-rosewood-roll-chorale.wav",
+        "file": "06-rosewood-roll-chorale.mp3",
+        "seconds": 11.4,
+        "peaks": "0xrllkfwqlmjuyomlhzwpnlhwumnhvrlkjfwrjjgdxpkkgzvojgdrnjjhtxomlhyrnmjhytlmkhfecrpjpnfeca776544322211111111100000000000000",
+        "gain_db": 5.8,
+        "source_sha256": "dad6fb57178973da8149ed28749ea9e0d23d22c722a3f7d0001b75fcd7f9143b",
+        "sha256": "23a9a052119fa96d49b2b2155dd7a9572168a4fbe107a38f2425fccaf09b6f5e"
+      },
+      {
+        "title": "Guatemalan Charleo",
+        "source": "dsp-product-lib/Products/Maremba/Docs/audio/09-guatemalan-charleo.wav",
+        "file": "09-guatemalan-charleo.mp3",
+        "seconds": 11.4,
+        "peaks": "0d96mc4msj73pf6pkue84xocb7om9nmn742l51prl95xwffb7qi6oog62ll6qpuh84zqapi9qpj832na41mi942ma6432211110000000000000000000000",
+        "gain_db": 3.3,
+        "source_sha256": "bd99dfda8f143c483dba9c630cc773d7a29b8abadc6c8ca6268963dd8191e704",
+        "sha256": "fa9c843970a4c2925d597bfadb5e5dfda0a145e1742718c6de0f1487a1b36f62"
+      },
+      {
+        "title": "Birifor Gyil Buzz",
+        "source": "dsp-product-lib/Products/Maremba/Docs/audio/12-birifor-gyil-buzz.wav",
+        "file": "12-birifor-gyil-buzz.mp3",
+        "seconds": 11.8,
+        "peaks": "0ne8tilpcviapetk9nhwscoi9yh85pkgmpizodmasobmh9xcjc7qi9lcumb7ogibie8reggarh953qk9ld6nlb74sxhb8543211110000000000000000000",
+        "gain_db": 5.3,
+        "source_sha256": "f791252af678d1eb25321b70425856267b02c967e27fa5152858266866665f6a",
+        "sha256": "630c30b7fb9b64647b58c4ef65a0e34c1ba45a67c4883ed00715e7b563ebb043"
+      },
+      {
+        "title": "Chopi Timbila Ensemble",
+        "source": "dsp-product-lib/Products/Maremba/Docs/audio/13-chopi-timbila-ensemble.wav",
+        "file": "13-chopi-timbila-ensemble.mp3",
+        "seconds": 11.7,
+        "peaks": "0ihcrkipdwi9mbui7hexsbplawf8npnghmgwldj9vnanjzxhokevikjcyi84snkcfbrtgffasf853pd9k85nga64wtic7543211110000000000000000000",
+        "gain_db": 5.8,
+        "source_sha256": "8baefda29e88abc06c37394125e4034329f907b7400beb3e53d77f36b3ac08ff",
+        "sha256": "12ccaaf4eb343b3456b9813512d838832c19f5c4515244206bacbe618cdee3f1"
+      },
+      {
+        "title": "Kalimba Pick Sparkle",
+        "source": "dsp-product-lib/Products/Maremba/Docs/audio/19-kalimba-pick-sparkle.wav",
+        "file": "19-kalimba-pick-sparkle.mp3",
+        "seconds": 11.4,
+        "peaks": "0qlghsogmkzkvtmkirllltnhunjhpicjsmfpkherlejsrjyrkerpeljzkmmfievijmyrjvqlxtrkgcpfa6rhb75rlhdb9765443322211111111100000000",
+        "gain_db": 3.8,
+        "source_sha256": "5c015173558cd71a2e768915833db07355750c3f55c985052782ee06e3cbfc37",
+        "sha256": "62ad8cd0a2f61665e43904d5e5b1ecec7b45f4748d150f527e47579cee742721"
+      },
+      {
+        "title": "Handpan Fingertip Ring",
+        "source": "dsp-product-lib/Products/Maremba/Docs/audio/21-handpan-fingertip-ring.wav",
+        "file": "21-handpan-fingertip-ring.mp3",
+        "seconds": 12,
+        "peaks": "0tpkmjfdajjgcb9nkhomjifcuminlheckjeca9ooiojgfdzwunkhhgbmjfedllgmiggfbvqmjhecbijgdb8hgrvplifc9875433221111110000000000000",
+        "gain_db": 8.4,
+        "source_sha256": "602bbb3470c1e880b3831a4b447a5989def31e170110ec365e621de275ed2105",
+        "sha256": "b2ba884dfc2031d43c74f11c805ea02cbe2d9c15498b4315e77b7103db2bf516"
+      }
+    ]
+  },
+  "oregana": {
+    "engine": "0.16.0",
+    "intro": "Eight registrations, from a single Principal to the full organ.",
+    "tracks": [
+      {
+        "title": "Principal 8",
+        "source": "dsp-product-lib/Products/Oregana/Docs/audio/01-principal-8.wav",
+        "file": "01-principal-8.mp3",
+        "seconds": 12,
+        "peaks": "kppnpnqpoopnspqrprpmpmnppppomqosrusurmppsssuuupstsxztuxrtsuwvutuusorqnoonknpqrrqqssppqoonmmorrsrsa7543332222222222122110",
+        "gain_db": 8.8,
+        "source_sha256": "3804fe5dd61bdf26ff225e3cd9bd9dd5b64bf62ab1a735a116ecd3bcd46cc422",
+        "sha256": "ff2352d58de8bda5d4c3b88997bca1ffd848ad5ec71159f42224ba93d17e8424"
+      },
+      {
+        "title": "Gedackt 8",
+        "source": "dsp-product-lib/Products/Oregana/Docs/audio/02-gedackt-8.wav",
+        "file": "02-gedackt-8.mp3",
+        "seconds": 12,
+        "peaks": "afhilppnkmooonklmnonnmkmpqpnfjmrrpqqqoppqolmqsuuvuuwwxztmjjlnoonlmopugjlqqtsssttuuoolllnqqrqpmnpqqq976443333333332232111",
+        "gain_db": 9.7,
+        "source_sha256": "0ed39dec0ec7989a394a6acbdbc53874bbfafc89656a22f356312f90dfec4f76",
+        "sha256": "fdb664d2d25bf3d913d60307ffe1da468383dbd18e59299d611c90d3d1aa3ea2"
+      },
+      {
+        "title": "Voix celeste",
+        "source": "dsp-product-lib/Products/Oregana/Docs/audio/05-voix-celeste.wav",
+        "file": "05-voix-celeste.mp3",
+        "seconds": 12,
+        "peaks": "akklnrrpqrrmppuvqqqsxssrllqputmopsswppnprsspqoproloorspprtuvqqsqqtvqsrrsqnkpsvsrooqvzqpjlnnqrpqppopska854332223222222110",
+        "gain_db": 8,
+        "source_sha256": "53fa9c9231a35132d50969864bad438c15ff89b3d7b93aa396b154485d1031c6",
+        "sha256": "bd196d11b3dd1bab1a4275c44235b787e17398abffa644ad597cae6b7a5e9b7e"
+      },
+      {
+        "title": "Cornet",
+        "source": "dsp-product-lib/Products/Oregana/Docs/audio/07-cornet.wav",
+        "file": "07-cornet.mp3",
+        "seconds": 12,
+        "peaks": "eloqqrsstuttttsuswwtuvvwqrprporplqtttvvvpqrqrrqrikmptwzzxxxwwutvuvrtsuuvvvutvtsotxtvvvustrrsrrsvwuskc8644333333232121110",
+        "gain_db": 9.4,
+        "source_sha256": "f8bcbda41fd1a6b9fc2a089048905f31be00a65c1099631f0b01376f71dcfc46",
+        "sha256": "4189c7da2a05f4e91be2cd28fbdc9380f1b10feed26dd31cc0638f937e429b92"
+      },
+      {
+        "title": "Krummhorn",
+        "source": "dsp-product-lib/Products/Oregana/Docs/audio/09-krummhorn.wav",
+        "file": "09-krummhorn.mp3",
+        "seconds": 12,
+        "peaks": "eimoppppmoqpomnrlmmtwutrrssrsuswrnpmposprqnnrttsnnqsuuuttssstsqqmruvwwvzvxyxwpqrtstssrqqqppooomlllb765545444343343232211",
+        "gain_db": 12.2,
+        "source_sha256": "589030c94e830df74e034a869992f1dccc217091e05855bea33ccc57803df567",
+        "sha256": "fb6da9264e41462f48e8ec3e3fee129de27322b96935915c1df79b184ffe4f6b"
+      },
+      {
+        "title": "Trompete",
+        "source": "dsp-product-lib/Products/Oregana/Docs/audio/12-trompete.wav",
+        "file": "12-trompete.mp3",
+        "seconds": 12,
+        "peaks": "dkppihgfhijjjkmlmklmkkoppikiijoollllkijmnlkmmlllkkilkkkljmjnmlnmihhijjlljkmopssuuuutrqsstvtrqsssvzshca654422222111111100",
+        "gain_db": 7.3,
+        "source_sha256": "0a9d06b7065a49b47417025c706e8c209d98b3e5b9d3bda50137a2fd21d3dfa8",
+        "sha256": "5403d963d75f6d3120a74ab860526cef76367255f225a930840576ecaf29c145"
+      },
+      {
+        "title": "Plenum",
+        "source": "dsp-product-lib/Products/Oregana/Docs/audio/14-plenum.wav",
+        "file": "14-plenum.mp3",
+        "seconds": 12,
+        "peaks": "addcgeghgikjjgjmqqottqpomsrsojjomlkkhgjihhkmqsyyzyvxvyxsqtuqqqqoqppvzvsrqrqrrqopsqqsspoqsuusormswqnhehgcdbaa876554322111",
+        "gain_db": 5,
+        "source_sha256": "3fbb6255d8c97f3c3c554ad0e5c94801342e0b343d3b179c437bddec7ea7ceab",
+        "sha256": "285bdc4541aa12388eab506c79c02a090a02673958abdfc5d8f4f006195c2567"
+      },
+      {
+        "title": "Tutti",
+        "source": "dsp-product-lib/Products/Oregana/Docs/audio/17-tutti.wav",
+        "file": "17-tutti.mp3",
+        "seconds": 12,
+        "peaks": "bbbdddccddeeeeedabfggegdeeeecdffebbdcbdccab89bcfffffegihjmmorsorprovsquuwwxzuuvvusrqstqpttqrtrrqorpqonmnnnmjgfeeedb97642",
+        "gain_db": 4.6,
+        "source_sha256": "cd07480b8cb38f29d4689b4843a185b9b39467ae3da1925811155d30e7797aca",
+        "sha256": "a9cb7c002a949fd132ba1d5237003a4744f04e4a5e3c1ae669660f1173640d52"
+      }
+    ]
+  },
+  "perec": {
+    "engine": "0.7.0",
+    "intro": "Ten of the kits, each playing its first eight pads.",
+    "tracks": [
+      {
+        "title": "Latin",
+        "source": "dsp-product-lib/Products/Perec/Docs/audio/02-latin.wav",
+        "file": "02-latin.mp3",
+        "seconds": 11.6,
+        "peaks": "w72h56j5pp6kl5gh5ql7jm6yw7gb4le5lh5pi5j95mi7kj5yo5i95ia4qh5ug4f94ng5mc5zl5f65m94mc4pd4h74qgiqb53222111111111111100000000",
+        "gain_db": 0.5,
+        "source_sha256": "34777d471c767622dafc87f2025ef1bb58f09486efabb6a9e07783ac0de869b5",
+        "sha256": "1ac94868d8201fcea30477e6b90b54c502b7287de10e00c62fca6878e8d86df9"
+      },
+      {
+        "title": "Middle East",
+        "source": "dsp-product-lib/Products/Perec/Docs/audio/03-middle-east.wav",
+        "file": "03-middle-east.mp3",
+        "seconds": 10.9,
+        "peaks": "y75e89c84ff43y84a64fc94c53zgajcd9e64ha7zh9ba43habd84vq64g86d75d942x73b63gc9cb53t41b5ab894cea5544333322222211111111111111",
+        "gain_db": 0.5,
+        "source_sha256": "7bb16f1bd69aa9f27eac57e3f8114a8071f3b414e5a92457631a74b9d8b72971",
+        "sha256": "b85955b525bfe0b79818c049b855cb93cd8000746a85d9447b292bca169433f8"
+      },
+      {
+        "title": "India",
+        "source": "dsp-product-lib/Products/Perec/Docs/audio/04-india.wav",
+        "file": "04-india.mp3",
+        "seconds": 10.5,
+        "peaks": "wg53p7h3r8b5qfh2xa42qhj4q9d7rbi5xu83odg6pdb9gqh8zg63hqhenr8d3o6i3e311d3e3b521b4i4se63ncmdxla3110000000000000000000000000",
+        "gain_db": 1.9,
+        "source_sha256": "d39be46b846f300c04e8d3bc5253452bf366e37bae20187cbe0a4dfdd3bdae6d",
+        "sha256": "b8d5309f2fa6767be132b313bb82574ba1ae23074ea48e3d404334cb88c0eb4f"
+      },
+      {
+        "title": "Asia",
+        "source": "dsp-product-lib/Products/Perec/Docs/audio/05-asia.wav",
+        "file": "05-asia.mp3",
+        "seconds": 11.3,
+        "peaks": "ffeedfdnkdbmjcbimbaypa9oj98zr87pmc8hd65qm85wl76yja7lh64qf85xk85vga4kc43sl74vi83lha4sd53xi85shc87665434433333333222221122",
+        "gain_db": 0.5,
+        "source_sha256": "c9eb5789bf550f740a22e9a12178f835aa2adc5fa42d62d3e0e4581d826ba3f6",
+        "sha256": "1f58c305284624a72934ab548731ccd545fa730b5e3c7dd62e0c7358ee0933fe"
+      },
+      {
+        "title": "Africa and the Americas",
+        "source": "dsp-product-lib/Products/Perec/Docs/audio/06-africa-and-the-americas.wav",
+        "file": "06-africa-and-the-americas.mp3",
+        "seconds": 10.2,
+        "peaks": "wd976f8pib7rf8e941rmg6ui9zre7xha7i7ehb52oc42i931sd8rd74ja42xc977e9pjb7rf8eb61qng6ti9ryd7uph87743321111110000000000000000",
+        "gain_db": 3.8,
+        "source_sha256": "17309e2fd16d58d0d7d2149bc595789645f1dd6f47699047ecd81d649bff0b14",
+        "sha256": "7381b1ff3d52ff2e1960ce65dcdcdcff019f9aec4d175f84c2f315d864ad785d"
+      },
+      {
+        "title": "Pop Kit",
+        "source": "dsp-product-lib/Products/Perec/Docs/audio/09-pop-kit.wav",
+        "file": "09-pop-kit.mp3",
+        "seconds": 11.2,
+        "peaks": "sc876yn8645re7652yb575kr9534ym7638qf7532zb4qbqo9534yh8643qe5642yb765rkb865yja766rc7766xmejixne97786654544333322222211111",
+        "gain_db": 1,
+        "source_sha256": "f3e71ee4529b513445f76409ed6745eaecf175ee7a12f7f336aa76ab949b28b7",
+        "sha256": "6a91c50c570c1a239ba37559f6d1885ce5016efda01e725ecc09eaf5a6027bd1"
+      },
+      {
+        "title": "Rock Kit",
+        "source": "dsp-product-lib/Products/Perec/Docs/audio/10-rock-kit.wav",
+        "file": "10-rock-kit.mp3",
+        "seconds": 10.2,
+        "peaks": "r4631qb3n61q6am3th5521tdcbmpq9775qc4n73q8564rd8ma8ra78qb98pd8qd9a88tgkcmzmkslcnhfefkiekiergea998866554433332222221111111",
+        "gain_db": 2.2,
+        "source_sha256": "f9b0ad200ddc86f710a056a0e6548615fd9fdba6b2541397ec1a4e9dfa37d4c4",
+        "sha256": "0157c2960e5d373ec70cd79716f59578e17a9762978d513e87ccde2674335ed3"
+      },
+      {
+        "title": "Jazz Kit",
+        "source": "dsp-product-lib/Products/Perec/Docs/audio/11-jazz-kit.wav",
+        "file": "11-jazz-kit.mp3",
+        "seconds": 10.5,
+        "peaks": "fd9eijcc9idbajggbaidc9hgdiaidadiidtplfbfihdaaiealihdbbhfcbkkdcbjedbjjebakhajtintkorjpiashdzpjeb9866554433333222221111111",
+        "gain_db": 2.1,
+        "source_sha256": "bab36c22d052c01714a03795ed0c4e6abc702123ee2b73a68dbed334f24d4806",
+        "sha256": "c2dbf44efe3b97d33d8735389798622d5c47ce5c112cf6572321a954f88ad281"
+      },
+      {
+        "title": "Synth Kit 08",
+        "source": "dsp-product-lib/Products/Perec/Docs/audio/more/01-synth-kit-08.wav",
+        "file": "more-01-synth-kit-08.mp3",
+        "seconds": 11.5,
+        "peaks": "xliifxlbvna536zketa5bb8zljhfrocxqa636ykeke7ca9zmjhfdxbvwb746ylfve7bc9ynkjgescawe675zoglonrctzrnligedcaa98767554444333322",
+        "gain_db": 5.3,
+        "source_sha256": "87f8ab75e7b36246ea0e54504ce27d450ca828eeb96e971ccc5918006562dac1",
+        "sha256": "e6cd7e310f83aa59f804f57dc9ff098d2b2a9d4d8eb94e569eff2395dda99de6"
+      },
+      {
+        "title": "Synth Kit 09",
+        "source": "dsp-product-lib/Products/Perec/Docs/audio/more/02-synth-kit-09.wav",
+        "file": "more-02-synth-kit-09.mp3",
+        "seconds": 10.2,
+        "peaks": "mb677mi9777md596lj9777lg776nka78hmi7j96pd887mi9786me68hmkbia8ng7877na967pj9786umjilzponnmni85555444433333332222222222211",
+        "gain_db": 0.5,
+        "source_sha256": "31a0a00b508141cbb67672c064ebf5da194a823bafeeb429efb5bf4051c04906",
+        "sha256": "ef9d5f738f00cc4b3349cd776087fee91a418a7db2e0bfff55ebf2da38615e62"
+      }
+    ]
+  },
+  "press78": {
+    "engine": "1.2.2",
+    "intro": "Eight factory patches, each playing a short phrase.",
+    "tracks": [
+      {
+        "title": "PSS 03 Electric Piano 2",
+        "source": "dsp-product-lib/Products/Press78/Docs/audio/004-pss-03-electric-piano-2.wav",
+        "file": "004-pss-03-electric-piano-2.mp3",
+        "seconds": 11.7,
+        "peaks": "xzztursqommnqnoppmhfyyuwssqplhkpywuvvtrprqmnnkkiigfqxvwutrovzxxrlwyxtutqnmqtpmlkkllihigfgfccbba4210000000000000000000000",
+        "gain_db": 7.6,
+        "source_sha256": "c96cb9344390e349f951f6f8991f30f96b117c55f83db8932b7efb40adad1393",
+        "sha256": "b079a9de95d29a7c8aa01da86b25df27604a3f4fb7a924b17d8f762434010ca4"
+      },
+      {
+        "title": "PSS 13 Jazz Organ",
+        "source": "dsp-product-lib/Products/Press78/Docs/audio/014-pss-13-jazz-organ.wav",
+        "file": "014-pss-13-jazz-organ.mp3",
+        "seconds": 11.8,
+        "peaks": "fddhpq0qq0fon0fd1nrtfeefutess00pmcdc0qsqedddst0ps0epr0fd1srpgddgon0pp0edcccccpstfeedvtxzuzztzwo0000000000000000000000000",
+        "gain_db": 10.2,
+        "source_sha256": "41fd31c075bee54b6a7b114372b5089acb3c4fcce6502fb1decc7222cb6f2607",
+        "sha256": "59746817facc7559594ea5bf5a0eb85184316dbd7ae08d192375c25dbf5a7590"
+      },
+      {
+        "title": "PSS 17 Funky Clavi",
+        "source": "dsp-product-lib/Products/Press78/Docs/audio/018-pss-17-funky-clavi.wav",
+        "file": "018-pss-17-funky-clavi.mp3",
+        "seconds": 12,
+        "peaks": "ie0aol09omchg1hgfjh6hfajh498rl0anlc91mol0e4fif9kh09rq188ncgfig0frphqoaigc98gedhechd0egee10gzwok6000000000000000000000000",
+        "gain_db": 16.8,
+        "source_sha256": "2b141b2721649d1a69e2d75a421e174abdef9f1c574a9aab0d69f13470dcebbc",
+        "sha256": "6c3f724ebd7b34eb801880cf5e31d54d2b9b106dfbd16e87c797f658ebfbc63e"
+      },
+      {
+        "title": "PSS 62 Slap Bass",
+        "source": "dsp-product-lib/Products/Press78/Docs/audio/063-pss-62-slap-bass.wav",
+        "file": "063-pss-62-slap-bass.mp3",
+        "seconds": 11.9,
+        "peaks": "rpnerkcdouplgltwwolqoouspdtk83srnifrrmupiooqzqodrkaerkpk8tnrtnmvpkuqodvkamrneplgrmvofntqyooonmia532110000000000000000000",
+        "gain_db": 17.4,
+        "source_sha256": "e88ecb19d73e0867c1843eedea2212ea97109d66986722ffbaa5615891f9fcfa",
+        "sha256": "4c10016daec836b0309aacbe975ddcb556d59b30df9e884551b3f8f3787652c3"
+      },
+      {
+        "title": "PSS 77 Strings",
+        "source": "dsp-product-lib/Products/Press78/Docs/audio/078-pss-77-strings.wav",
+        "file": "078-pss-77-strings.mp3",
+        "seconds": 11.7,
+        "peaks": "bbbbhhhhijiiijklnomllnppnqmmnpnononomprqpqqsqorztqttrstursssssrrzrrrqtrssrssstoppnonmlnqqoopommgd85421110000000000000000",
+        "gain_db": 7.8,
+        "source_sha256": "764c73eb5d2c161a4df0e912f7e3e3b809649d96b84465953b29ff7707234c0a",
+        "sha256": "40096d5a4643cda5f93395b39b31170e6a0e319d4c1ec9b9a32c08d9bfa4b29f"
+      },
+      {
+        "title": "PSS 78 Synth Brass",
+        "source": "dsp-product-lib/Products/Press78/Docs/audio/079-pss-78-synth-brass.wav",
+        "file": "079-pss-78-synth-brass.mp3",
+        "seconds": 11.9,
+        "peaks": "pp30nm10qrppppvusyvsi2wlb0hi80nnrnnwvsyxxbmfpqq10mh00rrqrtstuzurki1usa0dccgebbcdbbvonproqrtt9000000000000000000000000000",
+        "gain_db": 11.8,
+        "source_sha256": "722216e4d6ecd76f30ac8f1f9d48f6851def32d65a4804be4c2a3a1c063d455c",
+        "sha256": "c755ba5968276b64af59c775b61f3acf9ebbd6454bc89cc739419f9caa10bba4"
+      },
+      {
+        "title": "PSS 90 Marimba 2",
+        "source": "dsp-product-lib/Products/Press78/Docs/audio/091-pss-90-marimba-2.wav",
+        "file": "091-pss-90-marimba-2.mp3",
+        "seconds": 11.9,
+        "peaks": "pnjcpke9rnplnkihlkiimrnopnlknqolqnllrpnkponmronpqolqsqspqomoqmsokrrmluplktopqtsqqrlnoszytojgeca8532110000000000000000000",
+        "gain_db": 7.1,
+        "source_sha256": "665509c7c478fff0e5410c6015359f4e7de024a25f3cc6183580d88715da3aa1",
+        "sha256": "8c9900ac49c9a0ee5a9e7c625c531fa3702f8a68135dadb5bdfd4bf9e1534bad"
+      },
+      {
+        "title": "PSS 91 Vibraphone",
+        "source": "dsp-product-lib/Products/Press78/Docs/audio/092-pss-91-vibraphone.wav",
+        "file": "092-pss-91-vibraphone.mp3",
+        "seconds": 11.5,
+        "peaks": "rxnqlnhjdghkfngoildffjclggghhjdsrwnrjkeidhgihkhwuvqroqopklghghiqpzqunqjlfoijikkoggbb88deaa775533111100000000000000000000",
+        "gain_db": 11.9,
+        "source_sha256": "a253bdca3b2253b55b8f37efad8feaa3b7253f1ad3214a6df3727405c6cff8f3",
+        "sha256": "417e3b2afd2718e8cfdccf0c916443d7e9e74a933f69fea3217c915abb9c0025"
+      }
+    ]
+  },
+  "reboot": {
+    "engine": "1.1.5",
+    "intro": "Eight factory patches: leads, basses, an arp, an organ and metal hits.",
+    "tracks": [
+      {
+        "title": "Pulse Lead",
+        "source": "dsp-product-lib/Products/Reboot/Docs/audio/01-pulse-lead.wav",
+        "file": "01-pulse-lead.mp3",
+        "seconds": 9.7,
+        "peaks": "pgppeqlijbgpkkjfzrhghfplhmheokjpeonklfdolijhbppmofnmmkihrjjicguhihdmojnjhtjgiggknidcggfbfgb87300000000000000000000000000",
+        "gain_db": 3.2,
+        "source_sha256": "09b37e7de4be76aa865a5a74eca6c47528c5b09b887cd7e261ea8ded97441c46",
+        "sha256": "80441fbbf47ebfc6f8d0c68b2affc84e50cda567c789e42fb7c0ec770af888a7"
+      },
+      {
+        "title": "Pocket Arp",
+        "source": "dsp-product-lib/Products/Reboot/Docs/audio/07-pocket-arp.wav",
+        "file": "07-pocket-arp.mp3",
+        "seconds": 10.5,
+        "peaks": "yyyyyyyxyyyyyyyyyyyyyyyzyyyyyyyyyyyyyyyyyyyyyyxwxxxxwxxxwwxwxxwwxxxwyxxxwxwwxxwwxxxxxxxxxxxxqmga000000000000000000000000",
+        "gain_db": 6.9,
+        "source_sha256": "89e1e0c76352cc8743ccba5ebca9ce511c687952209e27906d894dffad75d379",
+        "sha256": "97a17ccb7ac902f98df3c2284a52b6a8b656c5f98898e0a2d3482fc76ae104c1"
+      },
+      {
+        "title": "Triangle Bass",
+        "source": "dsp-product-lib/Products/Reboot/Docs/audio/12-triangle-bass.wav",
+        "file": "12-triangle-bass.mp3",
+        "seconds": 8.4,
+        "peaks": "pppppppoozvvvvooooorqqqqqqsqutttttttttqqqqqqqooouuuutttttuttttqqqqqsssssooooooooooooo00000000000000000000000000000000000",
+        "gain_db": 6.8,
+        "source_sha256": "69ffa8d7401bc2cec183491c49d393a94e27c2f9b9c1b17f37c4a38980871560",
+        "sha256": "b1c11b4e38ec1d803352519d9bddad27c2f362e3204826f70e983610713446a4"
+      },
+      {
+        "title": "Saw Lead",
+        "source": "dsp-product-lib/Products/Reboot/Docs/audio/16-saw-lead.wav",
+        "file": "16-saw-lead.mp3",
+        "seconds": 8.4,
+        "peaks": "zvvvvvvuuuuuuuuuuuuuuuuuuuurqnluttttututuuuuuuuuuuuuuvuuuuuuuuvvuvvvvvvvvvvuvvvvvvvvvurpmkifc960000000000000000000000000",
+        "gain_db": 5.5,
+        "source_sha256": "ebd541df9715137822198a5f688e138a86f1b66265ad0e9e9b5166df749e6f01",
+        "sha256": "5ed7fbd3d72e0e2a02bb0cdecd436eae718ce54effc24f4445dc0ef63ab7213c"
+      },
+      {
+        "title": "Disk Organ",
+        "source": "dsp-product-lib/Products/Reboot/Docs/audio/21-disk-organ.wav",
+        "file": "21-disk-organ.mp3",
+        "seconds": 10.3,
+        "peaks": "dlssusuvvurpstsqqnrvxvuwutsttusrsrooyxxxsttssqqwutrputuvtvuutuusrsojmrzyxwrrttssrpqqtqrrstrrnomljgfba5200000000000000000",
+        "gain_db": -1,
+        "source_sha256": "2171cdc77d657a5eea3b031a6fe733d1f54a06fcb9d4e7338235dfc5e10a8b4b",
+        "sha256": "ad05ca4250d62c7a4fc005a3944aed8b184d1c3860103dc3e26406a3f4f434a8"
+      },
+      {
+        "title": "Filter Bass",
+        "source": "dsp-product-lib/Products/Reboot/Docs/audio/24-filter-bass.wav",
+        "file": "24-filter-bass.mp3",
+        "seconds": 10.2,
+        "peaks": "xuuuocztttuuusstsstttttuuttturcwttttttutuuo7xuuttrsssuthxtssrrrrrrssssssuuuuttttsttttttstssoa000000000000000000000000000",
+        "gain_db": 5.4,
+        "source_sha256": "449eea19de6e4af39009836b6fb7e7695d5c45138e9f7cf656034530efe0a833",
+        "sha256": "c2a5571b1d3698e728c504c8ed37dd9a5808229dc47bd8bcea20223f9f9bb537"
+      },
+      {
+        "title": "Buzz Lead",
+        "source": "dsp-product-lib/Products/Reboot/Docs/audio/25-buzz-lead.wav",
+        "file": "25-buzz-lead.mp3",
+        "seconds": 9.9,
+        "peaks": "zqorqpqrqnnnnnnnnrpopqonqpnqrpomnmrqpourpqrpoonnrqpprqorqponnnrsqosqorqponnnoonnpnomnnnnnomkg940000000000000000000000000",
+        "gain_db": 5.2,
+        "source_sha256": "c7da9d0dbe9e445c1db5068d411480c1076ecd8afca574a1672f611598e08198",
+        "sha256": "3947b688c95bb8b4873dc9ccc749b6648b94c1bb79451696e551e8c99f784495"
+      },
+      {
+        "title": "Metal Hits",
+        "source": "dsp-product-lib/Products/Reboot/Docs/audio/28-metal-hits.wav",
+        "file": "28-metal-hits.mp3",
+        "seconds": 10.5,
+        "peaks": "zihd1uhfxkgkf0th2sg1g1xlgie1wjewn2o20ui1sfgd1ylghc0sh2wi2j20vhugfhd1xmfkd0ue2vi1j1ynhvhfrgjh1000000000000000000000000000",
+        "gain_db": 9.7,
+        "source_sha256": "c51a772479efef7b590c27d5d7d23fa4fc35c84e44d99ae3e1595413cc34850e",
+        "sha256": "394eea02087c92d81583993c7b23c4ef581ae90b199d5dcdc744ef489ae86c88"
+      }
+    ]
+  },
+  "recut": {
+    "engine": "1.1.1",
+    "intro": "Each clip starts with Recut bypassed, then switches it on.",
+    "tracks": [
+      {
+        "title": "Kick over bass",
+        "note": "Duck, 80%",
+        "source": "reason-rack-extensions/Examples/Recut/Docs/audio/01-kick-over-bass.wav",
+        "segments": [
+          [
+            0,
+            "Bypass"
+          ],
+          [
+            4,
+            "Recut on"
+          ],
+          [
+            8,
+            "What it removes"
+          ],
+          [
+            10,
+            "Recut on"
+          ]
+        ],
+        "file": "01-kick-over-bass.mp3",
+        "seconds": 12,
+        "peaks": "vqkkivnkjjvpkjjvokkhxnjjjzolkjtonhjyqiihrljhitljjgsjhhjqnjiisjehisjiiiqijhisjhjhfdbaaffbbahdbaahdbbashfijtijiirjigjrjb96",
+        "gain_db": 0.6,
+        "source_sha256": "897e1722fb8619a990f7cdb0b94084448cf19c5fcd58fdd456e97149598f3929",
+        "sha256": "0f4c831780e812fa437fcf5e9d6cf1ea82a63cf8c38552265b88b8980965352b"
+      },
+      {
+        "title": "Voice over an orchestra",
+        "note": "Unmask, 100%",
+        "source": "reason-rack-extensions/Examples/Recut/Docs/audio/02-voice-over-orchestra.wav",
+        "segments": [
+          [
+            0,
+            "Bypass"
+          ],
+          [
+            3.5,
+            "Recut on"
+          ],
+          [
+            6.4,
+            "What it removes"
+          ],
+          [
+            9.2,
+            "Recut on"
+          ]
+        ],
+        "file": "02-voice-over-orchestra.mp3",
+        "seconds": 12,
+        "peaks": "bmprxsmgfjlcwwtfktmoniiebqotssuogkkknraqoljdnpcillmkkfhkagjifehi43hifeddbbdfeaakif8edc7iic87nknamxm8bszlms9psajnjolif963",
+        "gain_db": -2.1,
+        "source_sha256": "7bb625b2f140f3e54648c663b8081fdc156b6c61b7d56bb9508fafd15a25de0f",
+        "sha256": "e44e70138dab94b6f97f60410c0d583ef3b820cc605c0dfb4e6a0f77bb144ae6"
+      },
+      {
+        "title": "Drums over bells",
+        "note": "Unmask, 100%",
+        "source": "reason-rack-extensions/Examples/Recut/Docs/audio/03-drums-over-bells.wav",
+        "segments": [
+          [
+            0,
+            "Bypass"
+          ],
+          [
+            3.2,
+            "Recut on"
+          ],
+          [
+            6.4,
+            "What it removes"
+          ],
+          [
+            8,
+            "Recut on"
+          ]
+        ],
+        "file": "03-drums-over-bells.mp3",
+        "seconds": 11.2,
+        "peaks": "wlhepiqhrpghsumeboifdwsigpolfczqkawpfgngtpmnhgetjdaqlsmxskifnjrjuupjka4289753ka75c831niiddwigcngfcxuheqwkfgmgshnghdssb73",
+        "gain_db": 0.8,
+        "source_sha256": "61b1025b2db6ea650ff78629880f83a33b401474bfb50646e8e860a0c27a20a9",
+        "sha256": "2c0825eee0ff6edf35d27ef5b89ecaea0441932ee773a1ae56103d03f8cc1da3"
+      },
+      {
+        "title": "Lead over pads",
+        "note": "Unmask, Mid only",
+        "source": "reason-rack-extensions/Examples/Recut/Docs/audio/04-lead-over-pads.wav",
+        "segments": [
+          [
+            0,
+            "Bypass"
+          ],
+          [
+            4,
+            "Recut on"
+          ],
+          [
+            8,
+            "What it removes"
+          ],
+          [
+            10,
+            "Recut on"
+          ]
+        ],
+        "file": "04-lead-over-pads.mp3",
+        "seconds": 12,
+        "peaks": "svuwuwsvxuwxyusvyvvotvuvwzzvyyvuwwxuwyxqrrqrptqrrrrqqrqpppqoqqsrrqqrrprqqrqpqrpljjgjgiijikkigghkilihpqpqqqqqopppppqppje8",
+        "gain_db": -2.3,
+        "source_sha256": "6c05828d058a5b27ed2a9d57f355c758ab302bf4ee668187bcc4d11eff78d229",
+        "sha256": "3ede61f9457dc03dc49bfdc54a32eed1d349b539c56cb2e57a4dcb68d6605e78"
+      }
+    ]
+  },
+  "reelism": {
+    "engine": "1.3.0",
+    "intro": "One funk groove, dry and then on seven tape machines.",
+    "tracks": [
+      {
+        "title": "Dry input",
+        "note": "What goes in, without Reelism",
+        "source": "reason-rack-extensions/Examples/Reelism/Docs/audio/01-dry-input.wav",
+        "file": "01-dry-input.mp3",
+        "seconds": 13,
+        "peaks": "npkietpmh5kupkxtmxtrouqlgbvspdetoroxsyvquuig8cljiahtkehsnnmtutkiadsjibhytkdvnimvtwmgc6wpogbzsrnvotspnqlgeexrkicowokywpsp",
+        "gain_db": -1.9,
+        "source_sha256": "f1a564c3fdb9c8f583bc90e7ed3216be8e90728d8776a2309156555c37475e61",
+        "sha256": "9fc23dba17c56cdd6e80e9ce9e3851afba6d3c259e348b4762fb277c9faf75bb"
+      },
+      {
+        "title": "Mid-Side Air",
+        "note": "Swiss 80, Reel 900, 30 IPS",
+        "source": "reason-rack-extensions/Examples/Reelism/Docs/audio/02-mastering-mid-side-air.wav",
+        "file": "02-mastering-mid-side-air.mp3",
+        "seconds": 13,
+        "peaks": "ppjiclrke5jvoktskrqqnsokeavroacrlnkxryutpxgg7bkhgafomccnmkltrtjgbcohhagzuhctnhhursige5tnmgauspkvnkrposhhdcvnjialvnmsvmpo",
+        "gain_db": -1.9,
+        "source_sha256": "9381fa9e9a20f6a24a62ffb4838ade572466b89d7944155967c5b9bf6e5a459b",
+        "sha256": "fb4b9a74570f35593148be09fd5122d762bd5b6659fcecab679f1fc277c99de4"
+      },
+      {
+        "title": "Swiss 800 Sweetener",
+        "note": "Swiss 800, Reel 911, 15 IPS",
+        "source": "reason-rack-extensions/Examples/Reelism/Docs/audio/03-mastering-swiss-800-sweetener.wav",
+        "file": "03-mastering-swiss-800-sweetener.mp3",
+        "seconds": 13,
+        "peaks": "pqjjclskf5jvoktrkqsqnspleawrobdsmnlxszutrxhg7blhhbfomdcnmlltstjhbcoihbfzuhcumghuqtige5tongaurqlvomsqosghecvnkjbmvontvmpo",
+        "gain_db": -1.9,
+        "source_sha256": "fec80247eaf7449d0aa3eb076bdb12a571dfcc7253805c1ef7b9a578ed2193e8",
+        "sha256": "1d78a6e80d29523bbd5b3f04722bf070c5b4ef6a1eb17011c54c87cb71a6a2eb"
+      },
+      {
+        "title": "Vintage Tube",
+        "note": "Tube 351, Reel 406, 15 IPS",
+        "source": "reason-rack-extensions/Examples/Reelism/Docs/audio/04-sheen-glue-vintage-tube.wav",
+        "file": "04-sheen-glue-vintage-tube.mp3",
+        "seconds": 13,
+        "peaks": "tuoogovnk7ovsovuprusqtrqjdwvsehuqspxtzwvuwllafokkejtqgdrpoqvvuolggpmlfkywlfvrmjvtvmli7srrlevutoxrqvtsvjmigysooepxssuuosq",
+        "gain_db": -1.9,
+        "source_sha256": "e406aef284e8e375f3d380c231dcfe1b4123c69b4ded16aa0e5d97b5b9c0d56d",
+        "sha256": "2dfcc9575fa2b79a06ee7429a8b7271a03b5907e5ac4e0fe5d49d232a67423ab"
+      },
+      {
+        "title": "Mix Bus",
+        "note": "Punch 70, Reel 456, 15 IPS",
+        "source": "reason-rack-extensions/Examples/Reelism/Docs/audio/05-sheen-glue-mix-bus.wav",
+        "file": "05-sheen-glue-mix-bus.mp3",
+        "seconds": 13,
+        "peaks": "ssnohpvnj6owppvtprwrqrqnjevsqegtpspxsyxutykk9eokjckrqggrrorvtvnlegpmlelyulexrjkusxmki7srrkevwtozqqwtrvkmigyonnerxstvvosr",
+        "gain_db": -1.9,
+        "source_sha256": "2130cb55240156218bb0ac61d39b697deffc35ae0180cf0a20c9b45d72715788",
+        "sha256": "10e34359fabba43807106b6a520bbe56bdd05e3f694acb41c233f9be809dde8a"
+      },
+      {
+        "title": "Oxide Bus Slam",
+        "note": "Punch 70, Reel 456, driven hard",
+        "source": "reason-rack-extensions/Examples/Reelism/Docs/audio/06-distortion-oxide-bus-slam.wav",
+        "file": "06-distortion-oxide-bus-slam.mp3",
+        "seconds": 13,
+        "peaks": "vutvmtxrrbrwssywttxvvutvolxutjnttwuyvxzvwyrsfmrpslqwunjvttxwxxtsmnuutkqxvrmytkpxuyvtscxuuqlwywsyuwwvvytuqnzstvlvzwwzwqsr",
+        "gain_db": -1.9,
+        "source_sha256": "2db80267348ee4f3f5fb540cb8c9d4be8df3d44f628b5e126d02577753795561",
+        "sha256": "3a0d7464ec6ed125e176cadd972b968ddb417fe3de2f7fc3e7e67b67e37a839a"
+      },
+      {
+        "title": "Underbias Bite",
+        "note": "Tokyo 90, Reel 250, 7.5 IPS",
+        "source": "reason-rack-extensions/Examples/Reelism/Docs/audio/07-distortion-underbias-bite.wav",
+        "file": "07-distortion-underbias-bite.mp3",
+        "seconds": 13,
+        "peaks": "wvutmpxrrdsxxtxusvwuvvwwojwxxlmxtuwyvxwywzrshmsrrlpwuplvvuwxxyvtnmtutkpxxsnvunrxwyttrduvvrmwxwsxvwxwwystqmxtuumvxvuwvqtt",
+        "gain_db": -1.9,
+        "source_sha256": "4bd6ee8aeac1542b2d1fbbdc105d01c5d64c26a4616b95005ba1d7c23739360a",
+        "sha256": "7bede5235ff88e6b3249366420d0300640cebd585273f3efe1017999d93b1e15"
+      },
+      {
+        "title": "50s Slapback",
+        "note": "Tape echo, 138 ms",
+        "source": "reason-rack-extensions/Examples/Reelism/Docs/audio/08-tape-echo-50s-slapback.wav",
+        "file": "08-tape-echo-50s-slapback.mp3",
+        "seconds": 13,
+        "peaks": "rrmiknrnhbksoktslrwsktutmeszxkgrupouuwwvppnhedlijcjpokfnqknyurthdfnlmciutlgroljqptmmfbpokgfrwtnvoltuptpmheupihenulmqsqsn",
+        "gain_db": -1.9,
+        "source_sha256": "55b1464d63d98b3292d194c36eb35f6870bbbbf68da307d13ae27770a18aae95",
+        "sha256": "e187ffa1bcaadaff5737e05d67cce7d8133bbfe9937a26cb5fbab23c126889af"
+      }
+    ]
+  },
+  "reform": {
+    "engine": "1.1.3",
+    "intro": "Each clip plays input A, then input B, then the one sound Reform makes of both.",
+    "tracks": [
+      {
+        "title": "Voice and strings",
+        "note": "Patch: A Vocal - B Strings",
+        "source": "reason-rack-extensions/Examples/Reform/Docs/audio/01-voice-and-strings.wav",
+        "segments": [
+          [
+            0,
+            "Input A"
+          ],
+          [
+            3,
+            "Input B"
+          ],
+          [
+            6,
+            "Morphed"
+          ]
+        ],
+        "file": "01-voice-and-strings.mp3",
+        "seconds": 12.5,
+        "peaks": "7nwzzxyrpqnnihkihhhijgikjjffeknlmnnilinmmhlhnpkkkmlkilhhkhgsxvvtsornqlkkkmkllmmlkkkhggfjmikmmnmnqoklloqokkmlkjjiikg80000",
+        "gain_db": -2.9,
+        "source_sha256": "ebf70188314ef4ea27f139b228db3d4a44faaa1b72133ba3e2464185ad21c45c",
+        "sha256": "3758c56d81f30be1a5b26bf90e4c1735cadb4e975cdf64e8fcbfb44e078f009a"
+      },
+      {
+        "title": "Drums and pad",
+        "note": "Patch: A Drums - B Pad",
+        "source": "reason-rack-extensions/Examples/Reform/Docs/audio/02-drums-and-pad.wav",
+        "segments": [
+          [
+            0,
+            "Input A"
+          ],
+          [
+            3,
+            "Input B"
+          ],
+          [
+            6,
+            "Morphed"
+          ]
+        ],
+        "file": "02-drums-and-pad.mp3",
+        "seconds": 12.5,
+        "peaks": "moihdarkg83srhjvpivrpsrojfbtqmmkkqojknlmjjkjjmliijllgjhftqqolifnnhi6isqisvountoupomdyxsobprkmlurzxsrxijf9kkgfbjrkfnf0000",
+        "gain_db": -1.6,
+        "source_sha256": "c4ad1bd1ab845a5893a11ffaab4fb7e3d7db9d42a11c5fe06c973120968bd576",
+        "sha256": "e9532dc1b520d872dc2a2d82a7dca5640809e22715165f22079d8e8539acfe8e"
+      },
+      {
+        "title": "Speech and synth",
+        "note": "Patch: A Vocal - B Synth Vocode",
+        "source": "reason-rack-extensions/Examples/Reform/Docs/audio/03-speech-and-synth.wav",
+        "segments": [
+          [
+            0,
+            "Input A"
+          ],
+          [
+            3,
+            "Input B"
+          ],
+          [
+            6,
+            "Morphed"
+          ]
+        ],
+        "file": "03-speech-and-synth.mp3",
+        "seconds": 12.5,
+        "peaks": "2112ktvqhc7b6ptobiiijki77bo8iiihhlkfgjhifggfgiheeghhdfednm323lpwzrk8ad6xvpbklikme84pofonlje2222rphrbm5mp4ejklge7hi970000",
+        "gain_db": -1.5,
+        "source_sha256": "ff9cd58333a0c93a4812eb9be503e84c45f251514bad6ba7c16a2baf03cd22ea",
+        "sha256": "13932af2e24709f4e7f373febeaf6b2ac42f675758f16ee0a38024d27f67ad4b"
+      },
+      {
+        "title": "Arp and breakbeat",
+        "note": "Patch: A Synth - B Drums",
+        "source": "reason-rack-extensions/Examples/Reform/Docs/audio/04-arp-and-breakbeat.wav",
+        "segments": [
+          [
+            0,
+            "Input A"
+          ],
+          [
+            3,
+            "Input B"
+          ],
+          [
+            6,
+            "Morphed"
+          ]
+        ],
+        "file": "04-arp-and-breakbeat.mp3",
+        "seconds": 12.5,
+        "peaks": "heikfkeemigiihfifjjhgihjkjginnc999lcmbcanjb76598nebjn66nnuphcceoende9zjca999uqgboi78xwg6tkb8absdn98uwd766qlypfdmbxi90000",
+        "gain_db": -1.4,
+        "source_sha256": "e0c919c02afefb8d9475011378edaeaeb9aff75174158a2a36bcc34bc8ea1b17",
+        "sha256": "b3474f4108815d97dddcb4a32ec3123d946ad961098de0020a77c3a6881a4c0a"
+      },
+      {
+        "title": "Bass and lead",
+        "note": "Patch: A Bass - B Synth",
+        "source": "reason-rack-extensions/Examples/Reform/Docs/audio/05-bass-and-lead.wav",
+        "segments": [
+          [
+            0,
+            "Input A"
+          ],
+          [
+            3,
+            "Input B"
+          ],
+          [
+            6,
+            "Morphed"
+          ]
+        ],
+        "file": "05-bass-and-lead.mp3",
+        "seconds": 12.5,
+        "peaks": "ndc20b99f41m9910a88100pec31b97bb879bb7ba88ba8987ba97ab987mee942ddde5maa842b9922ngef53baaf5ndca43baa42jtlkkiedc623zh60000",
+        "gain_db": 0,
+        "source_sha256": "e378ae9c8eab8176539d9690f5c438ddcd7732b9714a1fbb75c262be5fbb13f2",
+        "sha256": "46740e88b5194fc71828a7b0daa3c428dfab8e0f2b060acfcbdd562ea5752078"
+      },
+      {
+        "title": "Pluck and pad",
+        "note": "Patch: A Pluck - B Pad Tail",
+        "source": "reason-rack-extensions/Examples/Reform/Docs/audio/06-pluck-and-pad.wav",
+        "segments": [
+          [
+            0,
+            "Input A"
+          ],
+          [
+            3,
+            "Input B"
+          ],
+          [
+            6,
+            "Morphed"
+          ]
+        ],
+        "file": "06-pluck-and-pad.mp3",
+        "seconds": 12.5,
+        "peaks": "rkipnmwmhqkhwwnrpnsyhoqjhqoknppnourlnqoplmnmmpokkmooiljixuttmoqnwkgnmhyqrrqnzyfopgqpoqpmmzrssrqrrmoonutowsrrumijikwg0000",
+        "gain_db": -2.2,
+        "source_sha256": "dbe9f3961d15408cd347c23341c4728e08a0781db0e0a9540607ea706bb939d7",
+        "sha256": "c6c647ef2a4dff811f16942baf60afd48d65965adbf935bd22aee3bbab4bfc76"
+      }
+    ]
+  },
+  "reika": {
+    "engine": "1.0.1",
+    "intro": "One name sung from robot to human, all 101 syllables, one held breath, then eight factory patches.",
+    "tracks": [
+      {
+        "title": "Robot to human",
+        "source": "dsp-product-lib/Products/Reika/Docs/audio/more/01-robot-to-human.wav",
+        "file": "more-01-robot-to-human.mp3",
+        "seconds": 11.1,
+        "peaks": "imllmmnllllmnmpoopopob21gpnmlmmnllmlmmnoopoooo411ppmoqqmmnnppoonqppppo621lyyzvtkomonpqrqprqrrqe2110000000000000000000000",
+        "gain_db": 0.7,
+        "source_sha256": "3d065cf0cd2ada4bbefd749b77b2f3df00a1687c435e4c751caa8acd453b6dac",
+        "sha256": "ce4e9598246f819930f59dea88d65e776408fe055e972a02d126173e37ad8bfe"
+      },
+      {
+        "title": "One breath",
+        "source": "dsp-product-lib/Products/Reika/Docs/audio/more/03-one-breath.wav",
+        "file": "more-03-one-breath.mp3",
+        "seconds": 12,
+        "peaks": "eqqrsststtttsmpqqquzzzzystuttsknnqqoqqqqqnqrqqqssquo211rppppprkjkjkihhihhlkllllllllmnspppslkhhhpqppppppppp82100000000000",
+        "gain_db": 0.6,
+        "source_sha256": "8120ac71207ff3659d4401668baac4a8639b1aa37404326f1ae42e9bfa066a2e",
+        "sha256": "e17bcff5c594e3da7d895f654f9b14488b72cdd874e91e81698d710a49dcb047"
+      },
+      {
+        "title": "Every syllable",
+        "source": "dsp-product-lib/Products/Reika/Docs/audio/more/02-every-syllable.wav",
+        "file": "more-02-every-syllable.mp3",
+        "seconds": 11.7,
+        "peaks": "cpa16877clqpnkaogmok663656agljjkdgd575n9b8llfdkmjgoql86g5lqkipbgnonj9a71quqclffizyjyisbgfpgdvtde210000000000000000000000",
+        "gain_db": 6.4,
+        "source_sha256": "4d188a5d8c49e1451216ccf22f3995a1c741059ecc29cc0a6011c08d9b6a7705",
+        "sha256": "adb67ef6c95a863259da074baebda56286a7b956c594db431a1de829fb0143bb"
+      },
+      {
+        "title": "Double NU",
+        "source": "dsp-product-lib/Products/Reika/Docs/audio/01-double-nu.wav",
+        "file": "01-double-nu.mp3",
+        "seconds": 12,
+        "peaks": "mrjklhjnkkoklpkvnppmooolpnqpnqponnmmtzpsqoqruoonmnmoqpoqofohkmpslllponllrutnqnokpfkmkohkmkjkikoputuvvlrvrqo7421100000000",
+        "gain_db": 0.1,
+        "source_sha256": "9ac640bd966a1123da85b44d086cb0e2414a0f8531c2975415fc6039b4f121d5",
+        "sha256": "feb1ad3e94e6401c16e2510a22ec749a52a877163b5aa258813f53f6764a61e9"
+      },
+      {
+        "title": "Robot",
+        "source": "dsp-product-lib/Products/Reika/Docs/audio/02-robot.wav",
+        "file": "02-robot.mp3",
+        "seconds": 9.1,
+        "peaks": "kwwwzwwnljqsrrrrqrqqjggonnqpppkjoqrrssssss721mjirqopiiiiiknnnb33mjipnmoiiiiimliiiiiiiiiii6100000000000000000000000000000",
+        "gain_db": 0.3,
+        "source_sha256": "607f241c7f735fbd23f7a3ffe502f6baa9c6ee4139f07820ca6c8dfc62405ad1",
+        "sha256": "db24daa6866502a85fa458fd868fe9ba94f63c943aea7770370e65cef6cd7acc"
+      },
+      {
+        "title": "Android",
+        "source": "dsp-product-lib/Products/Reika/Docs/audio/03-android.wav",
+        "file": "03-android.mp3",
+        "seconds": 11.1,
+        "peaks": "ltsrrttssspppppqpoqrrtttspnnwxuuupnoooommnnmrrrmlkkkrpqqtppqqqqloojprqpqnnnusrrrqqqqqrqpqppzzxe3100000000000000000000000",
+        "gain_db": 0.6,
+        "source_sha256": "1a9583be51ab222bd44be727f18469941d0f23c0bd09b79926f8d545ab2a701a",
+        "sha256": "2661805666a70167613faa0f63aed3765f03e1690e16530a846fea57032e78ea"
+      },
+      {
+        "title": "Half Human",
+        "source": "dsp-product-lib/Products/Reika/Docs/audio/04-half-human.wav",
+        "file": "04-half-human.mp3",
+        "seconds": 9.3,
+        "peaks": "0mmmfnnlilkkllmmqpnoofffmmllmllmnononoootopepmjlnmllnkluuqrnnmmh52dzzvwtkkkklklllmllmlmmld410000000000000000000000000000",
+        "gain_db": 0.5,
+        "source_sha256": "0e1d874205508766b943fc64a39256cf5773eda16199771dde26fda9432ba6d8",
+        "sha256": "e23a4cf12ec41f200512eba830aeb68c2674f643a3641803e60ca7f5f18ad25a"
+      },
+      {
+        "title": "Nearly Human",
+        "source": "dsp-product-lib/Products/Reika/Docs/audio/05-nearly-human.wav",
+        "file": "05-nearly-human.mp3",
+        "seconds": 11,
+        "peaks": "nxxxxyyzyzooonooopprssssttjrqrqrrrsssssxruvuvvvvvvwvptuuhpqqqsrsstsuuutvvurqoppqqqqqrrrqqrssssc3111000000000000000000000",
+        "gain_db": 2.1,
+        "source_sha256": "9f00a3b087afe675187d1bc41f2a3c2ee81b990dc9c2e6376c1d960dcda66f2c",
+        "sha256": "ba3bd92c5ff81ed36ede2db8dcb5dc3f44191d44e5d09104879d7a311c29a152"
+      },
+      {
+        "title": "Human",
+        "source": "dsp-product-lib/Products/Reika/Docs/audio/06-human.wav",
+        "file": "06-human.mp3",
+        "seconds": 11.6,
+        "peaks": "aomqsr5sstuvpwusrqrqrrspmmprs6srtutrvussqrssstqrttrrntwvvvtqrrtvkvwvuuostuvtuuutwzqrssttvuutuuum211000000000000000000000",
+        "gain_db": -0.3,
+        "source_sha256": "8cb74176a902f8ff639e7a1f4d8d5806726b3ee83cdf2338327908ccab1fa134",
+        "sha256": "58feafc3b77acc79d665f39f844d293a0b521b5a8a241d03818a08df8b320950"
+      },
+      {
+        "title": "Human Double",
+        "source": "dsp-product-lib/Products/Reika/Docs/audio/07-human-double.wav",
+        "file": "07-human-double.mp3",
+        "seconds": 10.7,
+        "peaks": "7pnovtoputopqslkjkmnqtvuuonnnoppzwqopljorssoldeemqhggh9tqntrtkqnhnnqplhihihhiggjmnooppolkpqppi32210000000000000000000000",
+        "gain_db": 0.2,
+        "source_sha256": "b88d3656c41485de2fd0411fdf20c1272fa2ab0f53cdff9afd50e45c84d15544",
+        "sha256": "0a0ea773395f0a401e7c9f3ee044f2c558948b76d1c3e10cba4f88342a224de1"
+      },
+      {
+        "title": "Small Girls",
+        "source": "dsp-product-lib/Products/Reika/Docs/audio/08-small-girls.wav",
+        "file": "08-small-girls.mp3",
+        "seconds": 8.8,
+        "peaks": "0ipplnlzzopeedegg638nnamkfnighprhush45rmnmffftogkiionclqsvtorvma43nshmqtdbqonplnwturutpt75322110000000000000000000000000",
+        "gain_db": 0.6,
+        "source_sha256": "07aa4d75e99dbe7f20332ddfef3bc62b4687f12d1bbecbc13a0d3c6cd4db5b4b",
+        "sha256": "6ca15bd4ebbc46cc9a525895ed04de3e9c21810ef7b77b6889c62887a4aed864"
+      }
+    ]
+  },
+  "remit": {
+    "engine": "1.0.4",
+    "intro": "Each clip plays a phrase dry, then the same phrase through a factory patch, matched in level.",
+    "tracks": [
+      {
+        "title": "1976 hall on guitar",
+        "note": "Patch: 1976 Hall",
+        "source": "reason-rack-extensions/Examples/Remit/Docs/audio/01-1976-hall-on-guitar.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Remit"
+          ]
+        ],
+        "file": "01-1976-hall-on-guitar.mp3",
+        "seconds": 12.5,
+        "peaks": "rljqomxnhqkhxwospotzhpqkirolonmwpnrrosqkqqnnmklnmrqgnlgnuoklkgtiholjrpmomoswopprttnrplj875432211111000000000000000000000",
+        "gain_db": -3.4,
+        "source_sha256": "78a3dd30fa3b467f2e1756b3431508cfe8271da0293434969c07c110db2db0e1",
+        "sha256": "94a9a1db4abd4223327b1d60e47e79dd94572ef2d73bcd6d7f308c53861435d9"
+      },
+      {
+        "title": "1979 on a voice",
+        "note": "Patch: 1979 Classic Vocal",
+        "source": "reason-rack-extensions/Examples/Remit/Docs/audio/02-1979-on-a-voice.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Remit"
+          ]
+        ],
+        "file": "02-1979-on-a-voice.mp3",
+        "seconds": 12,
+        "peaks": "6mvyuyxtnplnjhjhhhhhhjhijjiffeeiheelijknlmjii6ltzuyxsoqplnihhhjhgfihiikhggefgiedkijjlknijg875432111100000000000000000000",
+        "gain_db": -3.4,
+        "source_sha256": "1084f9cb74c7564200f8509e7bc5b247fe3dbe7a033bd2cdd4c3967dcf3824ca",
+        "sha256": "14779673a27be4852f79ff8e8b388f1e1bce0493d8641b587aab0b8b63688fcb"
+      },
+      {
+        "title": "1981 hall on piano",
+        "note": "Patch: 1981 Concert Hall",
+        "source": "reason-rack-extensions/Examples/Remit/Docs/audio/03-1981-hall-on-piano.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Remit"
+          ]
+        ],
+        "file": "03-1981-hall-on-piano.mp3",
+        "seconds": 12.5,
+        "peaks": "ifeegedcefedihgfspllmljikkiffgffzvpkjljjwvsfdeeffecefedghffnnkljjhfkgiggfdeuqtmllkltvqskieb98654332211111110000000000000",
+        "gain_db": -2.9,
+        "source_sha256": "24c3621d2a7f46a5b7e49c6ab647afe59dc76ace684d89fd24a381ee96278e41",
+        "sha256": "2a21ff1a648e190392c759d6e32a367885f18f7ad7b82720294bb15f8a7149c2"
+      },
+      {
+        "title": "1985 gate on drums",
+        "note": "Patch: 1985 Gated Drum",
+        "source": "reason-rack-extensions/Examples/Remit/Docs/audio/04-1985-gate-on-drums.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Remit"
+          ]
+        ],
+        "file": "04-1985-gate-on-drums.mp3",
+        "seconds": 10.5,
+        "peaks": "mqokieaukmi54qvqlfxsmynuqouqolgcwtqqdduqpsiytkzwtuvmlhijmkkihfedfnjjfnlknqonfwxqjdfmqllfekomlklpmoronlqfcb61000000000000",
+        "gain_db": -0.6,
+        "source_sha256": "48b5287c5442988eb4bdeb8c3ba381c917b0ecda654bf68c07dccc0b7aebd7c6",
+        "sha256": "eab1109c56f0bf092c0cab2570031caa5c8571ae0019b2b270ac34c74f3e9d53"
+      },
+      {
+        "title": "1985 space on electric piano",
+        "note": "Patch: 1985 Infinite Space",
+        "source": "reason-rack-extensions/Examples/Remit/Docs/audio/05-1985-space-on-electric-piano.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Remit"
+          ]
+        ],
+        "file": "05-1985-space-on-electric-piano.mp3",
+        "seconds": 15,
+        "peaks": "ysjeb9yrhda98765zrkeb9wujeb98765xuiepmjhfhnlfgddbacctjljfjpojgededcbsrlejjhfiecddcdaaca9aa978877655665544445344343333321",
+        "gain_db": -3,
+        "source_sha256": "842695542d12a66400ee32d26b1a558bfea748fbb5d08bc9a82a7f983620c7a7",
+        "sha256": "c0d407769d26fb2636d1f8e5b18d9755314c5eb520bc7e8678d55e1115def543"
+      },
+      {
+        "title": "1986 cathedral on violin",
+        "note": "Patch: 1986 Wide Cathedral",
+        "source": "reason-rack-extensions/Examples/Remit/Docs/audio/06-1986-cathedral-on-violin.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Remit"
+          ]
+        ],
+        "file": "06-1986-cathedral-on-violin.mp3",
+        "seconds": 13,
+        "peaks": "pzyjjkbfihghigpoafgfcdbafhe88974akwvgtvpsulqpflidhgfjjiilkhihiddcceebbbcb9bjmhjpponlhiffeddb99a8877766555544343333332221",
+        "gain_db": -3.5,
+        "source_sha256": "45a2608e1c25f59c6199366da2ad4e7c27ac3749d2822aaa113128fd75b4597b",
+        "sha256": "a88fd0dec4524d0ad4c4417c6f7b4689a443392a8644f69e88da8ab852078ef2"
+      }
+    ]
+  },
+  "remix": {
+    "engine": "2.0.1",
+    "intro": "The same fade from drums to bells with each of the six algorithms.",
+    "tracks": [
+      {
+        "title": "Gain",
+        "note": "The default: S-Curve, Constant Power",
+        "source": "reason-rack-extensions/Examples/Remix/Docs/audio/algorithms/01-algo-pure-gain-s-curve.wav",
+        "segments": [
+          [
+            0,
+            "Drums"
+          ],
+          [
+            1.5,
+            "Crossfade"
+          ],
+          [
+            10.5,
+            "Bells"
+          ]
+        ],
+        "file": "algorithms-01-algo-pure-gain-s-curve.mp3",
+        "seconds": 12,
+        "peaks": "yhdceevixahayoeb88ddylgay998yjl7ymcbccyiwccbzga9gfvjziherlwjxtkjviffoimemifenia8qhfbphfcoleaygc9ngeewlhewkfdqfbaunjgmhfb",
+        "gain_db": 0.5,
+        "source_sha256": "83f1a791318fecc79624e62932c107a9fa2dedbbc6b336e7d8d885163464817d",
+        "sha256": "86be9ee065e088d89e7f2288878a1a16e3fe7e135ded9e0e24a2299ac3aafc0e"
+      },
+      {
+        "title": "Filter Wipe",
+        "note": "A filter sweep hands over",
+        "source": "reason-rack-extensions/Examples/Remix/Docs/audio/algorithms/02-algo-filter-wipe.wav",
+        "segments": [
+          [
+            0,
+            "Drums"
+          ],
+          [
+            1.5,
+            "Crossfade"
+          ],
+          [
+            10.5,
+            "Bells"
+          ]
+        ],
+        "file": "algorithms-02-algo-filter-wipe.mp3",
+        "seconds": 12,
+        "peaks": "ufcbdcsgu9f9ulca87cbuje8t887uhj6uja8eatfwba8uf88hergxjgdvjuhtrkixgfdlhmelggdtjb8ngdbqgeanjdazgc8ofddsifdsiecmda8pkhejfea",
+        "gain_db": 0,
+        "source_sha256": "e757369ca3feac6c188cf4714c090fe890a400f834ab98c611a006d828410a4d",
+        "sha256": "efd20d2ae16c35aae06e86fd17a25df3277164c1cb524589c8c079919531358a"
+      },
+      {
+        "title": "Stereo Arc",
+        "note": "The two turn past each other in the stereo field",
+        "source": "reason-rack-extensions/Examples/Remix/Docs/audio/algorithms/03-algo-stereo-arc.wav",
+        "segments": [
+          [
+            0,
+            "Drums"
+          ],
+          [
+            1.5,
+            "Crossfade"
+          ],
+          [
+            10.5,
+            "Bells"
+          ]
+        ],
+        "file": "algorithms-03-algo-stereo-arc.mp3",
+        "seconds": 12,
+        "peaks": "sebacbqfr8e8sjb977bashd8r988shh7tiaaicreodaatea9mfofqedbtjpgsnggthecmdkcndcaqh99tfdbued9rjdbzgc9nfccsgdbrhdblc98ojfdied9",
+        "gain_db": 0.2,
+        "source_sha256": "198cb54d5ce0cc1cd6d25ad6f6ce19f7724d0886cb7847b33c79ed80f305c849",
+        "sha256": "afdb21e4e1ca0fc9c00a3b591930cb82b816d4520e4260e5de5d5d8c92aabfa2"
+      },
+      {
+        "title": "Stereo Focus",
+        "note": "The sides narrow while both play",
+        "source": "reason-rack-extensions/Examples/Remix/Docs/audio/algorithms/04-algo-stereo-focus.wav",
+        "segments": [
+          [
+            0,
+            "Drums"
+          ],
+          [
+            1.5,
+            "Crossfade"
+          ],
+          [
+            10.5,
+            "Bells"
+          ]
+        ],
+        "file": "algorithms-04-algo-stereo-focus.mp3",
+        "seconds": 12,
+        "peaks": "xhdcedvhwahaxnea88dcxlgawba9ykk8zmdcgexisfccxgb9igtixiherlviwskjvhfenhoeohgeqjc9ohfcrhfbnkeaxhd9oheevkgevkfdofb9smiflgfb",
+        "gain_db": 1.4,
+        "source_sha256": "863e6205586cf5c552150ee97693c7fe7092ad8d89eaa871b7531aece47b7729",
+        "sha256": "8f7bcfe3e28e92c8048fed2e5399768509ba84c49a5c9f344ac9f0949daca502"
+      },
+      {
+        "title": "Dynamic Duck",
+        "note": "The louder one makes room for the other",
+        "source": "reason-rack-extensions/Examples/Remix/Docs/audio/algorithms/05-algo-dynamic-duck.wav",
+        "segments": [
+          [
+            0,
+            "Drums"
+          ],
+          [
+            1.5,
+            "Crossfade"
+          ],
+          [
+            10.5,
+            "Bells"
+          ]
+        ],
+        "file": "algorithms-05-algo-dynamic-duck.mp3",
+        "seconds": 12,
+        "peaks": "xhdcedvhwahaxnea88dcxlfaxba9ykk8zmdcgewisfccxgb9igthwigerkviwskkvifenhofmhgeqkc9nhfcrhfbnkfazhd9oheeukgevkfdpfb9tmiflgfb",
+        "gain_db": 0.5,
+        "source_sha256": "859ebf04788e8740c27c242c116357d4eabc55d536548374eef60fca104b941a",
+        "sha256": "9904b83c143b0148af8933ed48081da6be1eec0ca598125413f06835f27cf645"
+      },
+      {
+        "title": "Analog Glue",
+        "note": "Soft saturation where they overlap",
+        "source": "reason-rack-extensions/Examples/Remix/Docs/audio/algorithms/06-algo-analog-glue.wav",
+        "segments": [
+          [
+            0,
+            "Drums"
+          ],
+          [
+            1.5,
+            "Crossfade"
+          ],
+          [
+            10.5,
+            "Bells"
+          ]
+        ],
+        "file": "algorithms-06-algo-analog-glue.mp3",
+        "seconds": 12,
+        "peaks": "ziedfexjzbiazofb99edzmgbybaaylm9znedifwjtgddwhcajhtjxjhfrmujvskkviffoiofoiheqld9nigcshgbnlfbyie9phffwlhfxlgeqfbatokgnhgb",
+        "gain_db": 0.8,
+        "source_sha256": "b865b14c9e053ae6085a05814336bf070f27bc076f1ea7ae34714049cf621c6a",
+        "sha256": "5d781a378d5379fe3804a1c3492990d4b33ee5b6f60bba3c7db8cf8d7af2f3f1"
+      }
+    ]
+  },
+  "respira": {
+    "engine": "0.11.3",
+    "intro": "Eight factory patches, from a solo clarinet stop to the full accordion.",
+    "tracks": [
+      {
+        "title": "Clarinet Solo",
+        "source": "dsp-product-lib/Products/Respira/Docs/audio/01-clarinet-solo.wav",
+        "file": "01-clarinet-solo.mp3",
+        "seconds": 11.2,
+        "peaks": "207bdegikmoqrtuuvvvvsng93aeiloqsyuuvwwxxxxxxzxxyyxtoje827hmqstuuuuvusi849bdeeeeefeeeeeddccbbbb00000000000000000000000000",
+        "gain_db": -0.6,
+        "source_sha256": "2a8f626b06394e7626153bde956279c71c6464a5f6b64c6f36ce29043436b2b7",
+        "sha256": "ed480c3eca17bf54fdcbab28dbd8006ac5f03b7b86c2eceb765ac4d8e1cb6ef0"
+      },
+      {
+        "title": "Bassoon Low",
+        "source": "dsp-product-lib/Products/Respira/Docs/audio/02-bassoon-low.wav",
+        "file": "02-bassoon-low.mp3",
+        "seconds": 9.6,
+        "peaks": "21atupmjonkqhfkmgrsommhinnmgikkk8kqpnsimnqne7chgsuvspqnpnpjijji4brsonpqtvuzxvtsuutjjlh1000000000000000000000000000000000",
+        "gain_db": 0.2,
+        "source_sha256": "13b275993746b78b27610fe7d82230fa1a9d96c5be66a3186fa02882308997a7",
+        "sha256": "b3034fa4d1e6521557b59f7b7f3e1f3ab2642368e5ccf4afc7bf4e48a25d88c3"
+      },
+      {
+        "title": "Violin Folk",
+        "source": "dsp-product-lib/Products/Respira/Docs/audio/03-violin-folk.wav",
+        "file": "03-violin-folk.mp3",
+        "seconds": 10.4,
+        "peaks": "3cmrxinwuoiguyvqtlttsvqhmtwqnuoquoinlfvxypuzuokvvxukpwsytxrlqsplpoyxvpstcktsloswswsotqlnie100000000000000000000000000000",
+        "gain_db": 0.5,
+        "source_sha256": "7c041b86ede04355dd50312b513f084a5f5c6dca54dd314487d4eddd9dd4edb6",
+        "sha256": "5a671ca9d903eb39037d9aaad602a5f6a5e88a6b92b0f550f3c68345d7fa5906"
+      },
+      {
+        "title": "Paris Musette",
+        "source": "dsp-product-lib/Products/Respira/Docs/audio/04-paris-musette.wav",
+        "file": "04-paris-musette.mp3",
+        "seconds": 10.7,
+        "peaks": "2insrthromgmuwqkvtlmrhjhfonprljmofmqvrmolimsnoifrtqrkoxriontmqzlmnxhjlcjkmofjokhinpnijnnmnfe6000000000000000000000000000",
+        "gain_db": -0.3,
+        "source_sha256": "50d7d6643225c2dd369051bf0b97912ba4dabbf3281bccaac5bf02e0e0347bda",
+        "sha256": "7b5a2065788963d92f12b4f52b0f8320ea9ea2af309b55c9a75b7c71eeebed19"
+      },
+      {
+        "title": "Tango Bandoneon",
+        "source": "dsp-product-lib/Products/Respira/Docs/audio/05-tango-bandoneon.wav",
+        "file": "05-tango-bandoneon.mp3",
+        "seconds": 11.2,
+        "peaks": "5ha10gsk110quh10ask1109ik10bto110org10aqm21068hcdcoplccclqdddxqoabcbmnijzuocdaxvkmklnomop1100000000000000000000000000000",
+        "gain_db": 1.7,
+        "source_sha256": "4d3c1c79a964a3a8a14b9b42c259be96534a286c8c02a13f38bbd62569adc4d6",
+        "sha256": "c252ec214e079f1aeab80a0a7f550f23113f11e227155c344800615aa61b4c98"
+      },
+      {
+        "title": "Organ Bellows",
+        "source": "dsp-product-lib/Products/Respira/Docs/audio/06-organ-bellows.wav",
+        "file": "06-organ-bellows.mp3",
+        "seconds": 10.6,
+        "peaks": "4prssnnlqtpoqrqrpdjvompnprsqqqqpsrblxrqtwrsorxrqnoqektuppusznsponsmwdgmpppqnntmorqmlpqrrvm110000000000000000000000000000",
+        "gain_db": -2.4,
+        "source_sha256": "ab7062242d88f857b20b35a7cfdf0b372c6c84a503bed0ba2a3866aa756ed221",
+        "sha256": "62f9ccfecb294a4391220ccf96a7e56645d825a80c301831b311a8e52a7db791"
+      },
+      {
+        "title": "Bright Oboe",
+        "source": "dsp-product-lib/Products/Respira/Docs/audio/07-bright-oboe.wav",
+        "file": "07-bright-oboe.mp3",
+        "seconds": 9.8,
+        "peaks": "2fgssmssmfkgsrrlgdonojf1hidjqnhuokml7vwmreeppqhe1kbfnfiqrtjnmpxvoifkpsji1llprssqqztpuq2100000000000000000000000000000000",
+        "gain_db": 0.2,
+        "source_sha256": "6de30a6dbd80e96d20019518f02140c7a9e747f6d0035d5d08b352c8def27e9c",
+        "sha256": "0d077d5d7d319897186298214f03ace5b1de0063522ab55608ab4b9807046b9f"
+      },
+      {
+        "title": "Master Tutti",
+        "source": "dsp-product-lib/Products/Respira/Docs/audio/08-master-tutti.wav",
+        "file": "08-master-tutti.mp3",
+        "seconds": 8.7,
+        "peaks": "3trhtpgmnmnnlvpnnpomhonnpnsojnlkzpgkkomjimnjjnprlofplnklmjjlllmmmheooilmlhmonpkijll1000000000000000000000000000000000000",
+        "gain_db": -2.3,
+        "source_sha256": "74ffe2afb62206f3b25deb930e44e2db1d0c9efbafbc6573b1105cacdc5af4b6",
+        "sha256": "dd1d90edfc7e687853511d740ba04e0e35551bdda4101c540a43beac62f995e8"
+      }
+    ]
+  },
+  "retra": {
+    "engine": "1.0.4",
+    "intro": "Each clip plays a phrase dry, then the same phrase through a factory patch, matched in level.",
+    "tracks": [
+      {
+        "title": "Warm tape on piano",
+        "note": "Patch: Warm Tape",
+        "source": "reason-rack-extensions/Examples/Retra/Docs/audio/01-warm-tape-on-piano.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Retra"
+          ]
+        ],
+        "file": "01-warm-tape-on-piano.mp3",
+        "seconds": 10,
+        "peaks": "qjkfkihwysooonmuzrnnjigpomjutkkvpnkoplkpmkhxvrnysqojkjqiggjihpqnnnlljrspmkhhemomjojhgqpnknmmlmlijroonrnnmkml210000000000",
+        "gain_db": -2.4,
+        "source_sha256": "93d811c588489b750984c4870ae078100c9d2090f202a578cde679b347095c42",
+        "sha256": "3a1e8a7972432f5b20b1e8b4abaf6325e23958b4fa265b39efa71f732fd08667"
+      },
+      {
+        "title": "Worn cassette on guitar",
+        "note": "Patch: Worn Cassette",
+        "source": "reason-rack-extensions/Examples/Retra/Docs/audio/02-worn-cassette-on-guitar.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Retra"
+          ]
+        ],
+        "file": "02-worn-cassette-on-guitar.mp3",
+        "seconds": 10,
+        "peaks": "rljiqonoxnhqnigrxomsponzyhfqnkirqmloonmwpomrqomsnkqqnmnljjnllkpkhmljhlrnlmmlkpoifjifelnkjlklkrnllpmlklkikkmk321222211110",
+        "gain_db": -2.5,
+        "source_sha256": "495296e07ad9b75d386c2b6a4464af37b1d35e8488b8a99f94e020b2a82715f9",
+        "sha256": "c5928e4432a0d97a6a14abc40f47d9331e0e3af685720844dc5aa6f43d705605"
+      },
+      {
+        "title": "Dusty record of an orchestra",
+        "note": "Patch: Dusty Record",
+        "source": "reason-rack-extensions/Examples/Retra/Docs/audio/03-dusty-record-of-an-orchestra.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Retra"
+          ]
+        ],
+        "file": "03-dusty-record-of-an-orchestra.mp3",
+        "seconds": 10,
+        "peaks": "cmwpnmijkmjnqiconkfdowrkelorihqxspmuunnottvzknplkkvwtreotqpnlkkmmoojcpoohdmsplfnopkintromrsnmouuvunqoljnsutq101000010100",
+        "gain_db": -3.4,
+        "source_sha256": "796617c196926bf7921c40ee9dd63461655625deecf81465827d7b3a425e794a",
+        "sha256": "30b24112000e848694baf25f682b1694be914405748607494b9f29a36864c667"
+      },
+      {
+        "title": "Drums on a pocket radio",
+        "note": "Patch: Pocket Radio",
+        "source": "reason-rack-extensions/Examples/Retra/Docs/audio/04-drums-on-a-pocket-radio.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Retra"
+          ]
+        ],
+        "file": "04-drums-on-a-pocket-radio.mp3",
+        "seconds": 9.5,
+        "peaks": "gjhfdba7lfgd63fmjbfbokgohlkhmljhfcalnlif8aljikiioldpnlmjm7mijopszyqkk64ulhcmrysqnovtnmjkchpetonkjjmwmqyvxpphnvlpip233221",
+        "gain_db": -1.1,
+        "source_sha256": "970edc8ce6cebdbe3000caab6650567c023782ddd8bc6f38390acab362b93a24",
+        "sha256": "ca24f7b2983f0927e4e1ac1a015517243e9aba80ad518f0fee731827ef24b86e"
+      },
+      {
+        "title": "Breakbeat in a 12-bit sampler",
+        "note": "Patch: 12-Bit Sampler",
+        "source": "reason-rack-extensions/Examples/Retra/Docs/audio/05-breakbeat-in-a-12-bit-sampler.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Retra"
+          ]
+        ],
+        "file": "05-breakbeat-in-a-12-bit-sampler.mp3",
+        "seconds": 9.5,
+        "peaks": "zrgdceewshyefi9ztjeb98dbbzvhgazj998zxgm7zygbabbbzizsab9zzzpeeeeewiwxaif9zogda98dacznhgax9898zrlj7zyebabczxixlab9zy000000",
+        "gain_db": -0.4,
+        "source_sha256": "46e4fc47e12ad0296e654ff2c64e48f7281aa244ac27c4fd35d5b258daa6ba7f",
+        "sha256": "523bbaddce49041cd0b164521d285cb1403c79fd0534385c21f2e6e5422c6339"
+      },
+      {
+        "title": "Voice on a bad connection",
+        "note": "Patch: Bad Connection",
+        "source": "reason-rack-extensions/Examples/Retra/Docs/audio/06-voice-on-a-bad-connection.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Retra"
+          ]
+        ],
+        "file": "06-voice-on-a-bad-connection.mp3",
+        "seconds": 9.5,
+        "peaks": "21111nlzxtqjc8bd6gxwsdbllklknla862rm9nomnlme11111mv8gtfll22122nmzvumi71dd3jxwtdhnminnmk8165qcaromnmk901110ov6jweoj000000",
+        "gain_db": -2.8,
+        "source_sha256": "90a7f8a9341f504553d526b81f21f43a6fd6242998a8ba540e7a72a31e3545cf",
+        "sha256": "87f6f46bc8b2c48fe234d9e1876c9507599baa72a0f909bea8f581ed6f2b9da4"
+      },
+      {
+        "title": "Lead through a fuzz megaphone",
+        "note": "Patch: Fuzz Megaphone",
+        "source": "reason-rack-extensions/Examples/Retra/Docs/audio/07-lead-through-a-fuzz-megaphone.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Retra"
+          ]
+        ],
+        "file": "07-lead-through-a-fuzz-megaphone.mp3",
+        "seconds": 9.5,
+        "peaks": "pmvuplkpovtjrvrmlvvsorrkluvtrmkuvsomllpkqvmnutommmkkkkkkxvvxwtqzwvxwtxxtoouuqswvoryywvonuuqmkiiutxxvuwwusssoppqqqx000000",
+        "gain_db": -4,
+        "source_sha256": "4e4c44dd8026b7ac7c0ecccbdbda42fe738aba6ad64f2c6b98593cf40fdd1215",
+        "sha256": "4d24fcae7e3433ce621dc832c2e30f5d7ec0eee57fdc539d0699758ef4756b6e"
+      },
+      {
+        "title": "Attic record player",
+        "note": "Patch: Attic Record Player",
+        "source": "reason-rack-extensions/Examples/Retra/Docs/audio/08-attic-record-player.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            4.5,
+            "Through Retra"
+          ]
+        ],
+        "file": "08-attic-record-player.mp3",
+        "seconds": 10,
+        "peaks": "lwzwihkjbdiigfhigggpj9ffgdbddaacfhd7889765aiswsgovspsunvwwjnnmfhmmihhkfgfnjahgkfcffbehmnk89aa875bjnonjqsojmm301110000000",
+        "gain_db": -3.4,
+        "source_sha256": "5c27f3101dca6fe88fc98c0b0a00d3e1a1a9e69cc5c4eaee4b383bcb8ebc2adc",
+        "sha256": "bc625628545fbc69e35aa5776eccb4ecb9958dc22a1d466848b62164bfce4e3f"
+      }
+    ]
+  },
+  "streng": {
+    "engine": "0.54.1",
+    "intro": "All eight factory patches, from a solo violin to a symphonic section.",
+    "tracks": [
+      {
+        "title": "Solo Violin",
+        "source": "dsp-product-lib/Products/Streng/Docs/audio/01-solo-violin.wav",
+        "file": "01-solo-violin.mp3",
+        "seconds": 10.8,
+        "peaks": "llkmnpnkhjiiitspmlkkloonllquuruovuzuusonopqomlqnqlpomkllqrlklmlmlonkjgijjjjtsnmorplmmnqrqppokb53211100000000000000000000",
+        "gain_db": 0.1,
+        "source_sha256": "40874f28d26bf3caf286e4ac6066540f525618e34c081e616de5c7c0890f64bf",
+        "sha256": "ee79e63e796b8429662d03621e4379142dd03acb2227cee3cc8b392e96aaaeeb"
+      },
+      {
+        "title": "Solo Viola Legato",
+        "source": "dsp-product-lib/Products/Streng/Docs/audio/02-solo-viola-legato.wav",
+        "file": "02-solo-viola-legato.mp3",
+        "seconds": 10.9,
+        "peaks": "llklnmkhhhiijjhiiiklmnomlkklmnllxzxppqqloopolnfgffghdfeiilljijkjhedccffghfgeghgiigfgghiiiihegb98655433222211111111111000",
+        "gain_db": -0.5,
+        "source_sha256": "b932c6fa15fc27f5947de04135b831c4ba8d78e6c57380103e9c2a240cde4911",
+        "sha256": "f32b70d72845a752a6c9dacf4090e8f53e843c8fed537c4dbd1e39dbbec9f264"
+      },
+      {
+        "title": "Solo Cello",
+        "source": "dsp-product-lib/Products/Streng/Docs/audio/03-solo-cello.wav",
+        "file": "03-solo-cello.mp3",
+        "seconds": 10.9,
+        "peaks": "opsrutspoonnppnstvtqrtrqqorzutsrqrpporrnpqpphhijihihhgghqrqqoqqqpomlnlmlmjljhihlkhjiijlkjkiggb77754222211111000000000000",
+        "gain_db": -1.7,
+        "source_sha256": "9e16c2a059df2101bed0fcc41c54326d75811952c8313a3b4330304d6c85c460",
+        "sha256": "d6e7fa0447857bc3b4a1313f92ecfcc625a20ff10dae73378db165d9af275137"
+      },
+      {
+        "title": "Chamber Quartet",
+        "source": "dsp-product-lib/Products/Streng/Docs/audio/04-chamber-quartet.wav",
+        "file": "04-chamber-quartet.mp3",
+        "seconds": 11.1,
+        "peaks": "6dhjknnrsvttvyxxussqpoqmefhlonpqrvqtnroqqoqtsutiglnpupzvusutuutwwrvuxtfcgkkrrvsymtpqsuuusvtopnk8532211110000000000000000",
+        "gain_db": 3,
+        "source_sha256": "cc8e5d4ff81fe6a083ff6a68c58188a014b1b870e808d0b6f8ceb0c8780f7f06",
+        "sha256": "831547521772556761e59472f7750cd96ba690729afd9facd381c933d1504408"
+      },
+      {
+        "title": "Con Sordino Violins",
+        "source": "dsp-product-lib/Products/Streng/Docs/audio/05-con-sordino-violins.wav",
+        "file": "05-con-sordino-violins.mp3",
+        "seconds": 11,
+        "peaks": "478bda9eieiottqoorqmmkmpvttuktwuuzylsyzrozzwnwrldekkdjgjkhlkiljnmfiieiiejngonkolnktjmknknonhffed653321111100000000000000",
+        "gain_db": 4.2,
+        "source_sha256": "9ec5435e1aab1294c021d33dca4064090777a8671e8275f6f93e906e993fe519",
+        "sha256": "03a0943b2de588227b83986ffde43d62dc163c5942d6ed73e1ecec9cc39d3886"
+      },
+      {
+        "title": "Symphonic Violins",
+        "source": "dsp-product-lib/Products/Streng/Docs/audio/06-symphonic-violins.wav",
+        "file": "06-symphonic-violins.mp3",
+        "seconds": 10.4,
+        "peaks": "elknsyzxrnrzxyzyqyyurtsuqqrlllkmjjjnrhihiilkmljkjimljpjkjpljnpnpspopkigjmqlkmjkkmkkmkpkpnnlokeb9655333322211111111100000",
+        "gain_db": 3.5,
+        "source_sha256": "a59e42d04be9d846952cd8b9eab79a7cab2e3d552a73c6b81b5eb4a800c21769",
+        "sha256": "8c522b441311af4b8964e0ea48590dadfa3237f41a2d08dd7dbcd7b2532736f5"
+      },
+      {
+        "title": "Marcato Cellos",
+        "source": "dsp-product-lib/Products/Streng/Docs/audio/07-marcato-cellos.wav",
+        "file": "07-marcato-cellos.mp3",
+        "seconds": 9.8,
+        "peaks": "jkpttsspsszwutnhpmhlkmkkmlkkliewxvtssrkoqmpkkjlrmlllmoovstpljnrtpmnrrnolhinohghedfgejlojnm955532221111000000000000000000",
+        "gain_db": 2.5,
+        "source_sha256": "d09d11a9b49638f4b91d73a82c6bee89138f88f42824deff768e231455a1030a",
+        "sha256": "5ec72fb9f8d7f0c91e91bd9b001ab60ec73922bc418940f95c09a9f6c5d96af3"
+      },
+      {
+        "title": "Pizzicato Strings",
+        "source": "dsp-product-lib/Products/Streng/Docs/audio/08-pizzicato-strings.wav",
+        "file": "08-pizzicato-strings.mp3",
+        "seconds": 8.8,
+        "peaks": "kgcmqiatpb9lf9npa5jkhdkh9jqjbsvikmkfilb8f55dea8421bffb6554zsf6653rlcb8329lfd8742211ba66411100000000000000000000000000000",
+        "gain_db": 2.1,
+        "source_sha256": "e5876175c323982a52109da28493d86c24658c8be81d027b230910074ae2151b",
+        "sha256": "2717ec7d3cf005ad44f0003a094a13f03311fabe233b2194043e25cf805d9755"
+      }
+    ]
+  },
+  "trancera": {
+    "engine": "1.1.0",
+    "intro": "Eight factory patches: leads, strings, an arp, an electric piano and a sub.",
+    "tracks": [
+      {
+        "title": "Unison Trance Sub",
+        "source": "dsp-product-lib/Products/Trancera/Docs/audio/020-unison-trance-sub.wav",
+        "file": "020-unison-trance-sub.mp3",
+        "seconds": 9.9,
+        "peaks": "rxtsmruurttqvsrstrzstustvqootsqwtqurtwrttrttrtttrqqtvttpuutstsustupuuutsqooqrqqrqqnpqqoqoo600000000000000000000000000000",
+        "gain_db": 4.2,
+        "source_sha256": "3f3ec38e92cce6c75ba1d6eda1f35b8740f3954d1f1bbd933408e0258ce7594d",
+        "sha256": "84aab9aec9ddd53e059abd92f90edf293088360ab124546a7dd4f15f0d12c9c0"
+      },
+      {
+        "title": "Wide Unison Strings",
+        "source": "dsp-product-lib/Products/Trancera/Docs/audio/040-wide-unison-strings.wav",
+        "file": "040-wide-unison-strings.mp3",
+        "seconds": 11,
+        "peaks": "gsuvsrmqstqusomnurtpnqsqpstrfgrswyyuqqsmnnpsrnlhkkonoropletyzurvyrmpwtqqrqomnninolmrlnlnpnmpyqjdaa7543322222211110000000",
+        "gain_db": 0.2,
+        "source_sha256": "b7397a39ec1228c7d68ff18fc8897c70e6e261e6119dfa4081c05ecb789ff9f9",
+        "sha256": "66121297e8c105f926c9c06919b214aca2fd6afa9c0fc3a60ee40c38640a8338"
+      },
+      {
+        "title": "Tine FM Electric",
+        "source": "dsp-product-lib/Products/Trancera/Docs/audio/058-tine-fm-electric.wav",
+        "file": "058-tine-fm-electric.mp3",
+        "seconds": 11.4,
+        "peaks": "fyuqmkigfeb81fechfdbeeca98fdvtnmihfddb3gfdhgeceeca98gfxzqnjihecb4ffecgecdedba88xvsomjhgdcccccb51000000000000000000000000",
+        "gain_db": 1.7,
+        "source_sha256": "bb0d17a01aa8154f7b78821e18be98a68e86fcca57ac7c9763b03ce0276cf765",
+        "sha256": "5520f7233a11f4a0a055b103157e8e75985b9eef84db66ce8c74bd3c17305d51"
+      },
+      {
+        "title": "Super Saw Lead",
+        "source": "dsp-product-lib/Products/Trancera/Docs/audio/075-super-saw-lead.wav",
+        "file": "075-super-saw-lead.mp3",
+        "seconds": 9.4,
+        "peaks": "onrwypsprvvwrtttppxrwtupypxoppotvuuzoqquptmrpuvtoutvopyqvxqqrrqlnrmnsmwsurnwlrrpronlmkmpb4332222211110010000000000000000",
+        "gain_db": 2.4,
+        "source_sha256": "1d61a00c0b7b4127a34a432bf8b4d23e899382280af3734827f10229b6ebcbc3",
+        "sha256": "b1d247d939e5c5451e642f2d96d2d4884fd94d65db778392c9ba681c8ce4c165"
+      },
+      {
+        "title": "Evolving Unison Horizon",
+        "source": "dsp-product-lib/Products/Trancera/Docs/audio/085-evolving-unison-horizon.wav",
+        "file": "085-evolving-unison-horizon.mp3",
+        "seconds": 11.2,
+        "peaks": "fqvuyxrsrrunqsonppomnqpppqrororrxstplsyyzxyvwuvtrrqsosuqlmmnmnnppnoonoojloqxwstvutsqrpoppsrsswliec9865433222222211111110",
+        "gain_db": -0.6,
+        "source_sha256": "d358d49baf424f44c3ad5b01479305f19a4c03b83db49eb87b13c56d2f9f5d09",
+        "sha256": "640ab70af9ce1d7db5ef874a13ce87c28aba97fce9fa75cd78403f8d2ec93e5d"
+      },
+      {
+        "title": "Euphoric 16th Trance Arp",
+        "source": "dsp-product-lib/Products/Trancera/Docs/audio/105-euphoric-16th-trance-arp.wav",
+        "file": "105-euphoric-16th-trance-arp.mp3",
+        "seconds": 9.9,
+        "peaks": "opqmtmtmllxsqoqrqpnrqmspnqqqtqtskorrpnulomsmsnnqwumorsvywoospqpnrpwqrrrmqvstqqwrkrqikzrssmf44434332111111100000000000000",
+        "gain_db": 1.7,
+        "source_sha256": "d42824031f60f043400e2f6a3b40ffb15a71b21eb97d2aa83b977bc27783dd55",
+        "sha256": "ddf0e98f5f0088b963d17eed1319053b20791506c177fd7b14f4d719ddebbaf8"
+      },
+      {
+        "title": "Hard Sync Tear",
+        "source": "dsp-product-lib/Products/Trancera/Docs/audio/129-hard-sync-tear.wav",
+        "file": "129-hard-sync-tear.mp3",
+        "seconds": 9,
+        "peaks": "xxvtxvwvuuvyyzyyyyxxxxyyyywxxwxxwwuzxuuuxzzzyxxxywxxwyyyyyyyyywxxwxxwxxxwxxxxxxxxxxxxxxh41000000000000000000000000000000",
+        "gain_db": 1.2,
+        "source_sha256": "b146ee5715ec9c91f404d246ef49e1bc99a39d45b6a8effbae0d322675d09a03",
+        "sha256": "70390eccca10646bcea9dceeda5f74f9d6720952d7a9c6ebc48f5e78a4f52a38"
+      },
+      {
+        "title": "Desert Storm Saw",
+        "source": "dsp-product-lib/Products/Trancera/Docs/audio/147-desert-storm-saw.wav",
+        "file": "147-desert-storm-saw.mp3",
+        "seconds": 10.5,
+        "peaks": "pqoqinjnpjsqmnlmonqpollqimkpsjwtrqlqrqonlkokmklmnlmmlnmnrljlontnkmnoolpnoqnqnlqlvzxxzwnssrtr6333111000000000000000000000",
+        "gain_db": 1.9,
+        "source_sha256": "8f5b18f8b4bd00c565f8c8c1f5461cf46209de5a5dc484c341266106370dbfe8",
+        "sha256": "afe93c3b9d0bc626624e66c1da0d48e596dafd6b3ccc35620ccd3bb79de87baa"
+      }
+    ]
+  },
+  "unrest": {
+    "engine": "1.0.0",
+    "intro": "Each clip plays dry, then through a factory patch, then only what Unrest takes out.",
+    "tracks": [
+      {
+        "title": "Voice, softer esses",
+        "note": "Patch: Vocal - Softer Esses",
+        "source": "reason-rack-extensions/Examples/Unrest/Docs/audio/01-vocal-harshness-ab.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            2.77,
+            "Unrest on"
+          ],
+          [
+            5.93,
+            "What it removes"
+          ],
+          [
+            7.52,
+            "Unrest on"
+          ]
+        ],
+        "file": "01-vocal-harshness-ab.mp3",
+        "seconds": 9.5,
+        "peaks": "0000005covzvxwxtonpkmjfhkjgigghhhjgiijgihffefdjeeehmijjknkngjiinnonlljmmlkj88642322322242211129eckhffdhhbcab812121000071",
+        "gain_db": -3.9,
+        "source_sha256": "c9f1a9b7f208adf1dd3ed4fd9aef223ea922eed36a6319a30fd858c5f1900d3b",
+        "sha256": "fd629f5011ff69aacb4005ffd6baa8e330395cff8ee8fa8b10e331900f1b2707"
+      },
+      {
+        "title": "Harsh violin",
+        "note": "Patch: Rescue - Harsh Violin & Fiddle",
+        "source": "reason-rack-extensions/Examples/Unrest/Docs/audio/02-violin-bow-rescue-ab.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            3.5,
+            "Unrest on"
+          ],
+          [
+            7.5,
+            "What it removes"
+          ],
+          [
+            9.5,
+            "Unrest on"
+          ]
+        ],
+        "file": "02-violin-bow-rescue-ab.mp3",
+        "seconds": 12,
+        "peaks": "cije9b979a899a8bd9889677568984555436bhh9fhaehijhjqvzzxnacekjhqqhlllflonehkjntpdfg8fjkbaa85643127ce8ceegoqmrueeffhlmlh84c",
+        "gain_db": -3.9,
+        "source_sha256": "bc827205d83f560d5dd89c10216e9fed32491afdedbead9b92da9a085d4b2b0b",
+        "sha256": "1415082a96351ea89e15ed85289be5f950462c8f4466b18e73d17a2b83f9d91e"
+      },
+      {
+        "title": "Fizzy distorted guitar",
+        "note": "Patch: Guitar - Distorted Cab Ice-Pick",
+        "source": "reason-rack-extensions/Examples/Unrest/Docs/audio/03-guitar-fizz-ahead-ab.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            3.5,
+            "Unrest on"
+          ],
+          [
+            7.5,
+            "What it removes"
+          ],
+          [
+            9.5,
+            "Unrest on"
+          ]
+        ],
+        "file": "03-guitar-fizz-ahead-ab.mp3",
+        "seconds": 12,
+        "peaks": "vnrqpurosptvssoxxzquvrpqntsqnqqnoooqlkmmspmklrsrppnqqpqsnmnkpoklkwrnonprnmkjbblgijilllgijki788lswvnqtrnolrqnmoprpolrnpop",
+        "gain_db": -2.9,
+        "source_sha256": "d4f37cd38894ba8d3b18e2806eaffb5d6636f3e7d87426ac88e8e35860e4636b",
+        "sha256": "44760e9b40de57f8d043d13379dde0bef0035a90c739c47c74259eddf636294a"
+      },
+      {
+        "title": "Washy cymbals",
+        "note": "Patch: Cymbals - Wash",
+        "source": "reason-rack-extensions/Examples/Unrest/Docs/audio/04-cymbals-overhead-ab.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            3.5,
+            "Unrest on"
+          ],
+          [
+            7.5,
+            "What it removes"
+          ],
+          [
+            9.5,
+            "Unrest on"
+          ]
+        ],
+        "file": "04-cymbals-overhead-ab.mp3",
+        "seconds": 12,
+        "peaks": "100000000000zulhedc98877555443333323222222222111111111111110000000000ee8675221111100110000000001111000000000000pljcaa876",
+        "gain_db": -2.8,
+        "source_sha256": "05a015b52adb8d91f8c8cbc895eb2e62dd9e628eeeb1857f40505b20decacf3f",
+        "sha256": "23b77b090247de922298d8425c7e9174e4116a585222a394d77af0226221b84d"
+      },
+      {
+        "title": "Boomy acoustic guitar",
+        "note": "Patch: Acoustic - Body Boom",
+        "source": "reason-rack-extensions/Examples/Unrest/Docs/audio/05-acoustic-guitar-body-ab.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            3.1,
+            "Unrest on"
+          ],
+          [
+            6.65,
+            "What it removes"
+          ],
+          [
+            8.42,
+            "Unrest on"
+          ]
+        ],
+        "file": "05-acoustic-guitar-body-ab.mp3",
+        "seconds": 10.6,
+        "peaks": "wkhg6omidfea74edasifjfbzhfc5vwllljda4jffpmgkekkfcb6ulhifda74fa9rhchgepjfgcbligecb9a8876655554311000000000000000000000000",
+        "gain_db": 4.8,
+        "source_sha256": "589eef017ba7c4e52516a1d4cced05c64822b034de0a44d2c5468c5205df0f42",
+        "sha256": "ad39e217216f526def32dc4fc4a2f29740e4c095ab00c955e09d0f80eb357b6b"
+      },
+      {
+        "title": "Brittle brass",
+        "note": "Patch: Rescue - Brittle Brass & Saxophone",
+        "source": "reason-rack-extensions/Examples/Unrest/Docs/audio/06-brass-fanfare-tube-ab.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            3.5,
+            "Unrest on"
+          ],
+          [
+            7.5,
+            "What it removes"
+          ],
+          [
+            9.5,
+            "Unrest on"
+          ]
+        ],
+        "file": "06-brass-fanfare-tube-ab.mp3",
+        "seconds": 12,
+        "peaks": "ljejqmgoppnprjfowsnhurtmkjjjiijhnjkmnmlponooomjfbaaaa888998998b8ac9btnllmmlgjdb844aegidkj976jhhgfryyttwstvwusxzsssssuuwn",
+        "gain_db": -2.5,
+        "source_sha256": "3fe045746f8a939938eaed9f0a37c83b874d67e9d08b74e1d63555628aadb183",
+        "sha256": "5ea6d4a93192d0d4441a6608fc78cb37b2d0ce67ae7bd05a344489ea4551dff9"
+      },
+      {
+        "title": "Backing that makes room for a voice",
+        "note": "Patch: SC - Vocal Pocket in Mix Bus",
+        "source": "reason-rack-extensions/Examples/Unrest/Docs/audio/07-sidechain-vocal-pocket-ab.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            3.5,
+            "Unrest on"
+          ],
+          [
+            7.5,
+            "What it removes"
+          ],
+          [
+            9.5,
+            "Unrest on"
+          ]
+        ],
+        "file": "07-sidechain-vocal-pocket-ab.mp3",
+        "seconds": 12,
+        "peaks": "bcddffccqozvqkgdgivzvjnnkmoofdbrmrwttpnfcjnrzhxorjnushmstsoqhkohlqvxsrpmojlglgadljhijqjecbf96b7jjkokhc943343gi9vghgotfgl",
+        "gain_db": -1,
+        "source_sha256": "0b4a589b6c94bcbe5a2ef7d3092274c06f5c15a6ef5b7f2ee3f5bd1e6c6a82de",
+        "sha256": "963451e99994d8c9c6c93865196f4a6c5e43becd80be500eb582bf350aa5762f"
+      },
+      {
+        "title": "Orchestral mix",
+        "note": "Patch: Mix - Keep the Air",
+        "source": "reason-rack-extensions/Examples/Unrest/Docs/audio/08-master-bus-ms-ab.wav",
+        "segments": [
+          [
+            0,
+            "Dry"
+          ],
+          [
+            3.5,
+            "Unrest on"
+          ],
+          [
+            7.5,
+            "What it removes"
+          ],
+          [
+            9.5,
+            "Unrest on"
+          ]
+        ],
+        "file": "08-master-bus-ms-ab.mp3",
+        "seconds": 12,
+        "peaks": "hvromijkmnqeeokfdwslenqkgqxrotunnttvynpkkouwrqtqrpwwuplpnjvrqsuwooyzuroqmknpf8anne9lkc7kmbbkqkmnbb7ipxwnldba7nqtvsuqpnkg",
+        "gain_db": -2.4,
+        "source_sha256": "119caaa22821f0b2afc10a6938918ef19c7c0271c3eb34dd9427e80c8581e9cb",
+        "sha256": "ce15566541db6c73feb3d492c8ee2c30f535fda4672255645d3cb8993df521fc"
+      }
+    ]
+  },
+  "youknow": {
+    "engine": "1.5.3",
+    "intro": "Eight factory patches, each playing a short phrase.",
+    "tracks": [
+      {
+        "title": "A11 Brass Set 1",
+        "source": "dsp-product-lib/Products/YouKnow/Docs/audio/001-a11-brass-set-1.wav",
+        "file": "001-a11-brass-set-1.mp3",
+        "seconds": 10.5,
+        "peaks": "yzumuxomduuuuspljd521000putnbsvvktuqnprjhi9310006xrnhxtpmcuuspnolna410000usrrrtrmjjjgiffjkgea311100000000011000000000110",
+        "gain_db": 8.4,
+        "source_sha256": "a03055e83e8b028e945a5575e320228adcb6ff20fb338389f817fe0fbd728289",
+        "sha256": "ea816f23474bac544e7c780b7e7a24c1eec749e71e75a963a4ac318d3fb8a48e"
+      },
+      {
+        "title": "A15 Moving Strings",
+        "source": "dsp-product-lib/Products/YouKnow/Docs/audio/005-a15-moving-strings.wav",
+        "file": "005-a15-moving-strings.mp3",
+        "seconds": 11.5,
+        "peaks": "irurtutnrnqtsqrpquxqqqsrromrmnpkpurpvzprqnyylptotornnkovmlllmqipsstwwsrqouwmsspqxmosmprlnponrohc963211110011110001110001",
+        "gain_db": 10.8,
+        "source_sha256": "401cdc9da6af68a5ede468f90119a53469843e4af2c85d991a060e5d657d0476",
+        "sha256": "73355d5be6742413d05c3849452db368ce2ec44af63c908910741b11b83b0b3c"
+      },
+      {
+        "title": "A27 Elect. Piano I",
+        "source": "dsp-product-lib/Products/YouKnow/Docs/audio/015-a27-elect-piano-i.wav",
+        "file": "015-a27-elect-piano-i.mp3",
+        "seconds": 10,
+        "peaks": "hgfdvryptnnngjggf411xssqorkpkkkeiigesvxxrrqonmkkj9310yzywrqonmlkjtxzutrqmnkkkjkiihhfecdbaa731000000000000000000000000000",
+        "gain_db": 7.8,
+        "source_sha256": "19d3e565b82a738722090b2a108f0ae72b55756b7db47dcc1e9f0ee67cc2ff26",
+        "sha256": "4822a04393a00913d0e7617d6181293fafbd481801de2a7af5aed22a56548944"
+      },
+      {
+        "title": "A47 Funky I",
+        "source": "dsp-product-lib/Products/YouKnow/Docs/audio/031-a47-funky-i.wav",
+        "file": "031-a47-funky-i.mp3",
+        "seconds": 10,
+        "peaks": "zk1xtrr211cszytqp11pryyz2100csa0ssuv100prssrqp11vtuss1111st20troo111ontullh11nmrrq1100sssrn00000000011000000000111000000",
+        "gain_db": 23.6,
+        "source_sha256": "e975bc2c4761972ec1424d5ae6642796f88cae2dbfe329c01527eba2d92d0e3d",
+        "sha256": "3ce943b126963cc34bf37a9d533a142ca5526714f9b9ce2ee26dc704e44399d8"
+      },
+      {
+        "title": "A48 Synth Bass I (unison)",
+        "source": "dsp-product-lib/Products/YouKnow/Docs/audio/032-a48-synth-bass-i-unison.wav",
+        "file": "032-a48-synth-bass-i-unison.mp3",
+        "seconds": 11.6,
+        "peaks": "uqg9uvqhuniumzsitpkupxtjexswjtujuqnynyxmzsixmf8wsnewjruhxtitnkukxtibvttixqguoexmytltrgtpg7521000000000000000000000000000",
+        "gain_db": 16.1,
+        "source_sha256": "8de89f11520fc8871dd908acdf36090a0f10b6c193fe3e96b80c82033f8dba5d",
+        "sha256": "3bdd8dfcdef20d464a9456fd3f81b07eb14645bb4df5e3e60e06e47504d8048e"
+      },
+      {
+        "title": "A51 Lead I",
+        "source": "dsp-product-lib/Products/YouKnow/Docs/audio/033-a51-lead-i.wav",
+        "file": "033-a51-lead-i.mp3",
+        "seconds": 11.3,
+        "peaks": "stzupsqzzoxzuowzvrvqnzzvunyyuqonsmyypywqopnnmnnqyvnlltzyruyuqyupmuorywrsuytomllllmmnnnoooppppp10000000000000000000000000",
+        "gain_db": 17.5,
+        "source_sha256": "e48dc11bb0407171477dbd6bcf99c4df3a723fa8c26830911058d2750890bb73",
+        "sha256": "ed4ec1b52d01f2af833ff3d48f3c3177d37e44e4c89373e91a236b13ee1d037d"
+      },
+      {
+        "title": "A68 Synth Pad",
+        "source": "dsp-product-lib/Products/YouKnow/Docs/audio/048-a68-synth-pad.wav",
+        "file": "048-a68-synth-pad.mp3",
+        "seconds": 11.1,
+        "peaks": "qrqpowtnosmqqknonnrqlmoloqlknjkzzsusrytpnnnoppooonnnoljlkomjjitxvrsqpptwqpnlqpkmnllpllkimnnjjkfkjeac98975543332221111111",
+        "gain_db": 12.9,
+        "source_sha256": "4c90aa8ccd681c443fb87a08a961fa741d5054a26bebf166ff1f7430d08170b1",
+        "sha256": "6220ed934cca1bba25d563409e4d523fa3f60a7bc3402a8628cd9e1c1a386466"
+      },
+      {
+        "title": "A85 Rocket Men",
+        "source": "dsp-product-lib/Products/YouKnow/Docs/audio/061-a85-rocket-men.wav",
+        "file": "061-a85-rocket-men.mp3",
+        "seconds": 11.5,
+        "peaks": "jjkjlkkkjhiihkijjilikiliihihjgjngigovnnsqrqppmpommnpoqmommlnnmlnollllkvzzywtstwqwttrxsttsvuspvstqwoqortoqmnmmokjlljjigii",
+        "gain_db": 16.7,
+        "source_sha256": "e98b8d2bc3e99c038835ba6fbf2430f135e54440fd83b436e65b9ca304e1e323",
+        "sha256": "bc9208ffa1221325f304046acebb8f49308a4c6ef6ec445de62dda2d765a5b3b"
+      }
+    ]
+  }
+}

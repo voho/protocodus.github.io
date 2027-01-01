@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = new URL('../', import.meta.url);
 const store = JSON.parse(await readFile(new URL('product/STORE_SNAPSHOT.json', root), 'utf8'));
 const listings = new Map(store.products.map(entry => [entry.product, entry]));
-const listing = product => listings.get(product);
+export const listing = product => listings.get(product);
 export const shopUrl = (entry, content) => {
   const url = new URL(entry.url);
   if (url.protocol !== 'https:') throw new Error(`${entry.product}: non-HTTPS Shop URL`);
@@ -20,7 +20,7 @@ export const shopUrl = (entry, content) => {
 const free = entry => entry.price === 'free';
 
 // Buy and Try, or Get for a free listing.
-function shopLinks(entry, name, id, indent) {
+export function shopLinks(entry, name, id, indent) {
   const link = (kind, style, label) => `${indent}<a class="btn ${style}" href="${shopUrl(entry, `${id}_shop_${kind}`)}" data-analytics-cta="${id}_shop_${kind}" data-analytics-action="open_shop">${label} <span aria-hidden="true">↗</span></a>`;
   return free(entry)
     ? link('get', 'btn-primary', `Get ${name} free`)

@@ -11,9 +11,9 @@ function node(properties = {}) {
     emit(type, event = {}) { for (const callback of listeners.get(type) || []) callback(event); },
   }, properties);
 }
-function harness({ frames = [], youtubeFrames = [], active = true, soundCloud = false, asyncDuration = false, youtube = false, previousReady } = {}) {
-  let clock = 0, trackIndex = 0;
-  const events = [], scripts = [], widgetHandlers = new Map(), pendingDurations = [];
+function harness({ youtubeFrames = [], active = true, youtube = false, previousReady } = {}) {
+  let clock = 0;
+  const events = [], scripts = [];
   const timers = new Map(), players = [];
   let timerId = 0;
   const video = node({ tagName: 'VIDEO', id: 'private@email.test', currentSrc: 'https://cdn.test/demo?token=secret', duration: 100, currentTime: 0, playbackRate: 1, paused: true, ended: false, seeking: false });
@@ -38,20 +38,9 @@ function harness({ frames = [], youtubeFrames = [], active = true, soundCloud = 
     } };
   };
   if (youtube) installYouTube();
-  if (soundCloud) {
-    const widget = {
-      bind(type, callback) { widgetHandlers.set(type, callback); },
-      getDuration(callback) { if (asyncDuration) pendingDurations.push(callback); else callback(100000); },
-      getCurrentSoundIndex(callback) { callback(trackIndex); },
-    };
-    const Widget = () => widget;
-    Widget.Events = Object.fromEntries(['READY', 'PLAY', 'PLAY_PROGRESS', 'PAUSE', 'FINISH', 'SEEK', 'ERROR'].map((key) => [key, key]));
-    window.SC = { Widget };
-  }
   const document = {
     querySelectorAll(selector) {
-      return selector === 'video, audio' ? [video] : selector === 'iframe.soundcloud-player' ? frames
-        : selector === 'iframe.youtube-player' ? youtubeFrames : selector === 'script[src]' ? scripts : [];
+      return selector === 'video, audio' ? [video] : selector === 'iframe.youtube-player' ? youtubeFrames : selector === 'script[src]' ? scripts : [];
     },
     createElement() { return node({ remove() { scripts.splice(scripts.indexOf(this), 1); } }); },
     head: { appendChild(script) { scripts.push(script); } },
@@ -64,10 +53,6 @@ function harness({ frames = [], youtubeFrames = [], active = true, soundCloud = 
     advance(position, seconds = 1) { clock += seconds * 1000; video.currentTime = position; },
     enable() { active = true; window.emit('protocodus:analytics-enabled'); },
     disable() { active = false; window.emit('protocodus:analytics-enabled'); },
-    widget(type, event) { widgetHandlers.get(type)?.(event); },
-    soundTick(position, seconds = 1) { clock += seconds * 1000; widgetHandlers.get('PLAY_PROGRESS')?.({ currentPosition: position * 1000, title: 'never collect this', user: 'private@email.test' }); },
-    trackIndex(index) { trackIndex = index; },
-    flushDurations() { for (const callback of pendingDurations.splice(0)) callback(100000); },
     youtubeReady() { installYouTube(); window.onYouTubeIframeAPIReady?.(); },
     youtubeTick(position, seconds = 1, index = 0) {
       clock += seconds * 1000; players[index].position = position;
@@ -79,7 +64,7 @@ function harness({ frames = [], youtubeFrames = [], active = true, soundCloud = 
 }
 
 const native = harness();
-assert.equal(native.scripts.length, 0, 'Pages without a widget make no SoundCloud request');
+assert.equal(native.scripts.length, 0, 'Pages without an external player request nothing');
 native.video.paused = false;
 native.video.emit('playing');
 native.video.emit('playing');
@@ -121,51 +106,9 @@ assert.equal(native.events.filter(({ name }) => name === 'video_seek').length, 3
 native.window.protocodusAnalytics.track = () => { throw new Error('unavailable'); };
 assert.doesNotThrow(() => native.video.emit('seeked'), 'Analytics errors never interfere with playback');
 
-const frame = { src: 'https://w.soundcloud.com/player/?url=private-playlist' };
-assert.equal(harness({ frames: [{ src: 'https://w.soundcloud.com.evil.test/player/' }] }).scripts.length, 0, 'Only real SoundCloud origins are instrumented');
-const deferred = harness({ frames: [frame], active: false });
+const deferred = harness({ active: false });
 deferred.video.emit('playing');
 assert.equal(deferred.events.length, 0);
-assert.equal(deferred.scripts.length, 0, 'Disabled analytics does not fetch another third party');
-deferred.enable();
-assert.equal(deferred.scripts.length, 1);
-assert.equal(deferred.scripts[0].src, 'https://w.soundcloud.com/player/api.js');
-deferred.window.emit('protocodus:analytics-enabled');
-assert.equal(deferred.scripts.length, 1, 'Widget API loads once');
-
-const sound = harness({ frames: [frame], soundCloud: true });
-sound.widget('READY'); sound.widget('PLAY');
-for (let second = 1; second <= 25; second++) sound.soundTick(second);
-assert.equal(sound.events[0].name, 'audio_start');
-assert.equal(sound.events[0].params.media_duration, 100);
-assert.equal(sound.events[1].name, 'audio_progress');
-assert.equal(sound.events[1].params.percent, 25);
-sound.widget('SEEK', { currentPosition: 90000 }); sound.soundTick(91);
-assert.equal(sound.events.filter(({ name }) => name === 'audio_progress').length, 1);
-assert.equal(sound.events.filter(({ name }) => name === 'audio_seek').length, 1, 'SoundCloud seeks emit a semantic seek event');
-assert.equal(sound.events.find(({ name }) => name === 'audio_seek').params.current_time, 90, 'SoundCloud positions are converted from milliseconds');
-assert.equal(sound.events.find(({ name }) => name === 'audio_seek').params.watched_seconds, 25);
-sound.widget('PAUSE'); sound.widget('PLAY');
-assert.equal(sound.events.filter(({ name }) => name === 'audio_start').length, 1);
-assert.equal(sound.events.find(({ name }) => name === 'audio_pause').params.watched_seconds, 26, 'SoundCloud pause reports accumulated playback');
-sound.widget('FINISH'); sound.widget('FINISH');
-assert.equal(sound.events.filter(({ name }) => name === 'audio_complete').length, 1);
-assert.equal(sound.events.find(({ name }) => name === 'audio_complete').params.watched_seconds, 26, 'SoundCloud completion reports accumulated playback');
-sound.trackIndex(1); sound.widget('PLAY');
-assert.equal(sound.events.at(-1).name, 'audio_start');
-assert.equal(sound.events.at(-1).params.media_id, 'lamer-soundcloud-1-1');
-assert.equal(sound.events.at(-1).params.watched_seconds, 0, 'Changing SoundCloud tracks starts fresh coverage');
-assert.doesNotMatch(JSON.stringify(sound.events), /private|never collect|title|user/);
-
-const delayed = harness({ frames: [frame], soundCloud: true, asyncDuration: true });
-delayed.widget('PLAY'); delayed.disable(); delayed.flushDurations(); delayed.soundTick(1);
-assert.equal(delayed.events.length, 0, 'In-flight SoundCloud callbacks cannot emit after analytics is disabled');
-delayed.enable(); delayed.soundTick(2);
-assert.equal(delayed.events.filter(({ name }) => name === 'audio_start').length, 1, 'Continuing playback can start tracking after re-enabling');
-
-const pausedBeforeDuration = harness({ frames: [frame], soundCloud: true, asyncDuration: true });
-pausedBeforeDuration.widget('PLAY'); pausedBeforeDuration.widget('PAUSE'); pausedBeforeDuration.flushDurations();
-assert.equal(pausedBeforeDuration.events.length, 0, 'A late duration callback cannot start an already paused track');
 
 const consent = harness();
 consent.video.emit('playing');
@@ -179,20 +122,6 @@ consent.tick(15); consent.tick(16); consent.video.emit('pause');
 assert.equal(consent.events.at(-1).params.watched_seconds, 8, 'Disabled timeupdates preserve previous unique coverage but contribute no new playback');
 consent.video.emit('emptied'); consent.video.currentTime = 0; consent.video.emit('playing');
 assert.equal(consent.events.at(-1).params.watched_seconds, 0, 'Changing native sources clears prior coverage');
-
-const soundConsent = harness({ frames: [frame], soundCloud: true });
-soundConsent.widget('PLAY');
-for (let second = 1; second <= 5; second++) soundConsent.soundTick(second);
-soundConsent.disable(); soundConsent.soundTick(6); soundConsent.soundTick(7); soundConsent.enable();
-soundConsent.soundTick(8); soundConsent.soundTick(9); soundConsent.widget('PAUSE');
-assert.equal(soundConsent.events.at(-1).params.watched_seconds, 6, 'SoundCloud also excludes disabled intervals while retaining already watched coverage');
-
-const authoredSound = harness({ frames: [{ ...frame, dataset: { mediaId: 'youknow-sound-demos-v1' } }], soundCloud: true });
-authoredSound.widget('PLAY');
-assert.equal(authoredSound.events[0].params.media_id, 'youknow-sound-demos-v1-0', 'Authored playlist identity survives page reordering');
-const invalidSoundId = harness({ frames: [{ ...frame, dataset: { mediaId: 'private@email.test' } }], soundCloud: true });
-invalidSoundId.widget('PLAY');
-assert.equal(invalidSoundId.events[0].params.media_id, 'lamer-soundcloud-1-0', 'Invalid authored IDs cannot leak metadata');
 
 const youtubeFrame = { src: 'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE?enablejsapi=1&origin=https%3A%2F%2Fprotocodus.cz', dataset: { mediaId: 'acustra-overview' } };
 for (const src of [
@@ -295,4 +224,4 @@ retryYoutube.youtubeReady();
 assert.equal(retryYoutube.players.length, 1);
 assert.doesNotMatch(JSON.stringify(yt.events), /title|user|private|https:/, 'YouTube analytics sends stable IDs rather than titles or external metadata');
 
-console.log('Media analytics checks passed: native, SoundCloud and YouTube playback coverage, seek/replay deduplication, stable IDs, API/consent races, page restore, idle cleanup and failure isolation.');
+console.log('Media analytics checks passed: native and YouTube playback coverage, seek/replay deduplication, stable IDs, API/consent races, page restore, idle cleanup and failure isolation.');

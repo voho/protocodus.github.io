@@ -97,9 +97,9 @@ try {
           if (renderedWidth > 50 && renderedHeight > 50 && Math.abs(renderedWidth / renderedHeight / (image.naturalWidth / image.naturalHeight) - 1) > 0.025) imageProblems.push(`${image.getAttribute('src')}: rendered aspect ratio distorts the image`);
         }
       }
-      const frames = [...document.querySelectorAll('iframe.youtube-player, iframe.soundcloud-player')].map(frame => {
+      const frames = [...document.querySelectorAll('iframe.youtube-player')].map(frame => {
         const box = frame.getBoundingClientRect();
-        return { provider: frame.classList.contains('youtube-player') ? 'youtube' : 'soundcloud', title: frame.title, id: frame.dataset.mediaId, width: box.width, height: box.height, left: box.left, right: box.right };
+        return { title: frame.title, id: frame.dataset.mediaId, width: box.width, height: box.height, left: box.left, right: box.right };
       });
       const overflow = document.documentElement.scrollWidth - innerWidth;
       const overflowElements = overflow > 1 ? [...document.querySelectorAll('main *')].filter(element => {
@@ -111,8 +111,8 @@ try {
     for (const problem of report.imageProblems) check(false, problem);
     for (const frame of report.frames) {
       check(!!frame.title && !!frame.id, 'media embeds need an accessible title and stable analytics ID');
-      check(frame.width >= 200 && frame.height >= 200, `${frame.provider} player is only ${frame.width}×${frame.height}`);
-      check(frame.left >= -1 && frame.right <= width + 1, `${frame.provider} player escapes the viewport`);
+      check(frame.width >= 200 && frame.height >= 200, `video player is only ${frame.width}×${frame.height}`);
+      check(frame.left >= -1 && frame.right <= width + 1, `video player escapes the viewport`);
     }
     if (route === '/') check(report.firstProduct?.includes('p-podcare'), 'Podcare must be the first product on the home page');
     const menu = page.locator('.menu-toggle');
@@ -132,27 +132,23 @@ try {
       const after = await page.evaluate(id => window.dataLayer.filter(row => row.event === 'protocodus.shop_click' && row.analytics?.cta_id === id).length, cta);
       check(after === before + 1, 'shop CTA must produce exactly one semantic event');
     }
-    if (route === '/product/bloomer/') {
-      const demos = page.locator('#listen audio');
-      check(await demos.count() === 6, 'Night Garden needs the full soundtrack and five clips');
-      await demos.evaluateAll(tracks => tracks.forEach(track => { track.muted = true; }));
+    if (route === '/product/churech/') {
+      const tracks = page.locator('.track');
+      const playing = () => tracks.evaluateAll(all => all.flatMap((track, index) => track.querySelector('audio').paused ? [] : [index]));
+      const heard = index => page.waitForFunction(n => document.querySelectorAll('.track audio')[n].currentTime > 0.1, index);
+      await tracks.evaluateAll(all => all.forEach(track => { track.querySelector('audio').muted = true; }));
       await page.locator('[data-analytics-cta="hero_listen"]').click();
-      await page.locator('#night-garden').evaluate(track => track.play());
-      for (const button of await page.locator('.demo-clips button').all()) {
-        const id = await button.getAttribute('aria-controls');
-        await button.click();
-        await page.waitForFunction(key => document.getElementById(key).currentTime > 0, id);
-        const playing = await demos.evaluateAll(tracks => tracks.filter(track => !track.paused).map(track => track.id));
-        check(playing.length === 1 && playing[0] === id, 'only the selected clip should play');
-      }
-      await page.keyboard.press('Space');
-      check(await demos.evaluateAll(tracks => tracks.every(track => track.paused)), 'Space pauses the selected clip');
-      // A late play event from the previous selection must not cancel the newest one.
-      await page.locator('#listen').evaluate(async section => {
-        section.querySelector('.demo-clips button').click();
-        await section.querySelector('#night-garden').play();
-      });
-      check(await demos.evaluateAll(tracks => !tracks[0].paused && tracks.slice(1).every(track => track.paused)), 'the full track takes over immediately');
+      await heard(0);
+      check((await playing()).join() === '0', 'the hero link starts the first recording');
+      await tracks.nth(1).locator('[data-seek]').nth(1).click();
+      await page.waitForFunction(() => document.querySelectorAll('.track audio')[1].currentTime > 4.5);
+      check((await playing()).join() === '1', 'only the selected recording plays, from the chosen part');
+      await tracks.nth(1).locator('.track-play').click();
+      check((await playing()).length === 0, 'the button pauses its recording');
+      await tracks.nth(2).locator('.track-seek').fill('6');
+      await tracks.nth(2).locator('.track-play').click();
+      await page.waitForFunction(() => document.querySelectorAll('.track audio')[2].currentTime > 6);
+      await tracks.nth(2).locator('.track-play').click();
     }
     if (route === '/product/samplibro/') {
       // The download points at the release page, or straight at this system's installer.

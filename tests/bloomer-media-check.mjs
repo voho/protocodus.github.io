@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import worker from '../worker/samplibro.mjs';
 
-const demo = 'https://protocodus.cz/product/bloomer/audio/night-garden.mp3';
+const demo = 'https://protocodus.cz/product/acustra/audio/01-dreadnought-steel.mp3';
 const headers = { 'Content-Type': 'audio/mpeg', 'Content-Length': '10', 'ETag': '"demo"' };
 const env = { ASSETS: { fetch: () => new Response('0123456789', { headers }) } };
 const get = (range, extra = {}, url = demo) => worker.fetch(new Request(url, {
@@ -30,4 +30,4 @@ assert.equal(invalid.headers.get('Content-Range'), 'bytes */10');
 assert.equal((await get()).status, 200);
 assert.equal((await get('bytes=0-1', { 'If-Range': '"old"' })).status, 200);
 assert.equal((await get('bytes=0-1', {}, 'https://protocodus.cz/other.mp3')).status, 200);
-console.log('Bloomer audio byte ranges and normal asset delivery passed.');
+console.log('Recording byte ranges and normal asset delivery passed.');

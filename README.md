@@ -13,9 +13,10 @@ For game, gallery or browser instrument work in Codex, ask for the
 The homepage leads with Podcare, Stemmer, Samplay and samplibro, followed by
 Reason instruments and effects, and games. Released versions and current Shop artwork are recorded in
 [`product/STORE_SNAPSHOT.json`](product/STORE_SNAPSHOT.json); development
-candidates are identified separately. All channel videos and SoundCloud
-**playlists only** are recorded in [`product/MEDIA.json`](product/MEDIA.json).
-Run `node scripts/render-media.mjs` after updating that inventory.
+candidates are identified separately. All channel videos are recorded in
+[`product/MEDIA.json`](product/MEDIA.json) and every device's own recordings in
+[`product/DEMOS.json`](product/DEMOS.json). Run `node scripts/import-demos.mjs` after
+changing a recording and `node scripts/render-media.mjs` after changing either file.
 
 The [6 November release audit](docs/reason-shop-status.md) records accepted
 device versions, public Shop pages and the remaining publication blockers.

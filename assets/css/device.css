@@ -1,0 +1,155 @@
+/* Device pages (docs/product-pages.md). One grid and one type scale for every band:
+   the heading sits in the left rail, and everything else starts at the same second column.
+   Labelled rows (answers, specifications, versions) share a third line inside it. */
+.device-page {
+  --text-small: 0.875rem;
+  --text-body: 1.0625rem;
+  --text-strong: 1.1875rem;
+  --text-heading: clamp(1.625rem, 1.3rem + 1vw, 2rem);
+  --text-claim: clamp(1.5rem, 1.1rem + 1.6vw, 2.25rem);
+  --text-name: clamp(3.25rem, 1.8rem + 5vw, 6rem);
+  --rail: 17rem;
+  --label: 9.5rem;
+  --column-gap: clamp(2rem, 5vw, 4.5rem);
+  --bar-height: 60px;
+}
+.device-page .wrap { --wrap: 1240px; }
+.device-page section[id] { scroll-margin-top: var(--bar-height); }
+
+/* The product bar stays in view, so the site header scrolls away with the page. */
+.device-page .site-header { position: relative; }
+.device-page .site-header:has(.menu-toggle[aria-expanded='true']) { position: fixed; inset: 0 0 auto; }
+.product-bar { position: sticky; top: 0; z-index: 900; background: var(--bg); border-block: 1px solid var(--line); }
+.product-bar .wrap { display: flex; align-items: center; gap: 0.75rem; min-height: var(--bar-height); }
+.product-bar-name { margin-right: 1.25rem; font-size: var(--text-strong); font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; }
+.product-bar-links { display: flex; gap: 0.25rem; margin-right: auto; }
+.product-bar-links a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 0.75rem; color: var(--fg-muted); font-size: var(--text-small); }
+.product-bar a:not(.btn):hover { color: var(--accent); }
+.product-bar .btn { min-height: 44px; padding: 0.4rem 1rem; font-size: var(--text-small); white-space: nowrap; }
+.product-bar-status { color: var(--fg-muted); font-size: var(--text-small); white-space: nowrap; }
+
+/* Opening: name, claim and Shop on the left, the description on the right, then the whole panel. */
+.device-page .back-nav { padding-top: 1.25rem; }
+.device-page .instrument-hero { padding-block: 1rem clamp(2.5rem, 5vw, 4.5rem); }
+.device-page .instrument-layout { grid-template-columns: 1fr; gap: clamp(2rem, 4vw, 3rem); }
+.device-page .statement { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 2rem var(--column-gap); align-items: end; }
+.device-page .product-kicker, .device-page .tag { color: var(--fg-faint); font-size: var(--text-small); font-weight: 400; }
+.device-page .hero-title { margin-top: 0.35rem; font-size: var(--text-name); line-height: 1; letter-spacing: -0.045em; }
+.hero-claim { margin-top: 1rem; max-width: 24ch; font-size: var(--text-claim); font-weight: 400; line-height: 1.2; letter-spacing: -0.025em; text-wrap: balance; }
+.device-page .hero-actions { margin-top: 1.5rem; }
+.device-page .instrument-hero .shop-badge { margin: 0; padding-left: 0; }
+.device-page .hero-sub { max-width: 46ch; margin-top: 0; color: var(--fg); font-size: var(--text-body); line-height: 1.65; }
+.device-page .instrument-facts { display: grid; gap: 0; margin-top: 1.25rem; font-size: 1rem; }
+.device-page .instrument-facts li { padding: 0.6rem 0; border: 0; border-top: 1px solid var(--line-lift); border-radius: 0; }
+.device-page .availability-note { font-size: var(--text-small); }
+.device-page .shot img { box-shadow: none; }
+
+/* Every band */
+.device-page .band { padding-block: clamp(3.5rem, 6vw, 5.5rem); background: none; }
+.device-page .band#listen { background: var(--bg-well); }
+.device-page .band > .wrap { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); gap: 0 var(--column-gap); align-items: start; }
+.device-page .band > .wrap > * { grid-column: 2; min-width: 0; margin-top: 0; }
+.device-page .band > .wrap > :is(.head, .edition-copy) { grid-column: 1; grid-row: 1 / span 12; position: sticky; top: calc(var(--bar-height) + 2rem); margin: 0; max-width: none; }
+.device-page .title { margin-top: 0.4rem; font-size: var(--text-heading); line-height: 1.15; letter-spacing: -0.03em; }
+.device-page .lede { margin-top: 1rem; font-size: 1rem; line-height: 1.6; }
+.device-page .lede + .lede { margin-top: 0.75rem; color: var(--fg-faint); font-size: var(--text-small); }
+.device-page .band > .wrap > .shop-cta { margin-top: 2rem; padding-top: 1.5rem; }
+
+/* Labelled rows */
+.answers li, .specs > div, .device-page .version-history article { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); gap: 0.25rem 2rem; padding-block: 1.25rem; border-top: 1px solid var(--line-lift); border-bottom: 0; }
+.answers li:first-child, .device-page .version-history article:first-child { padding-top: 0; border-top: 0; }
+.answers h3, .specs dt, .device-page .version-history h3, .key-features-title { color: var(--fg); font-size: 1rem; font-weight: 600; line-height: 1.65; letter-spacing: -0.01em; }
+.answers p { max-width: 62ch; color: var(--fg-muted); font-size: var(--text-body); line-height: 1.65; }
+.device-page .band > .wrap > .specs { margin-top: 1rem; }
+.specs > div { padding-block: 0.8rem; font-size: 1rem; }
+.specs dd a { min-height: 0; }
+.device-page .specs + .availability-note { max-width: 62ch; margin-top: 1rem; }
+.device-page .band > .wrap > .key-features-title { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line-lift); }
+.key-features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 2rem; }
+.device-page .band > .wrap > .key-features { margin-top: 0.75rem; }
+.key-features li, .version-history li { position: relative; padding-left: 1.1rem; color: var(--fg-muted); line-height: 1.55; }
+.key-features li::before, .version-history li::before { content: ""; position: absolute; left: 0; top: 0.62em; width: 5px; height: 5px; border-radius: 50%; background: var(--fg-faint); }
+.device-page .version-history { max-width: none; }
+.device-page .version-history article > * { grid-column: 2; }
+.device-page .version-history article > h3 { grid-column: 1; grid-row: 1 / span 4; }
+.device-page .version-history h3 span { margin-top: 0.25rem; font-size: var(--text-small); line-height: 1.5; letter-spacing: 0; }
+.version-history ul { display: grid; gap: 0.45rem; max-width: 64ch; }
+.version-history .dev-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1.25rem; align-items: start; }
+
+/* Recordings */
+.track { display: grid; grid-template-columns: 48px minmax(0, 15rem) minmax(0, 1fr) 2.75rem; align-items: center; gap: 0.25rem 1.25rem; min-height: 76px; padding-block: 0.85rem; border-top: 1px solid var(--line); }
+.track:first-child { border-top: 0; }
+.track-play { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--line-lift); border-radius: 50%; background: none; color: var(--accent); cursor: pointer; transition: background var(--interaction), color var(--interaction); }
+.track-play::before { content: ""; width: 14px; height: 16px; margin-left: 3px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.track-play:hover, .track.playing .track-play { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.track.playing .track-play::before { margin-left: 0; clip-path: polygon(0 0, 35% 0, 35% 100%, 0 100%, 0 0, 65% 0, 100% 0, 100% 100%, 65% 100%, 65% 0); }
+.track-name { grid-column: 2; }
+.track h3 { font-size: 1rem; font-weight: 500; line-height: 1.4; letter-spacing: -0.01em; }
+.track-name p { margin-top: 0.15rem; color: var(--fg-faint); font-size: var(--text-small); line-height: 1.4; }
+.track-wave { position: relative; grid-column: 3; }
+.track-wave svg { display: block; width: 100%; height: 40px; fill: color-mix(in srgb, var(--fg) 34%, transparent); }
+.track-played { width: calc(var(--played, 0) * 100%); fill: var(--accent); }
+.track-seek { position: absolute; inset: 0 0 auto; width: 100%; height: 40px; margin: 0; appearance: none; background: none; cursor: pointer; }
+.track-seek::-webkit-slider-thumb { appearance: none; width: 2px; height: 40px; background: none; }
+.track-seek::-moz-range-thumb { width: 2px; height: 40px; border: 0; background: none; }
+.track-parts { position: relative; height: 1.75rem; margin-top: 0.25rem; }
+.track-parts button { position: absolute; top: 0; min-height: 1.75rem; padding: 0 0.5rem; border: 0; border-left: 1px solid var(--line-lift); background: none; color: var(--fg-muted); font-size: 0.8125rem; line-height: 1.2; white-space: nowrap; cursor: pointer; }
+.track-parts-row { display: flex; flex-wrap: wrap; height: auto; }
+.track-parts-row button { position: static; }
+.track-parts button:hover { color: var(--accent); }
+.track time { grid-column: 4; color: var(--fg-faint); font-size: var(--text-small); font-variant-numeric: tabular-nums; text-align: right; }
+.track audio { grid-column: 2 / -1; width: 100%; color-scheme: dark; }
+
+/* Videos */
+.video-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 1.5rem; }
+.demo-video { min-width: 0; margin: 0; }
+.demo-video:first-child { grid-column: 1 / -1; }
+/* YouTube asks for a player at least 200 pixels high. */
+.youtube-player { display: block; width: 100%; height: auto; min-height: 200px; aspect-ratio: 16 / 9; border: 0; border-radius: var(--radius-sm); background: #060909; }
+.demo-video figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1.5rem; margin-top: 0.75rem; font-size: var(--text-small); line-height: 1.5; }
+.demo-video figcaption span { color: var(--fg-muted); }
+.demo-video figcaption a { color: var(--accent); }
+
+/* Support */
+.device-page .band > .wrap > .contact-box { grid-column: 1 / -1; display: grid; grid-template: auto auto 1fr / var(--rail) minmax(0, 1fr); gap: 0 var(--column-gap); padding: 0; border: 0; }
+.device-page .contact-box > * { grid-column: 2; grid-row: 3; }
+.device-page .contact-box > .tag { grid-column: 1; grid-row: 1; }
+.device-page .contact-box > .title { grid-column: 1; grid-row: 2 / span 2; }
+.device-page .contact-box > .lede { grid-row: 1 / span 2; margin-top: 0; }
+.device-page .contact-box .mail { margin-top: 0.75rem; font-size: var(--text-strong); width: fit-content; }
+
+.lamer-demo figcaption { margin-bottom: 1rem; }
+
+@media (max-width: 1080px) {
+  .device-page { --rail: 13rem; --label: 8rem; --column-gap: 2rem; }
+  .track { grid-template-columns: 48px minmax(0, 11rem) minmax(0, 1fr) 2.5rem; }
+}
+@media (max-width: 880px) {
+  .device-page .statement { display: contents; }
+  .device-page .instrument-layout { gap: 1.5rem; }
+  .device-page .band > .wrap { grid-template-columns: minmax(0, 1fr); }
+  .device-page .band > .wrap > .contact-box { grid-template: none / minmax(0, 1fr); }
+  .device-page .contact-box > .lede { margin-top: 0.75rem; }
+  .device-page .band > .wrap > *, .device-page .band > .wrap > :is(.head, .edition-copy), .device-page .contact-box > :is(.tag, .title, .lede, .mail) { grid-column: 1; grid-row: auto; }
+  .device-page .band > .wrap > :is(.head, .edition-copy) { position: static; grid-row: auto; margin-bottom: 1.75rem; }
+  .device-page .lede { max-width: 62ch; }
+  .product-bar-links { display: none; }
+  .product-bar-name { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .product-bar .btn { flex: none; }
+  .product-bar .btn-secondary span { display: none; }
+}
+@media (max-width: 640px) {
+  .answers li, .specs > div, .device-page .version-history article { grid-template-columns: minmax(0, 1fr); }
+  .device-page .version-history article > *, .device-page .version-history article > h3 { grid-column: 1; grid-row: auto; }
+  .key-features, .video-grid, .version-history .dev-panels { grid-template-columns: minmax(0, 1fr); }
+  .track { grid-template-columns: 48px minmax(0, 1fr) 2.5rem; gap: 0.5rem 1rem; }
+  .track time { grid-column: 3; grid-row: 1; }
+  .track-wave, .track audio { grid-column: 1 / -1; }
+}
+@media (max-width: 400px) { .product-bar .btn-secondary { display: none; } }
+@media (forced-colors: active) {
+  .track-play { forced-color-adjust: none; background: ButtonFace; color: ButtonText; }
+  .track-wave svg { fill: GrayText; }
+  .track-played { fill: Highlight; }
+}
+@media print { .product-bar, .track-wave, .track-play { display: none; } }

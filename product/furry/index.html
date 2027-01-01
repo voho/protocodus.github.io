@@ -40,7 +40,9 @@
   }
 }
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20270101">
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20270102">
+  <link rel="stylesheet" href="/assets/css/device.css?v=20270102">
+  <script defer src="/assets/js/demo-player.js?v=20270102"></script>
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -70,7 +72,7 @@
   </script>
 </head>
 
-<body class="product-page p-furry">
+<body class="product-page device-page p-furry">
   <!-- Google Tag Manager (noscript) -->
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
 
@@ -128,7 +130,7 @@
             <p class="hero-claim">Turn the room up or down with one dial.</p>
             <div class="hero-actions">
               <span class="product-status">In development · not in the Reason Shop yet</span>
-              <a href="#demo" class="detail-link" data-analytics-cta="hero_listen" data-analytics-action="listen_demo">Hear the drums <span aria-hidden="true">↓</span></a>
+              <a href="#listen" class="detail-link" data-analytics-cta="hero_listen" data-analytics-action="listen_demo">Hear the drums <span aria-hidden="true">↓</span></a>
             </div>
             <p class="availability-note">Made for Reason 14 or later. Latest version 0.2.2d4, 1 January 2027. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
           </div>
@@ -145,6 +147,16 @@
         </figure>
       </div>
     </section>
+
+    <!-- product-bar:start -->
+    <nav class="product-bar" aria-label="Furry page">
+      <div class="wrap">
+        <a class="product-bar-name" href="#top" data-analytics-cta="bar_top" data-analytics-action="navigate_section">Furry</a>
+        <div class="product-bar-links"><a href="#rack" data-analytics-cta="bar_rack" data-analytics-action="navigate_section">Back panel</a><a href="#listen" data-analytics-cta="bar_listen" data-analytics-action="navigate_section">Listen</a><a href="#details" data-analytics-cta="bar_details" data-analytics-action="navigate_section">Details</a><a href="#versions" data-analytics-cta="bar_versions" data-analytics-action="navigate_section">Versions</a></div>
+        <span class="product-bar-status">In development</span>
+      </div>
+    </nav>
+    <!-- product-bar:end -->
 
     <section class="band band-well" id="rack">
       <div class="wrap edition-layout">
@@ -168,29 +180,47 @@
       </div>
     </section>
 
-    <section class="band preset-demos" id="demo" aria-labelledby="demo-title">
+    <!-- product-media:start -->
+    <section class="band band-well" id="listen">
       <div class="wrap">
         <div class="head">
           <span class="tag">Listen</span>
-          <h2 class="title" id="demo-title">One break, three ways.</h2>
-          <p class="lede">Listen to the snare tail and the quiet hits just before it. Both passes through Furry use 20% Color and 100% Mix. All three clips are matched for loudness.</p>
+          <h2 class="title">Hear Furry.</h2>
+          <p class="lede">One drum break, three ways. Listen to the snare tail and the quiet hits just before it. All three clips are matched for loudness.</p>
+          <p class="lede">Played by the Furry 0.2.2 engine.</p>
         </div>
-        <ol class="preset-list">
-          <li>
-            <h3>Original <span>Dry</span></h3>
-            <audio controls preload="metadata" data-media-id="furry-dry" aria-label="Original drum break" src="audio/furry-dry.mp3"></audio>
+        <ol class="tracks">
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Original break" data-analytics-cta="furry_demo_01" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Original break</h3><p>Dry</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="furry-demo-01"><path d="M1 5v26M3 9.5v17M5 13v10M7 15v6M9 16v4M11 13v10M13 14.5v7M15 0.5v35M17 6.5v23M19 13v10M21 14.5v7M23 15.5v5M25 16v4M27 16.5v3M29 17v2M31 17v2M33 17v2M35 12.5v11M37 5v26M39 7v22M41 10v16M43 13.5v9M45 1v34M47 8.5v19M49 13v10M51 13.5v9M53 15.5v5M55 16v4M57 14.5v7M59 16v4M61 4.5v27M63 9.5v17M65 13v10M67 15v6M69 15.5v5M71 13.5v9M73 14.5v7M75 1v34M77 8v20M79 13v10M81 14.5v7M83 15.5v5M85 16v4M87 6.5v23M89 11.5v13M91 13.5v9M93 15.5v5M95 12.5v11M97 4.5v27M99 7v22M101 10v16M103 13.5v9M105 2.5v31M107 7v22M109 12v12M111 14v8M113 15v6M115 16v4M117 13.5v9M119 16v4M121 4.5v27M123 9.5v17M125 12.5v11M127 15v6M129 16v4M131 13.5v9M133 14.5v7M135 2v32M137 7.5v21M139 12.5v11M141 14.5v7M143 15.5v5M145 16v4M147 17v2M149 17v2M151 17v2M153 17.5v1M155 12.5v11M157 4.5v27M159 6.5v23M161 10v16M163 14v8M165 2v32M167 6.5v23M169 12.5v11M171 14.5v7M173 6.5v23M175 10.5v15M177 12v12M179 14.5v7M181 4v28M183 9.5v17M185 13v10M187 15v6M189 16v4M191 13.5v9M193 14v8M195 0.5v35M197 8.5v19M199 13v10M201 14v8M203 6.5v23M205 10v16M207 13v10M209 15.5v5M211 16v4M213 17v2M215 13v10M217 4.5v27M219 6.5v23M221 10v16M223 13.5v9M225 2v32M227 6v24M229 13v10M231 14v8M233 15v6M235 16v4M237 14.5v7M239 16v4" stroke="#fff"/></mask><g mask="url(#furry-demo-01)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT6S">0:06</time>
+            <audio controls preload="none" data-media-id="furry-demo-01" aria-label="Furry: Original break" src="audio/furry-dry.mp3"></audio>
           </li>
-          <li>
-            <h3>Expansion <span>−70% Tension</span></h3>
-            <audio controls preload="metadata" data-media-id="furry-expand" aria-label="Furry drum break, expansion, −70% Tension" src="audio/furry-expand.mp3"></audio>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Expansion" data-analytics-cta="furry_demo_02" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Expansion</h3><p>Tension −70, Color 20</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="furry-demo-02"><path d="M1 6.5v23M3 12.5v11M5 16v4M7 17v2M9 17v2M11 16.5v3M13 17v2M15 0.5v35M17 8v20M19 15v6M21 16.5v3M23 16.5v3M25 17v2M27 17.5v1M29 17.5v1M31 17.5v1M33 17.5v1M35 16v4M37 5.5v25M39 8v20M41 13v10M43 16.5v3M45 1v34M47 9v18M49 15v6M51 16v4M53 16.5v3M55 17v2M57 17v2M59 17.5v1M61 6v24M63 12.5v11M65 16v4M67 16.5v3M69 16.5v3M71 16.5v3M73 16.5v3M75 0.5v35M77 9.5v17M79 15v6M81 16.5v3M83 17v2M85 17.5v1M87 9.5v17M89 14.5v7M91 16v4M93 17v2M95 15.5v5M97 6v24M99 8.5v19M101 13.5v9M103 16.5v3M105 2.5v31M107 8.5v19M109 14v8M111 16.5v3M113 16.5v3M115 17v2M117 16.5v3M119 17.5v1M121 6v24M123 12.5v11M125 16v4M127 17v2M129 17v2M131 16.5v3M133 17v2M135 2v32M137 9v18M139 15v6M141 16.5v3M143 17v2M145 17.5v1M147 17.5v1M149 17.5v1M151 17.5v1M153 17.5v1M155 16v4M157 5v26M159 8.5v19M161 13.5v9M163 16.5v3M165 2.5v31M167 7.5v21M169 15v6M171 16v4M173 9v18M175 12.5v11M177 15.5v5M179 17v2M181 5.5v25M183 12.5v11M185 16v4M187 17v2M189 17v2M191 16.5v3M193 16.5v3M195 0.5v35M197 9.5v17M199 15v6M201 16.5v3M203 8v20M205 13v10M207 16v4M209 17.5v1M211 17v2M213 17.5v1M215 15.5v5M217 6v24M219 8.5v19M221 13.5v9M223 16.5v3M225 1.5v33M227 7v22M229 15v6M231 16.5v3M233 16.5v3M235 17v2M237 17v2M239 17.5v1" stroke="#fff"/></mask><g mask="url(#furry-demo-02)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT6S">0:06</time>
+            <audio controls preload="none" data-media-id="furry-demo-02" aria-label="Furry: Expansion" src="audio/furry-expand.mp3"></audio>
           </li>
-          <li>
-            <h3>Compression <span>+70% Tension</span></h3>
-            <audio controls preload="metadata" data-media-id="furry-compress" aria-label="Furry drum break, compression, +70% Tension" src="audio/furry-compress.mp3"></audio>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Compression" data-analytics-cta="furry_demo_03" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Compression</h3><p>Tension +70, Color 20</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="furry-demo-03"><path d="M1 2.5v31M3 3v30M5 5.5v25M7 7v22M9 12.5v11M11 6v24M13 7v22M15 1v34M17 3.5v29M19 7.5v21M21 8.5v19M23 9.5v17M25 13v10M27 13.5v9M29 14v8M31 14.5v7M33 14.5v7M35 5v26M37 2.5v31M39 2.5v31M41 4v28M43 6.5v23M45 1v34M47 5.5v25M49 8v20M51 7v22M53 9.5v17M55 13v10M57 7.5v21M59 11v14M61 2v32M63 3.5v29M65 5.5v25M67 7v22M69 12.5v11M71 6.5v23M73 8.5v19M75 3.5v29M77 5v26M79 7.5v21M81 8.5v19M83 9.5v17M85 12v12M87 2v32M89 3.5v29M91 6v24M93 8.5v19M95 5.5v25M97 2v32M99 3v30M101 4.5v27M103 6.5v23M105 1.5v33M107 4v28M109 7.5v21M111 8.5v19M113 8v20M115 13v10M117 6.5v23M119 11.5v13M121 1.5v33M123 3.5v29M125 5v26M127 7.5v21M129 12.5v11M131 6.5v23M133 7.5v21M135 0.5v35M137 5v26M139 7v22M141 8v20M143 10.5v15M145 13v10M147 13.5v9M149 14v8M151 14.5v7M153 15v6M155 3.5v29M157 2.5v31M159 3v30M161 4v28M163 6.5v23M165 1.5v33M167 4v28M169 8.5v19M171 8.5v19M173 3.5v29M175 5v26M177 5.5v25M179 8v20M181 2v32M183 3.5v29M185 5.5v25M187 7.5v21M189 12.5v11M191 7v22M193 7v22M195 1.5v33M197 5v26M199 8v20M201 8v20M203 3.5v29M205 4v28M207 5.5v25M209 7.5v21M211 11.5v13M213 13.5v9M215 6.5v23M217 2.5v31M219 3v30M221 4v28M223 6.5v23M225 1.5v33M227 2.5v31M229 8.5v19M231 8v20M233 9v18M235 12.5v11M237 9v18M239 11v14" stroke="#fff"/></mask><g mask="url(#furry-demo-03)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT6S">0:06</time>
+            <audio controls preload="none" data-media-id="furry-demo-03" aria-label="Furry: Compression" src="audio/furry-compress.mp3"></audio>
           </li>
         </ol>
       </div>
     </section>
+    <!-- product-media:end -->
 
     <section class="band" id="details">
       <div class="wrap">
@@ -224,7 +254,7 @@
         </div>
         <div class="version-history">
           <article data-development-version="0.2.2d4">
-            <h3>0.2.2d4 <span>Latest version · 1 January 2027</span></h3>
+            <h3>0.2.2d4 <span>Latest version<br>1 January 2027</span></h3>
             <ul>
               <li>Two ivory meters flank the larger Tension dial. Their red needles follow the digital readings in tenths of a decibel.</li>
               <li>The scale corners are solid and the curved panel seams sit evenly between the controls.</li>
@@ -277,7 +307,6 @@
       </div>
     </div>
   </footer>
-  <script type="module" src="demos.js"></script>
   <script src="/assets/js/main.js?v=20261204-downloads"></script>
 </body>
 

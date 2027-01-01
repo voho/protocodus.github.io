@@ -1,14 +1,14 @@
 # Device pages
 
 Every Rack Extension page under `product/` has the same five parts in the same
-order (owner, 2027-01-01). Its job is to send visitors to the Reason Shop, so it
+order and share one layout (owner, 2027-01-01). Its job is to send visitors to the Reason Shop, so it
 leads with what sells: a bold claim, screenshots and audio demos. It informs in few
 words. Podcare, Stemmer, Samplay and samplibro are not devices and have their own pages.
 
 | Part | Section | Holds |
 | --- | --- | --- |
 | 1. Can I get it? | `#top` | Name, the claim, then the Shop badge with Buy and Try it free, or "In development · not in the Reason Shop yet". The version, the front panel, a description of one to three sentences and three facts. |
-| 2. See and hear it | `#rack`, then `#listen`, `#watch`, `#demo`, `#presets` | The back panel with what it connects, the specifications, then every video, playlist and preset demo. |
+| 2. See and hear it | `#rack`, `#listen`, then `#watch` and `#demo` where there are any | The back panel with what it connects, the specifications, the recordings, then every video. |
 | 3. What is it? | `#details` | Five answers in this order, then "What you can control": four to eight short list items. |
 | 4. What changed? | `#versions` | The version history, newest first. |
 | 5. Support | `#support` | The contact address. |
@@ -39,6 +39,32 @@ another product as well.
 - Take facts from the device's README, changelog and Shop copy. Comparisons are
   with a kind of tool, never with another maker's product.
 
+## Recordings
+
+Every device page plays its own recordings, files on this site. Never embed a SoundCloud
+player (owner, 2027-01-01). `product/DEMOS.json` lists them, in the order they play:
+
+- An instrument has its committed demos from `dsp-product-lib`'s
+  `Products/<Name>/Docs/audio/`, up to eight, each a different side of it.
+- An effect has the same phrase dry and then through the device, in one clip matched in
+  level, from `Examples/<Name>/Docs/audio/` in `reason-rack-extensions`. `segments` names
+  the parts and where they start. Its `Tools/effect_demos/` renders them.
+- `title` says what you hear and `note` which patch plays it. `engine` is the version that
+  was recorded: the page says so when it is newer than the Shop's.
+- A device with no recordings is not ready for a page. Render them in its own repository
+  first, with the engine that ships.
+
+Put the recordings' repositories beside this one and run `node scripts/import-demos.mjs <product>`. It
+encodes each WAV and evens out the level with one gain for the whole clip. Delete the
+files of recordings you drop.
+
+## Layout
+
+`assets/css/device.css` holds the grid and the type scale for all pages; do not style one
+page on its own. Headings stand in the left column and content in the right one, where
+questions, specifications and versions share one label column. The front panel takes the
+full width. The bar with the section links and the Shop buttons follows the reader down.
+
 ## Version history
 
 Write what a player hears, sees or can do now, as list items of one sentence or two.
@@ -58,7 +84,8 @@ Write what a player hears, sees or can do now, as list items of one sentence or 
 ## Building a page
 
 Copy the page of the closest device and replace its content. Then run
-`node scripts/render-media.mjs` (videos and playlists from `product/MEDIA.json`),
+`node scripts/import-demos.mjs <product>` (recordings in `product/DEMOS.json`),
+`node scripts/render-media.mjs` (the bar, recordings and videos from `product/MEDIA.json`),
 `node scripts/shop-cta.mjs` (Buy and Try buttons) and `npm run test:static`, where
-`tests/product-layout-check.mjs` checks the order, the limits and the panels.
-Look at the page at desktop and phone width.
+`tests/product-layout-check.mjs` checks the order, the limits, the panels and the recordings.
+Look at the page at desktop and phone width, and play a recording.

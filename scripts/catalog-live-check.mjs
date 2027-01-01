@@ -151,18 +151,6 @@ async function check(label, task) {
   } catch (error) { unavailable.push(`${label}: ${error.message}`); }
 }
 
-function soundcloudPlaylistId(embedHtml) {
-  const iframe = embedHtml?.match(/<iframe\b[^>]*>/i)?.[0];
-  const src = iframe && attributes(iframe).src;
-  if (!src) return null;
-  let player;
-  try { player = new URL(src); } catch { return null; }
-  if (player.hostname !== 'w.soundcloud.com') return null;
-  const resource = player.searchParams.get('url');
-  // Decode only the URL parameter; iframe HTML can contain literal width="100%".
-  return resource?.match(/^https:\/\/api\.soundcloud\.com\/playlists\/(\d+)$/)?.[1] || null;
-}
-
 async function pool(tasks) {
   let index = 0;
   await Promise.all(Array.from({ length: Math.min(4, tasks.length) }, async () => {
@@ -226,7 +214,7 @@ async function main() {
     readFile(new URL('product/STORE_SNAPSHOT.json', root), 'utf8').then(JSON.parse),
     readFile(new URL('product/MEDIA.json', root), 'utf8').then(JSON.parse),
   ]);
-  if (!store.products?.length || !media.videos?.length || !media.playlists?.length) {
+  if (!store.products?.length || !media.videos?.length) {
     throw new VerificationError('Store or media snapshot is empty; cannot run the monitor.');
   }
   await check('Reason developer listing', async () => {
@@ -265,21 +253,13 @@ async function main() {
       drift.push(`YouTube ${video.id}: embed identity or channel changed.`);
     }
   }));
-  for (const playlist of media.playlists) tasks.push(() => check(`SoundCloud ${playlist.product}`, async () => {
-    const response = await request(`https://soundcloud.com/oembed?url=${encodeURIComponent(playlist.permalink_url)}&format=json`);
-    if ([400, 401, 404, 410].includes(response.status)) { drift.push(`SoundCloud ${playlist.product}: playlist unavailable (HTTP ${response.status}).`); return; }
-    const live = json(response, playlist.product);
-    if (live.type !== 'rich' || soundcloudPlaylistId(live.html) !== String(playlist.id) || live.author_url !== media.soundcloud_profile) {
-      drift.push(`SoundCloud ${playlist.product}: playlist embed identity or owner changed.`);
-    }
-  }));
   tasks.push(() => check('New YouTube uploads', () => youtubeDiscovery(media)));
   await pool(tasks);
   for (const note of new Set(notes)) console.log(`NOTE: ${note}`);
   for (const failure of drift) console.error(`DRIFT: ${failure}`);
   for (const failure of unavailable) console.error(`UNAVAILABLE: ${failure}`);
   console.log(`${verified.length} source checks completed; ${drift.length} drift findings; ${unavailable.length} unavailable checks.`);
-  console.log(`Compared ${store.products.length} Shop releases, ${media.videos.length} videos and ${media.playlists.length} playlists. Snapshots: ${store.verified_at} / ${media.verified_at}.`);
+  console.log(`Compared ${store.products.length} Shop releases and ${media.videos.length} videos. Snapshots: ${store.verified_at} / ${media.verified_at}.`);
   if (unavailable.length) process.exitCode = 2;
   else if (drift.length) process.exitCode = 1;
 }
@@ -296,8 +276,6 @@ async function selfTest() {
   assert.deepEqual(shopProduct(markup), { version: '1.2.3', releaseDate: '2026-11-05', gallery: ['front.webp', 'rear.webp'], thumbnail: 'https://cdn.example/product_pictures/thumbnails/cover.png' });
   assert.throws(() => shopProduct(markup.replace('product/version_title', 'unknown')), VerificationError);
   assert.deepEqual(difference(['one', 'two'], ['two', 'three', 'three']), { added: ['three'], removed: ['one'] });
-  assert.equal(soundcloudPlaylistId('<iframe width="100%" src="https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/playlists/123&amp;auto_play=false"></iframe>'), '123');
-  assert.equal(soundcloudPlaylistId('<iframe src="https://example.com/player/?url=https://api.soundcloud.com/playlists/123"></iframe>'), null);
   let cancelled = false, reads = 0;
   const probe = await request('https://example.com/large.zip', { probe: true, fetcher: async (_, init) => {
     assert.equal(init.headers.Range, 'bytes=0-0');
@@ -337,7 +315,6 @@ async function selfTest() {
     ['https://www.reasonstudios.com/shop/rack-extension/ok/'],
   );
   assert.equal(decode('a &amp; b &quot;c&quot; &#039;d&#39; &#x27;e&#x27; &#34;f&#34; &#38; &#x110000;'), `a & b "c" 'd' 'e' "f" & &#x110000;`);
-  assert.equal(soundcloudPlaylistId('<iframe src="http://[bad"></iframe>'), null);
   console.log('Catalog monitor self-check passed: parser guards, gallery scope, drift sets, retries, fail-fast limit and zero archive-body reads.');
 }
 

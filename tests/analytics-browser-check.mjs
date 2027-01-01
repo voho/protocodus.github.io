@@ -219,7 +219,7 @@ try {
         }
       }
     }
-    const demos = await page.locator('video, audio, iframe.soundcloud-player, iframe.youtube-player').count();
+    const demos = await page.locator('video, audio, iframe.youtube-player').count();
     if (demos) {
       await page.waitForFunction(() => window.protocodusAnalytics.status().scripts.media === 'loaded');
     } else assert.equal(status.scripts.media, undefined, `${file}: no unnecessary media module`);

@@ -5,6 +5,10 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Recordings and layout — 1 January 2027
+
+The SoundCloud players are gone (owner, 2027-01-01): all 31 device pages play their own recordings from `product/DEMOS.json`, 221 in all. The instruments' come from dsp-product-lib's committed demos and the effects' from Rack main (`Examples/<Name>/Docs/audio/`). Churech, Fluxor, Reform, Remit and Retra had none and got new ones, dry and then through the device. Furry keeps the three drum clips of its 0.2.2d4 update, in the shared player. Each page names the engine version it plays and says when that is newer than the Shop's. The pages share one grid, one type scale and a bar with the Shop buttons, in `assets/css/device.css`.
+
 ## New page layout — 1 January 2027
 
 All 31 device pages now follow [docs/product-pages.md](product-pages.md) (owner, 2027-01-01): availability and a claim, panels and demos, five answers, and a version history for players. Everything newer than the Shop's version is one Next update entry. The notes below on "source only" versions and introductions to the histories describe the pages before this. The original device references were Rack main `2af587fb` and `16c0f912` for Furry, Streng and Perec.

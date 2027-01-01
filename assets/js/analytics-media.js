@@ -138,64 +138,6 @@
     if (!media.paused && !media.ended) { playing = true; state.start(media.currentTime, media.duration); }
   });
 
-  let soundCloudLoading = false;
-  function bindSoundCloud() {
-    if (!enabled() || soundCloudLoading) return;
-    const frames = [...document.querySelectorAll('iframe.soundcloud-player')].filter((frame) => {
-      try { return new URL(frame.src).origin === 'https://w.soundcloud.com'; } catch { return false; }
-    });
-    if (!frames.length) return;
-    soundCloudLoading = true;
-    const connect = () => {
-      if (!window.SC?.Widget || !enabled()) { soundCloudLoading = false; return; }
-      frames.forEach((frame, index) => {
-        try {
-          const widget = window.SC.Widget(frame), events = window.SC.Widget.Events;
-          let trackIndex = null, duration = 0, position = 0, playing = false, playRequest = 0;
-          const id = mediaId(frame, `${product}-soundcloud-${index + 1}`);
-          const state = session('audio', 'soundcloud', () => `${id}-${trackIndex ?? 0}`);
-          const updateDuration = () => widget.getDuration((milliseconds) => { duration = number(milliseconds / 1000); });
-          widget.bind(events.READY, updateDuration);
-          widget.bind(events.PLAY, () => {
-            const request = ++playRequest;
-            widget.getCurrentSoundIndex((nextIndex) => {
-              if (request !== playRequest || !Number.isInteger(nextIndex)) return;
-              if (trackIndex !== nextIndex) { trackIndex = nextIndex; state.reset(); position = duration = 0; }
-              widget.getDuration((milliseconds) => {
-                if (request !== playRequest) return;
-                duration = number(milliseconds / 1000); playing = true; state.start(position, duration);
-              });
-            });
-          });
-          widget.bind(events.PLAY_PROGRESS, (event) => {
-            position = number(event?.currentPosition / 1000);
-            state.progress(position, duration, playing, 1);
-          });
-          widget.bind(events.SEEK, (event) => {
-            position = number(event?.currentPosition / 1000);
-            state.watched.jump(position);
-            send('audio_seek', state.params(position, duration));
-          });
-          widget.bind(events.PAUSE, () => { ++playRequest; playing = false; state.pause(position, duration); });
-          widget.bind(events.FINISH, () => { ++playRequest; playing = false; state.finish(position, duration); });
-          if (events.ERROR) widget.bind(events.ERROR, () => send('audio_error', state.params(position, duration)));
-        } catch { /* A blocked or unavailable external widget never affects the page. */ }
-      });
-    };
-    if (window.SC?.Widget) connect();
-    else {
-      const script = document.createElement('script');
-      script.src = 'https://w.soundcloud.com/player/api.js';
-      script.async = true;
-      script.addEventListener('load', connect, { once: true });
-      script.addEventListener('error', () => { soundCloudLoading = false; }, { once: true });
-      document.head.appendChild(script);
-    }
-  }
-  bindSoundCloud();
-  window.addEventListener('protocodus:analytics-enabled', bindSoundCloud);
-  window.addEventListener('pageshow', bindSoundCloud);
-
   // Observe the official player API without controlling playback. Its state
   // events have no seek event, so timeline jumps are detected while sampling.
   const youtubePlayers = new Map();

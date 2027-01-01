@@ -131,8 +131,7 @@ assert.equal(bloomer.match(/\sid="listen"/g)?.length, 1, 'Bloomer has a single L
 assert.match(bloomer, /<section[^>]* id="listen"[^>]*>(?:(?!<\/section>)[\s\S])*?<audio\b/, 'Listen still opens the audio demos');
 assert.match(bloomer, /<section[^>]* id="watch"[^>]*>(?:(?!<\/section>)[\s\S])*?class="youtube-player"/, 'The performance has its own section');
 const expectedVideos = new Set(media.videos.map(v => v.id));
-const expectedPlaylists = new Set(media.playlists.map(v => String(v.id)));
-const actualVideos = new Set(), actualPlaylists = new Set();
+const actualVideos = new Set();
 let commerceLinks = 0;
 for (const path of pages) {
   const html = read(path);
@@ -168,15 +167,7 @@ for (const path of pages) {
       assert.equal(path, `product/${video.product}/index.html`, `${id}: wrong product page`);
       actualVideos.add(id);
     }
-    if (url.hostname === 'w.soundcloud.com') {
-      const collection = new URL(url.searchParams.get('url'));
-      assert.match(collection.pathname, /^\/playlists\/\d+$/, `${path}: SoundCloud embeds must be playlists, never individual tracks`);
-      assert.equal(url.searchParams.get('auto_play'), 'false');
-      const id = collection.pathname.split('/').at(-1);
-      assert.ok(!actualPlaylists.has(id), `${id}: playlist embedded only once`);
-      actualPlaylists.add(id);
-    }
-    if (url.hostname.includes('youtube') || url.hostname === 'w.soundcloud.com') {
+    if (url.hostname.includes('youtube')) {
       assert.match(tag, /loading="lazy"/);
       assert.match(tag, /data-media-id="[a-zA-Z0-9_-]+"/);
       assert.match(tag, /title="[^"]+"/);
@@ -184,7 +175,6 @@ for (const path of pages) {
   }
 }
 assert.deepEqual(actualVideos, expectedVideos, 'All verified YouTube uploads are embedded');
-assert.deepEqual(actualPlaylists, expectedPlaylists, 'All verified SoundCloud playlists are embedded');
 assert.ok(commerceLinks >= catalog.products.length * 3, 'Shop CTAs carry campaign and placement tags');
 // Flagship desktop apps keep their screenshots traceable to a provenance manifest.
 function checkScreenshots(slug, label, socialPages) {
@@ -233,7 +223,7 @@ for (const id of ['product_samplibro_download', 'tools_samplibro_download'])
   assert.match(home, new RegExp(`href="https://github\\.com/protocodus/samplibro-public/releases/latest"[^>]*data-analytics-cta="${id}"`), `the homepage offers the free download (${id})`);
 assert.doesNotMatch(samplibro, /\b(?:Plus|Founder)\b|come with Premium/);
 assert.match(samplibro, /kick AND 808 AND NOT\(wet OR live\)/);
-console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, audio tools first, samplibro downloadable.`);
+console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${commerceLinks} tagged Shop links, audio tools first, samplibro downloadable.`);
 
 // Only verified, limited Premium options can drive the storefront counters.
 const { readOffers } = await import('../worker/samplibro.mjs');

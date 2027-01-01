@@ -5,7 +5,7 @@
   if (window.protocodusAnalytics) return;
 
   // Pages need only this stable script URL; sibling versions are managed here.
-  const version = '20261229.2';
+  const version = '20270102.1';
   const scriptUrl = document.currentScript?.src || new URL('/assets/js/analytics.js', location.href).href;
   const scriptStates = {};
   const eventCounts = {};
@@ -180,7 +180,7 @@
       return url.href;
     };
     loadScript('performance', sibling('performance'));
-    if (document.querySelector('video, audio, iframe.soundcloud-player, iframe.youtube-player')) loadScript('media', sibling('media'));
+    if (document.querySelector('video, audio, iframe.youtube-player')) loadScript('media', sibling('media'));
   }
   function initialize() {
     if (loaded || !isEnabled()) return;

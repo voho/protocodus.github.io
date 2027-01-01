@@ -492,21 +492,13 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
   assert.ok(win.dataLayer.length > eventsBefore, 'text-node target resolves parentElement button');
 }
 
-// 6. Bloomer demos, CSS invariants, and HTML intrinsic image dimensions.
+// 6. CSS invariants, and HTML intrinsic image dimensions.
 {
-  const demosJs = await readFile(new URL('../product/bloomer/demos.js', import.meta.url), 'utf8');
-  assert.match(demosJs, /Number\.isFinite\(audio\.duration\)/, 'guards non-finite duration');
-  assert.match(demosJs, /audio\.addEventListener\('ended'/, 'resets progress on ended');
-
-  const demosCss = await readFile(new URL('../product/bloomer/demos.css', import.meta.url), 'utf8');
-  assert.match(demosCss, /transform:\s*scaleX\(var\(--progress,\s*0\)\)/, 'GPU-composited progress bar');
-  assert.match(demosCss, /@media \(hover: hover\) and \(pointer: fine\)/, 'touch-safe hover guard');
-
   for (const cssPath of [
     '../assets/css/style.css',
     '../assets/css/news.css',
     '../assets/css/samplibro.css',
-    '../product/bloomer/demos.css',
+    '../assets/css/device.css',
   ]) {
     const css = await readFile(new URL(cssPath, import.meta.url), 'utf8');
     let depth = 0;
@@ -516,7 +508,7 @@ import worker, { canonicalRedirect, readOffers } from '../worker/samplibro.mjs';
       assert.ok(depth >= 0, `${cssPath} balanced braces`);
     }
     assert.equal(depth, 0, `${cssPath} balanced braces at EOF`);
-    if (['../assets/css/style.css', '../assets/css/news.css', '../assets/css/samplibro.css'].includes(cssPath)) {
+    if (cssPath !== '../assets/css/device.css') {
       assert.match(css, /@media \(forced-colors:\s*active\)/, `${cssPath} includes forced-colors rules`);
       assert.match(css, /@media print/, `${cssPath} includes print rules`);
     }

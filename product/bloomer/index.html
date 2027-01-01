@@ -40,9 +40,9 @@
   }
 }
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20270101">
-  <link rel="stylesheet" href="demos.css?v=2">
-  <script type="module" src="demos.js?v=2"></script>
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20270102">
+  <link rel="stylesheet" href="/assets/css/device.css?v=20270102">
+  <script defer src="/assets/js/demo-player.js?v=20270102"></script>
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -72,7 +72,7 @@
   </script>
 </head>
 
-<body class="product-page p-bloomer" data-shop-version="1.0.0">
+<body class="product-page device-page p-bloomer" data-shop-version="1.0.0">
   <!-- Google Tag Manager (noscript) -->
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
 
@@ -150,6 +150,17 @@
       </div>
     </section>
 
+    <!-- product-bar:start -->
+    <nav class="product-bar" aria-label="Bloomer page">
+      <div class="wrap">
+        <a class="product-bar-name" href="#top" data-analytics-cta="bar_top" data-analytics-action="navigate_section">Bloomer</a>
+        <div class="product-bar-links"><a href="#rack" data-analytics-cta="bar_rack" data-analytics-action="navigate_section">Back panel</a><a href="#listen" data-analytics-cta="bar_listen" data-analytics-action="navigate_section">Listen</a><a href="#watch" data-analytics-cta="bar_watch" data-analytics-action="navigate_section">Watch</a><a href="#details" data-analytics-cta="bar_details" data-analytics-action="navigate_section">Details</a><a href="#versions" data-analytics-cta="bar_versions" data-analytics-action="navigate_section">Versions</a></div>
+        <a class="btn btn-primary" href="https://www.reasonstudios.com/shop/rack-extension/bloomer-nonlinear-space/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=bar_shop_buy" data-analytics-cta="bar_shop_buy" data-analytics-action="open_shop">Buy Bloomer <span aria-hidden="true">↗</span></a>
+        <a class="btn btn-secondary" href="https://www.reasonstudios.com/shop/rack-extension/bloomer-nonlinear-space/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=bar_shop_try" data-analytics-cta="bar_shop_try" data-analytics-action="open_shop">Try it free <span aria-hidden="true">↗</span></a>
+      </div>
+    </nav>
+    <!-- product-bar:end -->
+
     <section class="band" id="rack">
       <div class="wrap edition-layout">
         <div class="edition-copy">
@@ -179,61 +190,69 @@
       </div>
     </section>
 
-    <section class="band band-well" id="listen" aria-labelledby="demos-title">
-      <div class="wrap edition-layout">
-        <div class="demo-album">
-          <span class="tag">Audio demos · Bloomer 1.0.0f6</span>
-          <h2 class="title" id="demos-title">Night Garden</h2>
-          <p>Play the full soundtrack or pick a clip. The first three start dry. Try headphones for Orbit 3D.</p>
-          <img src="night-garden.webp?v=cc66bb60c2c8" alt="" width="960" height="540" loading="lazy" decoding="async">
-          <h3>Full soundtrack <span>1:04</span></h3>
-          <audio id="night-garden" controls preload="none" data-media-id="bloomer-night-garden" aria-label="Night Garden full soundtrack" src="audio/night-garden.mp3"></audio>
+    <!-- product-media:start -->
+    <section class="band band-well" id="listen">
+      <div class="wrap">
+        <div class="head">
+          <span class="tag">Listen</span>
+          <h2 class="title">Hear Bloomer.</h2>
+          <p class="lede">One soundtrack, then the sounds in it on their own. Put on headphones for Night Creature.</p>
+          <p class="lede">Played by the Bloomer 1.0.0 engine.</p>
         </div>
-        <ol class="demo-clips" aria-label="Individual clips">
-          <li>
-            <button type="button" hidden aria-controls="glass-halo" aria-label="Play Glass Halo" data-analytics-cta="demo_glass_halo" data-analytics-action="toggle_demo"></button>
-            <div>
-              <h3>Glass Halo</h3>
-              <p>Hear three pings dry, in a clean hall and with Shimmer an octave up.</p>
+        <ol class="tracks">
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Night Garden" data-analytics-cta="bloomer_demo_01" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Night Garden</h3><p>The full soundtrack</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="bloomer-demo-01"><path d="M1 8v20M3 7.5v21M5 17.5v1M7 8v20M9 8.5v19M11 9.5v17M13 10v16M15 12.5v11M17 12.5v11M19 15v6M21 15v6M23 16v4M25 16.5v3M27 8.5v19M29 7.5v21M31 8v20M33 9.5v17M35 11v14M37 12.5v11M39 14.5v7M41 14.5v7M43 15.5v5M45 16v4M47 16.5v3M49 16.5v3M51 17v2M53 17v2M55 17.5v1M57 6v24M59 5v26M61 15.5v5M63 17.5v1M65 6v24M67 6.5v23M69 7.5v21M71 10v16M73 13v10M75 13.5v9M77 14.5v7M79 15.5v5M81 16.5v3M83 16.5v3M85 17v2M87 17.5v1M89 17.5v1M91 17.5v1M93 17.5v1M95 7.5v21M97 16.5v3M99 17.5v1M101 7v22M103 8v20M105 10.5v15M107 9v18M109 12v12M111 14v8M113 16v4M115 16.5v3M117 17v2M119 17.5v1M121 17.5v1M123 17.5v1M125 17.5v1M127 5v26M129 6v24M131 6v24M133 3.5v29M135 4.5v27M137 6v24M139 6.5v23M141 6v24M143 4v28M145 5.5v25M147 4.5v27M149 5v26M151 4v28M153 7v22M155 13v10M157 3.5v29M159 6v24M161 5v26M163 5.5v25M165 2.5v31M167 5.5v25M169 5v26M171 6v24M173 4.5v27M175 3.5v29M177 4v28M179 5v26M181 0.5v35M183 4v28M185 11v14M187 8v20M189 5.5v25M191 8v20M193 6.5v23M195 7.5v21M197 10.5v15M199 10.5v15M201 10.5v15M203 11v14M205 11.5v13M207 12v12M209 11.5v13M211 13.5v9M213 15v6M215 15.5v5M217 16v4M219 16.5v3M221 17v2M223 17v2M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#bloomer-demo-01)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
+            </div>
+            <time datetime="PT64S">1:04</time>
+            <audio controls preload="none" data-media-id="bloomer-demo-01" aria-label="Bloomer: Night Garden" src="audio/night-garden.mp3"></audio>
+          </li>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Glass Halo" data-analytics-cta="bloomer_demo_02" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Glass Halo</h3><p>Three pings: dry, in a clean hall, then with Shimmer an octave up</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="bloomer-demo-02"><path d="M1 1.5v33M3 3.5v29M5 9v18M7 2.5v31M9 0.5v35M11 2v32M13 10v16M15 14.5v7M17 17.5v1M19 17.5v1M21 17.5v1M23 17.5v1M25 17.5v1M27 6v24M29 5.5v25M31 7v22M33 2v32M35 3v30M37 3.5v29M39 4v28M41 2v32M43 3.5v29M45 5v26M47 4v28M49 6v24M51 4.5v27M53 7v22M55 8v20M57 7.5v21M59 7v22M61 8.5v19M63 10.5v15M65 10.5v15M67 10v16M69 9.5v17M71 10.5v15M73 12v12M75 12.5v11M77 13.5v9M79 13.5v9M81 14.5v7M83 14v8M85 13v10M87 14v8M89 14v8M91 14.5v7M93 15v6M95 14.5v7M97 15v6M99 15.5v5M101 16v4M103 15.5v5M105 15.5v5M107 16v4M109 16.5v3M111 17.5v1M113 6v24M115 4.5v27M117 6v24M119 2v32M121 2.5v31M123 3.5v29M125 3.5v29M127 1v34M129 3.5v29M131 2v32M133 4.5v27M135 5.5v25M137 4.5v27M139 5.5v25M141 6.5v23M143 5.5v25M145 7v22M147 8v20M149 9v18M151 8.5v19M153 9.5v17M155 9v18M157 9v18M159 10.5v15M161 10.5v15M163 12v12M165 12v12M167 12.5v11M169 12.5v11M171 13v10M173 13v10M175 12.5v11M177 13.5v9M179 14v8M181 14.5v7M183 13.5v9M185 14.5v7M187 14.5v7M189 15v6M191 15v6M193 15.5v5M195 15.5v5M197 15.5v5M199 16v4M201 16v4M203 16v4M205 16v4M207 16v4M209 16v4M211 16.5v3M213 16.5v3M215 16.5v3M217 16.5v3M219 16.5v3M221 16.5v3M223 16.5v3M225 17v2M227 17v2M229 17v2M231 17v2M233 17v2M235 17v2M237 17v2M239 17.5v1" stroke="#fff"/></mask><g mask="url(#bloomer-demo-02)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
             </div>
             <time datetime="PT15S">0:15</time>
-            <audio id="glass-halo" controls preload="none" data-media-id="bloomer-glass-halo" aria-label="Glass Halo" src="audio/glass-halo.mp3"></audio>
+            <audio controls preload="none" data-media-id="bloomer-demo-02" aria-label="Bloomer: Glass Halo" src="audio/glass-halo.mp3"></audio>
           </li>
-          <li>
-            <button type="button" hidden aria-controls="night-creature" aria-label="Play Night Creature" data-analytics-cta="demo_night_creature" data-analytics-action="toggle_demo"></button>
-            <div>
-              <h3>Night Creature</h3>
-              <p>Liquid gives four synth blips a voice. Orbit moves it around your head.</p>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Night Creature" data-analytics-cta="bloomer_demo_03" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Night Creature</h3><p>Liquid gives four synth blips a voice and Orbit moves it around your head</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="bloomer-demo-03"><path d="M1 1.5v33M3 3v30M5 11v14M7 16v4M9 17.5v1M11 2.5v31M13 3.5v29M15 5.5v25M17 15v6M19 0.5v35M21 0.5v35M23 10.5v15M25 14.5v7M27 16v4M29 17.5v1M31 17.5v1M33 17.5v1M35 17.5v1M37 17.5v1M39 17.5v1M41 17.5v1M43 17.5v1M45 17.5v1M47 17.5v1M49 6v24M51 7v22M53 7v22M55 8v20M57 8.5v19M59 3v30M61 4v28M63 2v32M65 3v30M67 2.5v31M69 2.5v31M71 3.5v29M73 4.5v27M75 3.5v29M77 4v28M79 5.5v25M81 6.5v23M83 7.5v21M85 7v22M87 6.5v23M89 7v22M91 8v20M93 8.5v19M95 8v20M97 10.5v15M99 10.5v15M101 10.5v15M103 11.5v13M105 11v14M107 12.5v11M109 12v12M111 11.5v13M113 12.5v11M115 12.5v11M117 13v10M119 14v8M121 13v10M123 13.5v9M125 14v8M127 14v8M129 14.5v7M131 13.5v9M133 14.5v7M135 14.5v7M137 14.5v7M139 15v6M141 15.5v5M143 15v6M145 15.5v5M147 15.5v5M149 15v6M151 16v4M153 16v4M155 16v4M157 16v4M159 16v4M161 16v4M163 16v4M165 16v4M167 16v4M169 16v4M171 16v4M173 16.5v3M175 16.5v3M177 17v2M179 17v2M181 17v2M183 17v2M185 17v2M187 16.5v3M189 17v2M191 17v2M193 17v2M195 17v2M197 17.5v1M199 17.5v1M201 17.5v1M203 17v2M205 17.5v1M207 17.5v1M209 17.5v1M211 17v2M213 17v2M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#bloomer-demo-03)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
             </div>
             <time datetime="PT10S">0:10</time>
-            <audio id="night-creature" controls preload="none" data-media-id="bloomer-night-creature" aria-label="Night Creature" src="audio/night-creature.mp3"></audio>
+            <audio controls preload="none" data-media-id="bloomer-demo-03" aria-label="Bloomer: Night Creature" src="audio/night-creature.mp3"></audio>
           </li>
-          <li>
-            <button type="button" hidden aria-controls="black-tide" aria-label="Play Black Tide" data-analytics-cta="demo_black_tide" data-analytics-action="toggle_demo"></button>
-            <div>
-              <h3>Black Tide</h3>
-              <p>Magnetic and an octave drop turn a metal strike into thunder.</p>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Black Tide" data-analytics-cta="bloomer_demo_04" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Black Tide</h3><p>Magnetic and an octave drop turn a metal strike into thunder</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="bloomer-demo-04"><path d="M1 17.5v1M3 0.5v35M5 2.5v31M7 5.5v25M9 7.5v21M11 9v18M13 10.5v15M15 11.5v13M17 15.5v5M19 17.5v1M21 17.5v1M23 17.5v1M25 17.5v1M27 17.5v1M29 17.5v1M31 17.5v1M33 17.5v1M35 17.5v1M37 17.5v1M39 17.5v1M41 17.5v1M43 17.5v1M45 4.5v27M47 4.5v27M49 3.5v29M51 1.5v33M53 1.5v33M55 0.5v35M57 1.5v33M59 5.5v25M61 3v30M63 3.5v29M65 1.5v33M67 5v26M69 4.5v27M71 3.5v29M73 3.5v29M75 5.5v25M77 7v22M79 6.5v23M81 6v24M83 6v24M85 7.5v21M87 3.5v29M89 4v28M91 9v18M93 7v22M95 7v22M97 6v24M99 8v20M101 8.5v19M103 8.5v19M105 10v16M107 8.5v19M109 9.5v17M111 10v16M113 10.5v15M115 11.5v13M117 12v12M119 14v8M121 13.5v9M123 14v8M125 15v6M127 14.5v7M129 14.5v7M131 15.5v5M133 15v6M135 15v6M137 16v4M139 15.5v5M141 15.5v5M143 16v4M145 16v4M147 16v4M149 16.5v3M151 16v4M153 16v4M155 16.5v3M157 16.5v3M159 17v2M161 16.5v3M163 16.5v3M165 17v2M167 16.5v3M169 17v2M171 17v2M173 17v2M175 17v2M177 17.5v1M179 17v2M181 17v2M183 17.5v1M185 17.5v1M187 17.5v1M189 17.5v1M191 17.5v1M193 17.5v1M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#bloomer-demo-04)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
             </div>
             <time datetime="PT9S">0:09</time>
-            <audio id="black-tide" controls preload="none" data-media-id="bloomer-black-tide" aria-label="Black Tide" src="audio/black-tide.mp3"></audio>
+            <audio controls preload="none" data-media-id="bloomer-demo-04" aria-label="Bloomer: Black Tide" src="audio/black-tide.mp3"></audio>
           </li>
-          <li>
-            <button type="button" hidden aria-controls="in-the-mix" aria-label="Play In the mix" data-analytics-cta="demo_in_the_mix" data-analytics-action="toggle_demo"></button>
-            <div>
-              <h3>In the mix</h3>
-              <p>Fold roughens the drums. Duck clears space for brass and glass.</p>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play In the mix" data-analytics-cta="bloomer_demo_05" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>In the mix</h3><p>Fold roughens the drums and Duck clears space for brass and glass</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="bloomer-demo-05"><path d="M1 5v26M3 7v22M5 12v12M7 6v24M9 6.5v23M11 10v16M13 7.5v21M15 10.5v15M17 6v24M19 3.5v29M21 9v18M23 5v26M25 8.5v19M27 9.5v17M29 10.5v15M31 4.5v27M33 6v24M35 11v14M37 6v24M39 6v24M41 10.5v15M43 6.5v23M45 10v16M47 12v12M49 8.5v19M51 9v18M53 6v24M55 8.5v19M57 7.5v21M59 6.5v23M61 4v28M63 7.5v21M65 11v14M67 5.5v25M69 6.5v23M71 9.5v17M73 6.5v23M75 12v12M77 6v24M79 4v28M81 8.5v19M83 5v26M85 10.5v15M87 11v14M89 11v14M91 4v28M93 5v26M95 10.5v15M97 6v24M99 7.5v21M101 9v18M103 7v22M105 12v12M107 13v10M109 14v8M111 14v8M113 14v8M115 14.5v7M117 15v6M119 15.5v5M121 3.5v29M123 7v22M125 6v24M127 6.5v23M129 7.5v21M131 6v24M133 5v26M135 12v12M137 6v24M139 6v24M141 9v18M143 5.5v25M145 7.5v21M147 7.5v21M149 8.5v19M151 2.5v31M153 7.5v21M155 5.5v25M157 6.5v23M159 7.5v21M161 6v24M163 7v22M165 11.5v13M167 9v18M169 4.5v27M171 6v24M173 8v20M175 7.5v21M177 9v18M179 8v20M181 4v28M183 5.5v25M185 6v24M187 4.5v27M189 7v22M191 4.5v27M193 3.5v29M195 11v14M197 10v16M199 4v28M201 7.5v21M203 5v26M205 9.5v17M207 10v16M209 11.5v13M211 0.5v35M213 7.5v21M215 6.5v23M217 7v22M219 8.5v19M221 4v28M223 4v28M225 8.5v19M227 12.5v11M229 12.5v11M231 11.5v13M233 10.5v15M235 12v12M237 12.5v11M239 12.5v11" stroke="#fff"/></mask><g mask="url(#bloomer-demo-05)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
             </div>
             <time datetime="PT16S">0:16</time>
-            <audio id="in-the-mix" controls preload="none" data-media-id="bloomer-in-the-mix" aria-label="In the mix" src="audio/in-the-mix.mp3"></audio>
+            <audio controls preload="none" data-media-id="bloomer-demo-05" aria-label="Bloomer: In the mix" src="audio/in-the-mix.mp3"></audio>
           </li>
-          <li>
-            <button type="button" hidden aria-controls="freeze" aria-label="Play Freeze and release" data-analytics-cta="demo_freeze" data-analytics-action="toggle_demo"></button>
-            <div>
-              <h3>Freeze and release</h3>
-              <p>Freeze holds the last chord. On release, the tail drifts up in fifths.</p>
+          <li class="track">
+            <button type="button" class="track-play" hidden aria-label="Play Freeze and release" data-analytics-cta="bloomer_demo_06" data-analytics-action="toggle_demo"></button>
+            <div class="track-name"><h3>Freeze and release</h3><p>Freeze holds the last chord, then the tail drifts up in fifths</p></div>
+            <div class="track-wave">
+              <svg viewBox="0 0 240 36" preserveAspectRatio="none" aria-hidden="true"><mask id="bloomer-demo-06"><path d="M1 4.5v27M3 2v32M5 2v32M7 3v30M9 0.5v35M11 2v32M13 6v24M15 5.5v25M17 4v28M19 5v26M21 5.5v25M23 6v24M25 6.5v23M27 2v32M29 5v26M31 6v24M33 4v28M35 3.5v29M37 7.5v21M39 8v20M41 8.5v19M43 7.5v21M45 7.5v21M47 8v20M49 7.5v21M51 8v20M53 8.5v19M55 8.5v19M57 8.5v19M59 8.5v19M61 9.5v17M63 10v16M65 7.5v21M67 8v20M69 8v20M71 9v18M73 9.5v17M75 9v18M77 9v18M79 10v16M81 10v16M83 9.5v17M85 9v18M87 10.5v15M89 9.5v17M91 10.5v15M93 9v18M95 10.5v15M97 11.5v13M99 11.5v13M101 11.5v13M103 12v12M105 12.5v11M107 12v12M109 12.5v11M111 14v8M113 14v8M115 14v8M117 14v8M119 14.5v7M121 14.5v7M123 14.5v7M125 15v6M127 15v6M129 15.5v5M131 15.5v5M133 15.5v5M135 15.5v5M137 15.5v5M139 16v4M141 16v4M143 16v4M145 16.5v3M147 16.5v3M149 16.5v3M151 16.5v3M153 16.5v3M155 16.5v3M157 16.5v3M159 17v2M161 17v2M163 17v2M165 17v2M167 17v2M169 17v2M171 17.5v1M173 17.5v1M175 17v2M177 17.5v1M179 17.5v1M181 17.5v1M183 17.5v1M185 17.5v1M187 17.5v1M189 17.5v1M191 17.5v1M193 17.5v1M195 17.5v1M197 17.5v1M199 17.5v1M201 17.5v1M203 17.5v1M205 17.5v1M207 17.5v1M209 17.5v1M211 17.5v1M213 17.5v1M215 17.5v1M217 17.5v1M219 17.5v1M221 17.5v1M223 17.5v1M225 17.5v1M227 17.5v1M229 17.5v1M231 17.5v1M233 17.5v1M235 17.5v1M237 17.5v1M239 17.5v1" stroke="#fff"/></mask><g mask="url(#bloomer-demo-06)"><rect width="240" height="36"/><rect class="track-played" width="240" height="36"/></g></svg>
             </div>
             <time datetime="PT14S">0:14</time>
-            <audio id="freeze" controls preload="none" data-media-id="bloomer-freeze" aria-label="Freeze and release" src="audio/freeze.mp3"></audio>
+            <audio controls preload="none" data-media-id="bloomer-demo-06" aria-label="Bloomer: Freeze and release" src="audio/freeze.mp3"></audio>
           </li>
         </ol>
         <!-- shop-cta:start -->
@@ -246,17 +265,18 @@
       </div>
     </section>
 
-    <!-- product-media:start -->
-    <section class="band product-media" id="watch">
+    <section class="band" id="watch">
       <div class="wrap">
-        <div class="media-heading"><div><span class="tag">Watch &amp; listen</span><h2 class="title">Bloomer in action.</h2></div></div>
+        <div class="head">
+          <span class="tag">Watch</span>
+          <h2 class="title">See Bloomer at work.</h2>
+        </div>
         <div class="video-grid">
           <figure class="demo-video">
             <iframe class="youtube-player" data-media-id="bloomer-IPE1eJqQpMU" width="560" height="315" loading="lazy" title="Can a Reverb Make Three Notes Sing? | Protocodus Bloomer for Reason" src="https://www.youtube-nocookie.com/embed/IPE1eJqQpMU?enablejsapi=1&amp;origin=https%3A%2F%2Fprotocodus.cz&amp;playsinline=1&amp;rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
             <figcaption><span>Can a Reverb Make Three Notes Sing? | Protocodus Bloomer for Reason</span><a href="https://www.youtube.com/watch?v=IPE1eJqQpMU" data-analytics-cta="youtube_ipe1ejqqpmu" data-analytics-action="watch_demo">Watch on YouTube ↗</a></figcaption>
           </figure>
         </div>
-
         <!-- shop-cta:start -->
         <div class="shop-cta">
           <a class="btn btn-primary" href="https://www.reasonstudios.com/shop/rack-extension/bloomer-nonlinear-space/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=watch_shop_buy" data-analytics-cta="watch_shop_buy" data-analytics-action="open_shop">Buy Bloomer <span aria-hidden="true">↗</span></a>
@@ -308,7 +328,7 @@
         </div>
         <div class="version-history">
           <article data-development-version="1.0.2f1">
-            <h3>Next update <span>Version 1.0.2f1 · 28 December 2026 · in development, not in the Shop yet</span></h3>
+            <h3>Next update <span>Version 1.0.2f1<br>28 December 2026<br>In development, not in the Shop yet</span></h3>
             <ul>
               <li>Freeze holds a steady level in all four modes and survives Bypass.</li>
               <li>Switches change cleanly under a ringing tail.</li>
@@ -331,7 +351,7 @@
             </div>
           </article>
           <article data-release-version="1.0.0">
-            <h3>1.0.0 <span>In the Reason Shop now · released 22 December 2026</span></h3>
+            <h3>1.0.0 <span>In the Reason Shop now<br>Released 22 December 2026</span></h3>
             <ul>
               <li>First Shop release: four modes, Shimmer, Freeze, Orbit, Duck and 20 patches.</li>
             </ul>

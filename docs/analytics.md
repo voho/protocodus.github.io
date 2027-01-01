@@ -14,7 +14,7 @@ Each page needs only this stable, deferred JavaScript include:
 
 The entry point owns configuration, GA/GTM loading, page context, interactions,
 diagnostics and helper versions. It loads Web Vitals tracking once, and demo
-tracking only on pages containing native video/audio, a YouTube player or a SoundCloud player.
+tracking only on pages containing native video/audio or a YouTube player.
 Do not include `analytics-media.js` or `analytics-performance.js` in page HTML.
 Changing analytics behavior or helper versions requires editing shared files,
 without changing the include on every page.
@@ -79,7 +79,7 @@ in the property. Account settings are separate from this repository.
 | `section_view`, `scroll_depth` | Once-per-page section/card visibility and 25/50/75/90/100% scroll milestones |
 | `engagement_time` | 10/30/60/180/600 seconds of visible-page time; background tabs excluded |
 | `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions. On Podcare, every button, player position, transcript word and changed setting. On Stemmer and Samplay, buttons, waveform clicks and changes to dropdowns and numeric controls, using fixed control IDs |
-| `video_*`, `audio_*` | Native video/audio, YouTube and SoundCloud start, pause, progress, completion, seek and errors |
+| `video_*`, `audio_*` | Native video/audio and YouTube start, pause, progress, completion, seek and errors |
 | `game_start`, `game_end` | Attempts and outcomes for all eight game pages, including each of the four Puzzle Box games |
 | `instrument_play` | First note sent to a running Keyra, Oregana or YouKnow instrument per page load. Only page context and product ID are sent |
 | `podcare_demo` | First play of each demo per page, with `method` set to `before` or `after` |
@@ -102,9 +102,8 @@ does not imply watching the skipped video. Completion means reaching the end;
 progress indicates how much was watched. Pause, completion, seek and error events
 retain the actual watched total; disabled collection intervals are excluded.
 YouTube uses its official IFrame Player API and privacy-enhanced embeds with
-stable authored media IDs. SoundCloud uses its official Widget API and only
-playlist embeds; blocked widgets cannot report listening. The SoundCloud track identifier is
-only its numeric playlist index, never its title or creator metadata.
+stable authored media IDs. The recordings on device pages are native audio with the
+ID `<product>-demo-<number>`.
 
 ### Reading game and instrument usage
 
@@ -229,7 +228,7 @@ or DebugView for that last check.
 
 After deployment, use GTM Preview for the container and GA4 Realtime/DebugView for
 the measurement ID. Check a product view, shop click, guide download, video play
-and seek, SoundCloud play, and a game start/outcome. `dataLayer` should contain
+and seek, a recording, and a game start/outcome. `dataLayer` should contain
 one namespaced event and one direct GA command per explicit event. Do not expect
 INP without a user interaction or a final LCP/CLS until a visibility transition.
 
