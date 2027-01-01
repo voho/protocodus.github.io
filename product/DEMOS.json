@@ -2680,7 +2680,7 @@
     ]
   },
   "streng": {
-    "engine": "0.56.0",
+    "engine": "0.57.0",
     "intro": "All eight factory patches, from a solo violin to a symphonic section.",
     "tracks": [
       {
@@ -2758,10 +2758,10 @@
         "source": "dsp-product-lib/Products/Streng/Docs/audio/08-pizzicato-strings.wav",
         "file": "08-pizzicato-strings.mp3",
         "seconds": 8.8,
-        "peaks": "vsfpqicred9ed4rqb9mg88of7jjkczzliiaadqmkm73bfe7321cf854221qrme733igb8743xrlida75322dd96411100000000000000000000000000000",
-        "gain_db": 2.4,
-        "source_sha256": "c47077e35ad2597df33df02283cb887f7c3e35fefe57f2c6e70dde2a2c313d79",
-        "sha256": "1a570739cc64f685cb41cd0c0c0bb4a0ffe5a0808bcbbc439c8d7079cb7b780e"
+        "peaks": "rlclpecmkf9d84qnefkc77vmdddc5zojlqe7qwqmg64ab722217e554221uti8864dca8643wungc954321eec6211100000000000000000000000000000",
+        "gain_db": 0.5,
+        "source_sha256": "d121d1f6cf6769fe536fc1031401ea76e9ad33c6c10eb5dfcda9102ac472989b",
+        "sha256": "ca371a437b05a61fa1792b1db928202c43eb542ae6509d36597fcc8b95a917fb"
       }
     ]
   },

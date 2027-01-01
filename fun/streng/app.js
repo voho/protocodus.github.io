@@ -615,7 +615,7 @@
       '<?xml version="1.0"?>',
       '<JukeboxPatch version="1.0">',
       '    <DeviceNameInEnglish>Streng Bowed Strings</DeviceNameInEnglish>',
-      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.56.0d1">',
+      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.57.0d1">',
       '        <Object name="custom_properties">'
     ];
     keys.forEach((k, i) => {
@@ -648,9 +648,11 @@
       if (file.size > 32768) throw Error('Oversized patch');
       const p = new DOMParser().parseFromString(await file.text(), 'application/xml');
       const obj = p.querySelector(
-        'JukeboxPatch > Properties[deviceProductID="cz.protocodus.Streng"][deviceVersion^="0.56.0"] > Object[name="custom_properties"]'
+        'JukeboxPatch > Properties[deviceProductID="cz.protocodus.Streng"][deviceVersion] > Object[name="custom_properties"]'
       );
-      if (!obj || p.querySelector('parsererror')) throw Error('Wrong device or version');
+      const version = obj?.parentElement.getAttribute('deviceVersion');
+      if (!['0.56.0d1', '0.57.0d1'].includes(version) || p.querySelector('parsererror'))
+        throw Error('Wrong device or version');
       const vals = patches[0].values.slice(),
         seen = new Set();
       for (const n of obj.children) {
@@ -679,7 +681,7 @@
       vals[53] = 0;
       recall(vals, file.name.replace(/\.(repatch|xml)$/i, ''), -1);
     } catch (e) {
-      notice('Choose a complete Streng 0.56.0 patch. ' + e.message + '.');
+      notice('Choose a complete Streng 0.56 or 0.57 patch. ' + e.message + '.');
     }
     $('localFile').value = '';
   }
