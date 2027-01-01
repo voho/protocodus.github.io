@@ -22,6 +22,11 @@ node tests/groomer-check.mjs
 node tests/goals-check.mjs
 node tests/race-check.mjs
 node tests/rivals-check.mjs
+node tests/letters-check.mjs
+node tests/snowmen-check.mjs
+node tests/session-check.mjs
+node tests/days-check.mjs
+node tests/speedtrap-check.mjs
 node tests/music-check.mjs
 node tests/terrain-shadow-check.mjs
 node tests/terrain-worker-check.mjs
@@ -46,6 +51,18 @@ The big-air check does the same for the built kickers: each has room to land
 the whole flight, and a straight air never bails. The avalanche check rides
 the slide's rules at four speeds: a steady line escapes, a tuck gains metres
 and a stop is buried. The goals check covers their sums, unlocks and saves.
+The letters check reads where the words hang on three seeds: in order down
+the hill, each where its kind says, never in a halfpipe, a kicker's flight or
+a hut's yard. It then rides them with the real rider: the line alone takes
+the letters on it and never a whole word, and a rider who goes for each one
+and jumps for the high ones takes most of them and whole words. The snowmen
+check does the same for the snowmen: beside the corduroy, clear of huts and
+built features, and knocked down once by a rider who rides through one.
+The session check runs the trick session's clock: two minutes counted down,
+the score at the end as the result, its medal, a best kept for the day, the
+next medal to ride for and the pace against the best attempt second by second.
+The days check counts days in a row: once a day, over the turn of a year,
+standing the day after and gone after a day missed.
 The music check plays the band against a counting clock: more notes with more
 flow, none while muted or parked, and never one in the past.
 The pause-charge check runs the production pause and graphics-context recovery
@@ -522,6 +539,11 @@ direct light only as the sun's shadows fade. The window stays on the world's
 metre lattice and is reused across short moves. A redraw stores the same value
 at the same world point. The terrain shader check applies the production
 `canopy` option, so the field's fetch is covered by the fog-exit rule.
+
+The speed trap check stands the traps on three seeds, clear of kickers,
+halfpipes and the rivals' courses, and runs one: announced once, read and paid
+on the way through, the record kept for the next visit, and nothing read for
+a rider sliding through on their back.
 
 The realism pass on light was compared in Chromium against the previous commit
 from fixed, deterministic-time captures (golden hour and midday; chase, rider

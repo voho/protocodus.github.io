@@ -44,8 +44,13 @@ import { createSnowmaking } from './snowmaking.js';
 import { bankAt, createGroomer } from './groomer.js';
 import { createFireworks } from './fireworks.js';
 import { createBigAir } from './bigair.js';
-import { clockText, createRace, dayName, gapText, raceDay, today } from './race.js';
+import { clockText, createRace, createRaceClock, dayName, gapText, medalFor, raceDay, today } from './race.js';
 import { createRivals } from './rivals.js';
+import { createLetters, letterCue, LETTERS } from './letters.js';
+import { createDays } from './days.js';
+import { createSnowmen } from './snowmen.js';
+import { createSpeedTraps, TRAP } from './speedtrap.js';
+import { countdownText, createSession, SESSION, sessionMedal, sessionTarget } from './session.js';
 import { createPhotoMode } from './photo.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
@@ -123,7 +128,9 @@ boot.step('engine');
 const seedParams = new URLSearchParams(window.location.search);
 // A race is its date: the same mountain for everyone who opens it.
 const racing = raceDay(seedParams.get('race'));
-const suppliedSeed = racing ? `race-${racing}` : seedParams.get('seed');
+// A trick session is the same day's mountain with a different question
+const sessionDay = racing ? null : raceDay(seedParams.get('session'));
+const suppliedSeed = racing || sessionDay ? `race-${racing || sessionDay}` : seedParams.get('seed');
 const runSeed = setWorldSeed(suppliedSeed || randomWorldSeed());
 const runCode = worldSeedCode(runSeed);
 
@@ -605,8 +612,22 @@ function showRace() {
   behind.classList.toggle('ahead', gap < 0);
 }
 
-// Not in the daily race, which is against the clock
-const rivals = race ? null : createRivals(THREE, shading, world, spray, {
+const session = sessionDay ? createSession(goalStore, sessionDay) : null;
+
+/* A race or a session of today finished: the day counts towards the days in
+   a row. An older day's, opened from a link, does not. */
+const days = createDays(goalStore);
+// For the menu of either, after what it says of the day
+const daysText = () => (days.streak(today()) > 1 ? ` ${days.streak(today())} days in a row.` : '');
+function dailyDone(day) {
+  if (day !== today()) return;
+  const row = days.mark(day);
+  if (row > 1) hud.banner(`${row} days in a row`, 0, 'near', { kicker: 'Back every day', hold: 3 });
+  if (row) goal('days', row);
+}
+
+// Not in the daily race, which is against the clock, nor in a session
+const rivals = race || session ? null : createRivals(THREE, shading, world, spray, {
   start({ slot, togo }) {
     hud.banner(`Race ${slot.who.name}`, 0, 'near', { kicker: `First to the arch · ${Math.round(togo / 10) * 10} m`, hold: 2.4 });
     audio.chime(4);
@@ -630,6 +651,149 @@ if (rivals) {
   ridersReady.then((figure) => figure && rivals.adopt(figure));
 }
 
+// Freeride only, like the rivals: a race is the clock and nothing else
+const letters = race ? null : createLetters(THREE, shading, (x, z, r) => world.blocked(x, z, r), {
+  letter(letter, run, y) {
+    const count = LETTERS.word.length;
+    let got = 0;
+    for (let i = 0; i < count; i++) if (run.got & (1 << i)) got++;
+    award(SCORE.letter * game.combo, letter.ch, 'near', { kicker: `Letter ${got} of ${count}`, hold: 1.2 });
+    feedFlow(game, SCORE.flowLetter, false);
+    syncCombo();
+    audio.chime(got + 2);
+    input.rumble(0.25, 0.1, 120);
+    letterBurst.set(letter.x, y, letter.z);
+    spray.sparks(letterBurst, rider.vel.x * 0.1, rider.vel.z * 0.1, 26);
+    game.lettersGot++;
+    goal('letter');
+  },
+  word(run, text) {
+    const row = 1 + SCORE.wordRowStep * (Math.min(run.row, SCORE.wordRowMax) - 1);
+    award(SCORE.word * row * game.combo, text.split('').join(' '), 'near', {
+      kicker: `${run.row > 1 ? `${run.row} words in a row` : 'Whole word'} · double points for ${SCORE.wordDouble} s`, hold: 3,
+    });
+    // After its own bonus, which it does not double
+    game.double = SCORE.wordDouble;
+    feedFlow(game, SCORE.flowWord);
+    syncCombo();
+    audio.cheer(1);
+    input.rumble(0.6, 0.35, 320);
+    for (let i = 0; i < 3; i++) fireworks.launch(rider.pos);
+    goal('word');
+  },
+});
+const letterBurst = new THREE.Vector3();
+if (letters) scene.add(letters.group);
+
+/* The word in the corner, and where its next letter is once that is near.
+   Nothing is written, or even worded, until a letter or the ten metres the
+   line counts in has changed. */
+let lettersShown = -1;
+function showLetters(playing) {
+  const { run } = letters;
+  const z = rider.pos.z;
+  const double = Math.ceil(game.double);
+  // The line also counts a rider in to a speed trap, when no letter needs it
+  const toTrap = z - traps.run.slot.z;
+  const trap = toTrap > 0 && toTrap < TRAP.warn ? 1 + Math.round(toTrap / 10) : 0;
+  const shown = playing && (double > 0 || trap > 0 || z - run.letters[0].z < LETTERS.ahead);
+  const next = run.letters.find((l) => !((run.got | run.missed) & (1 << l.i)));
+  const near = shown && next && z > next.z && z - next.z < LETTERS.cueWithin;
+  const state = !shown ? 0
+    : 1 + run.got + (run.missed << 5) + (run.k % 64 << 10) + ((near ? 1 + Math.round((z - next.z) / 10) : 0) << 16)
+      + (double << 22) + trap * 2 ** 26;
+  if (state === lettersShown) return;
+  lettersShown = state;
+  // Of a letter and a trap, the one that comes first
+  const cue = trap && (!near || toTrap < z - next.z) ? `Speed trap · ${Math.max(10, (trap - 1) * 10)} m`
+    : near ? letterCue(next, z) : '';
+  hud.showLetters(run, shown, double ? `Double points · ${double} s` : cue, double > 0);
+}
+
+const snowmen = race ? null : createSnowmen(THREE, shading, spray, (man, inRow) => {
+  const row = Math.min(inRow, SCORE.snowmanRowMax);
+  award(SCORE.snowman * row * (man.gold ? SCORE.snowmanGold : 1) * game.combo, man.gold ? 'GOLDEN SNOWMAN' : 'SNOWMAN', 'near', {
+    kicker: inRow > 1 ? `${inRow} in a row` : 'Ridden through', hold: man.gold ? 2 : 1.2,
+  });
+  feedFlow(game, SCORE.flowGate * 2, false);
+  syncCombo();
+  audio.thud();
+  audio.chime(row);
+  input.rumble(0.45, 0.2, 140);
+  snowmanHinted = true;
+  game.snowmenGot++;
+  goal('snowman');
+  if (man.gold) goal('goldSnowman');
+  goal('snowmenRow', inRow);
+});
+if (snowmen) scene.add(snowmen.mesh);
+let snowmanHinted = false;
+
+// Not in the daily race, where an arch is the finish
+const traps = race ? null : createSpeedTraps(THREE, shading, goalStore, {
+  ahead(run) {
+    hud.banner('Speed trap ahead', 0, 'near', {
+      kicker: run.best ? `Your fastest · ${run.best} km/h` : 'As fast as you dare', hold: 2.2,
+    });
+    audio.chime(2);
+  },
+  missed() {
+    hud.banner('No reading', 0, 'warn', { kicker: 'Speed trap · through the arch next time', hold: 2 });
+  },
+  through({ kmh, points, record, previous }) {
+    const kicker = record && previous ? `A new fastest · was ${previous} km/h`
+      : record ? 'Your first reading' : `Your fastest · ${previous} km/h`;
+    if (points) award(points * game.combo, `${kmh} KM/H`, 'near', { kicker, hold: 2.6 });
+    else hud.banner(`${kmh} km/h`, 0, 'near', { kicker: 'Too slow to pay', hold: 2 });
+    audio.chime(record ? 5 : 3);
+    if (record && previous) audio.cheer(1);
+    game.trapBest = Math.max(game.trapBest, kmh);
+    goal('trap', kmh);
+  },
+});
+if (traps) scene.add(traps.group);
+
+// Two minutes, counted down where the race's clock runs up
+function showSession() {
+  const [clock, behind] = raceClock.children;
+  raceClock.hidden = false;
+  const left = countdownText(session.left);
+  if (clock.textContent !== left) clock.textContent = left;
+  // Worded again only when the score has moved, which is not every frame
+  const score = Math.floor(game.score);
+  const second = Math.ceil(session.left);
+  if (score !== sessionScore || second !== sessionSecond) {
+    sessionScore = score;
+    const pace = session.pace(score);
+    behind.textContent = pace === null ? sessionTarget(score, session.best)
+      : `${pace < 0 ? '−' : '+'}${scoreText.format(Math.abs(pace))} on your best`;
+    behind.classList.toggle('ahead', pace >= 0 && pace !== null);
+  }
+  // The last five seconds are counted out loud
+  if (second !== sessionSecond) {
+    if (second <= 5 && second > 0 && second < sessionSecond) audio.chime(1);
+    raceClock.classList.toggle('last', second <= 10);
+    sessionSecond = second;
+  }
+}
+let sessionScore = -1;
+let sessionSecond = 0;
+const scoreText = new Intl.NumberFormat('en-US');
+
+function onSession(result) {
+  hud.banner(`${scoreText.format(result.score)} points`, 0, 'near',
+    { kicker: result.medal ? `Time · ${result.medal}` : 'Time', hold: 4 });
+  audio.cheer(1);
+  goal('session');
+  dailyDone(session.day);
+  if (result.medal) goal('sessionMedal');
+  window.protocodusAnalytics?.track('game_end', {
+    game_name: 'alpen', game_mode: 'freeride', result: result.medal ? 'win' : 'complete',
+    duration_seconds: SESSION.seconds,
+  });
+  pause();
+}
+
 function showRival() {
   const racing = rivals.run.phase === 'racing';
   raceClock.hidden = !racing;
@@ -645,7 +809,7 @@ const raceTagline = curtain.querySelectorAll('.tagline');
 const raceLink = curtain.querySelector('[data-race]');
 const raceCopy = curtain.querySelector('[data-race-copy]');
 function showRaceMenu() {
-  for (const line of raceTagline) line.textContent = `Race of ${dayName(race.day)}. ${race.status()}`;
+  for (const line of raceTagline) line.textContent = `Race of ${dayName(race.day)}. ${race.status()}${daysText()}`;
   raceCopy.hidden = !race.clock.best;
 }
 if (race) {
@@ -655,13 +819,70 @@ if (race) {
   raceLink.nextElementSibling.remove();
   hudRoot.querySelector('.ride-eyebrow span').textContent = '/ Race';
 }
+// What the run has taken so far, as a sentence for a menu, or nothing
+function tookText() {
+  const took = [
+    game.lettersGot && `${game.lettersGot} ${game.lettersGot === 1 ? 'letter' : 'letters'}`,
+    game.snowmenGot && `${game.snowmenGot} ${game.snowmenGot === 1 ? 'snowman' : 'snowmen'}`,
+    game.trapBest && `${game.trapBest} km/h through a speed trap`,
+  ].filter(Boolean);
+  return took.length ? ` ${took.join(', ')}.` : '';
+}
+const sessionLink = curtain.querySelector('[data-session]');
+function showSessionMenu() {
+  for (const line of raceTagline) {
+    line.textContent = `Trick session of ${dayName(session.day)}. ${session.status()}${
+      session.over ? tookText() : ''}${daysText()}`;
+  }
+  // Over, there is nothing to go back to: the button starts the next attempt
+  curtain.querySelector('.drop-in .pause-only').textContent = session.over ? 'Ride again' : 'Keep riding';
+  const title = curtain.querySelector('.wordmark .pause-only');
+  if (!pauseTitle) pauseTitle = title.innerHTML;
+  if (session.over) title.textContent = 'Time.';
+  else title.innerHTML = pauseTitle;
+  raceCopy.hidden = !session.best;
+  // "Ride again" is the restart
+  curtain.querySelector('.restart-run').hidden = session.over;
+}
+let pauseTitle = '';
+if (session) {
+  showSessionMenu();
+  curtain.querySelector('.restart-run').textContent = 'Restart the session';
+  raceCopy.textContent = 'Copy my score';
+  sessionLink.textContent = 'Leave the session and ride freely';
+  sessionLink.nextElementSibling.remove();
+  raceLink.parentElement.hidden = true;
+  hudRoot.querySelector('.ride-eyebrow span').textContent = '/ Session';
+}
+if (race) sessionLink.parentElement.hidden = true;
+// Riding freely, the title says how today's two stand, which is the reason
+// to go back to either
+if (!race && !session) {
+  const medal = (name) => (name ? `, ${name}` : '');
+  const raced = createRaceClock(goalStore, today(), 0).best;
+  if (raced) raceLink.nextElementSibling.textContent = `Your best today · ${clockText(raced.time)}${medal(medalFor(raced.time))}`;
+  const scored = createSession(goalStore, today()).best;
+  if (scored) sessionLink.nextElementSibling.textContent = `Your best today · ${scoreText.format(scored)}${medal(sessionMedal(scored))}`;
+  const row = days.streak(today());
+  if (row > 1) {
+    const line = document.createElement('p');
+    line.className = 'race-today start-only';
+    line.textContent = `${row} days in a row${days.counted(today()) ? '' : '. Finish either today to keep it'}`;
+    sessionLink.parentElement.after(line);
+  }
+}
+sessionLink.href = session ? './' : `./?session=${today()}`;
+sessionLink.addEventListener('click', (e) => e.stopPropagation());
+sessionLink.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
 raceLink.href = race ? './' : `./?race=${today()}`;
 raceLink.addEventListener('click', (e) => e.stopPropagation());
 raceLink.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
 raceCopy.addEventListener('click', async (e) => {
   e.stopPropagation();
   try {
-    await navigator.clipboard.writeText(race.share(new URL(`?race=${race.day}`, window.location.href).href));
+    const link = (query) => new URL(query, window.location.href).href;
+    await navigator.clipboard.writeText(race ? race.share(link(`?race=${race.day}`))
+      : session.share(link(`?session=${session.day}`)));
     raceCopy.textContent = 'Copied';
   } catch { raceCopy.textContent = 'Copying was blocked'; }
 });
@@ -685,6 +906,7 @@ function onRace(event) {
   }
   audio.cheer(1);
   goal('race');
+  dailyDone(race.day);
   if (event.medal) goal('medal');
   if (event.medal === 'Gold') goal('gold');
   window.protocodusAnalytics?.track('game_end', {
@@ -723,6 +945,11 @@ const game = {
   maxDistanceAnnounced: 0,
   maxSpeedAnnounced: 0,
   topSpeedKmh: 0,
+  double: 0,             // seconds left of the double points a whole word gives
+  // What this run took, for the line a finished session is summed up in
+  lettersGot: 0,
+  snowmenGot: 0,
+  trapBest: 0,
   pendingMilestones: [], // earned during a tumble; celebrate once back in control
   manualWeather: 0,
   pisteOffset: 0,
@@ -843,6 +1070,11 @@ function trackRunStart(action) {
 
 function begin() {
   if (game.mode === 'playing') return;
+  // A finished session has nothing to resume
+  if (session?.over && bootReady && !contextLost) {
+    restartRun();
+    return;
+  }
   audio.start();
   showMuted(audio.muted);
   if (!bootReady || contextLost) return;
@@ -891,6 +1123,9 @@ function pause() {
   goals.save();
   goalsPanel.refresh();
   if (race) showRaceMenu();
+  if (session) showSessionMenu();
+  // Riding freely, which is where there are letters and no session
+  if (letters && !session) curtain.querySelector('.tagline.pause-only').textContent = `Paused.${tookText()}`;
 }
 
 let lastPassedGate = null;
@@ -918,6 +1153,8 @@ function restart(fullReset = false) {
   rider.pos.y = world.height(startX, start);
   game.score = 0;
   game.topSpeedKmh = 0;
+  game.double = 0;
+  game.lettersGot = game.snowmenGot = game.trapBest = 0;
   game.combo = 1;
   game.gateRun = 0;
   game.liveTrick = '';
@@ -958,7 +1195,11 @@ function restart(fullReset = false) {
   yeti.reset(rider.pos.z);
   groomer.reset();
   race?.reset();
+  session?.reset();
   rivals?.reset(rider.pos.z);
+  letters?.reset(rider.pos.z);
+  snowmen?.reset(rider.pos.z);
+  traps?.reset(rider.pos.z);
   mountainLife.reset(rider.pos.z);
   model.reset();
   shading.reset();
@@ -977,7 +1218,9 @@ function restart(fullReset = false) {
 
 function newMountain() {
   const url = new URL(window.location.href);
+  // Either daily would otherwise keep its own mountain
   url.searchParams.delete('race');
+  url.searchParams.delete('session');
   url.searchParams.set('seed', worldSeedCode(randomWorldSeed()));
   window.location.assign(url);
 }
@@ -1063,7 +1306,7 @@ function restartRun() {
   music.quiet();
   audio.start();
   showMuted(audio.muted);
-  restart(!!race);   // the clock starts at the top or not at all
+  restart(!!race || !!session);   // the clock starts at the top or not at all
   trackRunStart('restart');
   game.mode = 'playing';
   pausedRendered = false;
@@ -1247,6 +1490,7 @@ function persistBest(force = false) {
 window.addEventListener('pagehide', () => { persistBest(true); goals.save(); });
 
 function award(points, name, tone, opts = null) {
+  if (game.double > 0) points *= 2;
   game.score += points;
   if (game.score > game.best) {
     game.best = game.score;
@@ -2250,7 +2494,8 @@ function frame(now) {
        envelope beside `triggerStorm`, which also ignores calls while a front
        is still on the mountain, so this line can stay a plain rate. */
     if (game.mode === 'playing') {
-      if (!race && Math.random() < dt / 180) { // on average one call every 3 minutes
+      // Neither clock is run against the luck of the weather
+      if (!race && !session && Math.random() < dt / 180) { // on average one call every 3 minutes
         weather.triggerStorm();
       }
     }
@@ -2397,9 +2642,32 @@ function frame(now) {
       } else race.place(rider, w.night);
     } else {
       const playing = game.mode === 'playing';
-      rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
-      showRival();
-      yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals.run.phase !== 'racing',
+      if (!session) {
+        rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
+        showRival();
+      }
+      if (playing && game.double > 0) game.double = Math.max(0, game.double - dt);
+      letters.update(dt, rider, camera, w, playing);
+      snowmen.update(rider, playing);
+      // Once a visit, the first time one is near: they look like scenery
+      if (!snowmanHinted && playing) {
+        const ahead = snowmen.live.find((man) => !man.gone && man.z < rider.pos.z && rider.pos.z - man.z < 90);
+        if (ahead) {
+          snowmanHinted = true;
+          hud.banner('Snowman ahead', 0, 'near', {
+            kicker: `Ride through it · ${ahead.x < rider.pos.x ? 'left' : 'right'} edge`, hold: 2.4,
+          });
+        }
+      }
+      traps.update(rider, w.night, playing);
+      showLetters(playing);
+      // After everything this frame paid, so the result is the score shown
+      if (session) {
+        const result = playing ? session.update(dt, game.score) : null;
+        showSession();
+        if (result) onSession(result);
+      }
+      yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals?.run.phase !== 'racing',
         camera.aspect);
     }
 
@@ -2794,6 +3062,7 @@ window.__alpen = {
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
   wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, groomer, mountainLife, fireworks, rivals, model,
+  letters, snowmen, session, traps,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture
