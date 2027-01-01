@@ -1,6 +1,6 @@
 // Samplay page. Loads Stable Audio Open Small while the visitor writes a prompt, then generates
 // four playable, downloadable 44.1 kHz WAV / FLAC variations locally in the browser.
-import { formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from './engine/history.js';
+import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from './engine/history.js';
 import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, MODIFIERS, NOTES, PRESETS, SR, composePrompt, hasModifier, pickRandomPrompt, toggleModifier } from './engine/prompt.js';
 import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
 import { applyLoopPatch, applyStereoWidth, makeSeamlessLoop, parseSeedInput, resolveSeeds, trimLeadingSilence } from './engine/sampler.js';
@@ -8,7 +8,7 @@ import { shouldAutoLoadModel } from './engine/runtime.js';
 import { DOWNLOAD } from './engine/files.js';
 import { SamplePlayer } from './player.js';
 import { Wave } from './wave.js';
-import { BATCH_DOWNLOAD_DELAY_MS, SAMPLE_FORMATS, createZipBlob, downloadGroup, sanitizeFilename, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
+import { BATCH_DOWNLOAD_DELAY_MS, SAMPLE_FORMATS, audioSize, createZipBlob, downloadGroup, sanitizeFilename, triggerDownload, updateDownloads } from '/assets/js/audio-downloads.js';
 import { BROWSER, IN_APP, crashWatch } from '/assets/js/crash.js';
 import { addIcon, bindShortcutsDialog, countToolControls, durationScale, formatClock, showModel, track } from '/assets/js/audio-tools.js';
 
@@ -60,6 +60,7 @@ const state = {
 let worker;
 let exporter;
 let shortcuts = null;
+let lastGenFocus = null;
 let exportIdleTimer = null;
 let exportSeq = 0;
 const EXPORT_IDLE_MS = 60_000;
@@ -294,7 +295,14 @@ function getLoopBuffer(sample) {
         sample.trimmedLoopBuffer = getRawLoopBuffer(sample);
       } else {
         try {
-          const chs = Array.from({ length: tb.numberOfChannels }, (_, c) => tb.getChannelData(c));
+          const chs = Array.from({ length: tb.numberOfChannels }, (_, c) => tb.getChannelData(c).slice());
+          const unFaded = sample.loopPatch?.unFadedEnd;
+          if (unFaded && unFaded.length === chs.length) {
+            for (let c = 0; c < chs.length; c++) {
+              const tail = unFaded[c];
+              if (tail && tail.length <= chs[c].length) chs[c].set(tail, chs[c].length - tail.length);
+            }
+          }
           const seamless = makeSeamlessLoop(chs, sample.sr || SR);
           const buf = new AudioBuffer({ numberOfChannels: seamless.length, length: seamless[0].length, sampleRate: sample.sr || SR });
           seamless.forEach((ch, c) => buf.copyToChannel(ch, c));
@@ -567,7 +575,8 @@ function explain(message) {
 }
 
 function explainCrash(stage) {
-  const doing = stage === 'downloading' || stage === 'preparing' ? 'loading the model' : 'generating';
+  const doing = stage === 'downloading' || stage === 'preparing' ? 'loading the model'
+    : stage === 'export' ? 'exporting' : 'generating';
   return `The page stopped while ${doing}, probably out of memory. `
     + 'Load the model to try again in a lighter, slower mode. '
     + `If it stops again, ${IN_APP ? `open this page in ${BROWSER} or` : 'open this page'} on a computer.`;
@@ -708,6 +717,7 @@ const receive = {
     $('work-meta').textContent = '';
     track('samplay_generate', { result: 'complete', duration_seconds: elapsed, method });
     updateActions();
+    restoreGenFocus();
   },
   error({ loading, id, message }) {
     if (isStaleJobError({ loading, id }, state.job?.id ?? 0)) return;
@@ -922,6 +932,19 @@ function generate(sourceIndex, noise) {
   const spec = readSpec();
   const seedSpec = parseSeedInput($('seed').value);
   if (spec.error || seedSpec.error || !spec.text || state.saving || state.model !== 'ready' || state.job) return;
+  const source = state.samples[sourceIndex];
+  const slots = Array.from({ length: SAMPLE_COUNT }, (_, i) => i)
+    .filter((i) => {
+      const sample = state.samples[i];
+      return !sample || (sample !== source && !state.pinned[i]);
+    });
+  if (!slots.length) {
+    $('gen-note').classList.remove('sr-only');
+    $('gen-note').textContent = 'Unpin a sample to generate variations.';
+    return;
+  }
+  const activeEl = document.activeElement;
+  lastGenFocus = activeEl?.closest?.('.tool-studio') ? activeEl : $('generate');
   showError('');
   cancelWidthRaf();
   player.stop();
@@ -929,16 +952,9 @@ function generate(sourceIndex, noise) {
     state.history = pushTake(state.history, state.samples, HISTORY_LIMIT);
   }
   state.takeComplete = false;
-  const source = state.samples[sourceIndex];
   state.samples = state.samples.map((sample, i) => (sample && (sample === source || state.pinned[i]) ? sample : null));
   ensureRows();
   $('results').hidden = false;
-
-  const slots = rows.map((row) => row.index).filter((i) => !state.samples[i]);
-  if (!slots.length) {
-    updateForm();
-    return;
-  }
   const seeds = resolveSeeds(slots.length, seedSpec.seed);
   state.job = {
     id: ++jobs,
@@ -1048,12 +1064,24 @@ function endJob() {
   $('work-live').textContent = '';
 }
 
+function restoreGenFocus() {
+  const prev = lastGenFocus;
+  lastGenFocus = null;
+  if (document.activeElement && document.activeElement !== document.body) return;
+  if (prev?.isConnected && !prev.disabled) prev.focus();
+  else if (!$('generate').disabled) $('generate').focus();
+  else if (!$('prompt').disabled) $('prompt').focus();
+}
+
 function restorePreviousTake() {
   if (state.job || state.saving || !state.history.length) return;
   const { take, history } = popTake(state.history);
   if (!take) return;
   cancelWidthRaf();
-  state.history = history;
+  const canSwap = state.takeComplete && state.samples.some(Boolean);
+  state.history = canSwap
+    ? pushTake(history, state.samples.map(compactSampleSnapshot), HISTORY_LIMIT)
+    : history;
   state.takeComplete = true;
   state.pinned.fill(false);
   player.stop();
@@ -1077,6 +1105,7 @@ function cancel() {
   for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
   track('samplay_generate', { result: 'cancelled', duration_seconds: elapsed, method });
   updateActions();
+  restoreGenFocus();
 }
 
 // ---------------------------------------------------------------------------
@@ -1173,11 +1202,18 @@ function updateActions() {
       duration: active.duration / rate,
     };
   };
-  const viewSamples = ready.map((sample) => ({ buffer: viewBuffer(sample), sizes: sample.sizes }));
+  const viewSizes = (sample) => {
+    if (Math.abs(rate - 1) < 1e-6 || sample.sizes?.flac_16) return sample.sizes;
+    const baseEst = audioSize(getActiveBuffer(sample), 'flac_16');
+    if (!baseEst?.bytes) return sample.sizes;
+    const scaled = Math.max(42, Math.round(42 + (baseEst.bytes - 42) / rate));
+    return { ...sample.sizes, flac_16: { bytes: scaled, estimated: true } };
+  };
+  const viewSamples = ready.map((sample) => ({ buffer: viewBuffer(sample), sizes: viewSizes(sample) }));
   rows.forEach((row, i) => {
     const sample = state.samples[i];
     row.downloads.hidden = !sample;
-    if (sample) updateDownloads(row.downloads, [{ buffer: viewBuffer(sample), sizes: sample.sizes }], state.saving);
+    if (sample) updateDownloads(row.downloads, [{ buffer: viewBuffer(sample), sizes: viewSizes(sample) }], state.saving);
   });
   $('save-all').hidden = Boolean(state.job) || ready.length < 2;
   if (!$('save-all').hidden) {
@@ -1276,6 +1312,7 @@ async function saveZip(format) {
   const ext = format.split('_')[0];
   const method = ready[0].sample.channelsMode;
   state.saving = true;
+  working('export');
   updateActions();
   try {
     const entries = [];
@@ -1295,6 +1332,7 @@ async function saveZip(format) {
   } finally {
     zipLabel.textContent = 'Download all as ZIP';
     state.saving = false;
+    working(null);
     updateActions();
   }
 }
@@ -1310,6 +1348,7 @@ async function saveSamples(format, onlyIndex) {
     : null;
   const origSizeText = batchSize ? batchSize.textContent : '';
   state.saving = true;
+  working('export');
   updateActions();
   try {
     for (let idx = 0; idx < ready.length; idx++) {
@@ -1327,6 +1366,7 @@ async function saveSamples(format, onlyIndex) {
   } finally {
     if (batchSize) batchSize.textContent = origSizeText;
     state.saving = false;
+    working(null);
     updateActions();
   }
 }
@@ -1370,6 +1410,8 @@ if (IN_APP && !crashed) {
   $('in-app').hidden = false;
 }
 // Loading by itself would repeat a crash forever, because iOS reloads the page after one.
+// Also gate mobile touch browsers lacking navigator.connection (Safari) so cellular visitors tap to download.
+const isMobileTouch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (hover: none)').matches;
 if (state.light || IN_APP) setModel('waiting', 'The model is not loaded', `${mb(DOWNLOAD)} MB · Saved for next time`);
-else if (shouldAutoLoadModel(navigator.connection)) loadModel();
-else setModel('waiting', 'Model ready to download', `Data Saver is on · ${mb(DOWNLOAD)} MB, saved for next time`, 0);
+else if (!isMobileTouch && shouldAutoLoadModel(navigator.connection)) loadModel();
+else setModel('waiting', 'Model ready to download', `${isMobileTouch ? 'Tap to download' : 'Data Saver is on'} · ${mb(DOWNLOAD)} MB, saved for next time`, 0);

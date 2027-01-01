@@ -154,11 +154,12 @@ export class SamplePlayer {
   setLoop(value) {
     const next = Boolean(value);
     if (this.loop === next) return;
+    const currentAt = this.playing && this.activeIndex >= 0 ? this.timeOf(this.activeIndex) : this.position;
     this.loop = next;
     if (this.node) {
       const target = this._bufferFor(this.activeIndex);
       if (target && this.node.source.buffer !== target && this.playing) {
-        this.play(this.activeIndex, this.timeOf(this.activeIndex));
+        this.play(this.activeIndex, currentAt);
         return;
       }
       this.node.source.loop = this.loop;
@@ -232,8 +233,8 @@ export class SamplePlayer {
       }
     }
     const { context } = this;
-    if (context.state !== 'running') unlockAudioContext(context);
-    else this._resumeSafe();
+    const unlockPromise = context.state !== 'running' ? unlockAudioContext(context) : null;
+    if (!unlockPromise) this._resumeSafe();
     this._stopNode();
     this._interrupted = false;
     this.activeIndex = index;
@@ -294,6 +295,16 @@ export class SamplePlayer {
     this.node = node;
     this.playing = true;
     this.onChange();
+    if (unlockPromise) {
+      unlockPromise.then((ok) => {
+        if (!ok && !this._disposed && this.node === node && this.playing) {
+          this.position = this.timeOf(this.activeIndex);
+          this.playing = false;
+          this._stopNode(true);
+          this.onChange();
+        }
+      });
+    }
   }
 
   pause() {
@@ -320,6 +331,8 @@ export class SamplePlayer {
     if (this.activeIndex === index && this.playing) {
       this.play(index, clamped);
     } else {
+      if (this.playing) this._stopNode();
+      this.playing = false;
       this.activeIndex = index;
       this.position = clamped;
       this.onChange();

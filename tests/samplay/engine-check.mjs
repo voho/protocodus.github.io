@@ -2727,7 +2727,9 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const visPromise = racePlayer._handleVisibility();
   // User starts sample 1 before the pending resume finishes.
   racePlayer.play(1, 0);
-  while (resolvers.length) resolvers.shift()();
+  // Resolve only the stale visibility resume (leave play(1)'s pending resume untouched).
+  resolvers[1]?.();
+  resolvers[0]?.();
   await visPromise;
   assert.equal(racePlayer.activeIndex, 1, 'stale visibility resume does not overwrite activeIndex');
   assert.equal(racePlayer.playing, true, 'stale visibility resume does not pause newly started sample');
@@ -2749,6 +2751,71 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.match(appSrc, /if \(worker !== nextWorker\) return;/, 'worker handlers guard against stale worker');
   assert.match(appSrc, /if \(exporter !== w\) return;/, 'exporter handlers guard against stale worker');
   assert.match(appSrc, /if \(state\.model !== 'downloading' && state\.model !== 'preparing'\) return;/, 'preparing/ready ignore failed state');
+}
+
+// 37. Wave 12 Claude audit fixes: seek B stops A, setLoop(false) wrapped timeOf order,
+// unlockAudioContext returning false pauses stuck UI, plus app/worker invariants.
+{
+  let stopCount = 0;
+  let unlockResolve;
+  const w12Ctx = {
+    state: 'running',
+    currentTime: 0,
+    destination: {},
+    addEventListener() {},
+    removeEventListener() {},
+    close() {},
+    resume() { return new Promise((r) => { unlockResolve = r; }); },
+    createBuffer(ch, len, sr) { return { ch, len, sr }; },
+    createGain() {
+      return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} };
+    },
+    createBufferSource() {
+      return { buffer: null, loop: false, loopEnd: 0, playbackRate: { value: 1 }, connect() {}, start() {}, stop() { stopCount += 1; }, disconnect() {}, onended: null };
+    },
+  };
+  const w12Player = new SamplePlayer(() => {}, {
+    createContext: () => w12Ctx,
+    document: { addEventListener() {}, removeEventListener() {} },
+  });
+  w12Player.setBuffers([{ duration: 4.0 }, { duration: 4.0 }]);
+
+  // Seeking slot B while slot A plays stops slot A instead of leaving audio desynced.
+  w12Player.play(0, 0);
+  assert.equal(w12Player.playing, true);
+  w12Player.seek(1, 1.5);
+  assert.equal(w12Player.playing, false, 'seek(B) stops currently playing A');
+  assert.equal(w12Player.activeIndex, 1);
+  assert.equal(w12Player.position, 1.5);
+  assert.ok(stopCount >= 1);
+
+  // Toggling loop OFF after wrapping past duration preserves wrapped playhead position.
+  w12Player.setBuffer(0, { duration: 4.0 }, { duration: 4.0, isLoop: true });
+  w12Player.setLoop(true);
+  w12Player.play(0, 0);
+  w12Ctx.currentTime = w12Player.startedAt + 5.25; // wrapped to 1.25 s on 4.0 s loop
+  w12Player.setLoop(false);
+  assert.ok(Math.abs(w12Player.position - 1.25) < 0.05, `loop-off preserves wrapped position (got ${w12Player.position})`);
+
+  // When unlockAudioContext resolves false (blocked autoplay), playback stops cleanly instead of sticking.
+  w12Player.pause();
+  w12Ctx.state = 'suspended';
+  w12Player.play(0, 0);
+  assert.equal(w12Player.playing, true);
+  unlockResolve?.();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(w12Player.playing, false, 'blocked unlockAudioContext stops stuck playing state');
+  w12Player.dispose();
+
+  // Verify Wave 12 app.js / worker.js fixes are present.
+  const appSrc12 = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc12, /Unpin a sample to generate variations\./, '3-pinned Similar/Vary exits cleanly before history push');
+  assert.match(appSrc12, /restoreGenFocus\(\)/, 'restores keyboard focus after generate finishes/cancels');
+  assert.match(appSrc12, /pointer: coarse\) and \(hover: none/, 'gates auto-download on mobile touch browsers');
+  assert.match(appSrc12, /working\('export'\)/, 'sets crashWatch working(export) during saves');
+  assert.match(appSrc12, /audioSize\(getActiveBuffer\(sample\), 'flac_16'\)/, 'estimates pitched FLAC size from unpitched buffer');
+  const workerSrc12 = await readFile(new URL('../../product/samplay/engine/worker.js', import.meta.url), 'utf8');
+  assert.match(workerSrc12, /STALL_TIMEOUT_MS/, 'worker fetchAsset enforces no-progress stall timeout');
 }
 
 console.log('Samplay engine checks passed.');

@@ -35,18 +35,47 @@ async function loadOrt(useJspi) {
     : '../../stemmer/vendor/ort.webgpu.bundle.min.mjs');
 }
 
-/** Wraps modelAsset with retry backoff and AbortSignal, rolling back reported byte deltas on failed attempts. */
+const STALL_TIMEOUT_MS = 30_000;
+
+/** Wraps modelAsset with retry backoff, AbortSignal, and a no-progress stall timeout, rolling back reported byte deltas on failed attempts. */
 function fetchAsset(url, onBytes, expectedSize, signal) {
   return loadWithRetry(async () => {
     let attemptBytes = 0;
+    let stalled = false;
+    const stallAbort = typeof AbortController === 'function' ? new AbortController() : null;
+    let stallTimer = null;
+    const clearStall = () => {
+      if (stallTimer !== null) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
+    const armStall = () => {
+      if (!stallAbort) return;
+      clearStall();
+      stallTimer = setTimeout(() => {
+        stalled = true;
+        stallAbort.abort(new Error('Download stalled — no data received'));
+      }, STALL_TIMEOUT_MS);
+    };
+    const onExternalAbort = () => stallAbort?.abort(signal.reason);
+    if (signal?.aborted) onExternalAbort();
+    signal?.addEventListener?.('abort', onExternalAbort, { once: true });
+    armStall();
     try {
+      const effectiveSignal = stallAbort?.signal || signal;
       return await modelAsset(url, (n) => {
+        if (n > 0) armStall();
         attemptBytes += n;
         onBytes?.(n);
-      }, expectedSize, signal ? { signal } : undefined);
+      }, expectedSize, effectiveSignal ? { signal: effectiveSignal } : undefined);
     } catch (err) {
       if (attemptBytes > 0) onBytes?.(-attemptBytes);
+      if (stalled && !signal?.aborted) throw new Error('Download stalled — no data received');
       throw err;
+    } finally {
+      clearStall();
+      signal?.removeEventListener?.('abort', onExternalAbort);
     }
   }, { signal });
 }
