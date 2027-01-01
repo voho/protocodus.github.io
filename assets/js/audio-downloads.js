@@ -201,6 +201,7 @@ export function sanitizeFilename(filename, fallback = 'download', { suffix = '' 
     try {
       safeSuffix = String(suffix)
         .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, '')
+        .normalize('NFC')
         .replace(/[<>:"/\\|?*]+/g, '-')
         .replace(/[. ]+$/, '');
     } catch {
@@ -209,6 +210,7 @@ export function sanitizeFilename(filename, fallback = 'download', { suffix = '' 
   }
   let clean = raw
     .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, '')
+    .normalize('NFC')
     .replace(/[<>:"/\\|?*]+/g, '-')
     .replace(/\.{2,}/g, '.')
     .replace(/^[. ]+/, '')
@@ -531,7 +533,22 @@ export function downloadGroup(formats, label, cta, save) {
   return group;
 }
 
+const lastFocusedByGroup = new WeakMap();
+const wasSavingByGroup = new WeakMap();
+
 export function updateDownloads(group, tracks, saving) {
+  const isSaving = Boolean(saving);
+  const wasSaving = wasSavingByGroup.get(group) === true;
+  const doc = globalThis.document;
+  if (!wasSaving && isSaving) {
+    const active = doc?.activeElement;
+    if (active && typeof group.contains === 'function' && group.contains(active)) {
+      lastFocusedByGroup.set(group, active);
+    } else {
+      lastFocusedByGroup.delete(group);
+    }
+  }
+  wasSavingByGroup.set(group, isSaving);
   group.hidden = false;
   const action = `${group.getAttribute('aria-label') || 'Download'} as`;
   for (const button of group.children) {
@@ -548,6 +565,20 @@ export function updateDownloads(group, tracks, saving) {
       button.dataset.action = action;
       audioButton(button, format, size, action);
     }
-    button.disabled = saving;
+    button.disabled = isSaving;
+  }
+  if (wasSaving && !isSaving) {
+    const prev = lastFocusedByGroup.get(group);
+    lastFocusedByGroup.delete(group);
+    if (
+      prev
+      && doc?.body
+      && doc.activeElement === doc.body
+      && prev.isConnected
+      && !prev.disabled
+      && typeof prev.focus === 'function'
+    ) {
+      prev.focus({ preventScroll: true });
+    }
   }
 }
