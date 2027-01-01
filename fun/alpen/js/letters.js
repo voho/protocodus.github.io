@@ -105,8 +105,8 @@ export function letterCue(letter, z) {
   const where = letter.kind === 'line' ? 'on the line'
     : letter.kind === 'hop' ? 'jump for it'
       : letter.kind === 'wide' ? `${side} edge`
-        : letter.kind === 'powder' ? `in the powder, ${side}`
-          : `on the side hit, ${side}`;
+        : letter.kind === 'powder' ? `powder, ${side}`
+          : `side hit, ${side}`;
   return `${letter.ch} · ${where} · ${Math.max(10, Math.round((z - letter.z) / 10) * 10)} m`;
 }
 

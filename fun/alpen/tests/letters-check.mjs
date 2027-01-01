@@ -108,8 +108,8 @@ for (const kind of ['line', 'wide', 'powder', 'hit', 'hop']) assert.ok(kinds[kin
   assert.equal(cue('line', 0, 124), 'P · on the line · 120 m');
   assert.equal(cue('hop', 0, 3), 'P · jump for it · 10 m');
   assert.equal(cue('wide', -9, 50), 'P · left edge · 50 m');
-  assert.equal(cue('powder', 20, 50), 'P · in the powder, right · 50 m');
-  assert.equal(cue('hit', -6, 50), 'P · on the side hit, left · 50 m');
+  assert.equal(cue('powder', 20, 50), 'P · powder, right · 50 m');
+  assert.equal(cue('hit', -6, 50), 'P · side hit, left · 50 m');
 }
 
 /* On the real mountain with the real rider. Riding the line alone takes the

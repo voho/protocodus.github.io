@@ -284,6 +284,8 @@ body.touch .ride-goals, body.touch .ride-hint, body.touch .desktop-pause { displ
 body.touch .restart-run, body.touch .control-guide summary, body.touch .curtain-footer .exit-link, body.touch .music-toggle { min-height: 44px; }
 /* Pause and sound have the top middle, so the clock goes under the score. */
 body.touch .race-clock { top: calc(var(--top) + 11em); left: var(--left); transform: none; justify-items: start; }
+/* The letters are one more line of the score block the clock sits under */
+body.touch .ride-ui:has(.ride-letters:not([hidden])) .race-clock { top: calc(var(--top) + 11em + 46px); }
 body.touch .ride-charge { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); width: 144px; }
 body.touch .ride-tools { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); }
 /* The sound hint shares this row with the 144px charge meter. */
@@ -375,6 +377,8 @@ body.touch .ride-tools [data-hud='audio-unlock'] { max-width: min(160px, calc(10
 }
 /* Keep tools away from the two corner readouts on narrow upright phones. */
 @media (orientation: portrait) and (max-width: 620px) {
+  /* No room beside the pause button; the column of light says where */
+  body.touch .letters-cue { display: none; }
   .pad-tools { top: calc(max(20px, env(safe-area-inset-top)) + 94px); }
   body.touch .ride-event { top: calc(max(20px, env(safe-area-inset-top)) + 154px); }
   body.touch .ride-score, body.touch .ride-speed { max-width: 44%; }
