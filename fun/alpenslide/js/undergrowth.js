@@ -1,16 +1,21 @@
-/* What grows and lies under the trees beside the run: dwarf pine, alder scrub
-   and granite boulders half under the snow. The models are Alpen's own
-   (fun/alpen/assets/models/MODELS.md). */
+/* What grows and lies under the trees beside the run: dwarf pine, alder scrub,
+   granite boulders half under the snow, and the small plants that still show
+   above it in winter. The models are Alpen's own (fun/alpen/assets/models/MODELS.md). */
 import * as THREE from 'three';
 import { dress } from './light.js';
 import { WORLD_VERTEX } from './ground.js';
 
-// What each part of a shrub is painted, by the role its maker gave it.
+// What each part of a plant is painted, by the role its maker gave it. The small plants' colours are Alpen's (FLORA_LOOKS in its props.js).
 const LOOKS = {
   alderBark: '#6d665c', alderTwig: '#6a4d3e', willowBark: '#7a3d2b', catkin: '#6b4b3f', cone: '#3b2b22',
   pineNeedle: '#1f3325', pineShoot: '#2a4330', pineWood: '#4b3d33', snow: '#e6ebf2',
+  straw: '#9c7646', strawDark: '#6c5232', seed: '#56412d', stalk: '#6e5640', bract: '#ddd6c2', disc: '#a8813f',
+  leaf: '#2e4829', leafRust: '#7a4a2a', twig: '#5a4636', twigGreen: '#59552f', juniper: '#2b4434', snowcap: '#d6e3f4',
+  stone: '#7a7570', berry: '#b5301c', hip: '#a3211b', cane: '#6b3b2e', frond: '#7a5634', frondDark: '#5e4227',
 };
 const STRETCH = 220;
+// A knee-high plant is a few pixels at a hundred metres, so the small ones are kept in short stretches and drawn only from near by.
+const PLANT_STRETCH = 55, PLANTS_SEEN = 125;
 
 function shrubGeometry(node) {
   const position = [], normal = [], color = [], index = [], tint = new THREE.Color();
@@ -41,7 +46,7 @@ function rockGeometry(node) {
 }
 
 /* busy: [from, to, side] stretches where people stand, which stay clear. */
-export function buildUndergrowth(track, ground, lipOf, shrubs, rocks, busy) {
+export function buildUndergrowth(track, ground, lipOf, shrubs, rocks, flora, busy) {
   const scrub = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), null, 'scrub');
   const granite = dress(new THREE.MeshStandardMaterial({ roughness: 0.9 }), (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -81,6 +86,37 @@ export function buildUndergrowth(track, ground, lipOf, shrubs, rocks, busy) {
       mesh.computeBoundingSphere();
       group.add(mesh);
     });
+  }
+
+  const plants = Object.values(flora).map(shrubGeometry);
+  for (let from = 50; from < track.length; from += PLANT_STRETCH) {
+    const middle = track.centre(from + PLANT_STRETCH / 2), origin = new THREE.Vector3(middle.x, middle.y, middle.z), spots = plants.map(() => []);
+    // a few kinds to a stretch, as plants keep company, which is also a few draws to a stretch
+    const first = Math.floor(dice() * plants.length);
+    for (let s = from; s < Math.min(from + PLANT_STRETCH, track.length); s += 1.1) {
+      const side = dice() < 0.5 ? -1 : 1, mid = track.centre(s), kind = (first + Math.floor(dice() * 4) * 3) % plants.length;
+      // thickest just beyond the bank of the run, thinning out into the trees
+      const out = side * (lipOf(side < 0 ? mid.left : mid.right) + 3 + dice() ** 2 * 18);
+      if (busy.some(([a, b, where]) => where === side && s > a - 6 && s < b + 6)) continue;
+      // each kind grows in twos and threes
+      for (let n = 1 + Math.floor(dice() * 3); n > 0; n--) {
+        const x = mid.x - mid.fz * out + (dice() - 0.5) * 1.6, z = mid.z + mid.fx * out + (dice() - 0.5) * 1.6, size = 0.8 + 0.7 * dice();
+        spots[kind].push(m.compose(new THREE.Vector3(x, ground(x, z) - 0.02, z).sub(origin), turn.setFromAxisAngle(UP, dice() * 6.283), new THREE.Vector3(size, size, size)).clone());
+      }
+    }
+    const near = new THREE.Group(), stretch = new THREE.LOD();
+    spots.forEach((list, kind) => {
+      if (!list.length) return;
+      const mesh = new THREE.InstancedMesh(plants[kind], scrub, list.length);
+      list.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+      mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      near.add(mesh);
+    });
+    stretch.position.copy(origin);
+    stretch.addLevel(near, 0);
+    stretch.addLevel(new THREE.Object3D(), PLANTS_SEEN);
+    group.add(stretch);
   }
   return group;
 }
