@@ -1,12 +1,22 @@
 // Owner rule (2026-12-22): every section of a product page in the Reason Shop
 // ends with a call to buy or try it there. Pages without a Shop listing get none.
 // Run with --check in CI or without it to regenerate.
+import { realpathSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 const root = new URL('../', import.meta.url);
 const store = JSON.parse(await readFile(new URL('product/STORE_SNAPSHOT.json', root), 'utf8'));
-const listing = product => store.products.find(entry => entry.product === product);
-const shopUrl = (entry, content) => `${entry.url}?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=${content}`;
+const listings = new Map(store.products.map(entry => [entry.product, entry]));
+const listing = product => listings.get(product);
+export const shopUrl = (entry, content) => {
+  const url = new URL(entry.url);
+  if (url.protocol !== 'https:') throw new Error(`${entry.product}: non-HTTPS Shop URL`);
+  url.searchParams.set('utm_source', 'protocodus.cz');
+  url.searchParams.set('utm_medium', 'website');
+  url.searchParams.set('utm_campaign', 'rack_extensions');
+  url.searchParams.set('utm_content', content);
+  return url.href.replaceAll('&', '&amp;');
+};
 const free = entry => entry.price === 'free';
 
 // The block that closes a section; place is the section id, which keeps each CTA id unique on the page.
@@ -57,4 +67,7 @@ async function render(check) {
   console.log(`Shop call ${check ? 'check' : 'render'} passed: ${store.products.length} product pages.`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await render(process.argv.includes('--check'));
+if (process.argv[1] && (() => {
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+})()) await render(process.argv.includes('--check'));

@@ -18,28 +18,51 @@
   // Count unique, continuously played ranges, so scrubbing or replaying a chapter
   // cannot report unwatched material as a progress milestone.
   function coverage() {
-    let ranges = [], previous = null, at = 0;
+    let ranges = [], previous = null, at = 0, cachedTotal = 0;
+    const recomputeTotal = () => {
+      let sum = 0;
+      for (let i = 0; i < ranges.length; i++) sum += ranges[i][1] - ranges[i][0];
+      cachedTotal = sum;
+      return sum;
+    };
     return {
-      reset() { ranges = []; previous = null; },
+      reset() { ranges = []; previous = null; cachedTotal = 0; },
       suspend() { previous = null; at = performance.now(); },
-      jump(position) { previous = position; at = performance.now(); },
-      total() { return ranges.reduce((sum, [start, end]) => sum + end - start, 0); },
+      jump(position) { previous = Number.isFinite(position) && position >= 0 ? position : null; at = performance.now(); },
+      total() { return cachedTotal; },
       sample(position, playing, rate = 1) {
-        const now = performance.now(), elapsed = (now - at) / 1000;
+        const now = performance.now();
+        if (!Number.isFinite(position) || position < 0) {
+          previous = null;
+          at = now;
+          return cachedTotal;
+        }
+        const elapsed = Math.max(0, (now - at) / 1000);
+        const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
         const delta = previous === null ? 0 : position - previous;
-        if (playing && delta > 0 && delta <= Math.min(5, elapsed * Math.max(0.1, rate) * 2 + 0.5)) {
-          ranges.push([previous, position]);
-          ranges.sort((a, b) => a[0] - b[0]);
-          const merged = [];
-          for (const range of ranges) {
-            const last = merged.at(-1);
-            if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
-            else merged.push(range);
+        if (playing && delta > 0 && delta <= Math.min(5, elapsed * Math.max(0.1, safeRate) * 2 + 0.5)) {
+          const last = ranges.length ? ranges[ranges.length - 1] : null;
+          // Fast path for normal contiguous forward playback: zero allocation, no sort.
+          if (last && previous >= last[0] && previous <= last[1]) {
+            if (position > last[1]) {
+              cachedTotal += position - last[1];
+              last[1] = position;
+            }
+          } else {
+            ranges.push([previous, position]);
+            ranges.sort((a, b) => a[0] - b[0]);
+            const merged = [];
+            for (const range of ranges) {
+              const tail = merged[merged.length - 1];
+              if (tail && range[0] <= tail[1]) tail[1] = Math.max(tail[1], range[1]);
+              else merged.push(range);
+            }
+            ranges = merged;
+            recomputeTotal();
           }
-          ranges = merged;
         }
         previous = position; at = now;
-        return this.total();
+        return cachedTotal;
       },
     };
   }

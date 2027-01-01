@@ -48,7 +48,7 @@ export function crashWatch(tool) {
   return {
     /** Names the work in progress, or null when there is none. */
     working(name) {
-      if (name === stage) return;
+      if (disposed || name === stage) return;
       stage = name;
       store(KEY, doc?.hidden ? null : stage);
     },
