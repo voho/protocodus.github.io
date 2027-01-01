@@ -87,13 +87,22 @@ export function createTrapRun(storage = null) {
 export function createSpeedTraps(THREE, shading, storage, on) {
   const run = createTrapRun(storage);
   const inflated = shading.apply(new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.55, emissive: '#ff7a3c', emissiveIntensity: 0,
+    vertexColors: true, roughness: 0.55, emissive: '#3c8cff', emissiveIntensity: 0,
   }));
   const map = bannerTexture(THREE, 'SPEED  TRAP');
   const printed = shading.apply(new THREE.MeshLambertMaterial({
     map, side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0,
   }));
-  const arch = new THREE.Mesh(archGeometry(THREE), inflated);
+  // The arch of the park and of the rivals, in blue bands so that it is
+  // neither of them from as far off as it can be seen
+  const geometry = archGeometry(THREE);
+  const colour = geometry.attributes.color;
+  const cream = new THREE.Color('#fff3e2');
+  const blue = new THREE.Color('#1f6fe0');
+  for (let i = 0; i < colour.count; i++) {
+    if (Math.abs(colour.getZ(i) - cream.b) > 0.2) colour.setXYZ(i, blue.r, blue.g, blue.b);
+  }
+  const arch = new THREE.Mesh(geometry, inflated);
   arch.name = 'speed-trap';
   arch.castShadow = arch.receiveShadow = true;
   const banner = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.3), printed);
