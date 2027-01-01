@@ -365,6 +365,7 @@ try {
   const headLeft = await page.locator('.sample-row .sample-head').first().evaluate((el) => parseFloat(el.style.left) || 0);
   assert.ok(headLeft <= 100.1, `paused trim-start keeps playhead <= 100% (${headLeft}%)`);
   await page.click('#trim-start');
+  await firstPaper.focus();
   await page.keyboard.press('Home');
   assert.equal(Number(await firstPaper.getAttribute('aria-valuenow')), 0, 'Home seeks to start of waveform');
 
