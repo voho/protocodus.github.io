@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { MAX_PROMPT_TOKENS, MODIFIERS, RANDOM_PROMPTS, composePrompt, durationForBars, estimatePromptTokens, hasModifier, pickRandomPrompt, toggleModifier } from '../../product/samplay/engine/prompt.js';
 import { condCacheKey, createCondCache, createJobQueue, isStaleJobError, rejectPendingMap } from '../../product/samplay/engine/jobs.js';
-import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from '../../product/samplay/engine/history.js';
+import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey, swapTake } from '../../product/samplay/engine/history.js';
 import { Wave, computeWavePeaks } from '../../product/samplay/wave.js';
 import { audioSize, createZipBlob, crc32 } from '../../assets/js/audio-downloads.js';
 import { insertFlacVorbisComment } from '../../product/samplay/engine/flac-meta.js';
@@ -2825,6 +2825,60 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   const workerSrc12 = await readFile(new URL('../../product/samplay/engine/worker.js', import.meta.url), 'utf8');
   assert.match(workerSrc12, /STALL_TIMEOUT_MS/, 'worker fetchAsset enforces no-progress stall timeout');
   assert.match(appSrc12, /sanitizeFilename\(sample\.slug, 'sample', \{ suffix: `-\$\{index \+ 1\}\.\$\{ext\}` \}\)/, 'saveZip preserves index+ext suffix during 255B UTF-8 truncation');
+}
+
+// 38. Wave 13c Claude diff-review fixes: swapTake 3-take cycle, export crash light-mode guard,
+// syncWorkingStage restoration, stalled network classification, focus restoration & mobile conn gate.
+{
+  const mk = (seed, extra = {}) => [{ seed, ...extra }, null, null, null];
+  const takeA = mk(101, { loopBuffer: { tmp: true } });
+  const takeB = mk(202, { widthBuffer: { tmp: true } });
+  const takeC = mk(303, { trimmedBuffer: { tmp: true } });
+
+  // Desktop limit=2: pushing A, B while C is current must cycle C -> B -> A -> C without trapping A.
+  let hist = pushTake([], takeA, 2);
+  hist = pushTake(hist, takeB, 2);
+  let cur = takeC;
+  const seen = [];
+  for (let i = 0; i < 4; i++) {
+    const res = swapTake(hist, cur, 2);
+    cur = res.take;
+    hist = res.history;
+    seen.push(cur[0].seed);
+  }
+  assert.deepEqual(seen, [202, 101, 303, 202], 'swapTake cycles cleanly through all 3 takes (B -> A -> C -> B)');
+  assert.equal(hist[0][0].trimmedBuffer, null, 'swapTake compacts trimmedBuffer cache on takeC');
+  assert.equal(hist[1][0].loopBuffer, null, 'swapTake keeps loopBuffer cache compacted on takeA');
+  assert.equal(cur[0].widthBuffer, null, 'swapTake compacts widthBuffer cache on takeB');
+
+  // Mobile limit=1: cleanly toggles between 2 takes.
+  let mHist = pushTake([], takeA, 1);
+  let mCur = takeB;
+  const m1 = swapTake(mHist, mCur, 1);
+  assert.equal(m1.take[0].seed, 101);
+  const m2 = swapTake(m1.history, m1.take, 1);
+  assert.equal(m2.take[0].seed, 202);
+
+  // Edge cases: empty/null history, limit=0/NaN, empty currentSamples.
+  assert.deepEqual(swapTake(null, takeC, 2), { take: null, history: [] });
+  assert.deepEqual(swapTake([takeA], takeC, 0), { take: takeA, history: [] });
+  assert.deepEqual(swapTake([takeA], takeC, NaN), { take: takeA, history: [] });
+  const emptySwap = swapTake([takeA, takeB], [null, null, null, null], 2);
+  assert.equal(emptySwap.take[0].seed, 202);
+  assert.equal(emptySwap.history.length, 1);
+
+  // Verify app.js & index.html W13c invariants.
+  const appSrc13 = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  const htmlSrc13 = await readFile(new URL('../../product/samplay/index.html', import.meta.url), 'utf8');
+  assert.match(htmlSrc13, /<h2 id="results-heading" tabindex="-1">/, 'results-heading is programmatically focusable');
+  assert.match(appSrc13, /NETWORK_ERROR_RE\s*=\s*\/.*stalled.*\/i/, 'NETWORK_ERROR_RE classifies stalled downloads as network');
+  assert.match(appSrc13, /if \(crashed !== 'export'\)\s*\{\s*state\.light = true;\s*keepLight\(\);/, 'export crash does not lock device into light mode');
+  assert.match(appSrc13, /const gateUnknownMobile = isMobileTouch && !navigator\.connection;/, 'mobile auto-download gate only blocks touch devices without navigator.connection');
+  assert.match(appSrc13, /focus\(\{ preventScroll: true \}\)/, 'restoreGenFocus uses preventScroll: true');
+  assert.match(appSrc13, /if \(hadJob\) restoreGenFocus\(\);/, 'error path calls restoreGenFocus() after updateActions()');
+  assert.match(appSrc13, /const insideWork = Boolean\(active && \$\('work'\)\.contains\(active\)\);/, 'cancel treats focus inside #work as lost');
+  assert.match(appSrc13, /function syncWorkingStage\(\)/, 'export finally restores active model/job stage via syncWorkingStage()');
+  assert.doesNotMatch(appSrc13, /finally\s*\{[\s\S]{0,120}working\(null\);/, 'saveZip/saveSamples finally blocks do not blindly clear working(null)');
 }
 
 console.log('Samplay engine checks passed.');

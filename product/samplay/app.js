@@ -1,6 +1,6 @@
 // Samplay page. Loads Stable Audio Open Small while the visitor writes a prompt, then generates
 // four playable, downloadable 44.1 kHz WAV / FLAC variations locally in the browser.
-import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey } from './engine/history.js';
+import { compactSampleSnapshot, formatPitchText, formatWidthText, maxHistoryLimit, popTake, pushTake, resolveShortcutAction, resolveWaveformKey, swapTake } from './engine/history.js';
 import { BARS, DEFAULT_BPM, KEYS, MAX_SECONDS, MODIFIERS, NOTES, PRESETS, SR, composePrompt, hasModifier, pickRandomPrompt, toggleModifier } from './engine/prompt.js';
 import { isStaleJobError, rejectPendingMap } from './engine/jobs.js';
 import { applyLoopPatch, applyStereoWidth, makeSeamlessLoop, parseSeedInput, resolveSeeds, trimLeadingSilence } from './engine/sampler.js';
@@ -61,6 +61,7 @@ let worker;
 let exporter;
 let shortcuts = null;
 let lastGenFocus = null;
+let genFromKeyboard = false;
 let exportIdleTimer = null;
 let exportSeq = 0;
 const EXPORT_IDLE_MS = 60_000;
@@ -71,9 +72,10 @@ let jobs = 0;
 // ---------------------------------------------------------------------------
 // Analytics (privacy-safe: never sends prompt text or filenames)
 // ---------------------------------------------------------------------------
+const NETWORK_ERROR_RE = /fetch|network|HTTP|Incomplete|stalled/i;
 const errorCode = (message) => (/no-gpu/.test(message) ? 'no_webgpu'
   : /memory|allocat|device.*lost|lost.*device/i.test(message) ? 'graphics'
-    : /fetch|network|HTTP|Incomplete/i.test(message) ? 'network' : 'other');
+    : NETWORK_ERROR_RE.test(message) ? 'network' : 'other');
 
 // ---------------------------------------------------------------------------
 // Controls setup
@@ -128,10 +130,10 @@ function initControls() {
   $('prompt').addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      if (!$('generate').disabled) generate();
+      if (!$('generate').disabled) generate(undefined, undefined, { fromKeyboard: true });
     }
   });
-  $('generate').addEventListener('click', () => generate());
+  $('generate').addEventListener('click', (event) => generate(undefined, undefined, { fromKeyboard: event.detail === 0 }));
   $('cancel').addEventListener('click', cancel);
   $('model-load').addEventListener('click', loadModel);
   $('seed-clear').addEventListener('click', () => {
@@ -555,9 +557,16 @@ function updateForm() {
 // ---------------------------------------------------------------------------
 // Model lifecycle
 // ---------------------------------------------------------------------------
+function syncWorkingStage() {
+  if (state.saving) working('export');
+  else if (state.job) working(state.job.stage || 'condition');
+  else if (state.model === 'downloading' || state.model === 'preparing') working(state.model);
+  else working(null);
+}
+
 function setModel(name, title, note = '', percent = state.percent) {
   Object.assign(state, { model: name, percent });
-  working(name === 'downloading' || name === 'preparing' ? name : null);
+  syncWorkingStage();
   showModel(name, title, note, percent);
   $('generate-label').textContent = name === 'ready' ? 'Generate 4 samples' : 'Generate (waiting for model)';
   updateForm();
@@ -566,7 +575,7 @@ function setModel(name, title, note = '', percent = state.percent) {
 const FAILURES = [
   [/no-gpu/, 'Samplay needs WebGPU, which this browser or graphics card does not offer. Try the current Chrome, Edge or Safari on a computer. An iPhone needs iOS 26 or later.'],
   [/memory|allocat|device.*lost|lost.*device|instance reference/i, 'The graphics processor ran out of memory or stopped. Samplay will now use a lighter, slower mode. Close other tabs and apps, then try again.'],
-  [/fetch|network|HTTP|Incomplete/i, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
+  [NETWORK_ERROR_RE, 'The model could not be downloaded. Check your connection and try again. Finished parts are kept.'],
 ];
 function explain(message) {
   const known = FAILURES.find(([pattern]) => pattern.test(message))?.[1] || 'Something went wrong. Try again, or reload the page.';
@@ -575,8 +584,11 @@ function explain(message) {
 }
 
 function explainCrash(stage) {
-  const doing = stage === 'downloading' || stage === 'preparing' ? 'loading the model'
-    : stage === 'export' ? 'exporting' : 'generating';
+  if (stage === 'export') {
+    return 'The page stopped while exporting a sample, probably out of memory. '
+      + 'Try a smaller format (like FLAC or 16-bit WAV) or download one sample at a time.';
+  }
+  const doing = stage === 'downloading' || stage === 'preparing' ? 'loading the model' : 'generating';
   return `The page stopped while ${doing}, probably out of memory. `
     + 'Load the model to try again in a lighter, slower mode. '
     + `If it stops again, ${IN_APP ? `open this page in ${BROWSER} or` : 'open this page'} on a computer.`;
@@ -655,7 +667,7 @@ const receive = {
     state.job.step = data.step;
     state.job.steps = data.totalSteps;
     state.job.stage = data.stage;
-    working(data.stage);
+    syncWorkingStage();
     state.job.lastUpdateAt = now;
     showWork();
   },
@@ -717,7 +729,7 @@ const receive = {
     $('work-meta').textContent = '';
     track('samplay_generate', { result: 'complete', duration_seconds: elapsed, method });
     updateActions();
-    restoreGenFocus();
+    restoreGenFocus({ toResults: true });
   },
   error({ loading, id, message }) {
     if (isStaleJobError({ loading, id }, state.job?.id ?? 0)) return;
@@ -727,19 +739,21 @@ const receive = {
       state.light = true;
       keepLight();
     }
+    let hadJob = false;
     if (loading) {
       track('samplay_model', { result: 'error', error_code: code, action: state.model, duration_seconds: (performance.now() - state.modelStartedAt) / 1000 });
     } else if (state.job) {
+      hadJob = true;
       track('samplay_generate', { result: 'error', error_code: code, action: state.job.stage, duration_seconds: (performance.now() - state.job.startedAt) / 1000, method: state.job.channelsMode });
       endJob();
       for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
-      restoreGenFocus();
     }
     worker?.terminate();
     worker = null;
     setModel('failed', message === 'no-gpu' ? 'This browser cannot run the model' : 'The model is not loaded', '', 0);
     showError(explain(message));
     updateActions();
+    if (hadJob) restoreGenFocus();
   },
 };
 
@@ -888,7 +902,7 @@ function ensureRows() {
       button.dataset.cta = id;
       button.setAttribute('aria-label', aria(i + 1));
       addIcon(button, 'wand');
-      button.addEventListener('click', () => generate(i, 1 - keep));
+      button.addEventListener('click', (event) => generate(i, 1 - keep, { fromKeyboard: event.detail === 0 }));
       return button;
     });
     const node = el('li', { className: 'sample-row is-empty' }, playBtn, meta, paper, time, downloads, el('div', { className: 'variations' }, ...variations));
@@ -929,7 +943,7 @@ function renderRow(index) {
 }
 
 /** Fills every row, or, given a sample to start from, keeps its row and fills the others with variations that start from it mixed with `noise`. */
-function generate(sourceIndex, noise) {
+function generate(sourceIndex, noise, { fromKeyboard = false } = {}) {
   const spec = readSpec();
   const seedSpec = parseSeedInput($('seed').value);
   if (spec.error || seedSpec.error || !spec.text || state.saving || state.model !== 'ready' || state.job) return;
@@ -945,7 +959,8 @@ function generate(sourceIndex, noise) {
     return;
   }
   const activeEl = document.activeElement;
-  lastGenFocus = activeEl?.closest?.('.tool-studio') ? activeEl : $('generate');
+  genFromKeyboard = Boolean(fromKeyboard);
+  lastGenFocus = genFromKeyboard && activeEl?.closest?.('.tool-studio') ? activeEl : null;
   showError('');
   cancelWidthRaf();
   player.stop();
@@ -976,7 +991,7 @@ function generate(sourceIndex, noise) {
     prompt: spec.baseText,
     targetFrames: spec.targetFrames,
   };
-  working('condition');
+  syncWorkingStage();
   for (let i = 0; i < SAMPLE_COUNT; i++) renderRow(i);
   $('work').hidden = false;
   $('work').classList.remove('is-done');
@@ -1060,29 +1075,41 @@ function endJob() {
   if (!state.job) return;
   clearInterval(state.job.timer);
   state.job = null;
-  working(null);
+  syncWorkingStage();
   $('work').hidden = true;
   $('work-live').textContent = '';
 }
 
-function restoreGenFocus() {
+function restoreGenFocus({ toResults = false } = {}) {
   const prev = lastGenFocus;
+  const fromKeyboard = genFromKeyboard;
   lastGenFocus = null;
-  if (document.activeElement && document.activeElement !== document.body) return;
-  if (prev?.isConnected && !prev.disabled) prev.focus();
-  else if (!$('generate').disabled) $('generate').focus();
-  else if (!$('prompt').disabled) $('prompt').focus();
+  genFromKeyboard = false;
+  const active = document.activeElement;
+  const insideWork = Boolean(active && $('work').contains(active));
+  const focusLost = !active || active === document.body || insideWork;
+  if (!focusLost || (!fromKeyboard && !insideWork)) return;
+  const target = toResults && !$('results').hidden
+    ? $('results-heading')
+    : (fromKeyboard && prev?.isConnected && !prev.disabled && prev !== $('generate') && !$('work').contains(prev))
+      ? prev
+      : !$('results').hidden
+        ? $('results-heading')
+        : !$('prompt').disabled
+          ? $('prompt')
+          : null;
+  target?.focus({ preventScroll: true });
 }
 
 function restorePreviousTake() {
   if (state.job || state.saving || !state.history.length) return;
-  const { take, history } = popTake(state.history);
+  const canSwap = state.takeComplete && state.samples.some(Boolean);
+  const { take, history } = canSwap
+    ? swapTake(state.history, state.samples, HISTORY_LIMIT)
+    : popTake(state.history);
   if (!take) return;
   cancelWidthRaf();
-  const canSwap = state.takeComplete && state.samples.some(Boolean);
-  state.history = canSwap
-    ? pushTake(history, state.samples.map(compactSampleSnapshot), HISTORY_LIMIT)
-    : history;
+  state.history = history;
   state.takeComplete = true;
   state.pinned.fill(false);
   player.stop();
@@ -1313,7 +1340,7 @@ async function saveZip(format) {
   const ext = format.split('_')[0];
   const method = ready[0].sample.channelsMode;
   state.saving = true;
-  working('export');
+  syncWorkingStage();
   updateActions();
   try {
     const entries = [];
@@ -1334,7 +1361,7 @@ async function saveZip(format) {
   } finally {
     zipLabel.textContent = 'Download all as ZIP';
     state.saving = false;
-    working(null);
+    syncWorkingStage();
     updateActions();
   }
 }
@@ -1350,7 +1377,7 @@ async function saveSamples(format, onlyIndex) {
     : null;
   const origSizeText = batchSize ? batchSize.textContent : '';
   state.saving = true;
-  working('export');
+  syncWorkingStage();
   updateActions();
   try {
     for (let idx = 0; idx < ready.length; idx++) {
@@ -1368,7 +1395,7 @@ async function saveSamples(format, onlyIndex) {
   } finally {
     if (batchSize) batchSize.textContent = origSizeText;
     state.saving = false;
-    working(null);
+    syncWorkingStage();
     updateActions();
   }
 }
@@ -1401,8 +1428,10 @@ window.addEventListener('pagehide', (event) => {
 });
 const crashed = await lastCrash();
 if (crashed) {
-  state.light = true;
-  keepLight();
+  if (crashed !== 'export') {
+    state.light = true;
+    keepLight();
+  }
   showError(explainCrash(crashed));
   const event = crashed === 'downloading' || crashed === 'preparing' ? 'samplay_model'
     : crashed === 'export' ? 'samplay_export_error' : 'samplay_generate';
@@ -1415,6 +1444,7 @@ if (IN_APP && !crashed) {
 // Loading by itself would repeat a crash forever, because iOS reloads the page after one.
 // Also gate mobile touch browsers lacking navigator.connection (Safari) so cellular visitors tap to download.
 const isMobileTouch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (hover: none)').matches;
+const gateUnknownMobile = isMobileTouch && !navigator.connection;
 if (state.light || IN_APP) setModel('waiting', 'The model is not loaded', `${mb(DOWNLOAD)} MB · Saved for next time`);
-else if (!isMobileTouch && shouldAutoLoadModel(navigator.connection)) loadModel();
-else setModel('waiting', 'Model ready to download', `${isMobileTouch ? 'Tap to download' : 'Data Saver is on'} · ${mb(DOWNLOAD)} MB, saved for next time`, 0);
+else if (!gateUnknownMobile && shouldAutoLoadModel(navigator.connection)) loadModel();
+else setModel('waiting', 'Model ready to download', `${gateUnknownMobile ? 'Tap to download' : 'Data Saver is on'} · ${mb(DOWNLOAD)} MB, saved for next time`, 0);

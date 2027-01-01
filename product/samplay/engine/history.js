@@ -52,6 +52,20 @@ export function popTake(history) {
   return { take: list[list.length - 1], history: list.slice(0, -1) };
 }
 
+/** Pops the most recent take and tucks currentSamples at the oldest end so repeated Undo cycles through all kept takes. */
+export function swapTake(history, currentSamples, limit = 2) {
+  const { take, history: rest } = popTake(history);
+  if (!take) return { take: null, history: rest };
+  const cap = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+  if (cap <= 0) return { take, history: [] };
+  if (!Array.isArray(currentSamples) || !currentSamples.some(Boolean)) {
+    return { take, history: rest.slice(-cap) };
+  }
+  const compacted = currentSamples.map((sample) => compactSampleSnapshot(sample));
+  const next = [compacted, ...rest];
+  return { take, history: next.length > cap ? next.slice(next.length - cap) : next };
+}
+
 /**
  * Resolves global keyboard auditioning shortcuts (outside editable controls/buttons):
  * - Space: toggle active sample, or fall back to the first available sample

@@ -270,13 +270,16 @@ try {
   assert.equal(new Set([...before, ...after]).size, 7, 'three new samples beside the chosen one');
   assert.deepEqual(await rowTops(), topsSimilar, 'the samples do not move');
 
-  // Previous take swaps completed batches without discarding current work.
+  // Previous take cycles through all 3 kept completed batches (mono before, stereo initial, mono after) without trapping the oldest.
   await page.click('#undo-take');
-  assert.deepEqual(await subs(), before, 'Previous take restores prior batch');
+  assert.deepEqual(await subs(), before, 'Previous take restores prior mono batch');
   await page.click('#undo-take');
-  assert.deepEqual(await subs(), after, 'Undo swap restores the replaced batch');
+  const oldestSubs = await subs();
+  assert.ok(oldestSubs.every((s) => s.startsWith('stereo ')), `Second Undo reaches oldest stereo take (got ${oldestSubs.join(', ')})`);
   await page.click('#undo-take');
-  assert.deepEqual(await subs(), before, 'Swapping back returns to prior batch');
+  assert.deepEqual(await subs(), after, 'Third Undo cycles to the latest batch');
+  await page.click('#undo-take');
+  assert.deepEqual(await subs(), before, 'Fourth Undo returns to prior mono batch');
   await page.locator('h1').click();
   const loopWas = await page.getAttribute('#loop', 'aria-pressed');
   await page.keyboard.press('l');
@@ -337,11 +340,20 @@ try {
   assert.equal(await page.innerText('#generate'), 'Generate 3 samples');
   await page.click('#generate');
   await page.waitForSelector('#save-all .file-download:enabled');
-  // Keyboard focus is restored to #generate after completing a generation batch (not dropped to body).
-  assert.equal(await page.evaluate(() => document.activeElement?.id), 'generate', 'restoreGenFocus keeps focus in studio after generate');
+  // Pointer-started generation does not steal focus to #generate (prevents scroll jumps and accidental Space re-roll).
+  assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'generate', 'mouse generate does not steal focus to #generate');
   const subsAfterPin = await subs();
   assert.equal(subsAfterPin[0], subsBeforePin[0], 'pinned sample stays intact across re-roll');
   assert.notEqual(subsAfterPin[1], subsBeforePin[1], 'unpinned sample gets a fresh variation');
+  // Keyboard-started generation restores focus to non-button #results-heading without jumping scroll.
+  await page.locator('#generate').focus();
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const scrollDuringGen = await page.evaluate(() => window.scrollY);
+  await page.waitForSelector('#save-all .file-download:enabled');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'results-heading', 'keyboard generate restores focus to #results-heading');
+  const scrollAfterGen = await page.evaluate(() => window.scrollY);
+  assert.ok(Math.abs(scrollAfterGen - scrollDuringGen) < 5, `keyboard generate does not jump scroll (${scrollDuringGen} -> ${scrollAfterGen})`);
   await page.locator('.sample-row .pin-btn').first().click();
   assert.equal(await page.innerText('#generate'), 'Generate 4 samples');
 
