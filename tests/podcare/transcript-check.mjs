@@ -2,13 +2,17 @@
 // behavior. Browser tests separately run real inference and downloads.
 import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import { realTransform, rfft } from '../../product/podcare/dsp/core.js';
+import { melBands } from '../../product/podcare/dsp/speech-mel.js';
 import { LANGUAGES, MODELS, downloadBytes, recognizer, RUNTIME_SIZE } from '../../product/podcare/dsp/languages.js';
-import { listen, omnilingual, openWhisperSessions, quietCut, recognitionWindow, transcribePiece, transcriptQueue } from '../../product/podcare/dsp/transcribe-worker.js';
+import { features as parakeetFeatures, listen, omnilingual, openWhisperSessions, quietCut, readWords, recognitionWindow, transcribePiece, transcriptQueue } from '../../product/podcare/dsp/transcribe-worker.js';
 import { readCharacters, timedWords } from '../../product/podcare/dsp/timed-text.js';
 import { alignTokens, decodeWords, readVocabulary, recognizeWhisper, whisperFeatures } from '../../product/podcare/dsp/whisper.js';
+import { openTinyasr } from '../../product/podcare/dsp/tinyasr.js';
 import { ort } from '../../product/podcare/dsp/ort-session.js';
-import { searchable, subtitleCues, subtitles, webvtt } from '../../product/podcare/transcript.js';
+import { Transcript, searchable, subtitleCues, subtitles, webvtt } from '../../product/podcare/transcript.js';
 
 const asset = path => new URL('../../product/podcare/vendor/transcript/' + path, import.meta.url);
 
@@ -388,4 +392,200 @@ export async function checkTranscript() {
   assert.ok(Math.abs(balancedLines[0].length - balancedLines[1].length) < 12,
     `expected balanced 2-line caption, got: ${JSON.stringify(balancedLines)}`);
   assert.deepEqual(balancedLines, ['We talked about how', 'microphones capture a lot.']);
+
+  // features(): empty/1-frame audio must never emit NaN, and multi-tone output matches reference rfft().
+  const fEmpty = parakeetFeatures(new Float32Array(0));
+  assert.equal(fEmpty.frames, 1);
+  assert.ok(fEmpty.data.every(v => v === 0), 'empty audio produces zero features, not NaN');
+  const fShort = parakeetFeatures(new Float32Array(100).fill(0.05));
+  assert.equal(fShort.frames, 1);
+  assert.ok(fShort.data.every(Number.isFinite), '1-frame audio produces finite features');
+  const probe = new Float32Array(2 * sr);
+  for (let i = 0; i < probe.length; i++) {
+    probe[i] = 0.2 * Math.sin(2 * Math.PI * 310 * i / sr) + 0.1 * Math.sin(2 * Math.PI * 1450 * i / sr) + 0.03 * Math.cos(2 * Math.PI * 3700 * i / sr);
+  }
+  const fFast = parakeetFeatures(probe);
+  {
+    const win512 = Float64Array.from({ length: 400 }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / 399));
+    const b512 = melBands(512);
+    const fr = new Float64Array(512);
+    const ref = new Float32Array(80 * fFast.frames);
+    for (let t = 0; t < fFast.frames; t++) {
+      fr.fill(0);
+      for (let i = 0; i < 400; i++) {
+        const at = t * 160 - 256 + 56 + i;
+        const em = at >= 0 && at < probe.length ? probe[at] - (at ? 0.97 * probe[at - 1] : 0) : 0;
+        fr[56 + i] = em * win512[i];
+      }
+      const { re, im } = rfft(fr, 512);
+      for (let b = 0; b < 80; b++) {
+        const { first, weights } = b512[b];
+        let sum = 0;
+        for (let i = 0; i < weights.length; i++) sum += weights[i] * (re[first + i] ** 2 + im[first + i] ** 2);
+        ref[b * fFast.frames + t] = Math.log(sum + 2 ** -24);
+      }
+    }
+    for (let b = 0; b < 80; b++) {
+      const row = ref.subarray(b * fFast.frames, (b + 1) * fFast.frames);
+      const mean = row.reduce((a, v) => a + v, 0) / fFast.frames;
+      const dev = Math.sqrt(row.reduce((a, v) => a + (v - mean) ** 2, 0) / (fFast.frames - 1)) + 1e-5;
+      for (let t = 0; t < fFast.frames; t++) row[t] = (row[t] - mean) / dev;
+    }
+    let maxDiff = 0;
+    for (let i = 0; i < ref.length; i++) maxDiff = Math.max(maxDiff, Math.abs(fFast.data[i] - ref[i]));
+    assert.ok(maxDiff < 1e-4, `features() mismatch vs rfft reference: ${maxDiff}`);
+  }
+
+  // whisperFeatures(): mixed-radix 400-pt FFT matches reference Bluestein realTransform(400).
+  const wFast = whisperFeatures(probe);
+  {
+    const fft400 = realTransform(400);
+    const b400 = melBands(400);
+    const taper400 = Float64Array.from({ length: 400 }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / 400));
+    const x400 = new Float64Array(400), spec = new Float64Array(402), pwr = new Float64Array(201);
+    const ref = new Float32Array(80 * 3000).fill(-10);
+    let peak = -10;
+    for (let t = 0; t < 3000 && t * 160 - 200 < probe.length; t++) {
+      for (let i = 0; i < 400; i++) {
+        const idx = Math.abs(t * 160 + i - 200);
+        x400[i] = idx < probe.length ? taper400[i] * probe[idx] : 0;
+      }
+      fft400.forward(x400, spec);
+      for (let k = 0; k < 201; k++) pwr[k] = spec[2 * k] ** 2 + spec[2 * k + 1] ** 2;
+      for (let b = 0; b < 80; b++) {
+        const { first, weights } = b400[b];
+        let sum = 0;
+        for (let j = 0; j < weights.length; j++) sum += weights[j] * pwr[first + j];
+        const v = Math.log10(Math.max(1e-10, sum));
+        peak = Math.max(peak, v);
+        ref[b * 3000 + t] = v;
+      }
+    }
+    for (let i = 0; i < ref.length; i++) ref[i] = (Math.max(peak - 8, ref[i]) + 4) / 4;
+    let maxDiff = 0;
+    for (let i = 0; i < ref.length; i++) maxDiff = Math.max(maxDiff, Math.abs(wFast[i] - ref[i]));
+    assert.ok(maxDiff < 1e-5, `whisperFeatures() mismatch vs Bluestein reference: ${maxDiff}`);
+  }
+  assert.ok(whisperFeatures(new Float32Array(0)).every(v => v === -1.5), 'empty whisperFeatures() stays flat -1.5');
+
+  // alignTokens(): empty guard, constant-attention stability, low-amplitude diagonal signal, non-mutation of input rows.
+  assert.equal(alignTokens([]).length, 0);
+  const constantRows = Array.from({ length: 4 }, () => [new Float32Array(20).fill(0.25)]);
+  const constantTimes = alignTokens(constantRows);
+  assert.ok(constantTimes.every(Number.isFinite));
+  assert.ok(constantRows.every(r => r[0].every(v => v === 0.25)), 'alignTokens must not mutate input rows');
+  const lowAmpRows = [4, 17, 29].map(center => [Float32Array.from({ length: 34 }, (_, j) => 5e-7 * Math.exp(-((j - center) ** 2) / 18))]);
+  const lowAmpTimes = alignTokens(lowAmpRows);
+  assert.ok(lowAmpTimes[0] === 0 && lowAmpTimes[1] > 0.1 && lowAmpTimes[1] < lowAmpTimes[2] && lowAmpTimes[2] < 0.68,
+    `low-amplitude softmax columns must retain DTW signal, got: ${lowAmpTimes}`);
+  const savedRows = rows.map(r => r.map(h => h.slice()));
+  const aligned2 = alignTokens(rows);
+  assert.deepEqual(aligned2, times);
+  assert.deepEqual(rows, savedRows, 'alignTokens preserves caller attention buffers');
+
+  // quietCut(): fractional minSeconds never yields NaN or invalid index.
+  const qFrac = quietCut(signal, 19.123, 28.1);
+  assert.ok(Number.isInteger(qFrac) && qFrac >= 19 * sr && qFrac <= signal.length);
+
+  // readWords() / readCharacters(): ignore truncated trailing frame and split interior '▁'.
+  const rw = readWords(Float32Array.from([0, 10, 0, 0, 0, 10, 10]), ['a', '▁hi', '<blk>']);
+  assert.deepEqual(rw.map(w => w.text), ['hi']);
+  const rwDup = readWords(Float32Array.from([0, 10, 0, 0, 0, 10]), ['a', '▁foo▁bar', '<blk>']);
+  assert.deepEqual(rwDup.map(w => w.text), ['foo', 'bar']);
+  // Bare '▁' token preserves word boundary between neighbors, and trailing bare '▁' drops cleanly.
+  const rwBare = readWords(
+    Float32Array.from([10, 0, 0, 0,   0, 10, 0, 0,   0, 0, 10, 0,   0, 10, 0, 0]),
+    ['▁foo', '▁', 'bar', '<blk>']
+  );
+  assert.deepEqual(rwBare.map(w => w.text), ['foo', 'bar']);
+  const rcScores = new Float32Array(vocab.length + 3);
+  rcScores[5] = 1;
+  rcScores[vocab.length + 1] = 1;
+  assert.deepEqual(readCharacters(rcScores, vocab).map(w => w.text), ['你']);
+
+  // openTinyasr(): failed load frees temp buffers without masking the primary WASM load error.
+  {
+    const wasmBytes = await readFile(asset('tinyasr/tinyasr.wasm'));
+    const compiled = await WebAssembly.compile(wasmBytes);
+    assert.throws(
+      () => openTinyasr(compiled, new Uint8Array([1, 2, 3]), new Uint8Array([4, 5, 6])),
+      err => err instanceof Error && !(err instanceof TypeError) && err.message.length > 0
+    );
+  }
+
+  // omnilingual(): empty audio returns [] without NaN.
+  assert.deepEqual(await omnilingual({ session: { async run() { throw new Error('should not run'); } }, tokens: vocab }, new Float32Array(0)), []);
+
+  // transcriptQueue(): piece before load errors cleanly instead of TypeError.
+  {
+    const replies = [];
+    const send = transcriptQueue(r => replies.push(r), async () => { throw new Error('load failed'); });
+    await send({ data: { id: 1, type: 'load', language: 'en' } });
+    await send({ data: { id: 2, type: 'piece', audio: new Float32Array(1600), sr: 16000, isLast: true, remaining: 0.1 } });
+    assert.deepEqual(replies[0], { id: 1, error: 'load failed' });
+    assert.deepEqual(replies[1], { id: 2, error: 'Model is not loaded' });
+  }
+
+  // transcribePiece(): overlapping, negative, past-end, and NaN timestamps stay finite and ordered.
+  {
+    const noisySpeech = Float32Array.from({ length: 4 * sr }, (_, i) => (i % sr < sr * 0.8 ? 0.1 : 0) * Math.sin(i / 10));
+    const messy = await transcribePiece({
+      type: 'pl-cs-sk',
+      session: {
+        listen: () => [
+          { text: 'a', start: -2, end: 1.5 },
+          { text: 'b', start: 0.5, end: 1.0 },
+          { text: 'c', start: NaN, end: Infinity },
+          { text: 'd', start: 99, end: 120 },
+        ],
+      },
+    }, noisySpeech, 'cs');
+    for (let i = 0; i < messy.words.length; i++) {
+      const w = messy.words[i];
+      assert.ok(Number.isFinite(w.start) && Number.isFinite(w.end) && w.start >= 0 && w.end <= 4 && w.end >= w.start);
+      if (i > 0) {
+        assert.ok(w.start >= messy.words[i - 1].end && w.start > messy.words[i - 1].start,
+          `words must be ordered and non-overlapping: ${JSON.stringify(messy.words)}`);
+      }
+    }
+  }
+
+  // Transcript search index preserves boundary across non-joined punctuation followed by joined word.
+  {
+    const fake = {
+      words: [
+        { text: 'foo', joined: false },
+        { text: '「', joined: false },
+        { text: 'bar', joined: true },
+        { text: '—', joined: false },
+        { text: 'baz', joined: false },
+      ],
+      flat: '',
+      offsets: [],
+      _pendingSpace: false,
+      _indexWord: Transcript.prototype._indexWord,
+    };
+    Transcript.prototype._rebuildSearchIndex.call(fake);
+    assert.equal(fake.flat, 'foo bar baz');
+    assert.deepEqual(fake.offsets, [0, 3, 4, 7, 8]);
+  }
+
+  // subtitleCues(): unknown/zero duration must not collapse cues to 1 ms; blank words are skipped.
+  {
+    const noDur = subtitleCues([
+      { language: 'en', text: '   ', start: 0, end: 0.1 },
+      { language: 'en', text: 'Hello', start: 1.0, end: 1.4 },
+      { language: 'en', text: 'world.', start: 1.5, end: 1.9 },
+      { language: 'en', text: 'Next.', start: 3.0, end: 3.4 },
+    ], 0);
+    assert.equal(noDur.length, 2);
+    assert.ok(noDur[0].endMs - noDur[0].startMs >= 800, `zero-duration cue collapsed: ${JSON.stringify(noDur[0])}`);
+    assert.ok(noDur[1].endMs - noDur[1].startMs >= 500, `trailing zero-duration cue collapsed: ${JSON.stringify(noDur[1])}`);
+    assert.equal(noDur[0].text, 'Hello world.');
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await checkTranscript();
+  console.log('transcript-check: all passed');
 }

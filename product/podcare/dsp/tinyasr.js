@@ -3,6 +3,8 @@ const SR = 16000;
 // Speech that starts with the first sample can come back empty
 // (github.com/dkaraush/tinyasr/issues/107).
 const LEAD = 0.3 * SR;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 export function openTinyasr(module, model, vad) {
   const x = new WebAssembly.Instance(module, { env: { now: () => performance.now() / 1000 } }).exports;
@@ -13,36 +15,70 @@ export function openTinyasr(module, model, vad) {
     bytes().set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), at);
     return [at, data.byteLength];
   };
-  const string = at => new TextDecoder().decode(bytes().subarray(at, bytes().indexOf(0, at)));
+  const string = at => {
+    const mem = bytes();
+    const end = mem.indexOf(0, at);
+    return decoder.decode(end >= 0 ? mem.subarray(at, end) : mem.subarray(at));
+  };
   const error = x.tinyasr_alloc(512);
   const checked = pointer => {
     if (!pointer) throw new Error(string(error));
     return pointer;
   };
-  const files = [put(model), put(vad)];
-  const models = checked(x.tinyasr_load(...files.flat(), error, 512));
-  for (const file of files) x.tinyasr_dealloc(...file);
+  const tryFree = fn => {
+    try { fn(); } catch { /* never mask the primary error */ }
+  };
+  let models = 0;
+  let freed = false;
+  const files = [];
+  try {
+    files.push(put(model), put(vad));
+    models = checked(x.tinyasr_load(...files.flat(), error, 512));
+  } catch (err) {
+    tryFree(() => x.tinyasr_dealloc(error, 512));
+    throw err;
+  } finally {
+    for (const file of files) tryFree(() => x.tinyasr_dealloc(...file));
+  }
 
   /** Words with their times in seconds. `beam` 1 is greedy, 4 weighs more alternatives. */
-  return function listen(audio, language, beam) {
-    const code = put(new TextEncoder().encode(language + '\0'));
-    const file = checked(x.tinyasr_file_new(models, code[0], beam, error, 512));
-    const padded = new Float32Array(LEAD + audio.length);
-    padded.set(audio, LEAD);
-    const pcm = put(padded);
-    x.tinyasr_file_push(file, pcm[0], padded.length);
-    x.tinyasr_file_finish(file);
-    const words = [];
-    for (let next = x.tinyasr_file_next(file); next; next = x.tinyasr_file_next(file)) {
-      for (const { text, start, end } of JSON.parse(string(next))) {
-        words.push({ text, start: Math.max(0, start - LEAD / SR), end: Math.max(0, end - LEAD / SR) });
+  function listen(audio, language, beam) {
+    if (freed) throw new Error('TinyASR session was released');
+    if (!audio?.length) return [];
+    const code = put(encoder.encode(language + '\0'));
+    let file = 0;
+    let pcm = null;
+    try {
+      file = checked(x.tinyasr_file_new(models, code[0], beam, error, 512));
+      const padded = new Float32Array(LEAD + audio.length);
+      padded.set(audio, LEAD);
+      pcm = put(padded);
+      x.tinyasr_file_push(file, pcm[0], padded.length);
+      x.tinyasr_file_finish(file);
+      const words = [];
+      for (let next = x.tinyasr_file_next(file); next; next = x.tinyasr_file_next(file)) {
+        for (const { text, start, end } of JSON.parse(string(next))) {
+          if (typeof text !== 'string' || !text) continue;
+          const s = Number.isFinite(start) ? Math.max(0, start - LEAD / SR) : 0;
+          const e = Number.isFinite(end) ? Math.max(s, end - LEAD / SR) : s;
+          words.push({ text, start: s, end: e });
+        }
       }
+      // It marks a thought cut off by the end of the sound, which here is only the end of a piece.
+      if (words.length) words.at(-1).text = words.at(-1).text.replace(/\.\.\.$/, '');
+      return words;
+    } finally {
+      if (file) tryFree(() => x.tinyasr_file_free(file));
+      if (pcm) tryFree(() => x.tinyasr_dealloc(...pcm));
+      tryFree(() => x.tinyasr_dealloc(...code));
     }
-    // It marks a thought cut off by the end of the sound, which here is only the end of a piece.
-    if (words.length) words.at(-1).text = words.at(-1).text.replace(/\.\.\.$/, '');
-    x.tinyasr_file_free(file);
-    x.tinyasr_dealloc(...pcm);
-    x.tinyasr_dealloc(...code);
-    return words;
+  }
+
+  listen.release = () => {
+    if (freed) return;
+    freed = true;
+    if (models) tryFree(() => x.tinyasr_free?.(models));
+    tryFree(() => x.tinyasr_dealloc(error, 512));
   };
+  return listen;
 }
