@@ -797,5 +797,22 @@ check('bh-r4: restoreDropoutsTrack stays finite at EOF when resampled fill is 1 
   assert.ok(allFinite(res.audio), 'dropout repair at EOF must not emit NaN');
 });
 
+check('bh-r6b: classic denoise adapts normally after >=2.5 s leading digital silence', () => {
+  const sr = 48000;
+  const rng = makeRng(961);
+  const x = new Float32Array(sr * 6);
+  const lead = Math.round(2.5 * sr);
+  for (let i = lead; i < x.length; i++) x[i] = 0.05 * (rng() * 2 - 1);
+  const res = restore.denoiseTrack({ name: 'lead25', audio: x }, { sr, strength: 0.8 });
+  assert.ok(allFinite(res.audio));
+  let eIn = 0, eOut = 0;
+  for (let i = Math.round(3.5 * sr); i < Math.round(4.5 * sr); i++) {
+    eIn += x[i] * x[i];
+    eOut += res.audio[i] * res.audio[i];
+  }
+  const deltaDb = 10 * Math.log10(eOut / eIn);
+  assert.ok(deltaDb < -6.0, `expected >6 dB reduction after 2.5 s leading zeros, got ${deltaDb.toFixed(2)} dB`);
+});
+
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exitCode = 1;

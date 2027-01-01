@@ -1762,13 +1762,20 @@ function expIntE1(x) {
 function initNoisePsd(re, im, nBins, nFrames, sr = 48000, zeroFrame = null) {
   const psd = new Float64Array(nBins);
   const initWin = Math.min(5, nFrames);
-  // Scan up to the first ~2 s (375 frames at 48 kHz) to find the quietest 5-frame block
-  // so speech starting immediately at t=0 doesn't inflate the initial noise estimate.
-  const searchLimit = Math.min(nFrames, Math.max(initWin, Math.round((2.0 * sr) / DN_HOP)));
-  let bestStart = 0;
-  if (searchLimit > initWin) {
-    const frameE = new Float64Array(searchLimit);
-    for (let t = 0; t < searchLimit; t++) {
+  // Start the ~2 s quiet-block search at the first non-zero frame so long
+  // leading digital silence doesn't exhaust the window before real audio starts.
+  let firstActive = 0;
+  if (zeroFrame) {
+    while (firstActive < nFrames && zeroFrame[firstActive]) firstActive++;
+    if (firstActive >= nFrames) firstActive = 0;
+  }
+  const searchSpan = Math.max(initWin, Math.round((2.0 * sr) / DN_HOP));
+  const searchLimit = Math.min(nFrames, firstActive + searchSpan);
+  const scanStart = Math.max(0, Math.min(firstActive, searchLimit - initWin));
+  let bestStart = scanStart;
+  if (searchLimit - scanStart > initWin) {
+    const frameE = new Float64Array(searchLimit - scanStart);
+    for (let t = scanStart; t < searchLimit; t++) {
       const base = t * nBins;
       let e = 0.0;
       for (let k = 0; k < nBins; k++) {
@@ -1776,16 +1783,16 @@ function initNoisePsd(re, im, nBins, nFrames, sr = 48000, zeroFrame = null) {
         const ii = im[base + k];
         e += rr * rr + ii * ii;
       }
-      frameE[t] = e;
+      frameE[t - scanStart] = e;
     }
     let bestE = Infinity;
     let bestCleanE = Infinity;
     let bestCleanStart = -1;
-    for (let t = 0; t + initWin <= searchLimit; t++) {
+    for (let t = scanStart; t + initWin <= searchLimit; t++) {
       let s = 0.0;
       let hasZero = false;
       for (let j = 0; j < initWin; j++) {
-        s += frameE[t + j];
+        s += frameE[t - scanStart + j];
         if (zeroFrame && zeroFrame[t + j]) hasZero = true;
       }
       if (!hasZero && s < bestCleanE) {

@@ -287,7 +287,7 @@ async function runLive({ jobId, passage, tracks, config }) {
     });
     const lead = Math.round((timeline?.leadS || 0) * outputSr);
     const targetLen = Math.round(inputDurationS * outputSr);
-    const liveAudio = lead > 0 && targetLen > 0
+    const liveAudio = (lead > 0 || outputAudio.length > targetLen) && targetLen > 0
       ? outputAudio.slice(lead, Math.min(outputAudio.length, lead + targetLen))
       : outputAudio;
     self.postMessage({ type: 'live', jobId, audio: liveAudio, sr: outputSr }, collectTransferables([liveAudio]));

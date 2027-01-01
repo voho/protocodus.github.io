@@ -623,5 +623,20 @@ check('bh-r4: tightenTrack uses actual hop/sr at 22.05 kHz without drift', () =>
   assert.ok(Math.abs(lastCut.start - 55.15) < 0.08, `unexpected drifted cut start ${lastCut.start.toFixed(3)} s`);
 });
 
+check('bh-r6b: declick gapMaxSamples preserves exact 8-hop limit at 16/22.05/88.2 kHz', () => {
+  for (const sr of [16000, 22050, 88200]) {
+    const hop = Math.max(8, Math.round(32 * (sr / 48000)));
+    const rng = makeRng(862 + sr);
+    const x = new Float32Array(sr);
+    // 7.5-hop click burst in digital silence (must match 48 kHz 8-hop limit across SRs)
+    const start = Math.round(0.4 * sr);
+    const len = Math.floor(hop * 7.5);
+    for (let i = 0; i < len; i++) x[start + i] = 0.5 * (rng() * 2 - 1);
+    const res = polish.declickTrack({ name: 'g', audio: x }, core.normalizeConfig({ sr, strength: 0.8 }));
+    assert.ok(allFinite(res.audio));
+    assert.ok(res.metrics.removedClicks >= 1, `expected 7.5-hop click burst caught at sr=${sr}, got ${res.metrics.removedClicks}`);
+  }
+});
+
 console.log(`\npolish-check: ${passed} passed, ${failures.length} failed`);
 if (failures.length > 0) process.exit(1);

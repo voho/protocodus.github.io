@@ -5292,7 +5292,7 @@ await checkAsync('bh-r2: reading-state guards on moveTrack/clear/relabel, normal
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /function moveTrack\(index, delta\)\s*\{\s*if \(state\.reading \|\| state\.job\) return;/);
   assert.match(appSrc, /\$\('clear-tracks'\)\.addEventListener\('click', \(\) => \{\s*if \(state\.reading \|\| state\.job\) return;/);
-  assert.match(appSrc, /const readingMark = state\.reading \? \{ reading: '' \} : \{\};/);
+  assert.match(appSrc, /const mark = \(disabled\) => \(state\.reading && !disabled \? \{ reading: '' \} : \{\}\);/);
   assert.match(appSrc, /if \(state\.reading\) \{\s*for \(const control of \[\$\('transcript-language'\), \$\('transcript-write'\)\]\)/);
   assert.match(appSrc, /const value = isSetting \? normalizeConfig\(config\)\[p\.key\] : p\.autoFn\(normalizeConfig\(config\)\);/);
   assert.match(appSrc, /if \(p\.key === 'deessLoHz' \|\| p\.key === 'deessHiHz'\)/);
@@ -5412,7 +5412,7 @@ await checkAsync('bh-r4-s2: i18n File.name interpolation, runLive leadS trim, pr
   const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
   assert.match(appSrc, /let presetDialogTargetId = null;/);
   assert.match(appSrc, /renameUserPreset\(presetDialogTargetId, name\)/);
-  assert.match(appSrc, /if \(!\$\('preset-dialog'\)\.hidden\) closePresetDialog\(\);/);
+  assert.match(appSrc, /if \(!\$\('preset-dialog'\)\.hidden\) closePresetDialog\(true\);/);
 });
 
 await checkAsync('bh-r4c: IME isComposing/keyCode 229 and modifier/contenteditable keyboard guards', async () => {
@@ -5514,6 +5514,19 @@ await checkAsync('bh-r5a: button-focused KeyB, download restoreFocus, strength a
   // 3. #strength range disables Firefox reload/bfcache form-state restore
   const html = readFileSync(new URL('../../product/podcare/index.html', import.meta.url), 'utf8');
   assert.match(html, /id="strength"[^>]*autocomplete="off"/);
+});
+
+await checkAsync('bh-r6b: finishJob renderTracks, usePreset focus, reading mark on base-disabled buttons, runLive tail trim', async () => {
+  const { readFileSync } = await import('node:fs');
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /function finishJob\(result\)[\s\S]*?state\.job = null;\s*renderTracks\(\);/);
+  assert.match(appSrc, /function usePreset\(preset\) \{\s*if \(!\$\('preset-dialog'\)\.hidden\) closePresetDialog\(true\);/);
+  assert.match(appSrc, /const mark = \(disabled\) => \(state\.reading && !disabled \? \{ reading: '' \} : \{\}\);/);
+  assert.match(appSrc, /const upBaseDisabled = i === 0 \|\| Boolean\(state\.job\);/);
+  assert.match(appSrc, /const downBaseDisabled = i === tracks\.length - 1 \|\| Boolean\(state\.job\);/);
+
+  const workerSrc = readFileSync(new URL('../../product/podcare/dsp/worker.js', import.meta.url), 'utf8');
+  assert.match(workerSrc, /const liveAudio = \(lead > 0 \|\| outputAudio\.length > targetLen\) && targetLen > 0/);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

@@ -492,10 +492,13 @@ function renderTracks() {
       inks: BEFORE,
       span: longest,
       actions: () => {
-        const readingMark = state.reading ? { reading: '' } : {};
+        const mark = (disabled) => (state.reading && !disabled ? { reading: '' } : {});
+        const upBaseDisabled = i === 0 || Boolean(state.job);
+        const downBaseDisabled = i === tracks.length - 1 || Boolean(state.job);
+        const removeBaseDisabled = Boolean(state.job);
         return [
-          tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: i === 0 || state.reading || Boolean(state.job), dataset: { analyticsCta: 'track-up', ...readingMark }, 'aria-label': t('Move {name} up', { name: t(track.name) }) }) : '',
-          tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: i === tracks.length - 1 || state.reading || Boolean(state.job), dataset: { analyticsCta: 'track-down', ...readingMark }, 'aria-label': t('Move {name} down', { name: t(track.name) }) }) : '',
+          tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: upBaseDisabled || state.reading, dataset: { analyticsCta: 'track-up', ...mark(upBaseDisabled) }, 'aria-label': t('Move {name} up', { name: t(track.name) }) }) : '',
+          tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: downBaseDisabled || state.reading, dataset: { analyticsCta: 'track-down', ...mark(downBaseDisabled) }, 'aria-label': t('Move {name} down', { name: t(track.name) }) }) : '',
           button('Remove', (e) => {
             if (!state.reading && !state.job) e.currentTarget.disabled = true;
             const rowIndex = i;
@@ -508,7 +511,7 @@ function renderTracks() {
               recordingsChanged();
               ($('track-list').children[Math.min(rowIndex, state.tracks.length - 1)]?.querySelector('.strip-actions button:last-child') || $('browse-tracks')).focus();
             }, 0);
-          }, { disabled: state.reading || Boolean(state.job), dataset: { analyticsCta: 'track-remove', ...readingMark }, 'aria-label': t('Remove {name}', { name: t(track.name) }) }),
+          }, { disabled: removeBaseDisabled || state.reading, dataset: { analyticsCta: 'track-remove', ...mark(removeBaseDisabled) }, 'aria-label': t('Remove {name}', { name: t(track.name) }) }),
         ];
       },
     });
@@ -582,7 +585,7 @@ function renderPresets() {
 }
 
 function usePreset(preset) {
-  if (!$('preset-dialog').hidden) closePresetDialog();
+  if (!$('preset-dialog').hidden) closePresetDialog(true);
   state.presetId = preset.id;
   state.config = clonePlainConfig(presetConfig(preset));
   configChanged();
@@ -1151,6 +1154,7 @@ function finishJob(result) {
   job.endedAt = performance.now();
   setWork('cleanup', null);
   state.job = null;
+  renderTracks();
   count('podcare_cleanup', { action: job.action, result, duration_seconds: (job.endedAt - job.startedAt) / 1000 });
 }
 
