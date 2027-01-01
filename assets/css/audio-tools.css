@@ -51,7 +51,9 @@ svg.tool-icon, .btn svg.tool-icon {
   border-radius: 1rem;
   box-shadow: 0 2px 4px #1c302607, 0 10px 24px #1c302606;
 }
-.tool-panel > .notice { margin: 1rem var(--pad) 0; align-items: center; }
+.tool-panel > .notice { margin: 1rem var(--pad) 0; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.tool-panel > .notice > span { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.tool-panel > .notice > button { flex: none; min-height: 2.75rem; }
 .tool-examples, .tool-actions, .model-status {
   display: flex;
   align-items: center;
@@ -223,7 +225,7 @@ svg.tool-icon, .btn svg.tool-icon {
   gap: 0.4em;
   white-space: nowrap;
 }
-:is(.tool-studio button, .file-download, .tools-home, .coffee-btn, .tool-links a) {
+:is(.tool-studio button, .tool-studio summary, .file-download, .tools-home, .coffee-btn, .tool-links a) {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
@@ -250,7 +252,7 @@ svg.tool-icon, .btn svg.tool-icon {
 .tool-studio :is(button, input, select, textarea) {
   transition: background-color 140ms, color 140ms, border-color 140ms, box-shadow 140ms;
 }
-.tool-studio :is(button, input, select, textarea, .file-download):focus-visible {
+.tool-studio :is(button, input, select, textarea, summary, a, .file-download):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
@@ -350,6 +352,7 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   letter-spacing: -0.01em;
 }
 .tool-notes p + p { margin-top: 0.35rem; }
+.tool-notes a { overflow-wrap: anywhere; }
 .tool-bar {
   background: #105640;
   color: #fff;
@@ -550,14 +553,15 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   .tool-studio :is(.tool-examples, .row-switches) [aria-pressed='true']:focus-visible {
     outline-color: CanvasText;
   }
-  .tool-studio :is(button, input, select, textarea, .file-download, [role='slider']):focus-visible,
+  .tool-studio :is(button, input, select, textarea, summary, a, .file-download, [role='slider']):focus-visible,
   .shortcuts-dialog :is(button, .btn-text):focus-visible,
   .tool-links a:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }
   .shortcuts-dialog,
-  .shortcuts-list kbd {
+  .shortcuts-list kbd,
+  .save-zip :is(select, button) {
     border-color: CanvasText;
   }
   .coffee-btn { border: 1px solid ButtonText; }
@@ -631,7 +635,7 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
 .shortcuts-head h2 { margin: 0; font-size: 1.125rem; font-weight: 640; }
 .shortcuts-head .btn-text { min-height: 2.75rem; min-width: 2.75rem; padding-inline: 0.65rem; }
 .shortcuts-list { display: grid; gap: 0.55rem; margin: 0.9rem 0 0; }
-.shortcuts-list > div { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 0.9375rem; }
+.shortcuts-list > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 0.75rem; font-size: 0.9375rem; }
 .shortcuts-list dt { flex: none; font-size: 0.875rem; color: var(--ink-2); }
 .shortcuts-list dd { margin: 0; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
 .shortcuts-list kbd {
@@ -656,6 +660,8 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
 .save-zip label { font-size: 0.9375rem; font-weight: 560; color: var(--ink-2); }
 .save-zip select {
   min-height: 2.75rem;
+  min-width: 0;
+  max-width: 100%;
   padding: 0.4rem 0.65rem;
   border: 1px solid var(--rule-strong);
   border-radius: 8px;
@@ -665,6 +671,7 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
 }
 .save-zip button {
   min-height: 2.75rem;
+  max-width: 100%;
   padding: 0.5rem 0.9rem;
   border: 1px solid var(--rule-strong);
   border-radius: 8px;

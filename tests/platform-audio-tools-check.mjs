@@ -1023,7 +1023,11 @@ function makeFakeDocument(ids = {}, lang = 'en') {
   assert.match(css, /@keyframes audio-shimmer\s*\{\s*to\s*\{\s*transform:\s*translateX\(100%\)/, 'composited transform shimmer');
   assert.match(css, /@keyframes audio-flow\s*\{\s*to\s*\{\s*background-position-x:\s*-200%/, 'audio-flow preserved for Samplay pending paper');
   assert.match(css, /\.model\[data-state='preparing'\]\s*\.progress-track\s+i::after[\s\S]*?animation:\s*audio-shimmer/, 'preparing bar uses composited shimmer');
-  assert.match(css, /:is\(button,\s*input,\s*select,\s*textarea,\s*\.file-download\):focus-visible/, 'form controls have focus-visible ring');
+  assert.match(css, /:is\(button,\s*input,\s*select,\s*textarea,\s*summary,\s*a,\s*\.file-download\):focus-visible/, 'form controls, summaries, and links have focus-visible ring');
+  assert.match(css, /\.tool-panel\s*>\s*\.notice\s*\{[^}]*overflow-wrap:\s*anywhere;/, 'notice wraps long filenames/URLs on 375px mobile');
+  assert.match(css, /\.tool-panel\s*>\s*\.notice\s*>\s*button\s*\{[^}]*min-height:\s*2\.75rem;/, 'notice dismiss button meets 44px touch target');
+  assert.match(css, /@media \(forced-colors: active\)[\s\S]*?\.save-zip :is\(select, button\)/, 'forced-colors covers save-zip borders');
+  assert.match(css, /\.tool-studio summary/, 'disclosure summaries opt into touch-action manipulation');
   assert.match(css, /contain:\s*layout style;/, 'row layout/style containment enabled');
   assert.match(css, /\.tool-studio\s+\[role='slider'\]\s*\{[^}]*touch-action:\s*pan-y pinch-zoom;/, 'sliders allow vertical scroll and pinch-zoom');
   assert.doesNotMatch(css, /\.similar\b/, 'stale .similar selector replaced with .variations');
