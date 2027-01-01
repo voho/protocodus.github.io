@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Rally Atlas — Classic Rally Time Trials | Protocodus</title>
-  <meta name="description" content="Drive three classic rally cars on eleven stages in eleven landscapes, from the coast of Ireland and the red rock of Nevada to the rice terraces of Vietnam.">
+  <meta name="description" content="Drive five classic rally cars on eleven stages in eleven landscapes, from the coast of Ireland and the red rock of Nevada to the rice terraces of Vietnam.">
   <meta name="theme-color" content="#111315">
   <meta property="og:title" content="Rally Atlas — Classic Rally Time Trials | Protocodus">
-  <meta property="og:description" content="Drive three classic rally cars on eleven stages in eleven landscapes, from the coast of Ireland and the red rock of Nevada to the rice terraces of Vietnam.">
+  <meta property="og:description" content="Drive five classic rally cars on eleven stages in eleven landscapes, from the coast of Ireland and the red rock of Nevada to the rice terraces of Vietnam.">
   <meta property="og:site_name" content="Protocodus">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_US">
@@ -17,7 +17,7 @@
   <meta property="og:image:alt" content="A Lancia Delta races past the château at Hrubá Skála in Rally Atlas.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Rally Atlas — Classic Rally Time Trials | Protocodus">
-  <meta name="twitter:description" content="Drive three classic rally cars on eleven stages in eleven landscapes, from the coast of Ireland and the red rock of Nevada to the rice terraces of Vietnam.">
+  <meta name="twitter:description" content="Drive five classic rally cars on eleven stages in eleven landscapes, from the coast of Ireland and the red rock of Nevada to the rice terraces of Vietnam.">
   <meta name="twitter:image" content="https://protocodus.cz/fun/rally/art/rally-card.webp?v=dc0aeb39e3">
   <meta name="twitter:image:alt" content="A Lancia Delta races past the château at Hrubá Skála in Rally Atlas.">
   <link rel="canonical" href="https://protocodus.cz/fun/rally/">
@@ -96,6 +96,7 @@
         </article>
         <section class="stage-shelf" id="weather-shelf"><div class="section-heading"><h2 id="weather-title">Conditions</h2><span class="section-count" id="weather-note"></span></div><div class="weather-cards" id="weather-cards"></div></section>
         <section class="stage-shelf" id="standings-shelf" hidden><div class="section-heading"><h2 id="standings-title">Classification</h2><span class="section-count" id="standings-count"></span></div><div id="standings"></div></section>
+        <section class="stage-shelf" id="season-shelf" hidden><div class="section-heading"><h2 id="season-title">Championship</h2><span class="section-count" id="season-count"></span></div><div id="season"></div></section>
         <div class="car-strip"><img id="car-thumb" class="car-thumb" src="./cars/lancia.webp" width="76" height="41" alt=""><span class="strip-label"><svg><use href="#i-car"/></svg>Current car</span><strong id="car-name">Lancia Delta HF Integrale Evoluzione</strong><span id="car-meta" class="car-meta"></span><button class="text-button" id="change-car" data-panel="garage">Change car <svg><use href="#i-arrow"/></svg></button></div>
         <section class="stage-shelf"><div class="section-heading"><h2>Stage sectors</h2><span class="section-count">04 sectors</span></div><div class="stage-cards" id="stage-cards"></div></section>
       </section>
@@ -106,7 +107,7 @@
           <div class="livery-row"><div class="livery-heading"><h2>Liveries</h2><span id="livery-points"></span></div><div id="liveries" class="liveries" role="group" aria-label="Livery"></div></div>
         </div>
         <div id="garage-cards" class="garage-cards"></div><button class="primary back-hub" data-panel="stages">Return to race hub <svg><use href="#i-arrow"/></svg></button></section>
-      <section id="records-panel" hidden><div class="page-heading"><span class="eyebrow"><span class="slash"></span>Time trial</span><h1>Stage records</h1><p>Your fastest finish in each direction and condition, saved on this device. Choose one to drive it.</p><div class="stage-choice" id="records-stage" role="group" aria-label="Stage"></div></div><div id="records"></div><button class="primary back-hub" data-panel="stages">Return to race hub <svg><use href="#i-arrow"/></svg></button></section>
+      <section id="records-panel" hidden><div class="page-heading"><span class="eyebrow"><span class="slash"></span>Driver's log</span><h1>Records</h1><dl class="career" id="career"></dl><p>Your fastest finish in each direction and condition, saved on this device. Each dot is a medal to win: six kinds of weather, forward above reverse. Choose a stage, then a time to drive it again.</p><div class="stage-choice medal-map" id="records-stage" role="group" aria-label="Stage"></div></div><div id="records"></div><button class="primary back-hub" data-panel="stages">Return to race hub <svg><use href="#i-arrow"/></svg></button></section>
       <footer class="credits"><a href="/fun/">Protocodus games</a><a href="./world/asset-credits.txt">Environment credits</a><a href="./world/relief-credits.txt">Terrain and orthophotography © ČÚZK</a><a href="./world/regions/credits.txt">Maps, terrain and satellite data of the stages abroad</a></footer>
     </main>
   </div>
@@ -117,7 +118,7 @@
         <div class="timing instrument">
           <span id="hud-stage" class="eyebrow"></span>
           <strong id="timer" role="timer" aria-label="Stage time">0:00.00</strong>
-          <span id="hud-gap" hidden></span><span id="sector"></span><span id="hud-split" hidden></span>
+          <span id="hud-gap" hidden></span><span id="hud-place" hidden></span><span id="sector"></span><span id="hud-split" hidden></span>
         </div>
         <div id="pace-note" role="group" aria-label="Co-driver pace note" hidden><svg aria-hidden="true"><use id="pace-symbol"/></svg><span id="pace-call"></span><span id="pace-distance"></span><span id="pace-next" aria-hidden="true"></span></div>
         <div class="race-tools">

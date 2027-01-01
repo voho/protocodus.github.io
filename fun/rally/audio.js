@@ -1,5 +1,5 @@
 // How fast the air surges back through each compressor when the throttle shuts.
-const SURGE_HZ = { subaru: 11.5, lancia: 16, audi: 14.5 };
+const SURGE_HZ = { subaru: 11.5, lancia: 16, audi: 14.5, peugeot: 15, mitsubishi: 13 };
 
 const GAME_LEVEL = 0.68;
 const VOICE_LEVEL = 0.8;

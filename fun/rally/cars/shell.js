@@ -13,6 +13,8 @@ const wings = {
   subaru: { square: 2.05, out: 0.078, from: 1.06, to: 1.8, base: 0.912, crease: 0.6, lean: 0.27, soft: 0.13 },
   lancia: { square: 2.5, out: 0.094, from: 1.1, to: 1.6, base: 0.893, crease: 0.67, lean: 0.3, soft: 0.07 },
   audi: { square: 2.7, out: 0.078, from: 1.13, to: 1.5, base: 0.912, crease: 0.66, lean: 0.26, soft: 0.025 },
+  mitsubishi: { square: 2.4, out: 0.085, from: 1.06, to: 1.75, base: 0.912, crease: 0.62, lean: 0.27, soft: 0.09 },
+  peugeot: { square: 2.9, out: 0.1, from: 1.1, to: 1.62, base: 0.885, crease: 0.64, lean: 0.29, soft: 0.04 },
 };
 // The plan: how far the ends sweep back towards the corners, as a wide bow and
 // a tight one, and how far the flank turns in to meet them. Then the radius
@@ -22,6 +24,8 @@ const plans = {
   subaru: { bow: 0.075, turn: 0.185, power: 4, corner: 0.045, edge: 0.1, crest: 0.024, tail: 1, sweep: 0.034 },
   lancia: { bow: 0.065, turn: 0.13, power: 4, corner: 0.045, edge: 0.092, crest: 0.022, tail: 0.6 },
   audi: { bow: 0.06, turn: 0.15, power: 4.5, corner: 0.04, edge: 0.07, crest: 0.016, tail: 1 },
+  mitsubishi: { bow: 0.07, turn: 0.17, power: 4, corner: 0.045, edge: 0.09, crest: 0.022, tail: 1, sweep: 0.03 },
+  peugeot: { bow: 0.07, turn: 0.14, power: 4, corner: 0.05, edge: 0.085, crest: 0.018, tail: 0.6 },
 };
 // How far each end stands out at a height, from the ground up.
 const ends = {
@@ -37,12 +41,22 @@ const ends = {
     [[0.18, -0.045], [0.225, 0.012], [0.3, 0.05], [0.4, 0.062], [0.47, 0.06], [0.495, 0.03], [0.51, 0.008], [0.6, -0.004], [0.635, -0.014], [0.662, -0.036]],
     [[0.18, -0.027], [0.24, 0.012], [0.32, 0.053], [0.43, 0.06], [0.493, 0.067], [0.516, 0.037], [0.555, -0.004], [0.66, -0.011], [0.77, 0]],
   ],
+  mitsubishi: [
+    [[0.18, -0.05], [0.225, 0], [0.29, 0.045], [0.4, 0.066], [0.49, 0.06], [0.545, 0.034], [0.6, 0.014], [0.655, -0.004], [0.69, -0.024], [0.715, -0.05]],
+    [[0.18, -0.03], [0.24, 0.012], [0.32, 0.055], [0.43, 0.066], [0.5, 0.06], [0.55, 0.02], [0.66, 0.004], [0.77, 0], [0.86, -0.012]],
+  ],
+  peugeot: [
+    [[0.18, -0.03], [0.225, 0.018], [0.3, 0.05], [0.41, 0.06], [0.48, 0.058], [0.508, 0.03], [0.53, 0.004], [0.62, -0.008], [0.675, -0.02], [0.7, -0.04]],
+    [[0.18, -0.027], [0.24, 0.012], [0.32, 0.053], [0.43, 0.06], [0.493, 0.067], [0.516, 0.037], [0.555, -0.004], [0.66, -0.011], [0.77, 0]],
+  ],
 };
 // Openings pressed into the nose: across, up and depth. All are mirrored.
 const openings = {
   subaru: [[0, 0.24, 0.55, 0.676, 0.04], [0.268, 0.712, 0.545, 0.682, 0.034], [0, 0.37, 0.3, 0.452, 0.07], [0.478, 0.656, 0.318, 0.462, 0.05]],
   lancia: [[0.022, 0.305, 0.562, 0.722, 0.05], [0.315, 0.682, 0.556, 0.728, 0.04], [0, 0.36, 0.325, 0.47, 0.07], [0.462, 0.645, 0.34, 0.455, 0.035]],
   audi: [[0, 0.32, 0.516, 0.63, 0.04], [0.334, 0.742, 0.512, 0.634, 0.034], [0, 0.415, 0.305, 0.452, 0.07], [0.475, 0.68, 0.32, 0.44, 0.045]],
+  mitsubishi: [[0, 0.25, 0.55, 0.672, 0.04], [0.278, 0.712, 0.545, 0.678, 0.034], [0, 0.4, 0.29, 0.46, 0.07], [0.5, 0.68, 0.3, 0.47, 0.05]],
+  peugeot: [[0.02, 0.29, 0.535, 0.665, 0.045], [0.3, 0.655, 0.53, 0.67, 0.038], [0, 0.38, 0.31, 0.45, 0.07], [0.46, 0.635, 0.33, 0.445, 0.035]],
 };
 const rim = 0.007;
 
@@ -172,6 +186,8 @@ const cabins = {
   subaru: { bows: [3.3, 7], cabinRoll: 0.105, barrel: 0.03, dome: 0.04, arch: 0.026 },
   lancia: { bows: [3.8, 8.4], cabinRoll: 0.092, barrel: 0.027, dome: 0.036, arch: 0.02 },
   audi: { bows: [4.1, 8.5], cabinRoll: 0.085, barrel: 0.024, dome: 0.034, arch: 0.02 },
+  mitsubishi: { bows: [3.6, 7.6], cabinRoll: 0.1, barrel: 0.03, dome: 0.04, arch: 0.024 },
+  peugeot: { bows: [3.7, 8.2], cabinRoll: 0.095, barrel: 0.028, dome: 0.036, arch: 0.02 },
 };
 
 export function greenhouse(car) {

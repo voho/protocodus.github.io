@@ -143,7 +143,7 @@ async function checkHub(page) {
   await page.locator('.tabs [data-panel="records"]').click();
   assert.deepEqual(await page.locator('#records time').allTextContents(), Array(12).fill('—'));
   await page.locator('.tabs [data-panel="garage"]').click();
-  assert.equal(await page.locator('.garage-card').count(), 3);
+  assert.equal(await page.locator('.garage-card').count(), 5);
   await page.locator('.showroom.live canvas').waitFor({ timeout: 30000 });
   assert.equal(await page.locator('[data-livery]:disabled').count(), 3, 'medals unlock the other liveries');
   await page.locator('[data-car="subaru"]').click();
@@ -592,6 +592,20 @@ async function checkFinishRecords() {
   await page.locator('[data-mode="rally"]').click();
   assert.ok(await page.locator('#direction').isHidden());
   assert.equal(await page.locator('#standings tbody tr').count(), 8);
+  assert.equal(await page.locator('#season tbody tr').count(), 8);
+  assert.equal(await page.locator('[data-rally]').count(), 4);
+  await page.locator('[data-rally="weekly"]').click();
+  assert.match(await page.locator('#stage-code').textContent(), /Rally of the week · Leg 1 of 6/);
+  assert.ok(await page.locator('#season-shelf').isHidden(), 'the rally of the week is outside the championship');
+  await page.locator('[data-mode="daily"]').click();
+  assert.equal(await page.locator('#standings tbody tr').count(), 7, 'the crews of the day');
+  await page.locator('[data-mode="rally"]').click();
+  // Each rally and level keeps its own progress.
+  await page.locator('[data-rally="gravel"]').click();
+  assert.equal(await page.locator('#hero-title').textContent(), 'CedarBridge');
+  await page.locator('#level').selectOption('club');
+  await page.locator('[data-rally="atlas"]').click();
+  assert.match(await page.locator('#stage-code').textContent(), /Atlas Rally · Leg 1 of 6/);
   await openRace(page);
   assert.match(await page.locator('#hud-stage').textContent(), /Leg 1/i);
   await page.locator('#race-menu').waitFor({ timeout: RACE_TIMEOUT });
@@ -604,6 +618,10 @@ async function checkFinishRecords() {
   await page.locator('#exit').click();
   await page.reload();
   assert.match(await page.locator('#start').textContent(), /leg 3/i);
+  assert.match(await page.locator('[data-rally="atlas"]').textContent(), /Leg 3 of 6/);
+  await page.locator('#level').selectOption('works');
+  assert.match(await page.locator('#start').textContent(), /leg 1/i, 'another level has its own rally');
+  await page.locator('#level').selectOption('club');
   await openRace(page);
   assert.match(await page.locator('#hud-stage').textContent(), /Leg 3/i);
   assert.match(await page.locator('#progress').textContent(), /5\.27 km/, 'the third leg runs on the third stage');

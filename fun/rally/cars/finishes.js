@@ -162,7 +162,10 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
     const reflective = probes && !['trim', 'rubber', 'rotor', 'flock', 'suede', 'cloth', 'mirror'].includes(kind);
     const hasDirt = dirtKinds.has(kind);
     mat.onBeforeCompile = (shader) => {
-      if (hasDirt) shader.uniforms.carDirt = dirt;
+      if (hasDirt) {
+        shader.uniforms.carDirt = dirt;
+        shader.uniforms.carSnow = weather.snow;
+      }
       shader.uniforms.uDents = dents;
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -180,7 +183,7 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
         '#include <common>\nvarying vec2 vSurfaceFinish; varying vec3 vBodyPos;' +
-          (hasDirt ? '\nuniform float carDirt;' + grimeNoise : '') +
+          (hasDirt ? '\nuniform float carDirt, carSnow;' + grimeNoise : '') +
           (fabrics[kind] ? grimeNoise + `\nfloat fabric(vec3 p) { ${fabrics[kind]} }` : '') +
           (probes ? '\n#define STAGE_CAR\nuniform vec4 roadsideBlend; uniform vec2 carSky;' : ''),
       );
@@ -212,10 +215,14 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
             float _speck = smoothstep(.62, .78, grimeNoise(vBodyPos * 95.)) * (_wheel + _rear);
             float _splat = clamp((_low * 0.8 + _rear * 0.75 + _wheel * 0.7) * (.35 + 1.3 * _cloud) + _speck * .5, 0.0, 1.0);
             _grime = smoothstep(0.1, 0.95, carDirt * (0.3 + 1.15 * _splat));
+            // Falling snow settles on the roof, the bonnet and the boot lid.
+            vec3 _face = normalize(cross(dFdx(vBodyPos), dFdy(vBodyPos)));
+            _grime = max(_grime, carSnow * smoothstep(.8, .97, abs(_face.y)) * step(.45, vBodyPos.y) * smoothstep(.25, .75, carDirt * (.6 + 1.2 * _cloud)));
             ${
               kind === 'glass'
                 ? 'float _wiper = smoothstep(0.42, 0.82, abs(vBodyPos.x)) + smoothstep(-0.25, 0.85, vBodyPos.z); _grime *= 0.36 * clamp(_wiper, 0.0, 1.0);'
-                : `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.225, 0.165), _grime * ${kind === 'rubber' ? 0.5 : 0.8});`
+                : // On a snowy road it is slush that packs behind the wheels.
+                  `diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.27, 0.225, 0.165), vec3(0.74, 0.78, 0.83), carSnow), _grime * ${kind === 'rubber' ? 0.5 : 0.8});`
             }
           }`,
         );
@@ -248,6 +255,8 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
             totalEmissiveRadiance *= (.25 + 1.75 * pow(max(0., dot(seen, normalize(vAhead))), 5.)) * (.5 + .5 * abs(dot(normal, seen)));`);
       }
       if (kind === 'mirror' && probes) {
+        shader.uniforms.mirrorSnow = weather.snow;
+        shader.uniforms.mirrorHaze = weather.haze;
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec2 vPane; varying vec3 vAt, vAstern;')
           .replace('#include <project_vertex>', `#include <project_vertex>
@@ -258,7 +267,7 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
         // small to be worth a second look at the scene. The vertices carry the
         // colour of the car, whose own flank shows along the inner edge.
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec2 vPane; varying vec3 vAt, vAstern;' + grimeNoise)
+          .replace('#include <common>', '#include <common>\nvarying vec2 vPane; varying vec3 vAt, vAstern;\nuniform float mirrorSnow; uniform vec4 mirrorHaze;' + grimeNoise)
           .replace('#include <opaque_fragment>', `{
             vec3 astern = normalize(vAstern), abeam = normalize(cross(vec3(0., 1., 0.), astern));
             float wing = smoothstep(.5, .6, abs(vBodyPos.x)) * sign(vBodyPos.x);
@@ -268,11 +277,17 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
             vec2 ground = (vAt + back * far).xz;
             float grain = grimeNoise(vec3(ground * 1.6, 0.)) * .6 + grimeNoise(vec3(ground * .35, 3.)) * .4;
             vec3 land = mix(vec3(.28, .25, .2), vec3(.075, .09, .03), smoothstep(2.4, 3.4, abs(across) + grain)) * (.6 + .8 * grain);
+            // Snow lies on the road and the fields behind as it does ahead.
+            land = mix(land, vec3(.5, .54, .6) * (.8 + .3 * grain), mirrorSnow);
             float course = atan(back.x, back.z), crowns = grimeNoise(vec3(course * 9., vAt.xz * .02)) * .5 + grimeNoise(vec3(course * 31., vAt.xz * .05)) * .3 + grimeNoise(vec3(course * 97., vAt.xz * .1)) * .2;
             // Open over the road, wooded to both sides.
             float skyline = .01 + (.03 + .13 * smoothstep(.03, .3, abs(dot(back, abeam)))) * crowns;
             vec3 scene = mix(vec3(.045, .058, .026) * (.6 + .8 * crowns), land, smoothstep(.0, -.02, back.y)) * day;
             scene = mix(scene, getIBLRadiance(-back, back, .2) * .8, smoothstep(skyline - .006, skyline + .006, back.y));
+            // The land behind fades into the same haze as the land ahead.
+            vec3 level = normalize(vec3(back.x, .03, back.z));
+            float veil = min(mirrorHaze.z, 1. - exp(-min(far, 400.) * (mirrorHaze.x + .5 * mirrorHaze.y)));
+            scene = mix(scene, getIBLRadiance(-level, level, .6) * .8, veil * (1. - smoothstep(skyline - .006, skyline + .03, back.y)));
             scene = mix(scene, vColor.rgb * day * .55, smoothstep(.72, .74, -vPane.x * wing + .1 * vPane.y));
             outgoingLight = scene * .85;
           }

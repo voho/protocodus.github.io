@@ -49,6 +49,7 @@ export async function startRace({
   newcomer,
   practice: firstPractice,
   getGhost,
+  placeAt,
   view,
   sound,
   getBestSplits,
@@ -107,7 +108,7 @@ export async function startRace({
     previousGap = 0,
     mode,
     previousMode;
-  let bestSplits, ghost, trace, record, replay, photo, frozen;
+  let bestSplits, ghost, trace, record, replay, photo, frozen, lastRank = 0;
   let pace = 1;
   const fingers = new Map();
   let restoring = Promise.resolve();
@@ -181,7 +182,9 @@ export async function startRace({
     shift = flight = 0;
     facts = { top: 0, jump: 0, sideways: 0, off: 0 };
     view.chase(null);
-    $('hud-gap').hidden = true;
+    $('hud-gap').hidden = $('hud-place').hidden = true;
+    lastRank = 0;
+    delete $('hud-place').dataset.trend;
     splits.length = 0;
     splitDisplayUntil = 0;
     settle();
@@ -377,7 +380,7 @@ export async function startRace({
     const times = [...splits, elapsed];
     const sectorDurations = route.sectors.map((_, i) => times[i] - (times[i - 1] ?? 0));
     recordTrace(trace, state);
-    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents }, { autopiloted, reweathered });
+    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents }, { autopiloted, reweathered, top: facts.top, jump: facts.jump });
     track('game_end', { result: 'win', duration_seconds: Math.round(elapsed) });
     renderHud();
     $('run-facts').innerHTML = [
@@ -598,6 +601,19 @@ export async function startRace({
     if (gap !== null) {
       $('hud-gap').textContent = `${ghost.label} ${signed(gap)}`;
       $('hud-gap').dataset.delta = gap < 0 ? 'ahead' : 'behind';
+    }
+    // The crews are taken to share out their time along the stage as the ghost does.
+    const place = placeAt && !practice && mode === 'running' && state.distance > 25
+      ? placeAt(ghost ? ghost.timeAt(state.distance) / ghost.time : state.distance / route.length, elapsed) : null;
+    $('hud-place').hidden = !place;
+    if (place && $('hud-place').textContent !== place.text) {
+      $('hud-place').textContent = place.text;
+      // A place won or lost flashes once.
+      if (lastRank) $('hud-place').dataset.trend = place.rank < lastRank ? 'gained' : place.rank > lastRank ? 'lost' : '';
+      $('hud-place').style.animation = 'none';
+      void $('hud-place').offsetWidth;
+      $('hud-place').style.animation = '';
+      lastRank = place.rank;
     }
     map(reverse, state, ghost && mode === 'running' ? ghost.at(elapsed + ghostLag()) : null);
     if (perfReadout) {

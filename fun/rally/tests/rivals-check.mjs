@@ -6,7 +6,7 @@ const three = new URL('../../../assets/vendor/three/three.module.min.js', import
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
 const [{ CARS }, { CONDITIONS, conditionById }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { createTiming, driveRoute }, { createRoute, loadLand, STAGES }, { readDuel, writeDuel }, { createRouteLayout }] =
   await Promise.all(['garage', 'conditions', 'crew', 'ghost', 'rivals', 'run', 'stages', 'duel', 'route'].map(name => import(`../${name}.js`)));
-const { CREWS, crewLegTime, LEGS, LEVELS, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
+const { CREWS, championship, dayStandings, legField, placesIn, weeklyRally, weekOf, crewLegTime, finished, legsOf, LEVELS, POINTS, RALLIES, rallyOf, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
 for (const stage of STAGES) await loadLand(createRouteLayout(stage));
 const bases = new Map(STAGES.map(stage => [stage.id, createRoute(stage)]));
 
@@ -72,16 +72,81 @@ assert.equal(createGhost({ trace: jump, time: 0.1 }).at(0.02).x, 0, 'a recovered
 assert.throws(() => decodeTrace('AAAA'));
 for (const text of ['', 'czech.f.dusk.lancia.9000', 'czech.f.dusk.lancia.9000.AAAA', 'czech.f.dusk.lancia.x.AAAA']) await assert.rejects(readDuel(text));
 
-assert.ok(LEGS.every(leg => bases.has(leg.stage)), 'every leg has a stage');
-const event = newEvent('lancia', 'national', 7);
-assert.equal(standings(event).length, CREWS.length + 1);
-event.times = LEGS.map((_, leg) => Math.min(...CREWS.map((_, crew) => crewLegTime(event, crew, leg))) - 1);
-assert.ok(standings(event)[0].you, 'winning every leg wins the rally');
-event.times = event.times.map(time => time + 100);
-assert.ok(standings(event).at(-1).you);
-const totals = LEVELS.map(({ id }) => standings({ ...event, level: id })[0].total);
-assert.ok(totals[0] > totals[1] && totals[1] > totals[2], 'each level is faster than the last');
-assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, times: ['x'] }) && !validEvent({ ...event, level: 'none' }) && !validEvent({ ...event, itinerary: undefined }));
+assert.deepEqual([...new Set(RALLIES.flatMap(rally => rally.legs.map(leg => leg.stage)))].sort(), [...bases.keys()].sort(), 'the rallies visit every stage');
+const won = [];
+for (const rally of RALLIES) {
+  const event = newEvent('lancia', 'national', 7, rally), LEGS = legsOf(event);
+  assert.equal(rallyOf(event), rally);
+  assert.equal(standings(event).length, CREWS.length + 1);
+  assert.ok(!finished(event));
+  event.times = LEGS.map((_, leg) => Math.min(...CREWS.map((_, crew) => crewLegTime(event, crew, leg))) - 1);
+  assert.ok(standings(event)[0].you, 'winning every leg wins the rally');
+  assert.ok(finished(event));
+  won.push(structuredClone(event));
+  event.times = event.times.map(time => time + 100);
+  assert.ok(standings(event).at(-1).you);
+  const totals = LEVELS.map(({ id }) => standings({ ...event, level: id })[0].total);
+  assert.ok(totals[0] > totals[1] && totals[1] > totals[2], 'each level is faster than the last');
+  assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, times: ['x'] }) && !validEvent({ ...event, level: 'none' }) && !validEvent({ ...event, itinerary: undefined })
+    && !validEvent({ ...event, rally: 'none' }));
+}
+// A rally saved before the championship is the Atlas Rally.
+assert.ok(validEvent({ ...won[0], rally: undefined }) && rallyOf({}) === RALLIES[0]);
+assert.ok(!validEvent({ ...won[1], rally: undefined }), 'another itinerary is not the Atlas Rally');
+{
+  const entry = championship([]);
+  assert.ok(entry.length === CREWS.length + 1 && entry.every(row => row.points === 0 && !row.final) && entry[0].driven === 0);
+  const one = championship([won[0], null, { ...won[2], times: won[2].times.slice(0, 3) }]);
+  assert.ok(one[0].you && one[0].points === POINTS[0] && one[0].driven === 1 && !one[0].final, 'an unfinished rally scores nothing');
+  assert.deepEqual(one[0].rounds, [POINTS[0], null, null]);
+  assert.equal(one.reduce((sum, row) => sum + row.points, 0), POINTS.reduce((sum, points) => sum + points, 0));
+  const all = championship(won);
+  assert.ok(all[0].you && all[0].points === 3 * POINTS[0] && all[0].final);
+  assert.deepEqual(all.map(row => row.place), [1, 2, 3, 4, 5, 6, 7, 8]);
+  const last = championship(won.map(event => ({ ...event, times: event.times.map(time => time + 100) })));
+  assert.ok(last.at(-1).you && last.at(-1).points === 3 * POINTS.at(-1));
+}
+const event = won[0];
+{
+  // The rally of the week is the same all week and changes on Monday.
+  const monday = new Date(2027, 0, 4), week = weekOf(monday);
+  assert.equal(weekOf(new Date(2027, 0, 10, 23)), week);
+  assert.equal(weekOf(new Date(2027, 0, 3)), week - 1);
+  assert.equal(weekOf(new Date(2027, 0, 11)), week + 1);
+  const rally = weeklyRally(week);
+  assert.equal(weeklyRally(week), rally);
+  assert.equal(new Set(rally.legs.map(leg => leg.stage)).size, 6);
+  assert.equal(new Set(rally.legs.map(leg => leg.condition)).size, 6);
+  assert.ok(rally.legs.every(leg => bases.has(leg.stage)));
+  assert.notDeepEqual(weeklyRally(week + 1).legs, rally.legs);
+  const ways = new Set(Array.from({ length: 40 }, (_, i) => weeklyRally(week + i).legs[0].stage));
+  assert.ok(ways.size > 6, 'the weeks start on different stages');
+  const weekly = newEvent('audi', 'club', 3, rally);
+  assert.ok(validEvent(weekly) && rallyOf(weekly) === rally && !validEvent({ ...weekly, week: week + 1 }) && !validEvent({ ...weekly, week: undefined }));
+  weekly.times = rally.legs.map((_, leg) => crewLegTime(weekly, 0, leg) + 50);
+  assert.equal(standings(weekly).length, CREWS.length + 1);
+  assert.ok(championship([weekly]).every(row => row.points === 0), 'the rally of the week scores no championship points');
+
+  const leg = { stage: 'czech', condition: 'rain', reverse: true };
+  const entry = dayStandings(leg, 'national', 20270101, null);
+  assert.equal(entry.length, CREWS.length);
+  assert.deepEqual(dayStandings(leg, 'national', 20270101, null), entry);
+  assert.notDeepEqual(dayStandings(leg, 'national', 20270102, null).map(row => row.total), entry.map(row => row.total));
+  const day = dayStandings(leg, 'national', 20270101, { time: entry[0].total - 1, car: 'audi' });
+  assert.ok(day[0].you && day.length === CREWS.length + 1 && day[1].gap === 1);
+  assert.ok(dayStandings(leg, 'works', 20270101, null)[0].total < dayStandings(leg, 'club', 20270101, null)[0].total);
+}
+{
+  const field = legField(won[1], 2);
+  assert.equal(field.crews.length, CREWS.length);
+  assert.equal(field.before, won[1].times[0] + won[1].times[1]);
+  assert.deepEqual(placesIn(field, 0.5, 1), { leg: 1, rally: 1 }, 'the leader stays ahead while quicker than every crew');
+  assert.deepEqual(placesIn(field, 0.5, 1e4), { leg: 8, rally: 8 });
+  // At the finish the places are those of the classification.
+  const done = { ...won[1], times: won[1].times.slice(0, 3) };
+  done.times[2] = crewLegTime(done, 3, 2) + 0.005;
+  assert.equal(placesIn(field, 1, done.times[2]).rally, standings(done).find(row => row.you).place);
+}
 // The replay repeats the run from its pedals, including a recovery and a change of weather.
 {
   const { createVehicle, resetVehicle, setRoadWeather, stepVehicle } = await import('../physics.js');
@@ -193,7 +258,8 @@ assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, time
 // With the easy guide a driver with slow eyes, who taps the keys and never lifts, stays on the road.
 const { createVehicle, stepVehicle } = await import('../physics.js');
 const { easyGuide, turnWheel } = await import('../controls.js');
-for (const [stageId, id, carId] of [['czech', 'day', 'audi'], ['nevada', 'snow', 'lancia'], ['ireland', 'rain', 'subaru'], ['vietnam', 'mist', 'audi']]) {
+for (const [stageId, id, carId] of [['czech', 'day', 'audi'], ['nevada', 'snow', 'lancia'], ['ireland', 'rain', 'subaru'], ['vietnam', 'mist', 'audi'],
+  ['iowa', 'dusk', 'peugeot'], ['tuscany', 'rain', 'peugeot'], ['bretagne', 'rain', 'mitsubishi'], ['tuscany', 'night', 'mitsubishi']]) {
   const stage = STAGES.find(s => s.id === stageId), car = CARS.find(c => c.id === carId), condition = conditionById(id);
   const route = driveRoute(bases.get(stageId), false), help = easyGuide({ car, stage, route, condition });
   const state = createVehicle(car, stage, route, condition), timing = createTiming(route), seen = [];
@@ -223,6 +289,8 @@ for (const stage of STAGES) for (const reverse of [false, true]) for (const cond
 for (const [stageId, id, reverse, carId, manual] of [
   ['czech', 'dusk', false, 'lancia', false], ['nevada', 'day', true, 'audi', true],
   ['furka', 'snow', false, 'subaru', false], ['provence', 'rain', true, 'lancia', false],
+  ['provence', 'snow', false, 'peugeot', false], ['vietnam', 'rain', true, 'peugeot', true],
+  ['iowa', 'rain', false, 'mitsubishi', true], ['alsace', 'night', true, 'mitsubishi', false],
 ]) {
   const stage = STAGES.find(s => s.id === stageId), car = CARS.find(c => c.id === carId), condition = conditionById(id), route = driveRoute(bases.get(stageId), reverse);
   const autopilot = createAutopilot({ car, stage, route, condition, push: readPush(PUSH[pushKey(stage, reverse, condition, car)]) });
