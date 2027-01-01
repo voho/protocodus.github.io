@@ -111,14 +111,18 @@ export class SamplePlayer {
       return;
     }
     if (!this.playing && !this._interrupted) return;
+    const ctx = this.ctx;
+    const node = this.node;
+    const activeIndex = this.activeIndex;
     await this._resumeSafe();
-    if (this._disposed || !this.ctx) return;
-    if (this.ctx.state !== 'running' && this.playing) {
+    if (this._disposed || this.ctx !== ctx) return;
+    if (this.node !== node || this.activeIndex !== activeIndex) return;
+    if (ctx.state !== 'running' && this.playing) {
       this.position = this.timeOf(this.activeIndex);
       this.playing = false;
       this._stopNode();
       this.onChange();
-    } else if (this.ctx.state === 'running') {
+    } else if (ctx.state === 'running') {
       this._interrupted = false;
       this.onChange();
     }

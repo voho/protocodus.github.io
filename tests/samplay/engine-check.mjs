@@ -2695,4 +2695,60 @@ const ref = JSON.parse(await readFile(new URL('./reference.json', import.meta.ur
   assert.ok(pwM.loopPatch.wrapHead[0].every(Number.isFinite));
 }
 
+// 36. Wave 10 async-race & re-entrancy regressions: SamplePlayer visibility resume race,
+// rapid cancel+restart job queue ordering, and app.js worker/exporter identity guards.
+{
+  // If user switches to a different sample while _handleVisibility awaits resume(),
+  // the stale non-running resume must NOT pause the newly started playback.
+  const resolvers = [];
+  const raceCtx = {
+    state: 'suspended',
+    currentTime: 0,
+    destination: {},
+    addEventListener() {},
+    removeEventListener() {},
+    close() {},
+    resume() {
+      return new Promise((resolve) => { resolvers.push(resolve); });
+    },
+    createGain() {
+      return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} };
+    },
+    createBufferSource() {
+      return { buffer: null, loop: false, loopEnd: 0, playbackRate: { value: 1 }, connect() {}, start() {}, stop() {}, disconnect() {}, onended: null };
+    },
+  };
+  const racePlayer = new SamplePlayer(() => {}, {
+    createContext: () => raceCtx,
+    document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+  });
+  racePlayer.setBuffers([{ duration: 2.0 }, { duration: 2.0 }]);
+  racePlayer.play(0, 0);
+  const visPromise = racePlayer._handleVisibility();
+  // User starts sample 1 before the pending resume finishes.
+  racePlayer.play(1, 0);
+  while (resolvers.length) resolvers.shift()();
+  await visPromise;
+  assert.equal(racePlayer.activeIndex, 1, 'stale visibility resume does not overwrite activeIndex');
+  assert.equal(racePlayer.playing, true, 'stale visibility resume does not pause newly started sample');
+  racePlayer.dispose();
+
+  // Rapid jobQueue cancel+restart executes strictly serialized without stale error bleed.
+  const q = createJobQueue();
+  const order = [];
+  const p1 = q.enqueue(async () => { order.push('start1'); throw new Error('job1 cancelled'); });
+  const p2 = q.enqueue(async () => { order.push('start2'); return 'ok2'; });
+  await assert.rejects(() => p1, /job1 cancelled/);
+  assert.equal(await p2, 'ok2');
+  assert.deepEqual(order, ['start1', 'start2']);
+  assert.equal(isStaleJobError({ loading: false, id: 1 }, 2), true);
+  assert.equal(isStaleJobError({ loading: false, id: 2 }, 2), false);
+
+  // Confirm app.js guards stale worker/exporter callbacks and preparing/ready state transitions.
+  const appSrc = await readFile(new URL('../../product/samplay/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /if \(worker !== nextWorker\) return;/, 'worker handlers guard against stale worker');
+  assert.match(appSrc, /if \(exporter !== w\) return;/, 'exporter handlers guard against stale worker');
+  assert.match(appSrc, /if \(state\.model !== 'downloading' && state\.model !== 'preparing'\) return;/, 'preparing/ready ignore failed state');
+}
+
 console.log('Samplay engine checks passed.');

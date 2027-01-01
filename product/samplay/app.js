@@ -599,13 +599,16 @@ function loadModel() {
   }
   worker = nextWorker;
   worker.onmessage = ({ data }) => {
+    if (worker !== nextWorker) return;
     if (data && typeof data === 'object') receive[data.type]?.(data);
   };
   worker.onerror = (event) => {
+    if (worker !== nextWorker) return;
     event.preventDefault();
     receive.error({ loading: !state.job, id: state.job?.id, message: event.message || 'the model could not start' });
   };
   worker.onmessageerror = () => {
+    if (worker !== nextWorker) return;
     receive.error({ loading: !state.job, id: state.job?.id, message: 'could not read message from the model worker' });
   };
 }
@@ -623,9 +626,11 @@ const receive = {
     );
   },
   preparing() {
+    if (state.model !== 'downloading' && state.model !== 'preparing') return;
     setModel('preparing', 'Preparing the model', 'Loading onto your graphics card…', 100);
   },
   ready() {
+    if (state.model !== 'downloading' && state.model !== 'preparing') return;
     setModel('ready', 'Model ready', '', 100);
     track('samplay_model', { result: 'complete', duration_seconds: (performance.now() - state.modelStartedAt) / 1000 });
   },
@@ -1217,6 +1222,7 @@ function encodeSample(sample, format) {
   exporter ||= (() => {
     const w = new Worker(new URL('./engine/export.js', import.meta.url), { type: 'module' });
     w.onmessage = ({ data }) => {
+      if (exporter !== w) return;
       if (!data || typeof data !== 'object') return;
       const entry = pendingExports.get(data.id);
       if (!entry) return;
@@ -1226,10 +1232,12 @@ function encodeSample(sample, format) {
       if (pendingExports.size === 0) scheduleExporterIdle();
     };
     w.onerror = (event) => {
+      if (exporter !== w) return;
       event.preventDefault();
       failExporter(event.message || 'the export worker could not start');
     };
     w.onmessageerror = () => {
+      if (exporter !== w) return;
       failExporter('could not read encoded audio from the export worker');
     };
     return w;
