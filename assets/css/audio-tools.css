@@ -662,7 +662,7 @@ main:has(.tool-studio) + .site-footer { padding-top: clamp(2rem, 4vw, 3rem); }
   min-height: 2.75rem;
   min-width: 0;
   max-width: 100%;
-  padding: 0.4rem 0.65rem;
+  padding: 0.4rem 2.4rem 0.4rem 0.65rem;
   border: 1px solid var(--rule-strong);
   border-radius: 8px;
   background-color: #fff;

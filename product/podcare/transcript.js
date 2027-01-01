@@ -574,7 +574,7 @@ export class Transcript {
     $('write').textContent = t(this.completed ? 'Rewrite transcript' : 'Write the transcript');
     /** @type {HTMLButtonElement} */ ($('edit')).disabled = busy || !this.words.length;
     $('edit').setAttribute('aria-pressed', String(this.editing));
-    $('edit').textContent = t(this.editing ? 'Done editing' : 'Edit text');
+    $('edit').textContent = t('Edit text');
     if ($('copy')) /** @type {HTMLButtonElement} */ ($('copy')).disabled = busy || !this.words.length;
     $('exports').hidden = phase !== 'done' || !this.words.length;
     if (!$('exports').hidden && this.exportSizesDirty) {

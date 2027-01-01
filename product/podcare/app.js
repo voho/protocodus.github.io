@@ -819,7 +819,7 @@ function renderStageDetail() {
     el(
       'div',
       { className: 'section-head' },
-      el('h2', {}, t(meta.name)),
+      el('h3', {}, t(meta.name)),
       zone ? el(
         'div',
         { className: 'stage-move' },
@@ -1418,7 +1418,9 @@ function showResult(msg, job) {
   // The full length replaces the preview of the first row.
   player.add('original', { audio: rawMixAudio, sr: outputSr, group: 'episode', matchTo: 'final', meter: msg.originalMeter, scale: msg.rawMixScale });
   const span = () => Math.max(...['original', 'final'].map((key) => player.toShared(key, player.duration(key))));
-  strips.mount(ledgerRow('original'), { key: 'original', label: 'Before', note: formatTime(inputDurationS), inks: BEFORE, span, shared: true, actions: loudnessMatch });
+  const before = ledgerRow('original');
+  before.classList.remove('is-pending', 'is-running');
+  strips.mount(before, { key: 'original', label: 'Before', note: formatTime(inputDurationS), inks: BEFORE, span, shared: true, actions: loudnessMatch });
   const after = ledgerRow('master');
   after.classList.remove('is-pending', 'is-running');
   strips.mount(after, { key: 'final', label: 'After', note: formatTime(outputDurationS), inks: AFTER, span, shared: true });

@@ -5778,6 +5778,17 @@ await checkAsync('wave3f: __podcareAbort tagging, runLive mid-stage abort & stal
 
   const mixSrc = readFileSync(new URL('../../product/podcare/dsp/denoise-mix.js', import.meta.url), 'utf8');
   assert.match(mixSrc, /if \(report\.secondPass\) \(\{ primary, delta \} = energies\(dry, wet\)\);/);
+
+  // UI/CSS/a11y regressions
+  const cssSrc = readFileSync(new URL('../../product/podcare/style.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(cssSrc, /\.ledger \.strip:not\(\.is-pending\)/, 'pending ledger rows use mobile grid columns');
+  assert.match(cssSrc, /\.strip-head, \.fold summary::before \{ forced-color-adjust: none; background: CanvasText; \}/);
+  assert.match(cssSrc, /select \{ appearance: auto; background-image: none; padding-right: 0\.7rem; \}/);
+  const appSrc = readFileSync(new URL('../../product/podcare/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /el\('h3', \{\}, t\(meta\.name\)\)/, 'stage detail uses h3 inside step 2');
+  assert.match(appSrc, /const before = ledgerRow\('original'\);\s*before\.classList\.remove\('is-pending', 'is-running'\);/);
+  const trSrc = readFileSync(new URL('../../product/podcare/transcript.js', import.meta.url), 'utf8');
+  assert.match(trSrc, /\$\('edit'\)\.textContent = t\('Edit text'\);/, 'transcript-edit keeps static label with aria-pressed');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

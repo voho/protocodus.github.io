@@ -2455,6 +2455,10 @@ fuzzParser(
   const stemWorkerSrc = await readFile(new URL('../../product/stemmer/engine/worker.js', import.meta.url), 'utf8');
   assert.match(stemWorkerSrc, /p\.catch\(\(err\) => sepAbort\.abort\(err\)\);/, 'startSepLoad aborts siblings on failure');
   assert.match(stemWorkerSrc, /deviceLost = true;\s*engine = null;\s*sepAbort\.abort\(new Error\(message\)\);/, 'deviceLost aborts in-flight sepLoad');
+  const sharedCss = await readFile(new URL('../../assets/css/audio-tools.css', import.meta.url), 'utf8');
+  assert.match(sharedCss, /\.save-zip select \{[\s\S]*?padding: 0\.4rem 2\.4rem 0\.4rem 0\.65rem;/, '.save-zip select reserves chevron clearance');
+  const stemCss = await readFile(new URL('../../product/stemmer/style.css', import.meta.url), 'utf8');
+  assert.match(stemCss, /\.speed-select \{[\s\S]*?padding: 0\.35rem 2\.4rem 0\.35rem 0\.65rem;/, '.speed-select reserves chevron clearance');
 }
 
 console.log('Stemmer signal and model file checks passed.');
