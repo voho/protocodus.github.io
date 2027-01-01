@@ -282,7 +282,7 @@ function renderSeason() {
   $('season').innerHTML = seasonTable(rows);
 }
 // The stage of the day against the crews at the chosen level.
-const dayRows = () => dayStandings({ stage: stage.id, condition: condition.id, reverse }, level.id, Number(today.slice(3)), currentBest());
+const dayRows = (run = currentBest()) => dayStandings({ stage: stage.id, condition: condition.id, reverse }, level.id, Number(today.slice(3)), run);
 function renderMode() {
   const inRally = mode === 'rally';
   for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
@@ -372,7 +372,7 @@ document.addEventListener('click', async ({ target }) => {
     text = `${ordinal(mine.place)} of ${CREWS.length + 1} in the ${rally.name} of Rally Atlas (${level.name}), ${stageTime(mine.total)} over ${legs().length} stages in the ${car.name}. Can you do better?`;
   } else {
     url += `#duel=${await writeDuel(lastRun)}`;
-    const day = mode === 'daily' ? `Stage of the day, ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ${ordinal(dayRows().find((row) => row.you).place)} of ${CREWS.length + 1}: ` : '';
+    const day = mode === 'daily' ? `Stage of the day, ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ${ordinal(dayRows(lastRun).find((row) => row.you).place)} of ${CREWS.length + 1}: ` : '';
     text = `${day}${stageTime(lastRun.time)} on ${stage.name} (${condition.name.toLowerCase()}) in the ${car.name}. Can you beat my ghost?`;
   }
   try {
