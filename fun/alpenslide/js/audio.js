@@ -56,7 +56,14 @@ export function createAudio({ context = null } = {}) {
     for (let i = 0; i < n; i++) d[i] /= top;
   };
 
-  const ease = (param, value, time = 0.06) => param.setTargetAtTime(value, ctx.currentTime, time);
+  /* Move a setting towards a value. Asked for the same value again, it does nothing: sixty askings a second add up. */
+  const asked = new WeakMap();
+  const ease = (param, value, time = 0.06) => {
+    const last = asked.get(param);
+    if (last !== undefined && Math.abs(value - last) <= Math.abs(last) * 0.004 + 1e-5) return;
+    asked.set(param, value);
+    param.setTargetAtTime(value, ctx.currentTime, time);
+  };
   const filter = (type, frequency, q = 0.7) => {
     const f = ctx.createBiquadFilter();
     f.type = type; f.frequency.value = frequency; f.Q.value = q;
@@ -120,6 +127,19 @@ export function createAudio({ context = null } = {}) {
     const wall = ctx.createStereoPanner();
     sled.connect(trough).connect(walls).connect(wall).connect(ear.low);
 
+    // Under a stone bridge the sound comes straight back down, again and again.
+    const arch = gained(0), vault = ctx.createDelay(0.1), again = gained(0.6), stone = filter('lowpass', 3200);
+    vault.delayTime.value = 0.013;
+    sled.connect(arch).connect(vault).connect(stone).connect(again).connect(vault);
+    stone.connect(ear.low);
+    // The commentator, from the loudspeakers along the run, who never stops.
+    const voice = ctx.createOscillator(), said = gained(0), speaker = gained(0), cone = filter('bandpass', 1500, 0.9), speakerSide = ctx.createStereoPanner();
+    const mouths = [filter('bandpass', 500, 5), filter('bandpass', 1500, 6)];
+    voice.type = 'sawtooth'; voice.frequency.value = 120;
+    for (const m of mouths) voice.connect(m).connect(said);
+    said.connect(cone).connect(speaker).connect(speakerSide).connect(out); speaker.connect(far);
+    voice.start();
+
     const ice = loop(buffers.ice, 0.05), fine = loop(buffers.ice, 0.05);
     const thin = filter('highpass', 85, 0.7);
     ice.connect(thin);
@@ -130,7 +150,7 @@ export function createAudio({ context = null } = {}) {
     const side = ctx.createStereoPanner(), crowdSide = ctx.createStereoPanner(), head = gained(1), crowd = gained();
     side.connect(sled); crowdSide.connect(out); crowd.connect(crowdSide); crowd.connect(far); head.connect(out);
     parts = {
-      ice, fine, rumble, frame, hum, side, crowdSide, head, crowd, walls, wall,
+      ice, fine, rumble, frame, hum, side, crowdSide, head, crowd, walls, wall, arch, speaker, speakerSide, talker: { voice, mouths, said },
       grit: layer(null, 'bandpass', 1200, 0.9, sled, fine),
       hiss: layer(buffers.pink, 'highpass', 2600, 0.6, sled),
       carve: layer(buffers.white, 'bandpass', 3600, 2.4, sled),
@@ -253,27 +273,32 @@ export function createAudio({ context = null } = {}) {
       source.start(at, Math.random() * 2, long + 0.02);
     }
   };
-  /* The loudspeakers along the run: a voice nobody can make out, twice, as the valley has it. */
-  const announce = (length = 2.2, level = 0.05, wait = 0) => {
-    const t = ctx.currentTime + wait, o = ctx.createOscillator(), gain = ctx.createGain(), horn = filter('bandpass', 1500, 0.9), echo = ctx.createDelay(0.5), again = gained(0.4);
-    const mouths = [filter('bandpass', 500, 5), filter('bandpass', 1500, 6)];
-    o.type = 'sawtooth'; echo.delayTime.value = 0.21;
-    gain.gain.setValueAtTime(0.0001, t);
-    let at = t, pitch = rand(105, 135);
-    while (at < t + length) {
-      const long = rand(0.09, 0.2), rest = Math.random() < 0.18 ? rand(0.15, 0.3) : rand(0.02, 0.05);
-      pitch *= rand(0.93, 1.07);
-      o.frequency.setTargetAtTime(clamp(pitch, 95, 170), at, 0.03);
+  /* Speech nobody can make out, from `from` to `to`: syllables, a breath now and then, a voice that climbs when it matters. */
+  const talk = ({ voice, mouths, said }, from, to, level, keen = 0) => {
+    let at = from, pitch = rand(105, 135) * (1 + keen * 0.25);
+    while (at < to) {
+      const long = rand(0.09, 0.2) * (1 - keen * 0.25), rest = Math.random() < 0.18 - keen * 0.1 ? rand(0.15, 0.3) : rand(0.02, 0.05);
+      pitch = clamp(pitch * rand(0.93, 1.07), 95, 170 + keen * 50);
+      voice.frequency.setTargetAtTime(pitch, at, 0.03);
       mouths[0].frequency.setTargetAtTime(rand(300, 800), at, 0.02);
       mouths[1].frequency.setTargetAtTime(rand(950, 2300), at, 0.02);
-      gain.gain.setTargetAtTime(level * rand(0.6, 1), at, 0.012);
-      gain.gain.setTargetAtTime(0.0001, at + long, 0.02);
+      said.gain.setTargetAtTime(level * rand(0.6, 1), at, 0.012);
+      said.gain.setTargetAtTime(0.0001, at + long, 0.02);
       at += long + rest;
     }
-    for (const m of mouths) o.connect(m).connect(gain);
-    gain.connect(horn).connect(out);
-    horn.connect(echo).connect(again).connect(out); again.connect(far); horn.connect(far);
-    o.start(t); o.stop(at + 0.2);
+    return at;
+  };
+  /* The loudspeakers by the start and the finish: a few words, twice, as the valley has it. */
+  const announce = (length = 2.2, level = 0.05, wait = 0) => {
+    const t = ctx.currentTime + wait, voice = ctx.createOscillator(), said = ctx.createGain(), cone = filter('bandpass', 1500, 0.9), echo = ctx.createDelay(0.5), again = gained(0.4);
+    const mouths = [filter('bandpass', 500, 5), filter('bandpass', 1500, 6)];
+    voice.type = 'sawtooth'; echo.delayTime.value = 0.21;
+    said.gain.setValueAtTime(0.0001, t);
+    const end = talk({ voice, mouths, said }, t, t + length, level);
+    for (const m of mouths) voice.connect(m).connect(said);
+    said.connect(cone).connect(out);
+    cone.connect(echo).connect(again).connect(out); again.connect(far); cone.connect(far);
+    voice.start(t); voice.stop(end + 0.2);
   };
   /* A gas horn in somebody's hand at the finish. */
   const horn = (length = 0.9, level = 0.09, pan = 0, at = 0) => {
@@ -311,7 +336,7 @@ export function createAudio({ context = null } = {}) {
     o.start(t); o.stop(t + long + 0.02);
   };
 
-  let nextBell = 0, nextYelp = 0, nextBreath = 0, effort = 0.2, stir = 0, lastFoot = 1, wasNear = 0;
+  let saidUntil = 0, nextBell = 0, nextYelp = 0, nextBreath = 0, effort = 0.2, stir = 0, lastFoot = 1, wasNear = 0;
   return Object.assign(audio, {
     start,
     get running() { return ctx?.state === 'running'; },
@@ -324,10 +349,10 @@ export function createAudio({ context = null } = {}) {
     /* Every frame. riding 0..1: how much of the slider's weight is on the ice through the runners;
        speed in m/s; load in g; rub 0..1 against a wall, on `side` (-1 left .. 1 right); yaw in radians;
        toes 0..1 dragged; plough: how deep in the snow beside the run; fall: m/s through the air once thrown
-       off, turning over by `tumble` radians; near 0..1: how close the crowd is,
+       off, turning over by `tumble` radians; under 0..1: a bridge overhead; speaker 0..1: a loudspeaker close by, on `speakerSide`; near 0..1: how close the crowd is,
        on `crowdSide`; inside: in the helmet; wind 0..1: the day's own wind; level: the whole mix.
        ear: { distance (m), closing (m/s, moving away is positive), pan } when it is heard from beside the run. */
-    update(dt, { riding = 0, speed = 0, load = 1, rub = 0, side = 0, yaw = 0, toes = 0, plough = 0, fall = 0, tumble = 0, near = 0, crowdSide = 0, inside = false, wind = 0.25, level = 1, ear: from = null } = {}) {
+    update(dt, { riding = 0, speed = 0, load = 1, rub = 0, side = 0, yaw = 0, toes = 0, plough = 0, fall = 0, tumble = 0, under = 0, speaker = 0, speakerSide = 0, near = 0, crowdSide = 0, inside = false, wind = 0.25, level = 1, ear: from = null } = {}) {
       if (!ctx) return;
       const v = Math.min(1.25, speed / 36), press = clamp((load - 1) / 4), weight = Math.min(1, load * 1.5), skid = Math.min(1, Math.abs(yaw) * 9);
       const d = from ? from.distance : 0, shift = from ? clamp(340 / (340 + from.closing), 0.8, 1.25) : 1;
@@ -362,6 +387,11 @@ export function createAudio({ context = null } = {}) {
       const snow = Math.min(1, plough / 4);
       ease(parts.plough.gain.gain, snow * 0.8, 0.04);
       ease(parts.crunch.gain.gain, snow * 0.1, 0.04);
+      ease(parts.arch.gain, under * 0.55, 0.04);
+      // The commentator is always talking; it is only by a loudspeaker that anyone hears him, and he rises with the crowd.
+      if (saidUntil < ctx.currentTime + 0.25) saidUntil = talk(parts.talker, Math.max(saidUntil, ctx.currentTime), ctx.currentTime + 0.8, 1, stir);
+      ease(parts.speaker.gain, speaker * speaker * 0.06, 0.08);
+      ease(parts.speakerSide.pan, clamp(speakerSide, -1, 1) * 0.7, 0.1);
       // Thrown: a body turning over in the air, heard each time round.
       const round = Math.abs(Math.sin(tumble));
       ease(parts.swish.gain.gain, Math.min(1, fall / 20) * (0.1 + 0.32 * round), 0.03);

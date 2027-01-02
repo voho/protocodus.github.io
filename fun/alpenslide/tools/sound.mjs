@@ -54,6 +54,7 @@ for (const name of asked.length ? asked : Object.keys(TAKES)) {
       for (const [a, b, where] of CROWD) { const k = Math.max(0, 1 - Math.hypot(Math.max(a - s, 0, s - b), 5) / 45); if (k > near) { near = k; side = where; } }
       return [near, side];
     };
+    const BRIDGES = [1274, 1840], SPEAKERS = [22, 525, 758, 1508, 1722];    // as data/world.json and js/village.js have them
     const bendAt = (s) => track.bends.find((b) => s > b.from && s < b.to);
     const drive = name === 'crash' ? (sled) => ({ steer: -Math.sign(bendAt(sled.s)?.turn || 0), toes: 0 }) : pilot;
     const begun = 1.8;                   // on the block, under the bell
@@ -84,7 +85,8 @@ for (const name of asked.length ? asked : Object.keys(TAKES)) {
       }
       audio.update(STEP, {
         riding: sled.air > 0 || sled.off ? 0 : 0.3 + 0.7 * run.on, speed: still ? 0 : sled.speed, load: sled.load, rub: sled.off || still ? 0 : sled.rub, side: sled.q, yaw: sled.yaw,
-        toes: control.toes, plough: sled.off ? sled.plough || 0 : 0, fall: sled.off && !sled.rest ? sled.speed : 0, tumble: sled.tumble || 0, near, crowdSide, inside: name === 'helmet' && !sled.off, ear,
+        toes: control.toes, plough: sled.off ? sled.plough || 0 : 0, fall: sled.off && !sled.rest ? sled.speed : 0, tumble: sled.tumble || 0, near,
+        under: sled.off ? 0 : Math.max(0, ...BRIDGES.map((s) => 1 - Math.abs(sled.s - s) / 9)), speaker: Math.max(0, ...SPEAKERS.map((s) => 1 - Math.abs(sled.s - s) / 50)), speakerSide: name === 'film' ? 0 : -0.5, crowdSide, inside: name === 'helmet' && !sled.off, ear,
       });
       if (Math.round(time / STEP) % 240 === 0) console.log(time.toFixed(0).padStart(3), run.phase.padEnd(6), `${sled.s.toFixed(0)} m`, `${(sled.speed * 3.6).toFixed(0)} km/h`, `${sled.load.toFixed(1)} g`, `rub ${(rubbed / 240).toFixed(2)}`, `yaw ${(skew / 240).toFixed(3)}`), rubbed = skew = 0;
       time += STEP;

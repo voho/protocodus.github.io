@@ -1,6 +1,7 @@
 /* Alpenslide: the screens, the loop, and what is drawn in each. */
 import * as THREE from 'three';
 import { loadWorld } from './world.js';
+import { SPEAKERS } from './village.js';
 import { createRun, readTape, showTape, medalFor, SPLITS, MEDALS } from './run.js';
 import { createSled, STEP } from './physics.js';
 import { createPilot } from './pilot.js';
@@ -246,9 +247,13 @@ async function boot() {
       heardFrom = distance;
       ear = { distance, closing, pan: right(sled.pos[0] - at.x, sled.pos[2] - at.z) };
     }
+    // A railway bridge overhead, and the nearest loudspeaker.
+    let under = 0, speaker = 0, speakerSide = 0;
+    for (const s of village.bridges) under = Math.max(under, 1 - Math.abs(sled.s - s) / 9);
+    for (const [s, where] of SPEAKERS) { const k = 1 - Math.abs(sled.s - s) / 50; if (k > speaker) { speaker = k; speakerSide = filmed ? 0 : where * Math.sign(s + 6 - sled.s); } }
     audio.update(dt, {
       riding: sled.air > 0 || sled.off ? 0 : 0.3 + 0.7 * state.on, speed: sled.speed, load: sled.load, rub: sled.off ? 0 : sled.rub, side: sled.q, yaw: sled.yaw,
-      toes: control.toes, plough: sled.off ? sled.plough || 0 : 0, fall: sled.off && !sled.rest ? sled.speed : 0, tumble: sled.tumble || 0, near, crowdSide: right(nearest[0] - at.x, nearest[1] - at.z),
+      toes: control.toes, plough: sled.off ? sled.plough || 0 : 0, fall: sled.off && !sled.rest ? sled.speed : 0, tumble: sled.tumble || 0, under: sled.off ? 0 : under, speaker, speakerSide, near, crowdSide: right(nearest[0] - at.x, nearest[1] - at.z),
       inside: !filmed && !sled.off && mode === 'helmet', level: screen === 'title' ? 0.55 : 1, ear,
     });
   }

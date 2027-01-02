@@ -245,6 +245,8 @@ function sailMap() {
 
 /* What tools/models/venue.py builds, stood beside the run: the start house,
    the finish gantry, crowd barriers, television cameras and loudspeakers. */
+export const SPEAKERS = [[22, -1], [525, 1], [758, -1], [1508, -1], [1722, 1], [1722, -1]];      // loudspeakers: metres along the run, and the side
+
 function buildVenue(track, ground, venue, crowdLines) {
   const group = new THREE.Group();
   const material = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), (shader) => {
@@ -297,7 +299,7 @@ function buildVenue(track, ground, venue, crowdLines) {
 
   const outside = (s, side, out) => { const mid = track.centre(s); return side * (lipOf(side < 0 ? mid.left : mid.right) * 0.9 + out); };
   for (const [s, side] of [[34, 1], [352, -1], [512, 1], [772, -1], [996, -1], [1200, 1], [1518, -1], [1690, 1]]) stand('camera', at(s, outside(s, side, 2.0), side * -1.9, 0.12));
-  for (const [s, side] of [[22, -1], [525, 1], [758, -1], [1508, -1], [1722, 1], [1722, -1]]) stand('speaker', at(s, outside(s, side, 2.4), 0));
+  for (const [s, side] of SPEAKERS) stand('speaker', at(s, outside(s, side, 2.4), 0));
 
   // Boards along the straights, where the walls are low and a slider sees over them: they are what goes by.
   const BOARDS = [['ST. MORITZ', '#173a63', '#fff'], ['CELERINA', '#b3152b', '#fff'], ['OLYMPIA BOB RUN', '#f1efe9', '#173a63'], ['ENGADIN', '#173a63', '#fff'], ['SEIT 1904', '#f1efe9', '#b3152b']];
@@ -561,5 +563,5 @@ export function buildVillage(data, track, ground, people, venue) {
   const crowd = buildCrowd(track, ground, people), venueGroup = buildVenue(track, ground, venue, crowd.lines);
   const flashes = buildFlashes(crowd.spots);
   group.add(crowd.group, venueGroup, flashes.points);
-  return { group, crowd: crowd.spots, lines: crowd.lines, score: venueGroup.userData.score, update: (eye, slider) => { railway.move(clock.value); crowd.look(eye); if (slider) flashes.slider.copy(slider); } };
+  return { group, crowd: crowd.spots, lines: crowd.lines, bridges: data.bridges.map((bridge) => bridge[3]), score: venueGroup.userData.score, update: (eye, slider) => { railway.move(clock.value); crowd.look(eye); if (slider) flashes.slider.copy(slider); } };
 }
