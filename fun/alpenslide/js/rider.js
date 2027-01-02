@@ -24,13 +24,14 @@ const PUSH = {
 
 const MARK = ['#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.0;'];  // see post.js
 
-function material(options, key, colour) {
+function material(options, key, colour, caked) {
   return dress(new THREE.MeshStandardMaterial(options), (shader) => {
+    if (caked) shader.uniforms.uCaked = caked;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aWorn; varying vec3 vRest, vWorn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vWorn = aWorn;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRest, vWorn; uniform sampler2D uNoise;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest, vWorn; uniform sampler2D uNoise; uniform float uCaked;')
       .replace('#include <map_fragment>', colour || '')
       // vWorn.x is how open to the sky the point was when the model was built
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
@@ -70,7 +71,10 @@ const SUIT = `
   diffuseColor.rgb = c;
   // fine knit, and the creases a tight suit pulls at the joints
   float knit = texture2D(uNoise, vRest.xy * 9.0 + vRest.z * 7.0).g;
-  diffuseColor.rgb *= 0.86 + 0.28 * knit;`;
+  diffuseColor.rgb *= 0.86 + 0.28 * knit;
+  // snow from a fall, packed into the suit in lumps, which the wind strips again
+  float lump = texture2D(uNoise, vRest.xy * 2.3 + vRest.z * 1.7).r * 0.7 + knit * 0.3;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.87, 0.92), smoothstep(0.0, 0.06, uCaked * 0.7 - lump));`;
 
 const SHELL = `
   vec3 p = vRest;
@@ -104,7 +108,7 @@ export function createRider(nodes) {
     return mesh;
   };
 
-  const group = new THREE.Group(), sled = new THREE.Group(), figure = new THREE.Group();
+  const group = new THREE.Group(), sled = new THREE.Group(), figure = new THREE.Group(), caked = { value: 0 };
   sled.add(
     solid('pan', material({ roughness: 0.32 }, 'pan', PAN)),
     solid('steel', material({ color: 0xb9bec4, roughness: 0.24, metalness: 1 }, 'steel')),
@@ -132,7 +136,7 @@ export function createRider(nodes) {
   const { _BONE: b, _WEIGHT: w } = nodes.body.prims[0].attributes;
   body.setAttribute('skinIndex', new THREE.BufferAttribute(b, 4));
   body.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
-  const suit = new THREE.SkinnedMesh(body, material({ roughness: 0.46 }, 'suit', SUIT));
+  const suit = new THREE.SkinnedMesh(body, material({ roughness: 0.46 }, 'suit', SUIT, caked));
   suit.add(bones.pelvis);
   suit.updateMatrixWorld(true);
   suit.bind(new THREE.Skeleton(BONES.map(([name]) => bones[name])));
@@ -181,6 +185,8 @@ export function createRider(nodes) {
   const sole = new THREE.Vector3();
 
   return {
+    /* How much snow is packed into the suit, 0..1. */
+    caked,
     group, sled, figure, helmet, eye: bones.head,
     place(pos, dir, up) {
       z.fromArray(dir); y.fromArray(up);

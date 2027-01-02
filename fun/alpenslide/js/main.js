@@ -96,6 +96,7 @@ async function boot() {
 
   function begin(action) {
     run.reset();
+    rider.caked.value = 0;
     tape = null; cardIn = 0;
     hud.reset();
     cameras.cut(); post.cut();
@@ -250,7 +251,7 @@ async function boot() {
         else if (what === 'split') { hud.split(best ? b - best.splits[a] : null); audio.beep(a === SPLITS.length - 1); }
         else if (what === 'finish') { audio.fanfare(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
         else if (what === 'paddle') hud.say('Out of speed', 'Paddling along by hand', 3, 'warn');
-        else if (what === 'crash') { audio.thud(1); audio.gasp(); hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
+        else if (what === 'crash') { audio.thud(1); audio.gasp(); rider.caked.value = 0.8; hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
         else if (what === 'back') { cameras.cut(); post.cut(); hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
       }
       if (before === 'block' && run.phase === 'push') hud.say('Sprint', 'Faster! Left, right, left, right', 3.5);
@@ -274,6 +275,7 @@ async function boot() {
     const filmed = screen === 'title' || (screen === 'result' && tape);
 
     rider.place(sled.pos, sled.dir, sled.up);
+    if (!sled.off) rider.caked.value = Math.max(0, rider.caked.value - dt * sled.speed * 0.0025);
     thrown(rider, sled.tumble);
     if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time, flail: sled.rest ? 0 : Math.min(1, 0.25 + sled.speed / 14) });
     else rider.pose({ on: state.on, stride: state.stride, pace: Math.min(1, sled.speed / 5), steer: control.steer, toes: control.toes, load: sled.load, shake: Math.min(1, sled.speed / 30), time });
@@ -359,7 +361,7 @@ async function boot() {
     watchPace(raw);
   });
   // For the checks, and for tools/stills.mjs: what a picture is taken with.
-  window.alpenslide = { run, act, frame, renderer, scene, camera, post, line, get screen() { return screen; } };
+  window.alpenslide = { run, rider, act, frame, renderer, scene, camera, post, line, get screen() { return screen; } };
 }
 
 boot().catch((error) => {
