@@ -5,7 +5,7 @@ import { landmarks } from './landmarks.js';
 import { planting } from './planting.js';
 
 export const land = {
-  ...openSurvey(survey),
+  ...openSurvey(survey, { gullies: { strength: 1.25, swell: 2.4 } }),
   name: 'Furka · Copernicus GLO-30',
   datumName: 'm a.s.l.',
   photo: 'regions/furka/ortho',

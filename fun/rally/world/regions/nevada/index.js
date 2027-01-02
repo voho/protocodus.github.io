@@ -5,7 +5,7 @@ import { landmarks } from './landmarks.js';
 import { planting } from './planting.js';
 
 export const land = {
-  ...openSurvey(survey),
+  ...openSurvey(survey, { gullies: { strength: 1.7, swell: 3.2 } }),
   name: 'Valley of Fire · 3DEP',
   datumName: 'm · NAVD 88',
   photo: 'regions/nevada/ortho',
@@ -30,6 +30,7 @@ export const land = {
   clarity: 0.45,
   leafFall: .48,
   cattle: false,
+  sand: true,
   landmarks,
   planting,
 };

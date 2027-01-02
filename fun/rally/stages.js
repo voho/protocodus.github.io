@@ -1,7 +1,7 @@
 import { MathUtils } from '../../assets/vendor/three/three.core.min.js';
 import { createRouteLayout } from './route.js';
 import { pavementDistance, pavementOffset, runoutLength } from './road-surface.js';
-import { roadsideRelief } from './world/geology/surface.js';
+import { noise, roadsideRelief } from './world/geology/surface.js';
 import { landOf } from './world/land.js';
 import { createWaterways } from './world/brook.js';
 import { populateWorld, populateWorldAsync } from './world/scenery.js';
@@ -51,10 +51,13 @@ export function prepareDrivingRoute(layout) {
     const shoulder = roadsideRelief(x, z, p.distance, p.lateral, outside, layout, land);
     const roadGrade = p.y + edge * (1 - smooth(1, 8, outside)) + extension + shoulder
       + (outside * grade + rolling * 0.6 * smooth(4, 36, outside)) * land.wild;
-    return brook.carve(
-      x, z, p,
-      mix(roadGrade, land.height(x, z), smooth(Math.min(12, room * 0.3), room, outside)),
-    );
+    // The earthworks end sooner in some places than in others.
+    const reach = room * (0.6 + 0.4 * noise(x / 33, z / 29, 1523));
+    const wild = land.height(x, z), away = smooth(Math.min(12, room * 0.3), reach, outside);
+    // A high cutting or embankment breaks into buttresses with gullies between.
+    const ridges = Math.abs(2 * noise(x / 13, z / 12, 2909) - 1) + 0.45 * Math.abs(2 * noise(x / 5.3, z / 5.7, 3221) - 1);
+    const broken = Math.min(2.4, 0.2 * Math.abs(wild - roadGrade)) * 4 * away * (1 - away) * (0.6 - ridges);
+    return brook.carve(x, z, p, mix(roadGrade, wild, away) + broken);
   }
   function fieldAt(x, z, hint) {
     const p = project(x, z, hint);
