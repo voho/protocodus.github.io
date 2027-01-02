@@ -299,6 +299,59 @@ function buildVenue(track, ground, venue, crowdLines) {
   for (const [s, side] of [[34, 1], [352, -1], [512, 1], [772, -1], [996, -1], [1200, 1], [1518, -1], [1690, 1]]) stand('camera', at(s, outside(s, side, 2.0), side * -1.9, 0.12));
   for (const [s, side] of [[22, -1], [525, 1], [758, -1], [1508, -1], [1722, 1], [1722, -1]]) stand('speaker', at(s, outside(s, side, 2.4), 0));
 
+  // Boards along the straights, where the walls are low and a slider sees over them: they are what goes by.
+  const BOARDS = [['ST. MORITZ', '#173a63', '#fff'], ['CELERINA', '#b3152b', '#fff'], ['OLYMPIA BOB RUN', '#f1efe9', '#173a63'], ['ENGADIN', '#173a63', '#fff'], ['SEIT 1904', '#f1efe9', '#b3152b']];
+  const slab = new THREE.BoxGeometry(3.4, 0.82, 0.05), stood = BOARDS.map(() => []);
+  let nth = 0;
+  for (const [from, to, side] of [[152, 184, -1], [422, 452, 1], [574, 640, -1], [650, 726, 1], [1052, 1104, 1], [1322, 1350, -1], [1402, 1456, 1], [1584, 1604, -1]]) {
+    for (let s = from; s + 3.6 <= to; s += 3.62) {
+      if (crowdLines.some(([a, b, where]) => where === side && s > a - 4 && s < b + 4)) continue;
+      stood[nth++ % BOARDS.length].push(at(s + 1.8, outside(s + 1.8, side, 2.7), Math.PI / 2, -0.62));
+    }
+  }
+  BOARDS.forEach(([text, paper, ink], i) => {
+    if (!stood[i].length) return;
+    const row = new THREE.InstancedMesh(slab, dress(new THREE.MeshStandardMaterial({ map: words(text, { paper, ink, width: 512, font: '700 84px' }), roughness: 0.55 })), stood[i].length);
+    stood[i].forEach((matrix, n) => row.setMatrixAt(n, matrix));
+    row.castShadow = row.receiveShadow = true;
+    row.computeBoundingSphere();
+    group.add(row);
+  });
+
+  /* The board past the finish, in lamps: the clock as it runs, then the time that stands. */
+  const lamps = document.createElement('canvas');
+  lamps.width = 512; lamps.height = 256;
+  const lit = new THREE.CanvasTexture(lamps), pen = lamps.getContext('2d');
+  lit.colorSpace = THREE.SRGBColorSpace;
+  let shown = '';
+  group.userData.score = (head, big, foot) => {
+    if (shown === head + big + foot) return;
+    shown = head + big + foot;
+    pen.fillStyle = '#050607'; pen.fillRect(0, 0, 512, 256);
+    pen.textAlign = 'center'; pen.textBaseline = 'middle';
+    pen.fillStyle = '#ff9a2e'; pen.font = '700 44px "Barlow Condensed", "Arial Narrow", sans-serif'; pen.fillText(head, 256, 44);
+    pen.fillStyle = '#ffd9a0'; pen.font = '700 124px "Barlow Condensed", "Arial Narrow", sans-serif'; pen.fillText(big, 256, 134);
+    pen.fillStyle = '#ff9a2e'; pen.font = '700 44px "Barlow Condensed", "Arial Narrow", sans-serif'; pen.fillText(foot, 256, 222);
+    // the lamps themselves: a grid of dark between them
+    pen.fillStyle = 'rgba(0,0,0,0.38)';
+    for (let x = 0; x < 512; x += 4) pen.fillRect(x, 0, 1, 256);
+    for (let y = 0; y < 256; y += 4) pen.fillRect(0, y, 512, 1);
+    lit.needsUpdate = true;
+  };
+  group.userData.score('ST. MORITZ – CELERINA', '0:00.00', 'ALPENSLIDE');
+  const face = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.6, 0.18), [0, 1, 2, 3, 4, 5].map((k) => dress(new THREE.MeshStandardMaterial(k === 4
+    ? { color: 0x000000, emissive: 0xffffff, emissiveMap: lit, emissiveIntensity: 2.6, roughness: 0.4 } : { color: 0x14161a, roughness: 0.6 }))));
+  const past = track.finish + 26, stand0 = at(past, outside(past, 1, 5.5), -2.5, -3.4);
+  face.applyMatrix4(stand0);
+  face.castShadow = true;
+  group.add(face);
+  for (const x of [-1.9, 1.9]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 4.2, 0.16), face.material[0]);
+    leg.applyMatrix4(stand0); leg.translateX(x).translateY(-2.6);
+    leg.castShadow = true;
+    group.add(leg);
+  }
+
   // A line of barriers between each stretch of crowd and the run.
   const m = new THREE.Matrix4();
   for (const [from, to, side] of crowdLines) {
@@ -314,7 +367,7 @@ function buildVenue(track, ground, venue, crowdLines) {
 /* The spectators: a dozen people from tools/models/crowd.py, each in a pose.
    The crowd is drawn a few metres of it at a time, so only the people in view
    are drawn, and those across the run in their plainer "-far" form. */
-const CROWD_BAY = 16, CROWD_NEAR = 40;
+const CROWD_BAY = 16, CROWD_NEAR = 28;
 
 function buildCrowd(track, ground, people) {
   const poses = Object.keys(people).filter((name) => !name.endsWith('-far'));
@@ -472,7 +525,7 @@ export function buildVillage(data, track, ground, people, venue) {
   }, 'sail'));
   group.add(canvas, wood.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))));
 
-  const crowd = buildCrowd(track, ground, people);
-  group.add(crowd.group, buildVenue(track, ground, venue, crowd.lines));
-  return { group, crowd: crowd.spots, lines: crowd.lines, update: (eye) => { railway.move(clock.value); crowd.look(eye); } };
+  const crowd = buildCrowd(track, ground, people), venueGroup = buildVenue(track, ground, venue, crowd.lines);
+  group.add(crowd.group, venueGroup);
+  return { group, crowd: crowd.spots, lines: crowd.lines, score: venueGroup.userData.score, update: (eye) => { railway.move(clock.value); crowd.look(eye); } };
 }

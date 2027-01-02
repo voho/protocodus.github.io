@@ -50,11 +50,28 @@ void main() {
 const FILM = `
 varying vec2 vUv;
 uniform sampler2D tScene, tGlow, tDepth;
-uniform float uSpeed, uPress, uGrain, uAspect, uExposure, uHelmet;
+uniform float uSpeed, uPress, uGrain, uAspect, uExposure, uHelmet, uShafts, uLens;
 uniform vec3 uSunAt;     // where the sun is on the picture, and how far in front of the lens (0 behind it)
 uniform vec4 uFocus;     // metres to what the lens is focused on (0: on everything), how wide it is open, the camera's near and far
 float away(vec2 uv) { return uFocus.z * uFocus.w / (uFocus.w - texture2D(tDepth, uv).r * (uFocus.w - uFocus.z)); }
 float soft(float z) { return min(0.011, uFocus.y * abs(z - uFocus.x) / z); }
+/* Where things meet, less of the sky reaches: the foot of a wall, under a barrier, between the people of a crowd.
+   Depth is straight along a flat surface once it is turned into 1/z, so two points either side of this one,
+   nearer than their middle would be on a plane, mean this one lies in a hollow. */
+float hollow(vec2 uv) {
+  if (uShafts <= 0.0 || texture2D(tDepth, uv).r > 0.99999) return 1.0;
+  float z = away(uv), r = min(0.045, 0.42 * uLens / z);
+  if (r < 0.002) return 1.0;
+  float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 3.1416, dark = 0.0;
+  for (int i = 0; i < 6; i++) {
+    float a = turn + float(i) * 0.5236;
+    vec2 o = vec2(cos(a) / uAspect, sin(a)) * r * (0.4 + 0.6 * fract(float(i) * 0.618 + turn));
+    float za = away(uv + o), zb = away(uv - o);
+    float sunk = (0.5 * (1.0 / za + 1.0 / zb) - 1.0 / z) * z * z;       // metres below the plane through its neighbours
+    dark += smoothstep(0.004, 0.09, sunk) * step(abs(za - z), 1.0) * step(abs(zb - z), 1.0);
+  }
+  return 1.0 - 0.7 * dark / 6.0;
+}
 /* A long lens holds one distance sharp. What is behind spreads as far as its own blur; what is in front spreads over what is sharp. */
 vec3 focused(vec3 here) {
   float mine = away(vUv), own = soft(mine), turn = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + uGrain) * 43758.5453) * 6.2832;
@@ -75,7 +92,7 @@ float cloudy(vec2 p) {
 /* The sun's light in the cold air, cut into shafts by whatever stands between it and the eye: each pixel looks
    toward the sun across the picture and counts how much open sky lies on the way. */
 vec3 shafts(vec2 uv) {
-  if (uSunAt.z <= 0.0) return vec3(0.0);
+  if (uSunAt.z * uShafts <= 0.0) return vec3(0.0);
   vec2 to = uSunAt.xy - uv;
   float reach = 1.0 - smoothstep(0.2, 0.9, length(to * vec2(uAspect, 1.0)));
   if (reach <= 0.0) return vec3(0.0);
@@ -130,6 +147,7 @@ void main() {
   vec2 split = d * r2 * 0.0035 * uSpeed;
   vec3 c = vec3(texture2D(tScene, vUv + split).r, texture2D(tScene, vUv).g, texture2D(tScene, vUv - split).b);
   if (uFocus.x > 0.0) c = focused(c);
+  c *= mix(hollow(vUv), 1.0, uSpeed * 0.5);
   c += texture2D(tGlow, vUv).rgb * 0.11;
   c += flare(vUv) * 3.0 + shafts(vUv);
   c *= 1.0 - r2 * (0.30 + 0.16 * uSpeed) - smoothstep(0.35, 1.1, r2) * uPress * 0.75;
@@ -167,7 +185,7 @@ export function createPost(renderer) {
   const up = pass(UP, { tIn: null, uTexel: new THREE.Vector2(), uGain: 1 });
   up.blending = THREE.CustomBlending; up.blendSrc = up.blendDst = THREE.OneFactor;
   const film = pass(FILM, { tScene: smeared.texture, tGlow: steps[0].texture, uSpeed: 0, uPress: 0, uGrain: 0, uAspect: 1, uExposure: 1.5,
-    tDepth: scene.depthTexture, uHelmet: 0, uSunAt: new THREE.Vector3(), uFocus: new THREE.Vector4() });
+    tDepth: scene.depthTexture, uHelmet: 0, uShafts: 1, uLens: 1, uSunAt: new THREE.Vector3(), uFocus: new THREE.Vector4() });
   const draw = (material, target) => { quad.material = material; renderer.setRenderTarget(target); renderer.render(stage, eye); };
   const now = new THREE.Matrix4(), last = new THREE.Matrix4(), sunAt = new THREE.Vector3(), ahead = new THREE.Vector3();
   mirror.map.value = smeared.texture;
@@ -179,6 +197,8 @@ export function createPost(renderer) {
       steps.forEach((s, i) => s.setSize(Math.max(2, width >> (i + 1)), Math.max(2, height >> (i + 1))));
       film.uniforms.uAspect.value = width / height;
     },
+    /* For a slow machine: the ice stops mirroring, the air holds no shafts and hollows are not shaded, which are the dearest things drawn. */
+    lean() { mirror.on.value = 0; film.uniforms.uShafts.value = 0; },
     /* After a cut there is no last frame to smear from. */
     cut() { fresh = true; },
     render(world, camera, dt, speed, press, helmet = 0, focus = 0) {
@@ -193,6 +213,7 @@ export function createPost(renderer) {
       film.uniforms.uSunAt.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5,
         facing > 0 ? Math.max(0, 1 - Math.max(0, Math.max(Math.abs(sunAt.x), Math.abs(sunAt.y)) - 0.9) / 0.5) : 0);
       film.uniforms.uHelmet.value = helmet;
+      film.uniforms.uLens.value = 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
       film.uniforms.uFocus.value.set(focus, 0.006 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), camera.near, camera.far);
       if (fresh) last.copy(now);
       smear.uniforms.uBack.value.copy(now).invert().premultiply(last);

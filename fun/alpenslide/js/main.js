@@ -200,7 +200,7 @@ async function boot() {
     if (raw > 0.2) return;
     slow += raw > 0.0215 ? 1 : -slow * 0.05;
     quick = raw < 0.0175 ? quick + 1 : 0;
-    if (slow > 40 && scale > 0.5) { scale = Math.max(0.5, scale * 0.86); slow = 0; quick = 0; resize(); if (scale < 0.75) forest.thin(); }
+    if (slow > 40 && scale > 0.5) { scale = Math.max(0.5, scale * 0.86); slow = 0; quick = 0; resize(); if (scale < 0.75) { forest.thin(); post.lean(); } }
     else if (quick > 900 && scale < 1) { scale = Math.min(1, scale * 1.1); quick = 0; resize(); }
   }
 
@@ -307,6 +307,9 @@ async function boot() {
     const quickness = filmed ? 0 : Math.min(1, sled.speed / 42), press = filmed ? 0 : Math.max(0, Math.min(1, (sled.load - 3.2) / 3));
     post.render(scene, camera, dt, quickness, press * (state.on || 0), !filmed && !sled.off && mode === 'helmet' ? Math.max(0, ((state.on || 0) - 0.8) * 5) : 0, filmed ? cameras.focus : 0);
 
+    // The board past the finish shows the clock, whoever is sliding.
+    if (screen === 'run' || screen === 'title') village.score(screen === 'title' ? 'ST. MORITZ – CELERINA' : medalFor(run.time) && run.phase === 'done' ? `${medalFor(run.time).toUpperCase()} MEDAL` : 'ALPENSLIDE',
+      run.phase === 'done' || run.phase === 'stopped' ? clockText(run.time) : clockText(Math.floor(run.time * 10) / 10).slice(0, -1), `${Math.round((run.phase === 'done' || run.phase === 'stopped' ? run.top : sled.speed) * 3.6)} KM/H`);
     if (screen === 'run') {
       hud.update(run, lineAt(sled.s), dt);
       // The run through the pad: the hum of the runners, the weight of a bend, a wall rubbed along.

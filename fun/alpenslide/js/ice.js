@@ -19,7 +19,7 @@ function iceMaterial() {
       .replace(WORLD_VERTEX[0], `${WORLD_VERTEX[1]}\nvIce = aIce; vAlong = aAlong;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D uNoise, uMirror; uniform mat4 uMirrorView; uniform float uClock;
+        uniform sampler2D uNoise, uMirror; uniform mat4 uMirrorView; uniform float uClock, uMirrorOn;
         varying vec4 vIce; varying vec3 vWorld; varying vec3 vAlong;
         float polish, rime, farIce, glint;`)
       .replace('#include <map_fragment>', `
@@ -95,7 +95,7 @@ function iceMaterial() {
         vec4 there = uMirrorView * vec4(vWorld + bounce * (2.0 + farIce * 0.25), 1.0);
         vec2 spot = there.xy / there.w * 0.5 + 0.5;
         vec2 rim = min(spot, 1.0 - spot);
-        float seenAt = step(0.0, there.w) * smoothstep(0.0, 0.12, min(rim.x, rim.y)) * (1.0 - roughnessFactor) * (1.0 - rime);
+        float seenAt = uMirrorOn * step(0.0, there.w) * smoothstep(0.0, 0.12, min(rim.x, rim.y)) * (1.0 - roughnessFactor) * (1.0 - rime);
         if (seenAt > 0.01) {
           vec2 soft = vec2(0.004 + roughnessFactor * 0.02) * vec2(1.0, 1.6);
           vec3 seen = texture2D(uMirror, spot + soft * vec2(0.6, 0.3)).rgb + texture2D(uMirror, spot - soft * vec2(0.6, 0.3)).rgb

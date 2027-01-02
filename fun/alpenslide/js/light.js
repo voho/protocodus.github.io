@@ -12,7 +12,7 @@ export const noiseMap = { value: null };
 export const snowpack = createSnowpack(THREE);
 export const clock = { value: 0 };
 // The last frame as it was drawn, and the view it was drawn from: what the ice mirrors (see ice.js, post.js).
-export const mirror = { map: { value: null }, view: { value: new THREE.Matrix4() } };
+export const mirror = { map: { value: null }, view: { value: new THREE.Matrix4() }, on: { value: 1 } };
 
 /* Tiling noise, four kinds to a texel: broad lumps, fine lumps, ridges, grain. */
 export function makeNoise(size = 256) {
@@ -113,6 +113,7 @@ export function dress(material, edit, key = '') {
     shader.uniforms.uClock = clock;
     shader.uniforms.uMirror = mirror.map;
     shader.uniforms.uMirrorView = mirror.view;
+    shader.uniforms.uMirrorOn = mirror.on;
     edit?.(shader);
   };
   material.customProgramCacheKey = () => material.type + key;
