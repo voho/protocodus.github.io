@@ -225,6 +225,7 @@ async function boot() {
     else if (quick > 900 && scale < 1) { scale = Math.min(1, scale * 1.1); quick = 0; resize(); }
   }
 
+  const hips = new THREE.Vector3();
   /* Stand the figure where the model says the jumper is. */
   function place(j) {
     if (j.phase === 'gate' || j.phase === 'inrun') {
@@ -239,7 +240,13 @@ async function boot() {
     } else {
       const a = hillSlope(j.pos[0]);
       jumper.place(j.pos, [Math.cos(a), -Math.sin(a), 0], [Math.sin(a), Math.cos(a), 0]);
-      if (j.result?.fell) { jumper.group.rotateY(0.9); jumper.group.rotateX(j.tumble || 0); }
+      if (j.result?.fell) {
+        // Rolled about the hips, not the skis: the head, and the camera in it, stay above the snow.
+        jumper.group.rotateY(0.9);
+        jumper.group.position.add(hips.set(0, 0.9, 0).applyQuaternion(jumper.group.quaternion));
+        jumper.group.rotateX(j.tumble || 0);
+        jumper.group.position.sub(hips.set(0, 0.9, 0).applyQuaternion(jumper.group.quaternion));
+      }
       else jumper.group.rotateY((j.brake || 0) * 1.25);
     }
   }

@@ -60,6 +60,8 @@ export function createCameras(camera) {
       if (mode === 'head') {
         // Just ahead of the face, so that nothing of the head is in the way.
         camera.position.copy(eye).addScaledVector(way, 0.16).addScaledVector(up, 0.10 - weight * 0.05);
+        // A fall lays the head in the snow; the eyes stay out of it.
+        if (jump.phase === 'fall' || jump.phase === 'done') camera.position.y = Math.max(camera.position.y, hillY(camera.position.x) + 0.3);
         camera.near = 0.08;
       } else {
         at.set(jump.pos[0], jump.pos[1] + 0.9, jump.pos[2]);

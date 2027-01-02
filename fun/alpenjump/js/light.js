@@ -245,6 +245,7 @@ export function createSky(renderer, scene, middle = [10, 60, -10]) {
   scene.add(heaps.mesh);
   const tone = (rgb, k = 1) => new THREE.Color().fromArray(rgb).multiplyScalar(k);
 
+  let env = null;   // the render target: disposing its texture alone would leave the target behind
   const right = new THREE.Vector3(), up = new THREE.Vector3(), at = new THREE.Vector3();
   return {
     near, wide,
@@ -259,8 +260,9 @@ export function createSky(renderer, scene, middle = [10, 60, -10]) {
       air.uVenue.value.w = k.flood;
       near.color.fromArray(k.light);
       near.intensity = k.power;
-      scene.environment?.dispose();
-      scene.environment = pmrem.fromScene(bare, 0, 0.1, 100).texture;
+      env?.dispose();
+      env = pmrem.fromScene(bare, 0, 0.1, 100);
+      scene.environment = env.texture;
       scene.environmentIntensity = k.env;
       // Lamps do not reach the clouds: at night they have only the sky's own light.
       heaps.update(clock.value, k.heaps, {
