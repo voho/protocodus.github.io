@@ -114,7 +114,9 @@ export function createGround(data, near, far, nearMap, farMap) {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.65, 0.69) * (0.85 + 0.3 * grit), smoothstep(0.15, 0.7, marks.r) * 0.75);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.27, 0.20), smoothstep(0.30, 0.52, litter) * marks.g * 0.30);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.28, 0.27) * (0.6 + grit), smoothstep(0.35, 0.8, marks.b) * smoothstep(0.38, 0.62, grit) * 0.8);
-          snowy = 1.0 - 0.6 * smoothstep(0.15, 0.7, marks.r);`,
+          snowy = 1.0 - 0.6 * smoothstep(0.15, 0.7, marks.r);
+          // Past the reach of the shadow map the forest floor lies in the shade of its trees.
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.34, 0.41, 0.52), smoothstep(0.1, 0.5, marks.g) * smoothstep(80.0, 200.0, far));`,
       });
       // In tiles, so the ground behind the camera is not drawn.
       const TILE = 40, tiles = (side - 1) / TILE;

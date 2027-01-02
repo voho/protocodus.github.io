@@ -59,7 +59,7 @@ function iceMaterial() {
         // Frost crystals on the surface, each catching the sun at its own angle.
         vec2 cell = sq * vec2(34.0, 41.0);
         float crystal = texture2D(uNoise, cell / 256.0).a, facet = texture2D(uNoise, cell / 256.0 + 0.5).a;
-        glint = smoothstep(0.93, 1.0, fract(crystal * 7.0 + facet + dot(eyeWay, vec3(7.1, 3.3, 5.9)) * 2.5)) * step(0.55, facet)
+        glint = smoothstep(0.95, 1.0, fract(crystal * 7.0 + facet + dot(eyeWay, vec3(7.1, 3.3, 5.9)) * 2.5)) * step(0.55, facet)
           * smoothstep(34.0, 6.0, farIce) * (0.3 + 0.7 * frost);
         diffuseColor.rgb = mix(ice, vec3(0.88, 0.91, 0.94), rime);`)
       .replace('#include <roughnessmap_fragment>', `
