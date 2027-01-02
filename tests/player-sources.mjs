@@ -1,5 +1,6 @@
 // Static QA checks internal consistency without private sources. For publication
 // pass a freshly fetched dsp-product-lib checkout to check against origin/main.
+// With --stale it prints only the players whose sources changed there.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -7,6 +8,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 const checkout = process.argv[2];
+const listStale = process.argv[3] === '--stale';
 const git = (...args) => execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8' }).trim();
 const cards = [...read('fun/index.html').matchAll(/data-analytics-cta="instrument_([a-z0-9]+)"/g)]
   .map((m) => m[1])
@@ -38,6 +40,10 @@ for (const id of players) {
     }
     if (id === 'oregana') inputs.push('Products/Churech/Source/DSP/Nave.h');
     const changed = git('diff', '--name-only', product, 'origin/main', '--', ...inputs);
+    if (listStale) {
+      if (changed) console.log(id);
+      continue;
+    }
     assert.equal(changed, '', id + ' needs a rebuild for origin/main\n' + changed);
   }
   console.log(

@@ -26,6 +26,8 @@ Each player records both DSP revisions in its own `dsp/SOURCE.txt`.
 They share one header: its markup is in `scripts/instrument-header.mjs`, its look in
 `fun/shared/instrument-header.css`. Run `node scripts/instrument-header.mjs` after changing it,
 adding a player or syncing the Shop; a player gets its Buy button once its device is in the Shop.
+`bash scripts/update-players.sh` rebuilds the players whose engine changed on the product
+library's main branch and compares each with a native build. The daily website update runs it.
 
 The [6 November release audit](docs/reason-shop-status.md) records accepted
 device versions, public Shop pages and the remaining publication blockers.

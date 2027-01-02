@@ -39,5 +39,9 @@ compile streng-simd.wasm -msimd128
 cp "$build/LICENSE" "$target/dsp/LICENSE"
 cp "$build/$shared/LICENSE" "$target/dsp/PROTOCODUS-DSP-LICENSE.txt"
 python3 "$tools/browser-notices.py" "$build/THIRD_PARTY_NOTICES.md" "$build/$shared/THIRD_PARTY_NOTICES.md" "$target/dsp/THIRD_PARTY_NOTICES.md"
+# The footer names the engine that plays. The version in saved patches is the
+# Rack device's and stays as app.js has it: Reason must accept those patches.
+version=$(git -C "$source_checkout" show "$revision:Products/Streng/CMakeLists.txt" | sed -nE 's/^project\(Streng VERSION ([0-9.]+).*/\1/p')
+version=${version:?} perl -pi -e 's/ · [0-9.]+(d\d+)? · (?=<button id="attributions")/ · $ENV{version} · /' "$target/index.html"
 shared_pin=$(git -C "$source_checkout" rev-parse "$revision:External/ProtocodusDSP")
 printf 'Built by scripts/streng/build-dsp.sh from protocodus/dsp-product-lib %s (Products/Streng)\nwith protocodus/dsp-shared-lib %s (the product library'"'"'s External/ProtocodusDSP gitlink).\n' "$revision" "$shared_pin" > "$site/fun/streng/dsp/SOURCE.txt"
