@@ -429,6 +429,16 @@ second atlas drawn at boot (`createTwigAtlas`): two fractal twig sprigs
 as luminance values, with their snow drawn a shade bluer than grey so the
 card material can turn it back into the prop snow colour per texel.
 
+## The crowd at a kicker or a halfpipe — Alpenslide's spectators
+
+`js/bigair.js` fetches `fun/alpenslide/data/crowd.glb` (twelve dressed
+spectators on MakeHuman bodies, CC0; see `fun/alpenslide/CREDITS.md` and
+`fun/alpenslide/tools/models/crowd.py`) rather than keep a copy. It draws the
+near-detail nodes, one instanced draw per pose, and colours them from the
+file's `_PART` and `_AO` attributes. Until the file lands, and if it never
+does, the procedural stand-ins in `personGeometry` are drawn. The last
+block of `tests/models-check.mjs` pins what is read from the file.
+
 ## resort/lift.glb — the gondola line and the snow guns (built in Blender)
 
 Written by `tools/blender/lift.py`. Building it renders nothing, so it runs

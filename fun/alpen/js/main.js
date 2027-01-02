@@ -2247,6 +2247,15 @@ function collideWith(solids, zLo, zHi) {
          fall stops. */
       holdOut(outcome === 'fall' ? 1.12 : 1.02);
     }
+    /* A tree that is hit lets go of its snow. Of the hard things only a
+       trunk has a `canopy`; a bare larch holds a third of what a spruce
+       does. The harder the hit, the more of the crown comes down. */
+    if (s.canopy) {
+      const load = (outcome === 'brush' ? 0.4 : outcome === 'graze' ? 0.7 : 1) * s.canopyDensity;
+      spray.shed(s.x, rider.pos.y, s.z, 0.8 + s.canopy * 0.55, 1.5 + s.canopy * 0.9,
+        Math.round(120 * load));
+      model.dust(0.5 * load);
+    }
     // A fall changes the simulation state immediately. Do not let another
     // overlapping hull reposition or strike the tumbling rider in this step.
     if (outcome === 'fall') return true;

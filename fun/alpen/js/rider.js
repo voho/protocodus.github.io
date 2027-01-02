@@ -1435,10 +1435,21 @@ export class Rider {
     if (!this.tucking) {
       const over = Math.max(0, sp - RIDER.dragKnee);
       const drag = RIDER.drag * (1 + over * 0.35) / (this.board.speed * this.board.speed);
-      // Stable integration of dv/dt = -drag·v². Unlike the former Euler
+      /* Drag is against the air, and the air moves. The wind's share along
+         the line of travel is taken off the speed before it is squared, so a
+         traverse into a blizzard is slower than the same traverse back with
+         it. Only along travel: across it, grip still owns the board. And a
+         tailwind only ever spares drag; it never pushes a standing rider. */
+      const along = sp > 1e-4
+        ? ((this.world.windX || 0) * vel.x + (this.world.windZ || 0) * vel.z) / sp * RIDER.windGround
+        : 0;
+      const air = sp - along;
+      // Stable integration of dv/dt = -drag·air². Unlike the former Euler
       // factor, this cannot turn negative and erase all momentum in one frame
       // when W is released after an extreme-speed run.
-      vel.multiplyScalar(1 / (1 + drag * sp * dt));
+      if (air > 0 && sp > 1e-4) {
+        vel.multiplyScalar(Math.max(0, air / (1 + drag * air * dt) + along) / sp);
+      }
     }
 
     /* One impulse per planted rear-foot stroke.

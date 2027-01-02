@@ -15,6 +15,7 @@ import { compose, unbuilt } from './geom.js';
 import { hash2, getWorldSeed } from './noise.js';
 import { heightAt, guideAt, sideHitsIn, pipesIn, PIPE_LIP } from './terrain.js';
 import { RENDER, TERRAIN } from './config.js';
+import { spectators, spectatorGeometry } from './spectators.js';
 
 const LIVE = 4;             // kickers and halfpipes that can be in view at once
 const PEOPLE = 26;          // round each
@@ -272,8 +273,23 @@ export function createBigAir(THREE, shading) {
     { geo: box, color: '#ff8a52', pos: [0, 0.42, 0], scale: [2.02, 0.34, 0.02] },
     { geo: box, color: '#39414b', pos: [-1, 0.4, 0], scale: [0.05, 1.3, 0.05] },
   ]), cloth, LIVE * 12, 'big-air-fence');
-  const crowd = JACKETS.map((_, look) => pool(personGeometry(THREE, look), cloth,
+  let crowd = JACKETS.map((_, look) => pool(personGeometry(THREE, look), cloth,
     LIVE * Math.ceil(PEOPLE / LOOKS), `big-air-crowd-${look}`));
+
+  /* The modelled spectators (spectators.js) take the stand-ins' place when
+     their file lands, pose for look; if it never comes, the stand-ins stay. */
+  spectators().then((poses) => {
+    if (!poses) return;
+    const names = Object.keys(poses);
+    const modelled = names.map((name, k) => pool(spectatorGeometry(THREE, poses[name], k), cloth,
+      LIVE * Math.ceil(PEOPLE / names.length), `big-air-crowd-${name}`));
+    for (const mesh of crowd) {
+      group.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.dispose();
+    }
+    crowd = modelled;
+  });
   const flashes = pool(new THREE.SphereGeometry(0.13, 6, 4), flashMat, 8, 'big-air-flash', false);
   box.dispose();
 
@@ -497,7 +513,7 @@ export function createBigAir(THREE, shading) {
       x, z, y: heightAt(x, z) - 0.03, out, slot,
       yaw: -out * (Math.PI / 2 - 0.35 + h(3) * 0.7),
       phase: h(4) * 6.28, pace: 7 + h(5) * 4, size: 0.92 + h(6) * 0.14,
-      look: i % LOOKS, lean: 0, aside: 0,
+      look: i, lean: 0, aside: 0,
     });
   }
 
@@ -619,7 +635,7 @@ export function createBigAir(THREE, shading) {
       const sway = Math.sin(clock * who.pace * 0.31 + who.phase) * (0.05 + 0.18 * joy);
       m.compose(at.set(who.x + who.aside, who.y + hop, who.z),
         q.setFromAxisAngle(Y, who.yaw + sway), scale.setScalar(who.size));
-      const mesh = crowd[who.look];
+      const mesh = crowd[who.look % crowd.length];
       mesh.setMatrixAt(mesh.count++, m);
       // Somebody's camera, for one frame
       if (joy > 0.4 && flashes.count < 8 && Math.random() < dt * 0.5 * joy) {

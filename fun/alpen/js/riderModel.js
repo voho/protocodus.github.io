@@ -151,6 +151,11 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const POWDER_SINK = 0.07;
 // A tumbling body can press into the snow without disappearing under it.
 const FALL_SINK = 0.04;
+// Share of the cloth under snow after a tumble, and after wading deep powder.
+const CAKED_FALL = 0.72;
+const CAKED_POWDER = 0.28;
+// …and the most that falling snow alone ever lays on him.
+const CAKED_STORM = 0.3;
 const approach = (v, target, rate, dt) => v + (target - v) * (1 - Math.exp(-rate * dt));
 const smooth01 = (v) => {
   const t = clamp(v, 0, 1);
@@ -283,6 +288,14 @@ const POSE = {
   chestFwd: 0.15,     // radians the upper body hinges over the leading foot
   chestSide: 0.08,    // and towards the toe edge, which is where he is looking
   hipsBack: 0.045,    // metres the pelvis sits back to pay for the hinge
+  /* He stood as tall at eighty km/h as at twenty. Nobody does: the faster
+     the snow arrives, the more knee is kept in reserve for it, and the
+     chest comes down over the board with the hips. Between these two
+     speeds the stance sinks and hinges by this much more, on the snow
+     only; the W tuck is still a separate, deeper thing on top. */
+  speedStance: [11, 34],   // m/s: 40 to 122 km/h
+  speedCrouch: 0.085,      // metres
+  speedHinge: 0.14,        // radians
 
   /* Low-speed skating. The rear boot clears the toe edge, plants just ahead
      of the rear binding, drives tailward and lifts home. Body offsets keep
@@ -1834,6 +1847,13 @@ export function createRiderModel(THREE, shading) {
   const flapUniform = { value: 0 };
   const flapPhase = { value: new THREE.Vector2() };
 
+  /* SNOW THAT STAYS ON HIM. A rider who has just gone through the powder
+     head first got up as clean as he left the hut. 0..1 of how much of the
+     cloth is white: a tumble packs it on, wading deep snow dusts it, and
+     the air of riding on takes it off again in patches, the up-facing
+     folds last. Drawn in the cloth's own space so it rides with the coat. */
+  const cakedUniform = { value: 0 };
+
   const cloth = (() => {
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: false });
     m.onBeforeCompile = (shader) => {
@@ -1841,6 +1861,7 @@ export function createRiderModel(THREE, shading) {
       shader.uniforms.uFabricTex = { value: fabricTex };
       shader.uniforms.uFlap = flapUniform;
       shader.uniforms.uFlapPhase = flapPhase;
+      shader.uniforms.uCaked = cakedUniform;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
           attribute vec2 aCloth;
@@ -1903,6 +1924,7 @@ export function createRiderModel(THREE, shading) {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform float uLampGlow;
+          uniform float uCaked;
           uniform sampler2D uFabricTex;
           varying vec2 vCloth;
           varying float vLocalY;
@@ -1910,6 +1932,20 @@ export function createRiderModel(THREE, shading) {
           varying vec3 vClothAcross;
           varying vec3 vClothLocalN;
           varying vec3 vClothWorld;
+          float n64SnowHash(vec3 p) {
+            p = fract(p * 0.3183099 + 0.1) * 17.0;
+            return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+          }
+          float n64SnowNoise(vec3 x) {
+            vec3 i = floor(x), f = fract(x);
+            f = f * f * (3.0 - 2.0 * f);
+            vec2 e = vec2(0.0, 1.0);
+            return mix(
+              mix(mix(n64SnowHash(i), n64SnowHash(i + e.yxx), f.x),
+                mix(n64SnowHash(i + e.xyx), n64SnowHash(i + e.yyx), f.x), f.y),
+              mix(mix(n64SnowHash(i + e.xxy), n64SnowHash(i + e.yxy), f.x),
+                mix(n64SnowHash(i + e.xyy), n64SnowHash(i + e.yyy), f.x), f.y), f.z);
+          }
           vec2 n64WeaveUv() {
             return (abs(vClothLocalN.x) > abs(vClothLocalN.z)
               ? vClothWorld.zy : vClothWorld.xy) * 6.0;
@@ -1918,6 +1954,14 @@ export function createRiderModel(THREE, shading) {
           if (vCloth.x > 0.05) {
             vec3 weave = texture2D(uFabricTex, n64WeaveUv()).rgb;
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * weave * 1.55, 0.45 * vCloth.x);
+          }
+          if (uCaked > 0.001) {
+            // Two sizes of clump and a lean towards what faces up
+            float n64Clump = n64SnowNoise(vClothWorld * 13.0) * 0.65
+              + n64SnowNoise(vClothWorld * 41.0) * 0.35 + 0.16 * vClothLocalN.y;
+            float n64Edge = 1.0 - uCaked * 0.75;
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.93, 0.97),
+              smoothstep(n64Edge, n64Edge + 0.1, n64Clump) * 0.88);
           }`)
         .replace(RIG_NORMAL_ANCHOR, CLOTH_BAFFLES)
         .replace(RIG_ANCHOR, rigLight(0.12, 0.30, true));
@@ -1974,6 +2018,7 @@ export function createRiderModel(THREE, shading) {
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uBend = flexUniform;
       shader.uniforms.uDeck = deckUniform;
+      shader.uniforms.uCaked = cakedUniform;
       shader.uniforms.uLampGlow = lampUniform;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
@@ -2006,6 +2051,7 @@ export function createRiderModel(THREE, shading) {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform float uLampGlow;
+          uniform float uCaked;
           uniform vec4 uDeck;
           varying float vDeckUp;`)
         .replace('#include <map_fragment>', `
@@ -2021,6 +2067,19 @@ export function createRiderModel(THREE, shading) {
             n64Face = mix(n64Face, vec3(0.017, 0.021, 0.029),
               smoothstep(0.30, 0.70, -vDeckUp));
             diffuseColor.rgb *= mix(vec3(1.0), n64Face, n64Deck);
+            // The same snow the cloth carries lies on the deck
+            if (uCaked > 0.001) {
+              vec2 n64Q = vMapUv * vec2(5.0, 22.0);
+              vec2 n64I = floor(n64Q), n64F = fract(n64Q);
+              n64F = n64F * n64F * (3.0 - 2.0 * n64F);
+              #define n64DeckHash(p) fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
+              float n64Lie = mix(
+                mix(n64DeckHash(n64I), n64DeckHash(n64I + vec2(1.0, 0.0)), n64F.x),
+                mix(n64DeckHash(n64I + vec2(0.0, 1.0)), n64DeckHash(n64I + vec2(1.0, 1.0)), n64F.x), n64F.y);
+              float n64Edge = 1.0 - uCaked * 0.9;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.93, 0.97),
+                smoothstep(n64Edge, n64Edge + 0.12, n64Lie) * smoothstep(0.30, 0.70, vDeckUp) * 0.9);
+            }
           }
           #endif`)
         .replace(RIG_ANCHOR, rigLight(0.18, 0.45, false, 140, 0.35, 0.65));
@@ -2534,7 +2593,7 @@ export function createRiderModel(THREE, shading) {
     twist: 0, lean: 0, comp: 0, pop: 0, thump: 0,
     popAim: 0, thumpAim: 0, popShown: 0, thumpShown: 0,
     tumbleLag: 0, tumbleShown: 0, fallSide: 1, wash: 0, press: 0, airTuck: 0,
-    edge: 0, load: 0, steer: 0, switched: 0, sink: 0,
+    edge: 0, load: 0, steer: 0, switched: 0, sink: 0, caked: 0, fast: 0,
     // the head's lead into a turn, and the follow-through spring's state:
     // the slow copies of the two accelerations, then position and velocity
     // along the travel and across the board
@@ -3172,7 +3231,11 @@ export function createRiderModel(THREE, shading) {
        forward over the leading foot, a scrub throws it back over the tail,
        and coiling an ollie sits it back over the foot that is about to do the
        work. */
-    hips.position.z = (POSE.hipsBack * upright + POSE.chargeBack * s.charge
+    // 0..1 of `POSE.speedStance`, eased so the stance never steps
+    s.fast = approach(s.fast, smooth01((rider.speed - POSE.speedStance[0])
+      / (POSE.speedStance[1] - POSE.speedStance[0])) * (1 - s.down), 3, sdt);
+    const fast = s.fast;
+    hips.position.z = ((POSE.hipsBack + POSE.speedHinge * 0.3 * fast) * upright + POSE.chargeBack * s.charge
       - s.tuck * 0.06 + Math.abs(s.wash) * 0.05) * sw + pivotDz
       - skate * POSE.pushHipFront
       // The pelvis travels onto the end being pressed. It is the same
@@ -3187,7 +3250,7 @@ export function createRiderModel(THREE, shading) {
     const stretch = Math.max(0, -load);
     let hipY = HIP_Y
       // the stance itself, which is not a reaction to anything
-      - POSE.crouch * (1 - s.air * 0.4)
+      - (POSE.crouch + POSE.speedCrouch * fast) * (1 - s.air * 0.4)
       - squat * POSE.hipPerSquat + stretch * POSE.hipPerStretch
       - s.tuck * POSE.tuckDrop - skate * POSE.pushDrop - s.down * POSE.fallDrop
       // and a little lower while a hand is reaching for the snow
@@ -3268,7 +3331,8 @@ export function createRiderModel(THREE, shading) {
        said the chest stays level and the legs do all the work, and it is
        still right, so the hinge is scaled out as the tuck comes on. What is
        left is a rider who sinks and keeps his chest up. */
-    const hinge = POSE.chestFwd * upright * (1 - s.tuck * 0.85) * (1 - s.air * 0.35);
+    const hinge = (POSE.chestFwd + POSE.speedHinge * fast) * upright
+      * (1 - s.tuck * 0.85) * (1 - s.air * 0.35);
     const pitch = (-hinge - s.charge * 0.35 + s.popShown * 0.20
       - s.thumpShown * 0.34 - grab * (0.25 + G.hinge)) * sw - skate * POSE.pushHinge
       // …and over whichever end he is standing on, because that is where the
@@ -3344,6 +3408,18 @@ export function createRiderModel(THREE, shading) {
     flapPhase.value.x = (flapPhase.value.x + step * 17.0 * flapRate) % TAU;
     flapPhase.value.y = (flapPhase.value.y + step * 27.3 * flapRate) % TAU;
     flapUniform.value = clamp(0.002 + 0.0005 * rider.speed, 0, 0.02) * (1 - s.down * 0.8);
+
+    // See `cakedUniform`. Packed on in a third of a second, shed over about
+    // seven at a cruise and hardly at all standing still. Heavy snowfall
+    // settles on him too, faster than it leaves below about forty km/h.
+    const cakeTo = fallen >= 1 ? CAKED_FALL : deep * CAKED_POWDER;
+    if (cakeTo > s.caked) s.caked = approach(s.caked, cakeTo, 3, sdt);
+    else {
+      const settle = weather ? Math.max(0, weather.snow - 0.4) * 0.12 : 0;
+      const rate = settle - 0.02 - rider.speed * 0.0045;
+      s.caked = clamp(s.caked + rate * step, 0, Math.max(s.caked, rate > 0 ? CAKED_STORM : 0));
+    }
+    cakedUniform.value = s.caked;
 
     /* --- head -------------------------------------------------------------- */
 
@@ -3989,6 +4065,8 @@ export function createRiderModel(THREE, shading) {
     seen = false;
     resetLandingFrame();
     s.down = 0;
+    s.caked = 0;
+    s.fast = 0;
     s.air = 0;
     s.grab = 0;
     s.tuck = 0;
@@ -4014,10 +4092,13 @@ export function createRiderModel(THREE, shading) {
     wear,
     ride,
     get modelled() { return modelled; },
+    // Snow landing on him from outside: a share of the cloth, never less than is there.
+    dust(share) { s.caked = Math.max(s.caked, Math.min(CAKED_FALL, share)); },
     rearBoot,
     headlamp,
     debug: () => ({
       push: s.push,
+      caked: s.caked,
       rearBoot: rearBoot.position.toArray(),
       headlamp: headlamp.debug(),
       // what the arms are answering this frame (see `ARMS`)

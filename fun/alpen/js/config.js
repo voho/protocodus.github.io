@@ -1846,6 +1846,9 @@ export const RIDER = {
      line — the one place the wind can grab a board with no edge in the
      snow. Grounded riding stays wind-free: grip owns the ground. */
   windAir: 0.075,
+  // Share of the wind along travel that a rider on the snow meets as air.
+  // Less than one: the surface wind is slower at a crouched rider's height.
+  windGround: 0.6,
   /* The air's drag, as shares of `drag` — the same coefficient the snow
      charges an upright rider at the same speed. Upright is the whole of it:
      leaving the ground takes away snow friction and nothing else. A tuck in
