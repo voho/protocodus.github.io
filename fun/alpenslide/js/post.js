@@ -72,6 +72,24 @@ float cloudy(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
 }
+/* The sun's light in the cold air, cut into shafts by whatever stands between it and the eye: each pixel looks
+   toward the sun across the picture and counts how much open sky lies on the way. */
+vec3 shafts(vec2 uv) {
+  if (uSunAt.z <= 0.0) return vec3(0.0);
+  vec2 to = uSunAt.xy - uv;
+  float reach = 1.0 - smoothstep(0.2, 0.9, length(to * vec2(uAspect, 1.0)));
+  if (reach <= 0.0) return vec3(0.0);
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uGrain);
+  float open = 0.0, weight = 1.0, all = 0.0;
+  for (int i = 0; i < 14; i++) {
+    vec2 at = uv + to * ((float(i) + jitter) / 14.0);
+    float inside = step(abs(at.x - 0.5), 0.5) * step(abs(at.y - 0.5), 0.5);
+    open += weight * mix(1.0, step(0.99999, texture2D(tDepth, at).r), inside);
+    all += weight; weight *= 0.93;
+  }
+  open /= all;
+  return vec3(1.0, 0.84, 0.60) * open * open * reach * reach * 0.42 * uSunAt.z;
+}
 /* The sun in the lens: a veil round it, a star, and its ghosts on the far side of the middle. */
 vec3 flare(vec2 uv) {
   if (uSunAt.z <= 0.0) return vec3(0.0);
@@ -113,7 +131,7 @@ void main() {
   vec3 c = vec3(texture2D(tScene, vUv + split).r, texture2D(tScene, vUv).g, texture2D(tScene, vUv - split).b);
   if (uFocus.x > 0.0) c = focused(c);
   c += texture2D(tGlow, vUv).rgb * 0.11;
-  c += flare(vUv) * 3.0;
+  c += flare(vUv) * 3.0 + shafts(vUv);
   c *= 1.0 - r2 * (0.30 + 0.16 * uSpeed) - smoothstep(0.35, 1.1, r2) * uPress * 0.75;
   if (uHelmet > 0.0) {
     // Inside the helmet: the visor's opening, out of focus at the edge of sight, and the rime that grows round it at speed.

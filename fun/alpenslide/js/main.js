@@ -204,7 +204,7 @@ async function boot() {
     else if (quick > 900 && scale < 1) { scale = Math.min(1, scale * 1.1); quick = 0; resize(); }
   }
 
-  const middle = new THREE.Vector3();
+  const middle = new THREE.Vector3(), ahead = new THREE.Vector3();
   const nearCrowd = (x, z) => {
     let d = 1e9;
     for (let i = 0; i < village.crowd.length; i += 4) { const [a, , b] = village.crowd[i]; d = Math.min(d, (a - x) ** 2 + (b - z) ** 2); }
@@ -218,7 +218,10 @@ async function boot() {
     if (sled.plough > 1.5) spray.puff(sled.plough * 1.2, dt, sled.pos, sled.dir.map((d) => d * sled.plough * 0.3), 0.8, 0.55, 1.4, 0.45);
     if (v < 4 || sled.air > 0) return;
     const at = sled.pos, back = (k) => at.map((p, i) => p + sled.dir[i] * k + sled.up[i] * 0.04), way = sled.dir.map((d, i) => d * v * 0.45 + sled.up[i] * 1.1);
-    spray.throw(v * (0.8 + Math.abs(sled.yaw) * 42), dt, back(-0.45), way, 0.7, 0.022, 0.4);
+    spray.throw(v * (3 + Math.abs(sled.yaw) * 90), dt, back(-0.45), way, 0.7, 0.03, 0.45);
+    // What the runners shave off hangs behind as a thin mist, thicker when the sled is askew and cutting.
+    const fast = Math.min(1, (v - 12) / 22);
+    if (fast > 0) spray.puff(10 + 26 * fast + Math.abs(sled.yaw) * 400, dt, back(-0.9), way.map((w) => w * 0.55), 0.5, 0.16, 0.55, (0.12 + Math.abs(sled.yaw) * 2.2) * fast);
     if (sled.rub > 0.1) spray.throw(220 * sled.rub, dt, back(0.1), way, 1.6, 0.03, 0.45);
     if (toes > 0.1) { spray.throw(260 * toes, dt, back(-1.35), way, 1.1, 0.03, 0.5); spray.puff(toes * Math.min(1, v / 20) * 14, dt, back(-1.5), way.map((w) => w * 0.5), 0.4, 0.35, 0.8, 0.3 * toes); }
     if (sled.slam) spray.throw(70, 1, back(0), way, 3, 0.05, 0.7);
@@ -298,7 +301,7 @@ async function boot() {
     camera.updateMatrixWorld();
     middle.copy(camera.position).lerp(rider.group.position.lengthSq() ? rider.group.position : camera.position, 0.5);
     sky.follow(middle.x + (camera.position.x - middle.x) * -0.6, middle.y, middle.z + (camera.position.z - middle.z) * -0.6);
-    forest.update(camera.position);
+    forest.update(camera.position, camera.getWorldDirection(ahead));
     village.update(camera.position);
     if (!still) spray.update(dt, camera, time);
     const quickness = filmed ? 0 : Math.min(1, sled.speed / 42), press = filmed ? 0 : Math.max(0, Math.min(1, (sled.load - 3.2) / 3));

@@ -12,6 +12,7 @@ const KINDS = [   // node, height range, share of the forest
 ];
 const NEAR = 62, FADE = 18, PER_KIND = 110;
 const PATCH = 220;
+const BEHIND = 34;      // metres behind the camera from which a tree's shadow still reaches the picture
 
 const hash = 'fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453)';
 
@@ -127,19 +128,27 @@ export function buildForest(list, nodes, sprigs, photos) {
     group.add(mesh);
     return mesh;
   });
-  const seen = new THREE.Vector3(Infinity, 0, 0);
+  const seen = new THREE.Vector3(Infinity, 0, 0), close = [], used = pools.map(() => 0);
   return {
     group, cards,
     /* For a slow machine: no whole tree throws a shadow. */
     thin() { for (const pool of pools) pool.castShadow = false; },
-    /* Bring out the whole trees round a point; the cards stand aside for them in the shader. */
-    update(eye) {
-      if (seen.distanceToSquared(eye) < 36) return;
-      seen.copy(eye);
-      const reach = (NEAR + FADE + 8) ** 2, used = pools.map(() => 0);
-      for (const t of trees) {
-        const dx = t.x - eye.x, dz = t.z - eye.z;
-        if (dx * dx + dz * dz > reach || used[t.kind] >= PER_KIND) continue;
+    /* Bring out the whole trees round a point; the cards stand aside for them in the shader. Of those, only the
+       ones the camera faces are drawn, and the ones near enough behind it to throw a shadow into the picture. */
+    update(eye, ahead) {
+      if (seen.distanceToSquared(eye) >= 36) {
+        seen.copy(eye);
+        const reach = (NEAR + FADE + 8) ** 2;
+        close.length = 0;
+        for (const t of trees) {
+          const dx = t.x - eye.x, dz = t.z - eye.z;
+          if (dx * dx + dz * dz <= reach) close.push(t);
+        }
+      }
+      used.fill(0);
+      for (const t of close) {
+        const dx = t.x - eye.x, dz = t.z - eye.z, along = dx * ahead.x + dz * ahead.z;
+        if (used[t.kind] >= PER_KIND || (along < -8 && dx * dx + dz * dz > BEHIND * BEHIND)) continue;
         pools[t.kind].setMatrixAt(used[t.kind]++, pose(t));
       }
       pools.forEach((pool, i) => { pool.count = used[i]; pool.instanceMatrix.needsUpdate = true; });

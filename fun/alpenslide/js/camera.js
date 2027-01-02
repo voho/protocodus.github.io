@@ -20,7 +20,8 @@ export function createCameras(track, camera, ground) {
   };
   add(24, 1, 2.0, 1.5);
   add(140, -1, 1.8, 1.7);
-  for (const b of track.bends.slice(2)) add(b.from + (b.to - b.from) * 0.55, b.turn < 0 ? 1 : -1, 2.2, 1.9);
+  // High enough to look over the fences and the heads along them.
+  for (const b of track.bends.slice(2)) add(b.from + (b.to - b.from) * 0.55, b.turn < 0 ? 1 : -1, 2.2, 2.7);
   add(648, 1, 1.6, 1.6); add(1420, -1, 1.7, 1.5); add(1742, 1, 2.6, 1.9);
   posts.sort((a, b) => a.s - b.s);
 
@@ -71,7 +72,7 @@ export function createCameras(track, camera, ground) {
       const post = posts[best];
       camera.position.copy(post.at);
       const far = camera.position.distanceTo(pos);
-      focus = cut ? far : focus + (far - focus) * (1 - Math.exp(-dt * 12));
+      focus = far;
       const quick = cut ? 1 : 1 - Math.exp(-dt * 16);
       look.lerp(pos, quick);
       camera.up.copy(UP);
