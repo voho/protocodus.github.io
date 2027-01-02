@@ -13,14 +13,15 @@ const read = async (name) => JSON.parse(await readFile(new URL(`../data/${name}`
 const track = createTrack(await read('track.json')), line = await read('line.json');
 
 /* One run: feet alternate `rate` times a second until the slider is on the sled, then `drive` steers. */
-function slide(drive, rate = 7) {
-  const run = createRun(track, line), events = [];
+function slide(drive, rate = 7, level = 'medium', each = null, patience = 240) {
+  const run = createRun(track, line, level), events = [];
   let side = -1, next = 0, time = 0;
-  while (run.phase !== 'stopped' && time < 240) {
+  while (run.phase !== 'stopped' && time < patience) {
     if (time >= next && (run.phase === 'block' || run.phase === 'push')) { run.foot(side = -side); next += 1 / rate; }
     const control = drive(run.sled, STEP);
     // Past the finish the game brakes for the slider.
-    for (const [what] of run.advance(STEP, run.phase === 'done' ? { steer: control.steer, toes: 1 } : control)) events.push(what);
+    for (const [what, , why] of run.advance(STEP, run.phase === 'done' ? { steer: control.steer, toes: 1 } : control)) { events.push(what); if (what === 'crash') events.push(`crash:${why}`); }
+    each?.(run);
     time += STEP;
   }
   return { run, events, took: time };
@@ -87,5 +88,43 @@ const panic = slide((sled) => {
 report('panic', panic);
 assert.equal(panic.run.phase, 'stopped', 'the worst of hands still reaches the finish');
 assert.ok(panic.took < 240, `in a time someone would wait for: ${panic.took.toFixed(0)} s`);
+
+// The three levels. Easy: only a wall's lip throws a slider, and hands off stays on. Hard: a run nobody
+// steers loses its slider in the run itself. On every level the run ends.
+const riot = () => { let t = 0; return () => ({ steer: Math.sin((t += STEP) * 2.2) > 0 ? 1 : -1, toes: 0 }); };
+const fallen = (result) => result.events.filter((e) => e.startsWith('crash:'));
+const soft = slide(riot(), 7, 'easy');
+report('easy', soft);
+assert.equal(soft.run.phase, 'stopped', 'an easy run ends');
+assert.ok(fallen(soft).every((e) => e === 'crash:lip'), `on easy nothing but a lip throws a slider: ${fallen(soft)}`);
+assert.equal(slide(() => idle, 6, 'easy').run.crashes, 0, 'and hands off stays on the sled');
+
+// A fallen slider is a body: its bones keep their lengths, nothing of it leaves at a speed no sled has,
+// it does not sink into the ground it lies on, and it comes to rest or is fetched back in a few seconds.
+const LENGTHS = [[1, 2], [3, 4], [1, 5], [5, 7], [3, 9], [9, 11], [13, 14], [13, 15]];
+let bent = 0, fastest = 0, longest = 0, wrong = false, rests = null;
+const watch = (run) => {
+  const { doll } = run, p = doll.points;
+  if (!doll.live) return;
+  if (rests === null) rests = LENGTHS.map(() => 0);
+  LENGTHS.forEach(([a, b], i) => {
+    const d = Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]);
+    if (doll.age < 0.01) rests[i] = d; else bent = Math.max(bent, Math.abs(d - rests[i]));
+  });
+  for (const v of p) if (!Number.isFinite(v)) wrong = true;
+  fastest = Math.max(fastest, doll.speed); longest = Math.max(longest, doll.age);
+};
+// Thrown off eight times and more, such a run is long: it is given the time.
+const rough = slide(riot(), 7, 'hard', watch, 480);
+report('hard', rough);
+assert.equal(rough.run.phase, 'stopped', 'a hard run ends, however it goes');
+assert.ok(fallen(rough).some((e) => e !== 'crash:lip'), `on hard the sled loses its slider in the run as well: ${fallen(rough)}`);
+assert.ok(slide(() => idle, 6, 'hard').run.crashes > 0, 'and a run nobody steers does not stay on the sled');
+assert.ok(!wrong, 'a fallen slider is always somewhere');
+assert.ok(bent < 0.06, `and keeps the length of their bones: ${bent.toFixed(3)} m`);
+assert.ok(fastest < 45, `and is never faster than a sled: ${fastest.toFixed(0)} m/s`);
+assert.ok(longest < 4.5, `and is back on the ice soon: ${longest.toFixed(1)} s`);
+assert.equal(rough.run.falls.length, rough.run.crashes, 'every fall is on the tape for the replay');
+assert.ok(rough.run.falls.every((f) => f.frames.length > 10), 'with the body in it');
 
 console.log('Alpenslide physics checks passed.');

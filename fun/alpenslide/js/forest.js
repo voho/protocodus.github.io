@@ -98,7 +98,7 @@ export function buildForest(list, nodes, sprigs, photos) {
     const kind = Math.max(0, limits.findIndex((l) => pick <= l));
     const node = kinds[kind], [, short, tall] = KINDS[kind];
     const scale = ((short + (tall - short) * (((i * 7919) % 101) / 101)) * size) / node.extras.height;
-    const tree = { x, y: y - 0.25, z, kind, scale, turn: (i * 2.399) % (Math.PI * 2) };
+    const tree = { x, y: y - 0.25, z, kind, scale, turn: (i * 2.399) % (Math.PI * 2), r: 0.1 + scale * node.extras.height * 0.011 };
     if (Math.max(Math.abs(x), Math.abs(z)) < 620) trees.push(tree);
     const key = `${Math.floor(x / PATCH)},${Math.floor(z / PATCH)}`;
     if (!patches.has(key)) patches.set(key, []);
@@ -129,8 +129,17 @@ export function buildForest(list, nodes, sprigs, photos) {
     return mesh;
   });
   const seen = new THREE.Vector3(Infinity, 0, 0), close = [], used = pools.map(() => 0);
+  // The trunks, by the four-metre square each stands in: what a slider thrown into the forest can hit.
+  const squares = new Map(), none = [];
+  for (const patch of patches.values()) for (const tree of patch) {
+    const key = Math.floor(tree.x / 4) * 100003 + Math.floor(tree.z / 4);
+    if (!squares.has(key)) squares.set(key, []);
+    squares.get(key).push(tree);
+  }
   return {
     group, cards,
+    /* The trees whose trunks stand in the square round (x, z): [{ x, z, r }, ...]. */
+    trunks: (x, z) => squares.get(Math.floor(x / 4) * 100003 + Math.floor(z / 4)) || none,
     /* For a slow machine: no whole tree throws a shadow. */
     thin() { for (const pool of pools) pool.castShadow = false; },
     /* Bring out the whole trees round a point; the cards stand aside for them in the shader. Of those, only the

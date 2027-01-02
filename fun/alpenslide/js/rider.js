@@ -184,11 +184,73 @@ export function createRider(nodes) {
   const soles = [['footL', new THREE.Vector3(0, -0.068, 0.10)], ['footL', new THREE.Vector3(0, -0.068, -0.05)], ['footR', new THREE.Vector3(0, -0.068, 0.10)], ['footR', new THREE.Vector3(0, -0.068, -0.05)]];
   const sole = new THREE.Vector3();
 
+  /* The figure laid over a fallen slider's joints (js/ragdoll.js): the trunk by its shoulders and hips,
+     each limb swung to where its far joint is. */
+  const J = (name) => new THREE.Vector3(...joints[name]);
+  const frame = (left, right, low, high, out) => {
+    x.subVectors(left, right).normalize();
+    y.subVectors(high, low);
+    z.crossVectors(x, y).normalize();
+    y.crossVectors(z, x);
+    return out.setFromRotationMatrix(basis.makeBasis(x, y, z));
+  };
+  const pa = new THREE.Vector3(), pb = new THREE.Vector3(), pc = new THREE.Vector3(), pd = new THREE.Vector3(), way = new THREE.Vector3();
+  const hipsAt = J('thighL').add(J('thighR')).multiplyScalar(0.5), armsAt = J('armL').add(J('armR')).multiplyScalar(0.5);
+  const trunkRest = frame(J('thighL'), J('thighR'), hipsAt, armsAt, new THREE.Quaternion()).invert();
+  const fromHips = rest.pelvis.clone().sub(hipsAt);
+  const limbRest = {};
+  for (const [bone, from, to] of [['head', 'chest', 'head'], ['armL', 'armL', 'foreL'], ['armR', 'armR', 'foreR'], ['foreL', 'foreL', 'handL'], ['foreR', 'foreR', 'handR'],
+    ['thighL', 'thighL', 'shinL'], ['thighR', 'thighR', 'shinR'], ['shinL', 'shinL', 'footL'], ['shinR', 'shinR', 'footR']]) limbRest[bone] = J(to).sub(J(from)).normalize();
+  limbRest.head.set(0, 1, 0.05).normalize();
+  const trunk = new THREE.Quaternion(), chestQ = new THREE.Quaternion(), parentQ = new THREE.Quaternion(), inverse = new THREE.Quaternion(), local = new THREE.Quaternion();
+  const sledRest = new THREE.Vector3(0, 0.06, -0.07);
+  let ragged = false;
+  function rag(p) {
+    const P = (i, out) => out.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
+    ragged = true;
+    group.position.set(0, 0, 0); group.quaternion.identity();
+    figure.position.set(0, 0, 0); figure.quaternion.identity();
+    // joints: 0 head, 1 2 shoulders, 3 4 hips, 5 6 elbows, 7 8 hands, 9 10 knees, 11 12 feet; then the sled's corners
+    P(3, pa); P(4, pb); pc.addVectors(pa, pb).multiplyScalar(0.5);
+    P(1, way); pd.copy(way); P(2, way); pd.add(way).multiplyScalar(0.5);
+    frame(pa, pb, pc, pd, trunk).multiply(trunkRest);
+    bones.pelvis.quaternion.copy(trunk);
+    bones.pelvis.position.copy(fromHips).applyQuaternion(trunk).add(pc);
+    // The chest turns with the shoulders, and the trunk is stiff enough that it is the same turn.
+    bones.chest.quaternion.identity();
+    chestQ.copy(trunk);
+    const swing = (bone, from, to, parent) => {
+      P(to, way); way.sub(P(from, pa)).normalize().applyQuaternion(inverse.copy(parent).invert());
+      bones[bone].quaternion.setFromUnitVectors(limbRest[bone], way);
+      return local.copy(parent).multiply(bones[bone].quaternion);
+    };
+    // The head: from between the shoulders to where the head is.
+    P(0, way).sub(pd).normalize().applyQuaternion(inverse.copy(chestQ).invert());
+    bones.head.quaternion.setFromUnitVectors(limbRest.head, way);
+    parentQ.copy(swing('armL', 1, 5, chestQ)); swing('foreL', 5, 7, parentQ);
+    parentQ.copy(swing('armR', 2, 6, chestQ)); swing('foreR', 6, 8, parentQ);
+    parentQ.copy(swing('thighL', 3, 9, trunk)); swing('shinL', 9, 11, parentQ);
+    parentQ.copy(swing('thighR', 4, 10, trunk)); swing('shinR', 10, 12, parentQ);
+    bones.footL.rotation.set(0.5, 0, 0); bones.footR.rotation.set(0.5, 0, 0);
+    // The sled, by its corners: front left, front right, back left, back right.
+    P(13, pa); P(14, pb); pc.addVectors(P(15, way), P(16, pd)).multiplyScalar(0.5); pd.addVectors(pa, pb).multiplyScalar(0.5);
+    x.subVectors(pa, pb).normalize(); z.subVectors(pd, pc).normalize(); y.crossVectors(z, x).normalize(); x.crossVectors(y, z);
+    sled.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, z));
+    sled.position.addVectors(pc, pd).multiplyScalar(0.5).sub(way.copy(sledRest).applyQuaternion(sled.quaternion));
+    group.updateMatrixWorld(true);
+  }
+
   return {
+    rag,
     /* How much snow is packed into the suit, 0..1. */
     caked,
     group, sled, figure, helmet, eye: bones.head,
     place(pos, dir, up) {
+      if (ragged) {
+        ragged = false;
+        figure.position.set(0, 0, 0); figure.quaternion.identity(); sled.position.set(0, 0, 0); sled.quaternion.identity();
+        bones.pelvis.quaternion.identity(); bones.chest.quaternion.identity();
+      }
       z.fromArray(dir); y.fromArray(up);
       x.crossVectors(y, z).normalize(); z.crossVectors(x, y);
       basis.makeBasis(x, y, z);
