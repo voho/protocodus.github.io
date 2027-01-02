@@ -19,7 +19,8 @@ const flutter = { value: 0 };   // how hard the air pulls at the suit, 0 to 1
 
 function material(options, key, colour, uniforms) {
   return dress(new THREE.MeshStandardMaterial(options), (shader) => {
-    Object.assign(shader.uniforms, uniforms, { uFlutter: flutter });
+    // Only cloth ripples: the skis and the helmet share this shader, and get a still 0.
+    Object.assign(shader.uniforms, uniforms, { uFlutter: key === 'suit' ? flutter : { value: 0 } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aWorn; varying vec3 vRest, vRestN, vWorn; uniform float uClock, uFlutter;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
