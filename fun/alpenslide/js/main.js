@@ -1,7 +1,7 @@
 /* Alpenslide: the screens, the loop, and what is drawn in each. */
 import * as THREE from 'three';
 import { loadWorld } from './world.js';
-import { createRun, readTape, showTape, medalFor, SPLITS, MEDALS } from './run.js';
+import { createRun, courseOf, readTape, readFall, showTape, medalFor, SPLITS, MEDALS, FALL_POINTS } from './run.js';
 import { createSled, STEP } from './physics.js';
 import { createPilot } from './pilot.js';
 import { createRider } from './rider.js';
@@ -15,23 +15,36 @@ import { createGuide } from './guide.js';
 import { createInput } from './input.js';
 import { createHud, clockText, gapText } from './hud.js';
 import { clock } from './light.js';
+import { venue, weather, windAt, addressOf, RUNS, WEATHERS } from './weather.js';
 import { createFramePacer } from '../../alpen/js/frame-pacer.js';
 
 const $ = (name) => document.querySelector(`[data-${name}]`);
-const STORE = 'alpenslide-best-2';
+// Each run keeps its own best, in whatever weather it was slid.
+const STORE = venue.key === 'stmoritz' ? 'alpenslide-best-2' : `alpenslide-best-2-${venue.key}`;
+const LEVEL = 'alpenslide-level';
+const LEVELS = { easy: 'The ice forgives: only a wall\'s lip can throw you', medium: 'A hard knock, a bad landing or a sled gone sideways throws you off', hard: 'The ice forgives nothing, and you keep your own balance' };
 const body = document.body;
 
-function readBest() {
-  try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; }
+// Each level keeps its own best; medium's is where the only one used to be.
+const store = (level) => (level === 'medium' ? STORE : `${STORE}-${level}`);
+function readLevel() {
+  try { const level = localStorage.getItem(LEVEL); return level in LEVELS ? level : 'medium'; } catch { return 'medium'; }
+}
+function readBest(level) {
+  try { return JSON.parse(localStorage.getItem(store(level))); } catch { return null; }
+}
+// The falls of a run, for its ghost: centimetres are enough, and a run that is mostly falls keeps none.
+function keepFalls(falls) {
+  return falls.length > 4 ? [] : falls.map(({ from, frames }) => ({ from, frames: frames.map((f) => Array.from(f, (v) => Math.round(v * 100) / 100)) }));
 }
 function saveBest(run) {
   // Three decimals are a millimetre on the ice and a tenth of the size.
   const tape = Array.from(run.tape, (v) => Math.round(v * 1000) / 1000);
-  try { localStorage.setItem(STORE, JSON.stringify({ time: run.time, splits: run.splits, top: run.top, tape })); } catch { /* a full or closed store costs the ghost, not the game */ }
+  try { localStorage.setItem(store(run.level), JSON.stringify({ time: run.time, splits: run.splits, top: run.top, tape, falls: keepFalls(run.falls) })); } catch { /* a full or closed store costs the ghost, not the game */ }
 }
 
 function track(event, parameters) {
-  window.protocodusAnalytics?.track(event, { game_name: 'alpenslide', game_mode: 'time_trial', level: 'st_moritz', ...parameters });
+  window.protocodusAnalytics?.track(event, { game_name: 'alpenslide', game_mode: 'time_trial', level: venue.key === 'stmoritz' ? 'st_moritz' : venue.key, weather: weather.key, ...parameters });
 }
 
 async function boot() {
@@ -73,26 +86,55 @@ async function boot() {
   rival.group.visible = false;
 
   ice.ground = ground.height;            // where a slider who leaves the run comes down
-  const run = createRun(ice, line), film = createSled(ice);
+  ice.trunks = forest.trunks;            // and what stands in their way there
+  let level = readLevel();
+  const run = createRun(ice, line, level), film = createSled(ice);
   const pilot = createPilot(ice), idle = { steer: 0, toes: 0 };
 
   /* A slider with no run of their own yet chases the pilot's, slowed to the bronze time. */
-  function pacer() {
+  function slide(wind) {
     const trial = createRun(ice, line), drive = createPilot(ice);
     let side = -1, next = 0;
+    ice.wind = wind;
     for (let time = 0; trial.phase !== 'done' && time < 120; time += STEP) {
       if (time >= next && (trial.phase === 'block' || trial.phase === 'push')) { trial.foot(side = -side); next += 1 / 8; }
       trial.advance(STEP, drive(trial.sled, STEP));
     }
+    return trial;
+  }
+  /* The medals allow for the day's wind: what its steady part costs the pilot, to the half second. */
+  if (weather.wind > 2) {
+    const a = weather.towards * Math.PI / 180, still = slide(null).time;
+    ice.handicap = Math.round((slide([Math.sin(a) * weather.wind, -Math.cos(a) * weather.wind]).time - still) * 2) / 2;
+    courseOf(ice, line);
+  }
+  function pacer() {
+    const trial = slide(null);
     const quick = trial.time / MEDALS.at(-1)[1];
     return { tape: trial.tape, quick, splits: trial.splits.map((t) => t / quick) };
   }
-  let screen = 'loading', mode = 'chase', best = readBest();
-  const setter = best ? null : pacer();
-  let tape = null, tapeTime = 0, cardIn = 0, time = 0, shown = {};
+  let screen = 'loading', mode = 'chase', best = readBest(level);
+  let setter = best ? null : pacer();
+  let tape = null, falls = null, tapeTime = 0, cardIn = 0, time = 0, shown = {};
+  const fallen = new Float32Array(FALL_POINTS * 3), ghostFallen = new Float32Array(FALL_POINTS * 3);
+
+  const levelButtons = [...document.querySelectorAll('[data-level]')];
+  function paintLevel() {
+    for (const button of levelButtons) button.setAttribute('aria-pressed', String(button.dataset.level === level));
+    $('level-note').textContent = LEVELS[level];
+  }
+  function setLevel(name) {
+    if (!(name in LEVELS) || name === level || screen !== 'title') return;
+    level = name;
+    try { localStorage.setItem(LEVEL, level); } catch { /* the choice lasts the visit */ }
+    run.setLevel(level);
+    best = readBest(level);
+    if (!best && !setter) setter = pacer();
+    paintLevel(); paintBest();
+  }
 
   // One curtain is the menu, the pause and the result; off it, the ride and its HUD.
-  const curtain = document.querySelector('.curtain'), PLACE = 'Skeleton · St. Moritz to Celerina';
+  const curtain = document.querySelector('.curtain'), PLACE = `Skeleton · ${venue.place}`;
   const CURTAIN = { loading: 'start', title: 'start', pause: 'paused', result: 'result' };
   const show = (name) => {
     screen = name;
@@ -114,11 +156,12 @@ async function boot() {
   function begin(action) {
     run.reset();
     rider.caked.value = 0;
-    tape = null; cardIn = 0;
+    tape = falls = null; cardIn = 0;
     hud.reset();
     cameras.cut(); post.cut();
     input.calm();
     audio.start();
+    audio.announce(1.6);
     audio.bell();
     show('run');
     hud.say('On the block', { keyboard: 'Tap ← → ← → to sprint', touch: 'Tap left, right, left, right to sprint', gamepad: 'LB, RB, LB, RB to sprint' }[input.device]);
@@ -127,7 +170,7 @@ async function boot() {
 
   function toTitle() {
     run.reset();
-    tape = null;
+    tape = falls = null;
     cameras.cut(); post.cut();
     audio.rest();
     paintBest();
@@ -164,15 +207,24 @@ async function boot() {
     $('splits').innerHTML = hud.table(run.splits, old?.splits);
     $('facts').innerHTML = stat('Push', Math.round(run.start * 3.6), 'km/h') + stat('Top speed', Math.round(run.top * 3.6), 'km/h') + stat('Hardest', run.peak.toFixed(1), 'g')
       + stat('Wall hits', run.slams) + (run.crashes ? stat('Off the run', run.crashes) : '');
-    if (!old || run.time < old.time) { saveBest(run); best = { time: run.time, splits: run.splits.slice(), top: run.top, tape: run.tape.slice() }; }
+    if (!old || run.time < old.time) { saveBest(run); best = { time: run.time, splits: run.splits.slice(), top: run.top, tape: run.tape.slice(), falls: keepFalls(run.falls) }; }
     track('game_end', { result: run.crashes ? 'finish_after_crash' : 'finish', score: Math.round(run.time * 100), duration_seconds: Math.round(run.since) });
-    tape = run.tape; tapeTime = 0;
+    tape = run.tape; falls = run.falls; tapeTime = 0;
     cameras.cut(); post.cut();
     show('result');
   }
 
+  /* The menu's two choices, each a link: another run or another sky is another page of the game. */
+  const choice = (label, table, now, to) => `<p><span>${label}</span>${Object.entries(table).map(([key, { name, note }]) =>
+    `<a href="${to(key)}"${key === now ? ' aria-current="true"' : ''}${note ? ` title="${note}"` : ''} data-analytics-cta="curtain_${label.toLowerCase()}_${key}">${name}</a>`).join('')}</p>`;
+  $('choices').innerHTML = choice('Run', RUNS, venue.key, (key) => addressOf(key)) + choice('Weather', WEATHERS, weather.key, (key) => addressOf(undefined, key));
+  for (const label of document.querySelectorAll('[data-place]')) label.textContent = venue.name;
+  $('tagline').innerHTML = `Head first down the ice${venue.key === 'stmoritz' ? ' from St. Moritz to Celerina' : ` of ${venue.place}`}. <br>${ice.finish.toLocaleString('en')} metres, and only your shoulders to steer with.`;
+  ice.wind = windAt(0);
+
   const act = (name) => {
     if (name === 'mute') { sound(audio.toggle()); return; }
+    if (name in LEVELS) { setLevel(name); return; }
     if (screen === 'loading') return;
     if (name === 'go') {
       if (screen === 'run') run.dive();
@@ -186,7 +238,7 @@ async function boot() {
       else if (screen === 'pause') { show('run'); audio.wake(); }
     } else if ((name === 'left' || name === 'right') && screen === 'run' && (run.phase === 'block' || run.phase === 'push')) {
       run.foot(name === 'left' ? -1 : 1);
-      audio.foot();
+      audio.foot(name === 'left' ? -1 : 1);
     }
   };
   const input = createInput(act);
@@ -196,6 +248,8 @@ async function boot() {
   }
   sound(audio.muted);
   for (const button of document.querySelectorAll('[data-do]')) button.addEventListener('click', () => act(button.dataset.do));
+  for (const button of levelButtons) button.addEventListener('click', () => act(button.dataset.level));
+  paintLevel();
   // The whole menu is its main button, as the hint under it says.
   curtain.addEventListener('click', (e) => { if (!e.target.closest('a, button, details')) act('go'); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'run') act('pause'); });
@@ -225,18 +279,53 @@ async function boot() {
   }
 
   const middle = new THREE.Vector3(), ahead = new THREE.Vector3();
+  let windShown = 0;
+  $('wind').textContent = weather.key === 'clear' ? '' : weather.name;
   let won = 0;
+  const nearest = [0, 0];
   const nearCrowd = (x, z) => {
     let d = 1e9;
-    for (let i = 0; i < village.crowd.length; i += 4) { const [a, , b] = village.crowd[i]; d = Math.min(d, (a - x) ** 2 + (b - z) ** 2); }
+    for (let i = 0; i < village.crowd.length; i += 4) { const [a, , b] = village.crowd[i], to = (a - x) ** 2 + (b - z) ** 2; if (to < d) { d = to; nearest[0] = a; nearest[1] = b; } }
     return Math.max(0, 1 - Math.sqrt(d) / 45);
   };
+  /* What the sound needs to know of this frame. Filmed, the sled is heard from the camera: far off, going by, gone. */
+  let heardFrom = 0, closing = 0;
+  function listen(dt, state, control, filmed, cut, rival) {
+    const { sled } = state, at = camera.position, m = camera.matrixWorld.elements;
+    const right = (x, z) => { const k = Math.hypot(x, z) || 1; return (x * m[0] + z * m[2]) / k; };
+    const near = nearCrowd(sled.pos[0], sled.pos[2]);
+    let ear = null;
+    if (filmed) {
+      const distance = Math.hypot(sled.pos[0] - at.x, sled.pos[1] - at.y, sled.pos[2] - at.z);
+      closing += ((cut || !dt ? 0 : Math.max(-50, Math.min(50, (distance - heardFrom) / dt))) - closing) * (cut ? 1 : 0.25);
+      heardFrom = distance;
+      ear = { distance, closing, pan: right(sled.pos[0] - at.x, sled.pos[2] - at.z) };
+    }
+    // A railway bridge overhead, and the nearest loudspeaker.
+    let under = 0, speaker = 0, speakerSide = 0;
+    for (const s of village.bridges || []) under = Math.max(under, 1 - Math.abs(sled.s - s) / 9);
+    for (const [s, where] of village.speakers || []) { const k = 1 - Math.abs(sled.s - s) / 50; if (k > speaker) { speaker = k; speakerSide = filmed ? 0 : where * Math.sign(s + 6 - sled.s); } }
+    // The day's weather, where there is any: the wind along the run (east and south, m/s) and the snow in the air.
+    const blown = ice.wind, sky = window.alpenslide?.weather;
+    const gale = blown ? Math.hypot(blown[0], blown[1]) : 1.2, headwind = blown && !sled.off ? -(blown[0] * sled.dir[0] + blown[1] * sled.dir[2]) : 0;
+    // Thrown over the wall a slider flies; knocked off the sled in the run (`spilled`, where the physics has it) they slide on down the ice.
+    const airborne = sled.off && !sled.rest && !(sled.plough > 0) && !sled.spilled;
+    audio.update(dt, {
+      riding: sled.air > 0 || sled.off ? 0 : 0.3 + 0.7 * state.on, speed: sled.speed, load: sled.load, rub: sled.off ? 0 : sled.rub, side: sled.q, yaw: sled.yaw,
+      toes: control.toes, plough: sled.off ? sled.plough || 0 : 0, fall: airborne ? sled.speed : 0, tumble: sled.tumble || 0, slide: sled.off && !sled.rest && !airborne && !(sled.plough > 0) ? sled.speed : 0,
+      strain: sled.level && Number.isFinite(sled.level.seat) && !sled.off ? Math.abs(sled.shift || 0) / sled.level.seat : 0,
+      wind: Math.min(1, gale / 11), headwind, snowing: Math.max(0, ((sky?.fall ?? 0) - 0.3) / 0.7), under: sled.off ? 0 : under, speaker, speakerSide, near, crowdSide: right(nearest[0] - at.x, nearest[1] - at.z),
+      inside: !filmed && !sled.off && mode === 'helmet', level: screen === 'title' ? 0.55 : 1, ear, rival,
+    });
+  }
   const lineAt = (s) => line.q[Math.min(line.q.length - 1, Math.round(s / line.step))];
 
   function dust(state, dt, toes) {
     const { sled } = state, v = sled.speed;
     // Out of the run it is snow, and a body going through it leaves a cloud standing.
     if (sled.plough > 1.5) spray.puff(sled.plough * 1.2, dt, sled.pos, sled.dir.map((d) => d * sled.plough * 0.3), 0.8, 0.55, 1.4, 0.45);
+    // In the run a body on its suit scrapes up a little of what the runners do.
+    if (state === run && run.doll.live && !sled.plough && sled.speed > 5 && run.doll.age > 0.3) spray.puff(sled.speed * 0.5, dt, sled.pos, sled.dir.map((d) => d * sled.speed * 0.2), 0.5, 0.3, 0.9, 0.25);
     if (v < 4 || sled.air > 0) return;
     const at = sled.pos, back = (k) => at.map((p, i) => p + sled.dir[i] * k + sled.up[i] * 0.04), way = sled.dir.map((d, i) => d * v * 0.45 + sled.up[i] * 1.1);
     spray.throw(v * (3 + Math.abs(sled.yaw) * 90), dt, back(-0.45), way, 0.7, 0.03, 0.45);
@@ -263,14 +352,18 @@ async function boot() {
       for (const [what, a, b] of run.advance(dt, control)) {
         if (screen === 'title') continue;
         if (what === 'slam') {
-          audio.thud(a); cameras.knock(a); input.rumble(0.5 + a * 0.5, 0.6);
+          audio.thud(a, { snow: run.sled.off && run.sled.plough > 0, body: run.sled.off, side: run.sled.q }); cameras.knock(a); input.rumble(0.5 + a * 0.5, 0.6);
           if (run.sled.off) { spray.throw(900 * a, 0.1, run.sled.pos, [0, 2.5, 0], 3.5, 0.08, 1.1); spray.puff(3 + 5 * a, 1, run.sled.pos, [0, 1.2, 0], 2, 0.75, 2, 0.7); }
         }
         else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device] + (best && medalFor(best.time) ? '' : '. Keep to the blue line'), best ? 2 : 4.5); }
-        else if (what === 'split') { hud.split(b - (best || setter).splits[a]); audio.beep(a === SPLITS.length - 1); }
-        else if (what === 'finish') { if (medalFor(a)) { audio.thud(0.6); confetti.burst([[15, 3], [15, -3], [45, 3], [45, -3], [80, 3], [80, -3]].map(([on, k]) => { const c = ice.centre(ice.finish + on); return [c.x - c.fz * k, c.y + 1, c.z + c.fx * k]; })); } audio.fanfare(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
+        else if (what === 'split') { hud.split(b - (best || setter).splits[a]); audio.beep(a === SPLITS.length - 1); audio.pass(); }
+        else if (what === 'finish') { if (medalFor(a)) { audio.pop(); confetti.burst([[15, 3], [15, -3], [45, 3], [45, -3], [80, 3], [80, -3]].map(([on, k]) => { const c = ice.centre(ice.finish + on); return [c.x - c.fz * k, c.y + 1, c.z + c.fx * k]; })); } audio.finish(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
         else if (what === 'paddle') hud.say('Out of speed', 'Paddling along by hand', 3, 'warn');
-        else if (what === 'crash') { audio.thud(1); audio.gasp(); rider.caked.value = 0.8; hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
+        else if (what === 'crash') {
+          audio.thud(1); audio.clatter(); audio.gasp(); cameras.knock(0.8); input.rumble(1, 1);
+          rider.caked.value = b === 'lip' ? 0.8 : 0.25;
+          hud.say('Thrown off', { lip: 'Off the run!', wall: 'The wall knocked you off the sled', askew: 'The sled went sideways and rolled', drop: 'Too hard a landing' }[b], 2.5, 'bad');
+        }
         else if (what === 'back') { cameras.cut(); post.cut(); hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
       }
       if (before === 'block' && run.phase === 'push') hud.say('Sprint', 'Faster! Left, right, left, right', 3.5);
@@ -280,7 +373,11 @@ async function boot() {
       const at = readTape(tape, tapeTime, shown);
       if (!at) { tapeTime = 0; cameras.cut(); return pace(0); }
       showTape(film, at);
-      state = { sled: film, phase: 'film', on: at.on, stride: at.stride };
+      state = { sled: film, phase: 'film', on: at.on, stride: at.stride, fall: readFall(falls, tapeTime, fallen) };
+      if (state.fall) {
+        // The cameras follow the body, as they did when it happened.
+        for (let k = 0; k < 3; k++) film.pos[k] = (fallen[9 + k] + fallen[12 + k] + fallen[3 + k] + fallen[6 + k]) / 4;
+      }
       control = { steer: at.steer, toes: 0 };
     }
     state.control = control;
@@ -289,16 +386,29 @@ async function boot() {
 
   function frame(raw) {
     const dt = Math.min(raw, 0.05), still = screen === 'pause';
-    if (!still) { time += dt; clock.value = time; }
+    if (!still) {
+      time += dt; clock.value = time;
+      // The wind of the moment: it carries the snow in the air, and the sled feels it in the face or the back.
+      ice.wind = windAt(time);
+      snowfall.blow(ice.wind, dt);
+      // A gale shakes the slider about, harder in the gusts.
+      if (weather.wind > 8 && screen === 'run') cameras.knock(dt * 0.6 * (ice.wind[0] ** 2 + ice.wind[1] ** 2) / 100);
+    }
     const state = pace(still ? 0 : dt), { sled } = state, control = state.control || idle;
     const filmed = screen === 'title' || (screen === 'result' && tape);
 
     // Past the finish with a medal: the result card comes up four seconds later, long before the sled is slow.
     won += ((!filmed && run.phase !== 'ride' && state.on === 1 && medalFor(run.time) && sled.s > ice.finish ? 1 : 0) - won) * Math.min(1, dt * 5);
-    rider.place(sled.pos, sled.dir, sled.up);
+    // A slider off the sled is their own joints, live or on the tape.
+    const fall = state === run && run.doll.live ? run.doll.points : state.fall;
     if (!sled.off) rider.caked.value = Math.max(0, rider.caked.value - dt * sled.speed * 0.0025);
-    thrown(rider, sled.tumble);
-    if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time, flail: sled.rest ? 0 : Math.min(1, 0.25 + sled.speed / 14) });
+    if (fall) rider.rag(fall);
+    else {
+      rider.place(sled.pos, sled.dir, sled.up); thrown(rider, sled.tumble);
+      // Knocked across the saddle, the body is seen there, hanging off the side it was thrown to, until it is back.
+      if (!sled.off) { rider.figure.position.x = -(sled.shift || 0) * (state.on || 0); rider.figure.rotation.z = (sled.shift || 0) * 1.1 * (state.on || 0); }
+    }
+    if (fall) { /* the joints are the pose */ } else if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time, flail: sled.rest ? 0 : Math.min(1, 0.25 + sled.speed / 14) });
     else rider.pose({ on: state.on, stride: state.stride, pace: Math.min(1, sled.speed / 5), steer: control.steer, toes: control.toes, load: sled.load, shake: Math.min(1, sled.speed / 30), time, cheer: won });
     if (!still) dust(state, dt, control.toes);
     confetti.update(still ? 0 : dt);
@@ -315,9 +425,14 @@ async function boot() {
     guide.update(sled.s, screen === 'run' && !filmed && !sled.off && !(best && medalFor(best.time)), dt);
     if (ghost) {
       showTape(film, ghost);
-      rival.place(film.pos, film.dir, film.up);
-      thrown(rival, film.tumble);
-      rival.pose({ on: ghost.on, stride: ghost.stride, pace: 1, steer: ghost.steer, load: 1, time });
+      // A best run with a fall in it falls again, joint for joint.
+      const fell = best && readFall(best.falls, run.since - run.pushed, ghostFallen);
+      if (fell) rival.rag(fell);
+      else {
+        rival.place(film.pos, film.dir, film.up);
+        thrown(rival, film.tumble);
+        rival.pose({ on: ghost.on, stride: ghost.stride, pace: 1, steer: ghost.steer, load: 1, time });
+      }
       shade.uniforms.uSeen.value = Math.min(1, Math.max(0, (Math.abs(ghost.s - sled.s) - 1.5) / 4));
     }
 
@@ -334,19 +449,25 @@ async function boot() {
     post.render(scene, camera, dt, quickness, press * (state.on || 0), !filmed && !sled.off && mode === 'helmet' ? Math.max(0, ((state.on || 0) - 0.8) * 5) : 0, filmed ? cameras.focus : 0);
 
     // The board past the finish shows the clock, whoever is sliding.
-    if (screen === 'run' || screen === 'title') village.score(screen === 'title' ? 'ST. MORITZ – CELERINA' : medalFor(run.time) && run.phase === 'done' ? `${medalFor(run.time).toUpperCase()} MEDAL` : 'ALPENSLIDE',
+    if (screen === 'run' || screen === 'title') village.score(screen === 'title' ? venue.board : medalFor(run.time) && run.phase === 'done' ? `${medalFor(run.time).toUpperCase()} MEDAL` : 'ALPENSLIDE',
       run.phase === 'done' || run.phase === 'stopped' ? clockText(run.time) : clockText(Math.floor(run.time * 10) / 10).slice(0, -1), `${Math.round((run.phase === 'done' || run.phase === 'stopped' ? run.top : sled.speed) * 3.6)} KM/H`);
     if (screen === 'run') {
       hud.update(run, lineAt(sled.s), dt);
+      if (weather.wind > 2 && (windShown -= dt) < 0) {
+        windShown = 0.5;
+        const on = ice.wind[0] * sled.dir[0] + ice.wind[1] * sled.dir[2], speed = Math.hypot(ice.wind[0], ice.wind[1]);
+        $('wind').textContent = `${Math.abs(on) < speed * 0.45 ? 'Crosswind' : on < 0 ? 'Headwind' : 'Tailwind'} ${Math.round(speed * 3.6)} km/h`;
+      }
       // The run through the pad: the hum of the runners, the weight of a bend, a wall rubbed along.
       if (state.on === 1 && !sled.off && sled.air === 0) {
         const fast = Math.min(1, sled.speed / 40);
-        input.rumble(Math.max(0, sled.load - 2.5) * 0.09 + sled.rub * 0.35, fast * fast * 0.22 + sled.rub * 0.4 + control.toes * 0.3);
+        input.rumble(Math.max(0, sled.load - 2.5) * 0.09 + sled.rub * 0.35 + Math.abs(sled.shift) * 3, fast * fast * 0.22 + sled.rub * 0.4 + control.toes * 0.3);
+        // Most of the way to being thrown: say so while there is still time to let the sled settle.
+        if (Math.abs(sled.shift) > sled.level.seat * 0.7) hud.say('Hold on', 'One more knock like that and you are off', 1.2, 'warn');
       }
     }
     if (!still) {
-      const near = nearCrowd(sled.pos[0], sled.pos[2]);
-      audio.update(dt, { riding: sled.air > 0 ? 0 : state.on * (filmed ? 0.45 : 1), speed: sled.speed, load: sled.load, rub: sled.rub, yaw: sled.yaw, near: near * (filmed ? 0.5 : 1), inside: mode === 'helmet' });
+      listen(dt, state, control, filmed, cut, ghost && ghost.on > 0.9 && !sled.off ? { ahead: ghost.s - sled.s, speed: ghost.speed || 0 } : null);
     }
   }
 
@@ -384,7 +505,7 @@ async function boot() {
     watchPace(raw);
   });
   // For the checks, and for tools/stills.mjs: what a picture is taken with.
-  window.alpenslide = { run, rider, act, frame, renderer, scene, camera, post, line, get screen() { return screen; } };
+  window.alpenslide = { run, rider, act, frame, renderer, scene, camera, post, line, venue, weather, track: ice, get screen() { return screen; } };
 }
 
 boot().catch((error) => {

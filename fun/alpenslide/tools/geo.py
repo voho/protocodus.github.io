@@ -1,9 +1,15 @@
 """Map projection and elevation lookup shared by the bake scripts."""
-import math
+import math, sys
+from pathlib import Path
 import numpy as np
 from scipy.ndimage import map_coordinates
 
-LAT, LON = 46.5045, 9.851  # the game's origin, in the middle of the run
+sys.path.insert(0, str(Path(__file__).parent))
+from venues import venue, out_dir
+
+KEY = sys.argv[2] if len(sys.argv) > 2 else 'stmoritz'
+VENUE, OUT = venue(KEY), out_dir(KEY)
+LAT, LON = VENUE['lat'], VENUE['lon']  # the game's origin, in the middle of the run
 MX, MY = 111320 * math.cos(math.radians(LAT)) * 1.0016, 111170
 
 

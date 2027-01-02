@@ -25,6 +25,16 @@
 .curtain-footer span a { color: inherit; text-underline-offset: 4px; }
 .curtain-footer span a:hover { color: var(--accent); }
 
+/* Easy, medium, hard: three of the menu's small buttons in a row, the chosen one filled. */
+.levels { margin-top: 22px; }
+.level-buttons { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.level-buttons button { appearance: none; border: 0; background: transparent; color: var(--paper); font: inherit; font-size: var(--ui-copy); letter-spacing: 0.04em; padding: 0.55em 1.25em; cursor: pointer; }
+.level-buttons button + button { border-left: 1px solid var(--line); }
+.level-buttons button[aria-pressed='true'] { background: var(--paper); color: var(--ink); }
+.level-buttons button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.level-note { margin: 0.7em 0 0; color: var(--muted); font-size: var(--ui-copy); max-width: 34em; }
+body:not(.loaded) .levels { display: none; }
+
 /* The clock's split: green ahead of your best, amber behind, plain with no best yet. */
 .combo { font-variant-numeric: tabular-nums; }
 .combo[data-ahead='true'] { color: #8fd0a8; }
@@ -63,3 +73,14 @@ body[data-medal] [data-final]::after { content: ""; display: inline-block; width
 body[data-medal="gold"] { --medal: #e3b341; }
 body[data-medal="silver"] { --medal: #b9c2cc; }
 body[data-medal="bronze"] { --medal: #c07a45; }
+
+/* The menu's choice of run and of weather: each a row of links, the one in force underlined. */
+.choices { margin-top: 22px; display: grid; gap: 9px; font-size: var(--ui-label); }
+.choices p { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; }
+.choices p > span { min-width: 5.2em; color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em; }
+.choices a { padding: 5px 11px; border: 1px solid color-mix(in srgb, var(--paper) 28%, transparent); border-radius: 999px; color: var(--paper); text-decoration: none; }
+.choices a:hover, .choices a:focus-visible { border-color: var(--paper); }
+.choices a[aria-current] { background: var(--paper); color: #10151c; border-color: var(--paper); }
+body:not(.loaded) .choices { visibility: hidden; }
+.ride-wind { margin: 4px 0 0; font-size: var(--ui-label); letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.85; }
+.ride-wind:empty { display: none; }

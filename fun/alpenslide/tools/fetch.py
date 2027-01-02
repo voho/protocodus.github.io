@@ -1,6 +1,6 @@
 """Fetches what the bake scripts read: the map, and the heights of the ground.
 
-    python -I tools/fetch.py geo
+    python -I tools/fetch.py geo [venue]
 
 leaves in geo/ the map round the run (stm-land_use.json, stm-segment.json,
 stm-building.json, stm-land.json), forest and lakes as far as the peaks are
@@ -21,12 +21,16 @@ import pyarrow.fs as fs
 import shapely
 from PIL import Image
 
+sys.path.insert(0, str(Path(__file__).parent))   # for python -I, which leaves it out
+from venues import venue
+
 GEO = Path(sys.argv[1])
+V = venue(sys.argv[2] if len(sys.argv) > 2 else 'stmoritz')
 RELEASE = 'overturemaps-us-west-2/release/2026-12-16.0/'
 TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{}/{}/{}.png'
 # west, south, east, north
-TOWN = (9.83, 46.49, 9.89, 46.53)          # St. Moritz and Celerina
-ENGADIN = (9.50, 46.26, 10.20, 46.75)      # as far as the peaks are drawn
+TOWN = V['town']          # the run and the village round it
+ENGADIN = V['far']        # as far as the peaks are drawn
 # A proxy and its certificates where a machine has them; both are None elsewhere.
 s3 = fs.S3FileSystem(anonymous=True, region='us-west-2', proxy_options=os.environ.get('HTTPS_PROXY'),
                      tls_ca_file_path=os.environ.get('SSL_CERT_FILE'))
@@ -46,6 +50,8 @@ def rows(kind, box, columns=None, subtypes=None):
 
 def heights(zoom, box):
     """The Terrain Tiles under a box, as one array of metres above the sea."""
+    if (GEO / f'dem{zoom}.npz').exists():
+        return
     west, south, east, north = box
     column = lambda lon: int((lon + 180) / 360 * 2 ** zoom)
     row = lambda lat: int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * 2 ** zoom)
@@ -65,8 +71,8 @@ def heights(zoom, box):
 
 
 GEO.mkdir(parents=True, exist_ok=True)
-heights(15, (9.84, 46.495, 9.87, 46.52))
-heights(13, (9.50, 46.26, 10.19, 46.73))
+heights(15, V['near'])
+heights(13, V['far'])
 
 for kind in ('base/land_use', 'transportation/segment', 'buildings/building', 'base/land'):
     found = rows(f'theme={kind.split("/")[0]}/type={kind.split("/")[1]}', TOWN)

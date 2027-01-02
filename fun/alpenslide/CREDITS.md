@@ -4,8 +4,8 @@ Everything shipped here may be used commercially.
 
 | What | From | Licence | Credit |
 |---|---|---|---|
-| The run's centre line, the houses, the railway and the woods (`data/track.json`, `data/world.json`, `data/trees.bin`) | OpenStreetMap, read from Overture Maps release 2026-12-16.0 | ODbL 1.0 | © OpenStreetMap contributors, Overture Maps Foundation (shown on the menu) |
-| The ground and the mountains (`data/near.*`, `data/far.*`) | Terrain Tiles on AWS Open Data (Mapzen) | Open data, attribution asked for | Mapzen Terrain Tiles and the surveys its attribution page lists |
+| The runs' centre lines, the houses, the railway and the woods (`track.json`, `world.json`, `trees.bin` in `data/`, `data/igls/` and `data/lakeplacid/`) | OpenStreetMap, read from Overture Maps release 2026-12-16.0 | ODbL 1.0 | © OpenStreetMap contributors, Overture Maps Foundation (shown on the menu) |
+| The ground and the mountains (`near.*`, `far.*` in the same three directories) | Terrain Tiles on AWS Open Data (Mapzen) | Open data, attribution asked for | Mapzen Terrain Tiles and the surveys its attribution page lists |
 | The slider's and the spectators' bodies, skeleton and skin weights (`data/rider.glb`, `data/crowd.glb`) | MakeHuman base mesh, macro targets and game-engine rig, taken from the MPFB2 repository at commit `3527e72` (`LICENSE.ASSETS.md`) | CC0 1.0 | MakeHuman community (no credit required) |
 | Suit, helmet, sled, shoes and boots, clothes, start house, gantry, barriers, camera, mast (`data/rider.glb`, `data/crowd.glb`, `data/venue.glb`) | Built for this game by `tools/models/*.py` with Blender's Python module | The site's own | none needed |
 | The loading screen's picture and the card (`alpenslide-art*.webp`, `alpenslide-card.webp`) | Taken in the game itself by `tools/stills.mjs` | The site's own | none needed |

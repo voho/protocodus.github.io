@@ -6,7 +6,7 @@ export function createInput(act) {
     ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
     ArrowDown: 'toes', KeyS: 'toes',
   };
-  const TAPS = { Space: 'go', Enter: 'go', KeyR: 'restart', KeyC: 'camera', KeyM: 'mute', Escape: 'pause', KeyP: 'pause' };
+  const TAPS = { Space: 'go', Enter: 'go', KeyR: 'restart', KeyC: 'camera', KeyM: 'mute', Escape: 'pause', KeyP: 'pause', Digit1: 'easy', Digit2: 'medium', Digit3: 'hard' };
   // The page shows the help for whatever was last used, and the touch buttons once a finger has been.
   const use = (device) => {
     if (device === 'touch') document.body.classList.add('touch');

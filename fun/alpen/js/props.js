@@ -104,6 +104,7 @@
 import {
   heightAt, nearestCenter, corridorHalfAt, centersAt, waysAt, normalFrom, SNOWPACK, getTerrainMaterialAt,
   chapterTreesAt, gateSlotsIn, guideAt, sideHitsIn, torHeightAt, pillowHeightAt, gradeAt, wanderAt,
+  rockBandAt,
 } from './terrain.js';
 import { createModelUpgrader } from './importedModels.js';
 import { growCardSpruce, createTwigAtlas, SPRUCE_LAYOUT, rootRing } from './spruce.js';
@@ -4589,6 +4590,8 @@ export function createProps(THREE, shading) {
      tree or a stone bedded on the full-detail rock would hang over it. The
      powder band's pillows are the same story with snow, and the far mesh
      leaves them out altogether. And nothing grows on a hut's ground. */
+  const ropeBand = {};
+  const ropeCentres = [0, 0];
   const occupied = (x, z) => torHeightAt(x, z) > 0.2 || pillowHeightAt(x, z) > 0.1
     || onHutGround(x, z);
 
@@ -4628,6 +4631,97 @@ export function createProps(THREE, shading) {
     const lineCover = lerp(FOREST.lineCover[0], FOREST.lineCover[1], down)
       * chapterTreesAt(z0 + band * 0.5);
     const lineScale = lerp(FOREST.lineScale[0], FOREST.lineScale[1], down);
+
+    /* --- room for everything ----------------------------------------------
+
+       Every draw below used to be independent of every other, and that is
+       what a crowd is: two spruces grown through one another, a shrub inside
+       a trunk, a boulder under a crown, three trees in four metres and then
+       nothing for twenty. Now each thing that stands on the ground claims
+       its own room as it is placed, and a later one that would stand in it is
+       moved to the nearest free ground (or, with none, not planted).
+
+       A claim has two radii. `core` is the body itself — a trunk, a stone, a
+       shrub's hull — and nothing may stand inside it, whatever it is. `r` is
+       the room it wants from its own kind (`layer`): crowns of a stand touch
+       but do not swallow each other, and a shrub may still grow under a
+       spruce's skirts, as it does.
+
+       The list is the band's own, so a band places the same whether or not
+       its neighbours exist yet; what keeps two bands' things apart is that
+       each stands in from the band's edge by half its own room. */
+    const claims = [];
+    const roomAt = (x, z, r, core, layer) => {
+      for (let k = 0; k < claims.length; k++) {
+        const c = claims[k];
+        const need = c.layer === layer ? c.r + r : c.core + core + 0.35;
+        const dx = x - c.x;
+        const dz = z - c.z;
+        if (dx * dx + dz * dz < need * need) return false;
+      }
+      return true;
+    };
+    const claim = (x, z, r, core, layer) => { claims.push({ x, z, r, core, layer }); };
+    // Whether a point is inside something built or made of stone: grass does
+    // not grow out of the side of a boulder, a barn or a gun's foot.
+    const inStone = (x, z) => {
+      for (let k = 0; k < claims.length; k++) {
+        const c = claims[k];
+        if (c.layer !== 'hard') continue;
+        const dx = x - c.x;
+        const dz = z - c.z;
+        if (dx * dx + dz * dz < c.core * c.core * 0.8) return true;
+      }
+      return false;
+    };
+    /* The nearest free ground to (x, z): itself, or a point on one of a few
+       widening rings round it. Only ever further from the piste than it was
+       (`out` is the sign of that direction) or along the hill, so a thing
+       moved keeps the clearance it was drawn with. Returns `spot`, or null. */
+    const spot = { x: 0, z: 0 };
+    const findRoom = (x, z, r, core, layer, out, salt) => {
+      const inset = Math.min(2.5, r * 0.5);
+      const zLo = z0 + inset;
+      const zHi = z0 + band - inset;
+      const zc = Math.min(zHi, Math.max(zLo, z));
+      if (roomAt(x, zc, r, core, layer)) { spot.x = x; spot.z = zc; return spot; }
+      const turn = hash2(b, salt, 613) * TAU;
+      for (let ring = 1; ring <= 3; ring++) {
+        const reach = (r + 0.6) * ring * 1.15;
+        for (let k = 0; k < 6; k++) {
+          const a = turn + k * (TAU / 6) + ring * 0.5;
+          const nx = x + out * Math.abs(Math.cos(a)) * reach;
+          const nz = Math.min(zHi, Math.max(zLo, zc + Math.sin(a) * reach));
+          if (roomAt(nx, nz, r, core, layer)) { spot.x = nx; spot.z = nz; return spot; }
+        }
+      }
+      return null;
+    };
+
+    /* The resort's own hardware stands where mountainLife.js puts it, on
+       grids of its own: a snow gun every 120 m just past the groomed edge,
+       on alternate sides, and a lift tower every 200 m under the rope. They
+       were there first. Nothing grows in a gun or round a tower's foot, and
+       (`underRope`, below) no tree stands up through the rope. */
+    for (let k = Math.ceil((40 - (z0 + band)) / 120); 40 - k * 120 >= z0; k++) {
+      const z = 40 - k * 120;
+      const side = k % 2 === 0 ? 1 : -1;
+      centersAt(z, centres);
+      const x = (side > 0 ? centres[1] : centres[0]) + side * (corridorHalfAt(z) + 3.2);
+      claim(x, z, 2.2, 1.5, 'hard');
+    }
+    const ropeXAt = (z) => {
+      rockBandAt(z, ropeBand);
+      centersAt(z, ropeCentres);
+      return ropeCentres[1] + ropeBand.half + ropeBand.powder + ropeBand.rock * 0.55;
+    };
+    for (let k = Math.ceil(z0 / 200); k * 200 < z0 + band; k++) {
+      claim(ropeXAt(k * 200), k * 200, 3.0, 2.2, 'hard');
+    }
+    // The cut under the lift: two ropes 1.8 m either side of the line, and the cabins' width.
+    // The rope hangs 19 m up at mid-span and a cabin a few metres under it.
+    const ROPE_CLEAR = 11;
+    const underRope = (x, z, reach) => Math.abs(x - ropeXAt(z)) < 3.4 + reach;
 
     /* --- readable rock hazard -------------------------------------------
 
@@ -4700,318 +4794,17 @@ export function createProps(THREE, shading) {
               cameraPad: 0.55, volume: true,
             }, shape.top - groundY);
             bandHazards.push({ x, z, r: shape.r });
+            claim(x, z, shape.r, shape.r, 'hard');
           }
         }
       }
     }
 
-    // --- forest, strictly on lower verges beside the corridor --------------
-    for (let i = 0; i < PROPS.treesPerBand; i++) {
-      const z = z0 + rnd() * band;
-      const half = corridorHalfAt(z);
-      centersAt(z, centres);
-      // Outside whichever branch is on that side, and — when the run has
-      // forked — sometimes on the island between the two, which is what
-      // makes an island read as a place rather than a gap
-      const side = rnd() < 0.5 ? -1 : 1;
-      // Half of them in a grand fork, whose islands are what tell its ways
-      // apart from one wide piste
-      const island = centres[0] !== centres[1]
-        && rnd() < (waysAt(z, allWays).length > 2 ? 0.5 : 0.25);
-      let x;
-      if (island) {
-        // From here this tree's pair is the island's own two ways
-        centres[0] = islandAt(z)[0];
-        centres[1] = isle[1];
-        const gap = (centres[1] - centres[0]) / 2 - half;
-        if (gap < 5.0) continue;
-        x = (centres[0] + centres[1]) / 2 + (rnd() * 2 - 1) * (gap - 2.2);
-      } else {
-        const c = side < 0 ? centres[0] : centres[1];
-        /* Strictly confined to the lower valley floor near the verge.
-           Trees NEVER grow on the steep mountain slopes, flanks, or peaks.
-
-           HOW DEEP the band goes is a field rather than a constant, and
-           that is the other half of the tunnel fix. Sixteen metres on both
-           sides for the whole run is a hedge of fixed thickness however
-           the density inside it varies: the eye reads the OUTLINE, and the
-           outline never moved. This one runs from a nine-metre fringe to a
-           thirty-five-metre wood, keyed on z and on the side — the two
-           verges are sampled a long way apart in the field's own space, so
-           a deep wood on the left against a thin fringe on the right is an
-           ordinary thing to ride past rather than a coincidence. */
-        const depth = 9 + 34 * smoothstep(0.32, 0.74,
-          noise2(z * 0.0026, side * 37.3, 421));
-        x = c + side * (half + PROPS.verge + Math.pow(rnd(), 1.35) * depth);
-      }
-      const c = side < 0 ? centres[0] : centres[1];
-      // Raised in step with the deepest the band above can reach; the old
-      // twenty was the real ceiling on forest depth whatever asked for more.
-      if (!island && Math.abs(x - c) > half + 50.0) continue;
-
-      /* Whether anything grows here at all. The stand field is sampled at
-         the tree's own position, so a clearing has an edge that runs across
-         the hill wherever the field puts it instead of starting and stopping
-         at a band boundary — without it the treeline is a uniform hedge. */
-      const stand = FOREST.clearing + (1 - FOREST.clearing) * smoothstep(
-        FOREST.standBand[0], FOREST.standBand[1],
-        noise2(x * FOREST.standFreqX, z * FOREST.standFreqZ, FOREST.standSeed),
-      );
-      if (rnd() > stand * lineCover) continue;
-      // Mostly small, with the odd one standing over them.
-      const v = (rnd() * treePools.length) | 0;
-      let s = lerp(FOREST.size[0], FOREST.size[1],
-        Math.pow(rnd(), FOREST.sizeBias)) * lineScale;
-      // …and once in a while a tree that got away with it. See `FOREST.veteran`.
-      const vet = treeHeights[v] >= FOREST.veteran.from
-        && rnd() < FOREST.veteran.chance;
-      if (vet) {
-        s = (lerp(FOREST.veteran.height[0], FOREST.veteran.height[1], rnd())
-          / treeHeights[v]) * lineScale;
-      }
-      const radius = 0.5 + s * 0.45;
-      /* THE VERGE IS MEASURED TO THE HULL, not to the trunk, and it has to be
-         because the two are metres apart on the trees that matter. `verge` is
-         a trunk's own girth of clearance, which is the whole answer for the
-         stand — a full-size spruce carries a metre of collision circle — and
-         no answer at all for a veteran: twenty-six metres of tree is a hull
-         nearly two metres across, so a draw that put its trunk at the near end
-         of the range hung the circle over the corduroy. A rider clipping
-         nothing, on groomed snow, is exactly the promise this file makes.
-
-         Pushed out rather than refused, because refusing thins the treeline at
-         precisely the distance the eye reads it from. The push is away from the
-         nearest centre line, which on an island means towards its middle — and
-         if the island is too narrow to hold the hull from both branches at
-         once, then there is no room and the tree does not grow there.
-
-         The stand field above is still sampled at the drawn position and not
-         at this one. It decides whether a tree grows in this part of the hill
-         at all, over a wavelength of tens of metres; moving the trunk a metre
-         inside that answer changes nothing about it, and re-sampling would
-         cost a noise fetch on every tree to relocate a handful. */
-      {
-        // `centres` is already this row's pair; the nearer of the two is the
-        // line the hull has to clear.
-        const near = Math.abs(x - centres[0]) < Math.abs(x - centres[1])
-          ? centres[0] : centres[1];
-        const clear = half + PROPS.verge + radius + 0.4;
-        if (Math.abs(x - near) < clear) {
-          if (island && (centres[1] - centres[0]) * 0.5 < clear + 1.2) continue;
-          x = near + (Math.sign(x - near) || side) * clear;
-        }
-      }
-      const y = heightAt(x, z);
-      const yaw = rnd() * TAU;
-      const sy = s * (0.85 + rnd() * 0.35);
-      const normal = treeLean(x, z, y, rnd);
-      // Trees never grow on steep mountain slopes
-      if (normal.y < 0.88) continue;
-      const colour = castOf(treeBare[v], v, rnd(), tint);
-      if (hash2(b, 3800 + i, 239) > density) continue;
-      if (!clearOfBandHazards(x, z, radius, bandHazards, 2.0) || occupied(x, z)) continue;
-      const bed = beddedTreeY(x, z, y, treeHeights[v], s, sy);
-      /* And no two crowns the same round: each is stretched a little one
-         way across and pinched the other, turned with the tree, so the same
-         model met twice is two shapes. */
-      const oval = 0.12 * (hash2(b, 3800 + i, 251) * 2 - 1);
-      if (!treePools[v].addOnSlope(x, bed, z, yaw, s * (1 + oval), sy, s * (1 - oval), normal, colour)) continue;
-      /* `canopy` is the crown's radius, for the occlusion field the snow
-         reads (canopy.js): a conifer's lowest whorl reaches about a quarter
-         of its height out from the trunk. A bare snag hides much less sky
-         than a needled crown of the same size. */
-      /* A volume, like the rocks: held out of rather than passed through.
-         As a trigger a trunk answered once — a fall at 20 m/s carried the
-         body on through it at twelve, `fall` keeping the speed the rider
-         brought, and a rider who got up from it, or steered back into one
-         already grazed, rode straight through the tree. */
-      const trunk = {
-        x, z, r: 0, kind: HARD, top: 99, volume: true,
-        canopy: Math.min(6, Math.max(0.8, treeHeights[v] * sy * 0.24)),
-        canopyDensity: treeBare[v] ? 0.35 : 1,
-        fit: [fitTrunk, v, s, sy, oval, y - bed, x, z, normal.x / normal.y, normal.z / normal.y],
-      };
-      fitTrunk(trunk);
-      solids.push(trunk);
-    }
-
-    /* --- continuous vegetation biomes -----------------------------------
-
-       Dedicated hash channels make these loops independent of the forest,
-       gates. A fixed candidate budget is filtered by smooth ecology
-       weights, so density changes continuously even though instances are
-       rewritten only at an invisible streamed boundary. */
+    /* THE ORDER IS BIGGEST FIRST. The stones, the crags and the built things
+       are placed before anything that grows, each on hash channels of its own,
+       so that the forest and the scrub can be kept clear of them (`claim`
+       below): a spruce does not stand in a barn, nor a shrub in a boulder. */
     const eco = {};
-    for (let i = 0; i < BIOMES.plantCandidates; i++) {
-      const z = z0 + hash2(b, 3200 + i, 211) * band;
-      const side = hash2(b, 3220 + i, 211) < 0.5 ? -1 : 1;
-      const distance = lerp(1.2, 75, Math.pow(hash2(b, 3240 + i, 211), 1.25));
-      const x = vergeXAt(
-        z, side, distance,
-        hash2(b, 3260 + i, 211), hash2(b, 3280 + i, 211),
-      );
-      if (occupied(x, z)) continue;
-      ecologyAt(x, z, eco);
-
-      /* Multi-scale procedural density: alternating groves, tight clumps & clearings */
-      const groveNoise = noise2(x * 0.022, z * 0.016, 733);
-      const clumpNoise = Math.pow(0.5 + 0.5 * snoise2(x * 0.075, z * 0.075, 419), 2.2);
-      const sideAsymmetry = 0.5 + 0.5 * snoise2(z * 0.009, side * 12.0, 911);
-      const dynamicDensity = clamp01(
-        (0.12 + 0.55 * groveNoise + 0.48 * clumpNoise) * (0.45 + 0.55 * sideAsymmetry) * density
-      );
-
-      const cover = clamp01(0.15 + 0.70 * Math.max(
-        eco.alpine, eco.heath * 0.78, eco.exposure * 0.65,
-      ));
-      if (hash2(b, 3300 + i, 211) > cover * dynamicDensity) continue;
-      const pv = Math.floor(hash2(b, 3210 + i, 211) * plantPools.length);
-      const y = heightAt(x, z) - 0.02;
-      const s = lerp(0.60, 1.65, hash2(b, 3320 + i, 211)) * (0.85 + 0.35 * clumpNoise);
-      const sy = s * lerp(0.78, 1.22, hash2(b, 3360 + i, 211));
-      const yaw = hash2(b, 3340 + i, 211) * TAU;
-      const normal = setFloraNormal(x, z);
-      if (!plantPools[pv].addOnSlope(x, y, z, yaw, s, sy, s, normal)) continue;
-      solids.push(softSolid(plantHulls, pv, x, y, z, yaw, s, sy, normal,
-        'plant', PROPS.shrubDrag * 0.5));
-    }
-
-    for (let i = 0; i < BIOMES.shrubCandidates; i++) {
-      const z = z0 + hash2(b, 3000 + i, 223) * band;
-      const side = hash2(b, 3020 + i, 223) < 0.5 ? -1 : 1;
-      const distance = lerp(1.8, 85, Math.pow(hash2(b, 3040 + i, 223), 1.2));
-      const x = vergeXAt(
-        z, side, distance,
-        hash2(b, 3060 + i, 223), hash2(b, 3080 + i, 223),
-      );
-      if (occupied(x, z)) continue;
-      ecologyAt(x, z, eco);
-
-      /* Multi-scale procedural density: dense alpine thickets vs open snowy basins */
-      const groveNoise = noise2(x * 0.020, z * 0.015, 617);
-      const thicketNoise = Math.pow(0.5 + 0.5 * snoise2(x * 0.065, z * 0.065, 827), 2.0);
-      const sideAsymmetry = 0.5 + 0.5 * snoise2(z * 0.008, side * 10.0, 353);
-      const dynamicDensity = clamp01(
-        (0.10 + 0.58 * groveNoise + 0.50 * thicketNoise) * (0.40 + 0.60 * sideAsymmetry) * density
-      );
-
-      const shrubCover = clamp01(0.15 + 0.72 * Math.max(
-        eco.heath, eco.understory, eco.avalanche * 0.45, eco.alpine * 0.35,
-      ));
-      if (hash2(b, 3100 + i, 223) > shrubCover * dynamicDensity) continue;
-      const pick = hash2(b, 3120 + i, 223);
-      let v = pick < SHRUB_PICK[0] ? 0 : pick < SHRUB_PICK[1] ? 1 : 2;
-      if (v === 2 && eco.stand * down < 0.25) v = 0;
-      const y = heightAt(x, z) - 0.05;
-      const s = lerp(0.70, 1.85, hash2(b, 3140 + i, 223)) * (0.85 + 0.35 * thicketNoise);
-      const sy = s * lerp(0.80, 1.30, hash2(b, 3180 + i, 223));
-      const yaw = hash2(b, 3160 + i, 223) * TAU;
-      const normal = setFloraNormal(x, z);
-      if (!shrubPools[v].addOnSlope(x, y, z, yaw, s, sy, s, normal)) continue;
-      solids.push(softSolid(shrubHulls, v, x, y, z, yaw, s, sy, normal, 'shrub'));
-    }
-
-    /* THE TRACKSIDE FLORA. Small plants and stones along the run, in clumps
-       and runs with bare stretches between: off the groomed piste — a
-       groomer leaves nothing standing, so only a rare tuft survives in its
-       last metre or two — and out across the verge and the terrain beyond,
-       thickest near the edge where the rider can see them. They are drawn a
-       little over life size, because the point of them is to be seen from
-       the board. Which plant grows where follows the
-       ground: alpenrose, bilberry and juniper in the heath and under trees,
-       with rowan saplings, rose canes and fern; the thistle, the umbels and
-       the gentian's stalks on open alpine meadow, stones where the
-       rock comes near the surface, the grass nearly everywhere.
-
-       None of it is a solid. These are for the eye: a rider runs through a
-       grass tuft or over a thistle as they would on the real hill, so
-       nothing is pushed into `solids` and no hazard, gate or line has to
-       make room for them. */
-    // One channel, a salt per draw: ninety candidates would otherwise run
-    // into each other's channels, and a thistle's place would be its
-    // neighbour's choice of side.
-    for (let i = 0; i < BIOMES.decorCandidates; i++) {
-      const z = z0 + hash2(b, 4700 + i, 271) * band;
-      const side = hash2(b, 4700 + i, 272) < 0.5 ? -1 : 1;
-      // from two metres inside the groomed edge to thirty out, most of them near it
-      const distance = lerp(-2, 30, Math.pow(hash2(b, 4700 + i, 273), 1.3));
-      const x = vergeXAt(z, side, distance, hash2(b, 4700 + i, 274), hash2(b, 4700 + i, 275));
-      if (occupied(x, z)) continue;
-      // the groomed snow keeps one in ten that land on it; the rest is open ground
-      const surf = getTerrainMaterialAt(x, z);
-      const soft = distance < 0 ? 0.1 : clamp01((1 - surf.groomed) * 1.9);
-      const rocky = surf.rock;
-      ecologyAt(x, z, eco);
-      const runs = Math.pow(0.5 + 0.5 * snoise2(z * 0.045, side * 17.0 + x * 0.02, 557), 1.4);
-      if (hash2(b, 4700 + i, 276) > soft * (0.3 + 0.7 * runs) * density) continue;
-      const open = clamp01(0.25 + Math.max(eco.alpine, eco.exposure * 0.8));
-      const sheltered = clamp01(0.2 + Math.max(eco.heath, eco.understory));
-      // seed grass, silver thistle, umbels, alpenrose, bilberry, juniper, stones,
-      // rowan, gentian, rosehip, fern
-      const weights = [0.9, 0.45 * open, 0.55 * open, 0.5 * sheltered, 0.45 * sheltered,
-        0.4 * Math.max(sheltered, eco.exposure), 0.35 + 1.4 * rocky,
-        0.3 * sheltered, 0.4 * open, 0.3 * sheltered, 0.5 * eco.understory];
-      let pick = hash2(b, 4700 + i, 277) * weights.reduce((a, w) => a + w, 0);
-      let v = 0;
-      while (v < weights.length - 1 && pick > weights[v]) pick -= weights[v++];
-      const s = lerp(1.1, 1.9, hash2(b, 4700 + i, 278));
-      const sy = s * lerp(0.85, 1.2, hash2(b, 4700 + i, 279));
-      const yaw = hash2(b, 4700 + i, 280) * TAU;
-      decorPools[v].addOnSlope(x, heightAt(x, z) - 0.03 * s, z, yaw, s, sy, s, setFloraNormal(x, z));
-      // …and the rest of its clump, a stride or so away, each its own size
-      const clump = 1 + Math.floor(hash2(b, 4700 + i, 281) * DECOR_CLUMP[v]);
-      for (let k = 1; k < clump; k++) {
-        const a = hash2(b, 4700 + i * 4 + k, 282) * TAU;
-        const r = s * lerp(0.45, 1.3, hash2(b, 4700 + i * 4 + k, 283));
-        const cx = x + Math.cos(a) * r;
-        const cz = z + Math.sin(a) * r;
-        const cs = s * lerp(0.6, 1.0, hash2(b, 4700 + i * 4 + k, 284));
-        decorPools[v].addOnSlope(cx, heightAt(cx, cz) - 0.03 * cs, cz,
-          hash2(b, 4700 + i * 4 + k, 285) * TAU, cs, cs * sy / s, cs, setFloraNormal(cx, cz));
-      }
-    }
-
-    /* THE GROUND COVER. The same grass and bilberry again, in lighter cuts
-       and far more of them, over the ground either side of the run: patches
-       of meadow showing through wherever the snow lies thin, thick in some
-       stretches and gone in others. Off the piste — the groomed snow keeps
-       only the odd tuft at its very edge. Every one a different size — from
-       a few blades to a tussock as high as a knee — turned and leaning its
-       own way, so that hundreds of copies of two plants never read as a
-       pattern. Decoration again: nothing here is a solid. */
-    for (let i = 0; i < BIOMES.coverCandidates; i++) {
-      const z = z0 + hash2(b, 5200 + i, 301) * band;
-      const side = hash2(b, 5200 + i, 302) < 0.5 ? -1 : 1;
-      const distance = lerp(-1.5, 40, Math.pow(hash2(b, 5200 + i, 303), 1.15));
-      const x = vergeXAt(z, side, distance, hash2(b, 5200 + i, 304), hash2(b, 5200 + i, 305));
-      if (occupied(x, z)) continue;
-      const surf = getTerrainMaterialAt(x, z);
-      const soft = distance < 0 ? 0.1 : (1 - surf.rock * 0.6);
-      const meadow = Math.pow(0.5 + 0.5 * snoise2(x * 0.06, z * 0.06, 991), 1.5);
-      if (hash2(b, 5200 + i, 306) > soft * (0.25 + 0.75 * meadow) * density) continue;
-      ecologyAt(x, z, eco);
-      const v = COVER_FIRST
-        + (hash2(b, 5200 + i, 307) < 0.25 + 0.3 * Math.max(eco.heath, eco.understory) ? 1 : 0);
-      const clump = 1 + Math.floor(hash2(b, 5200 + i, 308) * COVER_CLUMP_MAX);
-      for (let k = 0; k < clump; k++) {
-        const a = hash2(b, 5200 + i * 4 + k, 309) * TAU;
-        const r = k === 0 ? 0 : lerp(0.3, 1.1, hash2(b, 5200 + i * 4 + k, 310));
-        const cx = x + Math.cos(a) * r;
-        const cz = z + Math.sin(a) * r;
-        const cs = lerp(0.7, 2.2, Math.pow(hash2(b, 5200 + i * 4 + k, 311), 1.3));
-        const sy = cs * lerp(0.75, 1.3, hash2(b, 5200 + i * 4 + k, 312));
-        // its own lean, up to fifteen degrees off the snow's normal
-        const tilt = hash2(b, 5200 + i * 4 + k, 313) * TAU;
-        const lean = 0.26 * hash2(b, 5200 + i * 4 + k, 314);
-        const n = setFloraNormal(cx, cz);
-        n.x += Math.cos(tilt) * lean;
-        n.z += Math.sin(tilt) * lean;
-        n.normalize();
-        decorPools[v].addOnSlope(cx, heightAt(cx, cz) - 0.03 * cs, cz,
-          hash2(b, 5200 + i * 4 + k, 315) * TAU, cs, sy, cs, n);
-      }
-    }
-
     /* Occasional natural glacial erratics along the mountain verge */
     for (let i = 0; i < BIOMES.sideRockCandidates; i++) {
       const z = z0 + hash2(b, 3500 + i, 229) * band;
@@ -5040,10 +4833,13 @@ export function createProps(THREE, shading) {
       if (hash2(b, 3690 + i, 229) > density) continue;
       if (!clearOfBandHazards(x, z, shape.r, bandHazards, 1.0)) continue;
       const yaw = hash2(b, 3680 + i, 229) * TAU;
+      // Stones keep a stone's width between them: a boulder field, not a pile.
+      if (!roomAt(x, z, shape.r * 1.5, shape.r, 'hard')) continue;
       if (!rockPools[v].add(x, shape.y, z, yaw, Math.sqrt(sx * sz), sy, Math.sqrt(sx * sz))) continue;
       pushStone(v, x, z, yaw, Math.sqrt(sx * sz), {
         type: 'rock', kind: JUMPABLE, top: shape.top, cameraPad: 0.55, volume: true,
       }, shape.top - groundY);
+      claim(x, z, shape.r * 1.5, shape.r, 'hard');
     }
 
     /* Natural rock buttresses along the mountain flanks */
@@ -5065,122 +4861,15 @@ export function createProps(THREE, shading) {
       const shape = stoneTransform(grown, groundY, sx, sy, sz);
       const yaw = (side < 0 ? Math.PI / 2 : -Math.PI / 2)
         + (hash2(b, 3710, 233) - 0.5) * 0.9;
-      if (!occupied(x, z) && cragPools[v].add(x, shape.y, z, yaw, sx, sy, sz)) {
+      if (!occupied(x, z) && roomAt(x, z, shape.r, shape.r, 'hard')
+        && cragPools[v].add(x, shape.y, z, yaw, sx, sy, sz)) {
+        claim(x, z, shape.r, shape.r, 'hard');
         solids.push({
           type: 'rock', x, z, r: shape.r,
           kind: HARD, top: shape.top, cameraPad: 0.55, volume: true,
           ao: shape.top - groundY,
         });
       }
-    }
-
-    // --- the young forest -------------------------------------------------
-    for (let i = 0; i < YOUNG.candidates; i++) {
-      const z = z0 + hash2(b, 4100 + i, 241) * band;
-      const side = hash2(b, 4120 + i, 241) < 0.5 ? -1 : 1;
-      const draw = hash2(b, 4140 + i, 241);
-      const tall = lerp(YOUNG.height[0], YOUNG.height[1],
-        Math.pow(hash2(b, 4160 + i, 241), YOUNG.heightBias)) * lineScale;
-      /* A fir wants the stand's shelter and a pine takes what is left:
-         exposed shoulders, and the high run above the closed forest. */
-      const probeX = outerEdgeAt(z, side) + side * YOUNG.far * Math.pow(draw, 1.6);
-      ecologyAt(probeX, z, eco);
-      const edge = 4 * eco.stand * (1 - eco.stand);
-      const pine = hash2(b, 4180 + i, 241)
-        < clamp01(0.20 + 0.45 * eco.exposure + 0.45 * eco.alpine - 0.35 * eco.understory);
-      const v = (pine ? 3 : 0) + Math.min(2, Math.floor(hash2(b, 4200 + i, 241) * 3));
-      const spec = SAPLINGS[v];
-      const krummholz = pine && eco.alpine > 0.45
-        ? lerp(YOUNG.krummholz[0], YOUNG.krummholz[1], hash2(b, 4220 + i, 241)) : 1;
-      const sy = (tall / spec.H) / Math.sqrt(krummholz);
-      const sxz = (tall / spec.H) * krummholz;
-      const crown = spec.R * sxz;
-      // Clear of the corduroy by the crown's own reach, like the trees.
-      const distance = YOUNG.near + crown + (YOUNG.far - YOUNG.near) * Math.pow(draw, 1.6);
-      const x = vergeXAt(z, side, distance,
-        hash2(b, 4240 + i, 241), hash2(b, 4260 + i, 241));
-      const cover = clamp01(0.08 + 0.50 * edge * (0.4 + 0.6 * down)
-        + 0.30 * eco.understory + 0.32 * eco.alpine + 0.12 * eco.avalanche);
-      if (hash2(b, 4280 + i, 241) > cover * density) continue;
-      if (!clearOfBandHazards(x, z, crown, bandHazards, 1.0) || occupied(x, z)) continue;
-      const ground = heightAt(x, z);
-      normalFrom(heightAt, x, z, floraNormal);
-      floraNormal.lerp(worldUp, 0.82).normalize();
-      // Standing in the snow rather than on it: the foot of a young tree is
-      // buried by the same drift that buries everything else.
-      const y = ground - tall * 0.05;
-      const yaw = hash2(b, 4300 + i, 241) * TAU;
-      const lift = 0.86 + 0.26 * hash2(b, 4320 + i, 241);
-      tint.setRGB(lift * (0.94 + 0.08 * hash2(b, 4340 + i, 241)), lift, lift * 1.02);
-      if (!saplingPools[v].addOnSlope(x, y, z, yaw, sxz, sy, sxz, floraNormal, tint)) continue;
-      solids.push({
-        x, z, r: Math.max(0.28, crown * 0.55), type: 'sapling', kind: SOFT,
-        top: y + spec.H * sy, drag: PROPS.shrubDrag * 0.85,
-        // A young tree's crown shades the snow under it too (canopy.js).
-        canopy: crown, canopyDensity: 0.7,
-      });
-    }
-
-    // --- deadwood ---------------------------------------------------------
-    /* Logs only fall where there was forest to drop them, and they are
-       solid: a buried trunk is exactly what a rider carving the verge finds.
-       Low enough to jump, and their collision is a capsule of three circles
-       along the trunk rather than one disc as long as the log. */
-    for (let i = 0; i < DEADWOOD.logCandidates; i++) {
-      const z = z0 + 4 + hash2(b, 4400 + i, 251) * (band - 8);
-      const side = hash2(b, 4410 + i, 251) < 0.5 ? -1 : 1;
-      const distance = lerp(DEADWOOD.logNear, DEADWOOD.logFar,
-        Math.pow(hash2(b, 4420 + i, 251), 1.1));
-      const x = outerEdgeAt(z, side) + side * distance;
-      if (occupied(x, z)) continue;
-      ecologyAt(x, z, eco);
-      const woods = eco.stand * (0.25 + 0.75 * down) * lineCover;
-      if (hash2(b, 4430 + i, 251) > woods * 0.55 * density) continue;
-      const v = hash2(b, 4440 + i, 251) < 0.58 ? 0 : 1;
-      const spec = DEADWOOD.logs[v];
-      const scale = lerp(spec.scale[0], spec.scale[1], hash2(b, 4450 + i, 251));
-      const half = spec.length * 0.5 * scale;
-      if (!clearOfBandHazards(x, z, half, bandHazards, 1.5)) continue;
-      // Only where the ground is gentle enough to hold one: on a steep bank
-      // a trunk slides, and one drawn lying on it reads as sticking out of
-      // the snow. And across the slope rather than down it — a tree that
-      // comes down a hillside ends up along the contour.
-      normalFrom(heightAt, x, z, bankNormal);
-      if (bankNormal.y < 0.93) continue;
-      const across = courseYawAt(z, side) + Math.PI / 2;
-      const yaw = across + (hash2(b, 4460 + i, 251) - 0.5) * 1.0;
-      const y = heightAt(x, z) - spec.height * spec.bury * scale;
-      if (!logPools[v].addOnSlope(x, y, z, yaw, scale, scale, scale, bankNormal)) continue;
-      const ax = Math.cos(yaw);
-      const az = -Math.sin(yaw);
-      const r = Math.max(0.42, spec.radius * scale * 1.35);
-      const top = y + spec.height * scale;
-      const contact = { hit: false };
-      for (let k = -1; k <= 1; k++) {
-        solids.push({
-          x: x + ax * half * 0.62 * k, z: z + az * half * 0.62 * k,
-          r, type: 'log', kind: JUMPABLE, top, cameraPad: 0.3, volume: true, contact,
-        });
-      }
-    }
-
-    /* Branches the snow broke off: scatter under and around the stands,
-       lying flat and half buried. Decoration only — no collider, no shadow. */
-    for (let i = 0; i < DEADWOOD.branchCandidates; i++) {
-      const z = z0 + hash2(b, 4500 + i, 257) * band;
-      const side = hash2(b, 4520 + i, 257) < 0.5 ? -1 : 1;
-      const distance = lerp(DEADWOOD.branchNear, DEADWOOD.branchFar,
-        Math.pow(hash2(b, 4540 + i, 257), 1.15));
-      const x = vergeXAt(z, side, distance,
-        hash2(b, 4560 + i, 257), hash2(b, 4580 + i, 257));
-      if (occupied(x, z)) continue;
-      ecologyAt(x, z, eco);
-      if (hash2(b, 4600 + i, 257) > (0.10 + 0.75 * eco.stand * down) * density) continue;
-      const v = Math.min(2, Math.floor(hash2(b, 4620 + i, 257) * 3));
-      const scale = lerp(1.0, 1.8, hash2(b, 4640 + i, 257));
-      normalFrom(heightAt, x, z, floraNormal);
-      branchPools[v].addOnSlope(x, heightAt(x, z) - 0.02, z,
-        hash2(b, 4660 + i, 257) * TAU, scale, scale, scale, floraNormal);
     }
 
     // --- alpine infrastructure --------------------------------------------
@@ -5245,6 +4934,7 @@ export function createProps(THREE, shading) {
                 }
               }
             }
+            claim(x + hullOffset.x, z + hullOffset.z, radius + 0.6, radius + 0.6, 'hard');
             solids.push({
               x: x + hullOffset.x, z: z + hullOffset.z,
               r: radius + 0.03, type: 'fence', kind: HARD, top,
@@ -5312,7 +5002,9 @@ export function createProps(THREE, shading) {
         if (hash2(b, 2230 + i, 161) > ALPINE.snag.chance * eco.stand) continue;
         const scale = lerp(ALPINE.snag.scale[0], ALPINE.snag.scale[1], hash2(b, 2240 + i, 161));
         const y = heightAt(x, z) - 0.15;
+        if (!roomAt(x, z, 1.6 * scale, 0.5 * scale, 'canopy')) continue;
         if (!snags.add(x, y, z, hash2(b, 2250 + i, 161) * TAU, scale, scale, scale)) continue;
+        claim(x, z, 1.6 * scale, 0.5 * scale, 'canopy');
         solids.push({
           x, z, r: 0.26 * scale, type: 'tree', kind: HARD, top: y + 7.4 * scale, cameraPad: 0.4, volume: true,
         });
@@ -5328,7 +5020,9 @@ export function createProps(THREE, shading) {
       const y = heightAt(x, midZ) + 0.25;
       // Its door looks down at the run
       const yaw = courseYawAt(midZ, side) - side * (1.1 + 0.5 * hash2(b, 2305, 171));
-      if (hayBarns.add(x, y, midZ, yaw, scale, scale, scale)) {
+      if (roomAt(x, midZ, 4.2 * scale, 4.2 * scale, 'hard') && hayBarns.add(x, y, midZ, yaw, scale, scale, scale)) {
+        // with room to walk round it
+        claim(x, midZ, 4.2 * scale, 4.2 * scale, 'hard');
         solids.push({
           x, z: midZ, r: 2.7 * scale, type: 'rock', kind: HARD, top: y + 4.2 * scale, cameraPad: 0.8, volume: true,
         });
@@ -5344,11 +5038,476 @@ export function createProps(THREE, shading) {
         const scale = lerp(ALPINE.cairn.scale[0], ALPINE.cairn.scale[1], hash2(b, 2402, 181));
         const y = heightAt(x, midZ) - 0.06;
         if (cairns.add(x, y, midZ, hash2(b, 2403, 181) * TAU, scale, scale, scale)) {
+          claim(x, midZ, 1.2 * scale, 1.2 * scale, 'hard');
           solids.push({
             x, z: midZ, r: 0.55 * scale, type: 'rock', kind: HARD, top: y + 1.45 * scale, cameraPad: 0.4, volume: true,
           });
         }
       }
+    }
+
+    // --- forest, strictly on lower verges beside the corridor --------------
+    for (let i = 0; i < PROPS.treesPerBand; i++) {
+      /* One slot of the band each, and anywhere inside it: thirty-two draws
+         over the whole forty metres left three trunks abreast and then a gap
+         the length of a bus, which no stand field asked for. */
+      let z = z0 + ((i + rnd()) / PROPS.treesPerBand) * band;
+      const half = corridorHalfAt(z);
+      centersAt(z, centres);
+      // Outside whichever branch is on that side, and — when the run has
+      // forked — sometimes on the island between the two, which is what
+      // makes an island read as a place rather than a gap
+      const side = rnd() < 0.5 ? -1 : 1;
+      // Half of them in a grand fork, whose islands are what tell its ways
+      // apart from one wide piste
+      const island = centres[0] !== centres[1]
+        && rnd() < (waysAt(z, allWays).length > 2 ? 0.5 : 0.25);
+      let x;
+      if (island) {
+        // From here this tree's pair is the island's own two ways
+        centres[0] = islandAt(z)[0];
+        centres[1] = isle[1];
+        const gap = (centres[1] - centres[0]) / 2 - half;
+        if (gap < 5.0) continue;
+        x = (centres[0] + centres[1]) / 2 + (rnd() * 2 - 1) * (gap - 2.2);
+      } else {
+        const c = side < 0 ? centres[0] : centres[1];
+        /* Strictly confined to the lower valley floor near the verge.
+           Trees NEVER grow on the steep mountain slopes, flanks, or peaks.
+
+           HOW DEEP the band goes is a field rather than a constant, and
+           that is the other half of the tunnel fix. Sixteen metres on both
+           sides for the whole run is a hedge of fixed thickness however
+           the density inside it varies: the eye reads the OUTLINE, and the
+           outline never moved. This one runs from a nine-metre fringe to a
+           thirty-five-metre wood, keyed on z and on the side — the two
+           verges are sampled a long way apart in the field's own space, so
+           a deep wood on the left against a thin fringe on the right is an
+           ordinary thing to ride past rather than a coincidence. */
+        const depth = 9 + 34 * smoothstep(0.32, 0.74,
+          noise2(z * 0.0026, side * 37.3, 421));
+        // nearly even through the wood's depth: the old 1.35 put half of them
+        // in its first third, a hedge along the piste with a thin wood behind
+        x = c + side * (half + PROPS.verge + Math.pow(rnd(), 1.12) * depth);
+      }
+      const c = side < 0 ? centres[0] : centres[1];
+      // Raised in step with the deepest the band above can reach; the old
+      // twenty was the real ceiling on forest depth whatever asked for more.
+      if (!island && Math.abs(x - c) > half + 50.0) continue;
+
+      /* Whether anything grows here at all. The stand field is sampled at
+         the tree's own position, so a clearing has an edge that runs across
+         the hill wherever the field puts it instead of starting and stopping
+         at a band boundary — without it the treeline is a uniform hedge. */
+      const stand = FOREST.clearing + (1 - FOREST.clearing) * smoothstep(
+        FOREST.standBand[0], FOREST.standBand[1],
+        noise2(x * FOREST.standFreqX, z * FOREST.standFreqZ, FOREST.standSeed),
+      );
+      if (rnd() > stand * lineCover) continue;
+      // Mostly small, with the odd one standing over them.
+      const v = (rnd() * treePools.length) | 0;
+      let s = lerp(FOREST.size[0], FOREST.size[1],
+        Math.pow(rnd(), FOREST.sizeBias)) * lineScale;
+      // …and once in a while a tree that got away with it. See `FOREST.veteran`.
+      const vet = treeHeights[v] >= FOREST.veteran.from
+        && rnd() < FOREST.veteran.chance;
+      if (vet) {
+        s = (lerp(FOREST.veteran.height[0], FOREST.veteran.height[1], rnd())
+          / treeHeights[v]) * lineScale;
+      }
+      const radius = 0.5 + s * 0.45;
+      /* THE VERGE IS MEASURED TO THE HULL, not to the trunk, and it has to be
+         because the two are metres apart on the trees that matter. `verge` is
+         a trunk's own girth of clearance, which is the whole answer for the
+         stand — a full-size spruce carries a metre of collision circle — and
+         no answer at all for a veteran: twenty-six metres of tree is a hull
+         nearly two metres across, so a draw that put its trunk at the near end
+         of the range hung the circle over the corduroy. A rider clipping
+         nothing, on groomed snow, is exactly the promise this file makes.
+
+         Pushed out rather than refused, because refusing thins the treeline at
+         precisely the distance the eye reads it from. The push is away from the
+         nearest centre line, which on an island means towards its middle — and
+         if the island is too narrow to hold the hull from both branches at
+         once, then there is no room and the tree does not grow there.
+
+         The stand field above is still sampled at the drawn position and not
+         at this one. It decides whether a tree grows in this part of the hill
+         at all, over a wavelength of tens of metres; moving the trunk a metre
+         inside that answer changes nothing about it, and re-sampling would
+         cost a noise fetch on every tree to relocate a handful. */
+      {
+        // `centres` is already this row's pair; the nearer of the two is the
+        // line the hull has to clear.
+        const near = Math.abs(x - centres[0]) < Math.abs(x - centres[1])
+          ? centres[0] : centres[1];
+        const clear = half + PROPS.verge + radius + 0.4;
+        if (Math.abs(x - near) < clear) {
+          if (island && (centres[1] - centres[0]) * 0.5 < clear + 1.2) continue;
+          x = near + (Math.sign(x - near) || side) * clear;
+        }
+      }
+      /* Its room among the other trees is most of its crown: a stand's crowns
+         meet, they do not grow through each other. On an island it stays
+         where it was drawn or does not grow (either way is a piste). */
+      const crownRoom = Math.min(6, Math.max(0.8, treeHeights[v] * s * 0.24)) * 0.66;
+      // Anything tall enough to reach the cabins is felled under the lift; the young wood stays.
+      if (treeHeights[v] * s * 1.2 > ROPE_CLEAR && underRope(x, z, crownRoom)) continue;
+      {
+        const nearC = Math.abs(x - centres[0]) < Math.abs(x - centres[1]) ? centres[0] : centres[1];
+        const free = island
+          ? (roomAt(x, z, crownRoom, radius, 'canopy') ? spot : null)
+          : findRoom(x, z, crownRoom, radius, 'canopy', Math.sign(x - nearC) || side, 3900 + i);
+        if (!free) { for (let k = 0; k < 5; k++) rnd(); continue; }
+        if (!island) { x = free.x; z = free.z; }
+        if (treeHeights[v] * s * 1.2 > ROPE_CLEAR && underRope(x, z, crownRoom)) continue;
+      }
+      const y = heightAt(x, z);
+      const yaw = rnd() * TAU;
+      const sy = s * (0.85 + rnd() * 0.35);
+      const normal = treeLean(x, z, y, rnd);
+      // Trees never grow on steep mountain slopes
+      if (normal.y < 0.88) continue;
+      const colour = castOf(treeBare[v], v, rnd(), tint);
+      if (hash2(b, 3800 + i, 239) > density) continue;
+      if (!clearOfBandHazards(x, z, radius, bandHazards, 2.0) || occupied(x, z)) continue;
+      const bed = beddedTreeY(x, z, y, treeHeights[v], s, sy);
+      /* And no two crowns the same round: each is stretched a little one
+         way across and pinched the other, turned with the tree, so the same
+         model met twice is two shapes. */
+      const oval = 0.12 * (hash2(b, 3800 + i, 251) * 2 - 1);
+      if (!treePools[v].addOnSlope(x, bed, z, yaw, s * (1 + oval), sy, s * (1 - oval), normal, colour)) continue;
+      /* `canopy` is the crown's radius, for the occlusion field the snow
+         reads (canopy.js): a conifer's lowest whorl reaches about a quarter
+         of its height out from the trunk. A bare snag hides much less sky
+         than a needled crown of the same size. */
+      /* A volume, like the rocks: held out of rather than passed through.
+         As a trigger a trunk answered once — a fall at 20 m/s carried the
+         body on through it at twelve, `fall` keeping the speed the rider
+         brought, and a rider who got up from it, or steered back into one
+         already grazed, rode straight through the tree. */
+      const trunk = {
+        x, z, r: 0, kind: HARD, top: 99, volume: true,
+        canopy: Math.min(6, Math.max(0.8, treeHeights[v] * sy * 0.24)),
+        canopyDensity: treeBare[v] ? 0.35 : 1,
+        fit: [fitTrunk, v, s, sy, oval, y - bed, x, z, normal.x / normal.y, normal.z / normal.y],
+      };
+      fitTrunk(trunk);
+      solids.push(trunk);
+      claim(x, z, crownRoom, radius, 'canopy');
+    }
+
+    /* --- continuous vegetation biomes -----------------------------------
+
+       Dedicated hash channels make these loops independent of the forest,
+       gates. A fixed candidate budget is filtered by smooth ecology
+       weights, so density changes continuously even though instances are
+       rewritten only at an invisible streamed boundary. */
+    for (let i = 0; i < BIOMES.plantCandidates; i++) {
+      let z = z0 + hash2(b, 3200 + i, 211) * band;
+      const side = hash2(b, 3220 + i, 211) < 0.5 ? -1 : 1;
+      const distance = lerp(1.2, 75, Math.pow(hash2(b, 3240 + i, 211), 1.25));
+      let x = vergeXAt(
+        z, side, distance,
+        hash2(b, 3260 + i, 211), hash2(b, 3280 + i, 211),
+      );
+      if (occupied(x, z)) continue;
+      ecologyAt(x, z, eco);
+
+      /* Multi-scale procedural density: alternating groves, tight clumps & clearings */
+      const groveNoise = noise2(x * 0.022, z * 0.016, 733);
+      const clumpNoise = Math.pow(0.5 + 0.5 * snoise2(x * 0.075, z * 0.075, 419), 2.2);
+      const sideAsymmetry = 0.5 + 0.5 * snoise2(z * 0.009, side * 12.0, 911);
+      const dynamicDensity = clamp01(
+        (0.12 + 0.55 * groveNoise + 0.48 * clumpNoise) * (0.45 + 0.55 * sideAsymmetry) * density
+      );
+
+      const cover = clamp01(0.15 + 0.70 * Math.max(
+        eco.alpine, eco.heath * 0.78, eco.exposure * 0.65,
+      ));
+      if (hash2(b, 3300 + i, 211) > cover * dynamicDensity) continue;
+      const pv = Math.floor(hash2(b, 3210 + i, 211) * plantPools.length);
+      const s = lerp(0.60, 1.65, hash2(b, 3320 + i, 211)) * (0.85 + 0.35 * clumpNoise);
+      // a patch's own width from the next patch, and out of every trunk and stone
+      const free = findRoom(x, z, 0.8 * s, 0.45 * s, 'low', side, 3380 + i);
+      if (!free || occupied(free.x, free.z)) continue;
+      x = free.x;
+      z = free.z;
+      const y = heightAt(x, z) - 0.02;
+      const sy = s * lerp(0.78, 1.22, hash2(b, 3360 + i, 211));
+      const yaw = hash2(b, 3340 + i, 211) * TAU;
+      const normal = setFloraNormal(x, z);
+      if (!plantPools[pv].addOnSlope(x, y, z, yaw, s, sy, s, normal)) continue;
+      solids.push(softSolid(plantHulls, pv, x, y, z, yaw, s, sy, normal,
+        'plant', PROPS.shrubDrag * 0.5));
+      claim(x, z, 0.8 * s, 0.45 * s, 'low');
+    }
+
+    for (let i = 0; i < BIOMES.shrubCandidates; i++) {
+      let z = z0 + hash2(b, 3000 + i, 223) * band;
+      const side = hash2(b, 3020 + i, 223) < 0.5 ? -1 : 1;
+      const distance = lerp(1.8, 85, Math.pow(hash2(b, 3040 + i, 223), 1.2));
+      let x = vergeXAt(
+        z, side, distance,
+        hash2(b, 3060 + i, 223), hash2(b, 3080 + i, 223),
+      );
+      if (occupied(x, z)) continue;
+      ecologyAt(x, z, eco);
+
+      /* Multi-scale procedural density: dense alpine thickets vs open snowy basins */
+      const groveNoise = noise2(x * 0.020, z * 0.015, 617);
+      const thicketNoise = Math.pow(0.5 + 0.5 * snoise2(x * 0.065, z * 0.065, 827), 2.0);
+      const sideAsymmetry = 0.5 + 0.5 * snoise2(z * 0.008, side * 10.0, 353);
+      const dynamicDensity = clamp01(
+        (0.10 + 0.58 * groveNoise + 0.50 * thicketNoise) * (0.40 + 0.60 * sideAsymmetry) * density
+      );
+
+      const shrubCover = clamp01(0.15 + 0.72 * Math.max(
+        eco.heath, eco.understory, eco.avalanche * 0.45, eco.alpine * 0.35,
+      ));
+      if (hash2(b, 3100 + i, 223) > shrubCover * dynamicDensity) continue;
+      const pick = hash2(b, 3120 + i, 223);
+      let v = pick < SHRUB_PICK[0] ? 0 : pick < SHRUB_PICK[1] ? 1 : 2;
+      if (v === 2 && eco.stand * down < 0.25) v = 0;
+      const s = lerp(0.70, 1.85, hash2(b, 3140 + i, 223)) * (0.85 + 0.35 * thicketNoise);
+      const free = findRoom(x, z, 1.0 * s, 0.6 * s, 'low', side, 3190 + i);
+      if (!free || occupied(free.x, free.z)) continue;
+      x = free.x;
+      z = free.z;
+      const y = heightAt(x, z) - 0.05;
+      const sy = s * lerp(0.80, 1.30, hash2(b, 3180 + i, 223));
+      const yaw = hash2(b, 3160 + i, 223) * TAU;
+      const normal = setFloraNormal(x, z);
+      if (!shrubPools[v].addOnSlope(x, y, z, yaw, s, sy, s, normal)) continue;
+      solids.push(softSolid(shrubHulls, v, x, y, z, yaw, s, sy, normal, 'shrub'));
+      claim(x, z, 1.0 * s, 0.6 * s, 'low');
+    }
+
+    /* THE TRACKSIDE FLORA. Small plants and stones along the run, in clumps
+       and runs with bare stretches between: off the groomed piste — a
+       groomer leaves nothing standing, so only a rare tuft survives in its
+       last metre or two — and out across the verge and the terrain beyond,
+       thickest near the edge where the rider can see them. They are drawn a
+       little over life size, because the point of them is to be seen from
+       the board. Which plant grows where follows the
+       ground: alpenrose, bilberry and juniper in the heath and under trees,
+       with rowan saplings, rose canes and fern; the thistle, the umbels and
+       the gentian's stalks on open alpine meadow, stones where the
+       rock comes near the surface, the grass nearly everywhere.
+
+       None of it is a solid. These are for the eye: a rider runs through a
+       grass tuft or over a thistle as they would on the real hill, so
+       nothing is pushed into `solids` and no hazard, gate or line has to
+       make room for them. */
+    // One channel, a salt per draw: ninety candidates would otherwise run
+    // into each other's channels, and a thistle's place would be its
+    // neighbour's choice of side.
+    for (let i = 0; i < BIOMES.decorCandidates; i++) {
+      const z = z0 + hash2(b, 4700 + i, 271) * band;
+      const side = hash2(b, 4700 + i, 272) < 0.5 ? -1 : 1;
+      // from two metres inside the groomed edge to thirty out, most of them near it
+      const distance = lerp(-2, 30, Math.pow(hash2(b, 4700 + i, 273), 1.3));
+      const x = vergeXAt(z, side, distance, hash2(b, 4700 + i, 274), hash2(b, 4700 + i, 275));
+      if (occupied(x, z) || inStone(x, z)) continue;
+      // the groomed snow keeps one in ten that land on it; the rest is open ground
+      const surf = getTerrainMaterialAt(x, z);
+      const soft = distance < 0 ? 0.1 : clamp01((1 - surf.groomed) * 1.9);
+      const rocky = surf.rock;
+      ecologyAt(x, z, eco);
+      const runs = Math.pow(0.5 + 0.5 * snoise2(z * 0.045, side * 17.0 + x * 0.02, 557), 1.4);
+      if (hash2(b, 4700 + i, 276) > soft * (0.3 + 0.7 * runs) * density) continue;
+      const open = clamp01(0.25 + Math.max(eco.alpine, eco.exposure * 0.8));
+      const sheltered = clamp01(0.2 + Math.max(eco.heath, eco.understory));
+      // seed grass, silver thistle, umbels, alpenrose, bilberry, juniper, stones,
+      // rowan, gentian, rosehip, fern
+      const weights = [0.9, 0.45 * open, 0.55 * open, 0.5 * sheltered, 0.45 * sheltered,
+        0.4 * Math.max(sheltered, eco.exposure), 0.35 + 1.4 * rocky,
+        0.3 * sheltered, 0.4 * open, 0.3 * sheltered, 0.5 * eco.understory];
+      let pick = hash2(b, 4700 + i, 277) * weights.reduce((a, w) => a + w, 0);
+      let v = 0;
+      while (v < weights.length - 1 && pick > weights[v]) pick -= weights[v++];
+      const s = lerp(1.1, 1.9, hash2(b, 4700 + i, 278));
+      const sy = s * lerp(0.85, 1.2, hash2(b, 4700 + i, 279));
+      const yaw = hash2(b, 4700 + i, 280) * TAU;
+      decorPools[v].addOnSlope(x, heightAt(x, z) - 0.03 * s, z, yaw, s, sy, s, setFloraNormal(x, z));
+      // …and the rest of its clump, a stride or so away, each its own size
+      const clump = 1 + Math.floor(hash2(b, 4700 + i, 281) * DECOR_CLUMP[v]);
+      for (let k = 1; k < clump; k++) {
+        const a = hash2(b, 4700 + i * 4 + k, 282) * TAU;
+        const r = s * lerp(0.45, 1.3, hash2(b, 4700 + i * 4 + k, 283));
+        const cx = x + Math.cos(a) * r;
+        const cz = z + Math.sin(a) * r;
+        const cs = s * lerp(0.6, 1.0, hash2(b, 4700 + i * 4 + k, 284));
+        decorPools[v].addOnSlope(cx, heightAt(cx, cz) - 0.03 * cs, cz,
+          hash2(b, 4700 + i * 4 + k, 285) * TAU, cs, cs * sy / s, cs, setFloraNormal(cx, cz));
+      }
+    }
+
+    /* THE GROUND COVER. The same grass and bilberry again, in lighter cuts
+       and far more of them, over the ground either side of the run: patches
+       of meadow showing through wherever the snow lies thin, thick in some
+       stretches and gone in others. Off the piste — the groomed snow keeps
+       only the odd tuft at its very edge. Every one a different size — from
+       a few blades to a tussock as high as a knee — turned and leaning its
+       own way, so that hundreds of copies of two plants never read as a
+       pattern. Decoration again: nothing here is a solid. */
+    for (let i = 0; i < BIOMES.coverCandidates; i++) {
+      const z = z0 + hash2(b, 5200 + i, 301) * band;
+      const side = hash2(b, 5200 + i, 302) < 0.5 ? -1 : 1;
+      const distance = lerp(-1.5, 40, Math.pow(hash2(b, 5200 + i, 303), 1.15));
+      const x = vergeXAt(z, side, distance, hash2(b, 5200 + i, 304), hash2(b, 5200 + i, 305));
+      if (occupied(x, z) || inStone(x, z)) continue;
+      const surf = getTerrainMaterialAt(x, z);
+      const soft = distance < 0 ? 0.1 : (1 - surf.rock * 0.6);
+      const meadow = Math.pow(0.5 + 0.5 * snoise2(x * 0.06, z * 0.06, 991), 1.5);
+      if (hash2(b, 5200 + i, 306) > soft * (0.25 + 0.75 * meadow) * density) continue;
+      ecologyAt(x, z, eco);
+      const v = COVER_FIRST
+        + (hash2(b, 5200 + i, 307) < 0.25 + 0.3 * Math.max(eco.heath, eco.understory) ? 1 : 0);
+      const clump = 1 + Math.floor(hash2(b, 5200 + i, 308) * COVER_CLUMP_MAX);
+      for (let k = 0; k < clump; k++) {
+        const a = hash2(b, 5200 + i * 4 + k, 309) * TAU;
+        const r = k === 0 ? 0 : lerp(0.3, 1.1, hash2(b, 5200 + i * 4 + k, 310));
+        const cx = x + Math.cos(a) * r;
+        const cz = z + Math.sin(a) * r;
+        const cs = lerp(0.7, 2.2, Math.pow(hash2(b, 5200 + i * 4 + k, 311), 1.3));
+        const sy = cs * lerp(0.75, 1.3, hash2(b, 5200 + i * 4 + k, 312));
+        // its own lean, up to fifteen degrees off the snow's normal
+        const tilt = hash2(b, 5200 + i * 4 + k, 313) * TAU;
+        const lean = 0.26 * hash2(b, 5200 + i * 4 + k, 314);
+        const n = setFloraNormal(cx, cz);
+        n.x += Math.cos(tilt) * lean;
+        n.z += Math.sin(tilt) * lean;
+        n.normalize();
+        decorPools[v].addOnSlope(cx, heightAt(cx, cz) - 0.03 * cs, cz,
+          hash2(b, 5200 + i * 4 + k, 315) * TAU, cs, sy, cs, n);
+      }
+    }
+
+    // --- the young forest -------------------------------------------------
+    for (let i = 0; i < YOUNG.candidates; i++) {
+      let z = z0 + hash2(b, 4100 + i, 241) * band;
+      const side = hash2(b, 4120 + i, 241) < 0.5 ? -1 : 1;
+      const draw = hash2(b, 4140 + i, 241);
+      const tall = lerp(YOUNG.height[0], YOUNG.height[1],
+        Math.pow(hash2(b, 4160 + i, 241), YOUNG.heightBias)) * lineScale;
+      /* A fir wants the stand's shelter and a pine takes what is left:
+         exposed shoulders, and the high run above the closed forest. */
+      const probeX = outerEdgeAt(z, side) + side * YOUNG.far * Math.pow(draw, 1.6);
+      ecologyAt(probeX, z, eco);
+      const edge = 4 * eco.stand * (1 - eco.stand);
+      const pine = hash2(b, 4180 + i, 241)
+        < clamp01(0.20 + 0.45 * eco.exposure + 0.45 * eco.alpine - 0.35 * eco.understory);
+      const v = (pine ? 3 : 0) + Math.min(2, Math.floor(hash2(b, 4200 + i, 241) * 3));
+      const spec = SAPLINGS[v];
+      const krummholz = pine && eco.alpine > 0.45
+        ? lerp(YOUNG.krummholz[0], YOUNG.krummholz[1], hash2(b, 4220 + i, 241)) : 1;
+      const sy = (tall / spec.H) / Math.sqrt(krummholz);
+      const sxz = (tall / spec.H) * krummholz;
+      const crown = spec.R * sxz;
+      // Clear of the corduroy by the crown's own reach, like the trees.
+      const distance = YOUNG.near + crown + (YOUNG.far - YOUNG.near) * Math.pow(draw, 1.6);
+      let x = vergeXAt(z, side, distance,
+        hash2(b, 4240 + i, 241), hash2(b, 4260 + i, 241));
+      const cover = clamp01(0.08 + 0.50 * edge * (0.4 + 0.6 * down)
+        + 0.30 * eco.understory + 0.32 * eco.alpine + 0.12 * eco.avalanche);
+      if (hash2(b, 4280 + i, 241) > cover * density) continue;
+      {
+        // A young tree keeps its crown clear of the other crowns, old and young.
+        const free = findRoom(x, z, Math.max(0.5, crown * 0.8), 0.3, 'canopy', side, 4360 + i);
+        if (!free) continue;
+        x = free.x;
+        z = free.z;
+      }
+      if (!clearOfBandHazards(x, z, crown, bandHazards, 1.0) || occupied(x, z)) continue;
+      const ground = heightAt(x, z);
+      normalFrom(heightAt, x, z, floraNormal);
+      floraNormal.lerp(worldUp, 0.82).normalize();
+      // Standing in the snow rather than on it: the foot of a young tree is
+      // buried by the same drift that buries everything else.
+      const y = ground - tall * 0.05;
+      const yaw = hash2(b, 4300 + i, 241) * TAU;
+      const lift = 0.86 + 0.26 * hash2(b, 4320 + i, 241);
+      tint.setRGB(lift * (0.94 + 0.08 * hash2(b, 4340 + i, 241)), lift, lift * 1.02);
+      if (!saplingPools[v].addOnSlope(x, y, z, yaw, sxz, sy, sxz, floraNormal, tint)) continue;
+      solids.push({
+        x, z, r: Math.max(0.28, crown * 0.55), type: 'sapling', kind: SOFT,
+        top: y + spec.H * sy, drag: PROPS.shrubDrag * 0.85,
+        // A young tree's crown shades the snow under it too (canopy.js).
+        canopy: crown, canopyDensity: 0.7,
+      });
+      claim(x, z, Math.max(0.5, crown * 0.8), 0.3, 'canopy');
+    }
+
+    // --- deadwood ---------------------------------------------------------
+    /* Logs only fall where there was forest to drop them, and they are
+       solid: a buried trunk is exactly what a rider carving the verge finds.
+       Low enough to jump, and their collision is a capsule of three circles
+       along the trunk rather than one disc as long as the log. */
+    for (let i = 0; i < DEADWOOD.logCandidates; i++) {
+      const z = z0 + 4 + hash2(b, 4400 + i, 251) * (band - 8);
+      const side = hash2(b, 4410 + i, 251) < 0.5 ? -1 : 1;
+      const distance = lerp(DEADWOOD.logNear, DEADWOOD.logFar,
+        Math.pow(hash2(b, 4420 + i, 251), 1.1));
+      const x = outerEdgeAt(z, side) + side * distance;
+      if (occupied(x, z)) continue;
+      ecologyAt(x, z, eco);
+      const woods = eco.stand * (0.25 + 0.75 * down) * lineCover;
+      if (hash2(b, 4430 + i, 251) > woods * 0.55 * density) continue;
+      const v = hash2(b, 4440 + i, 251) < 0.58 ? 0 : 1;
+      const spec = DEADWOOD.logs[v];
+      const scale = lerp(spec.scale[0], spec.scale[1], hash2(b, 4450 + i, 251));
+      const half = spec.length * 0.5 * scale;
+      if (!clearOfBandHazards(x, z, half, bandHazards, 1.5)) continue;
+      // Only where the ground is gentle enough to hold one: on a steep bank
+      // a trunk slides, and one drawn lying on it reads as sticking out of
+      // the snow. And across the slope rather than down it — a tree that
+      // comes down a hillside ends up along the contour.
+      normalFrom(heightAt, x, z, bankNormal);
+      if (bankNormal.y < 0.93) continue;
+      const across = courseYawAt(z, side) + Math.PI / 2;
+      const yaw = across + (hash2(b, 4460 + i, 251) - 0.5) * 1.0;
+      const y = heightAt(x, z) - spec.height * spec.bury * scale;
+      const ax = Math.cos(yaw);
+      const az = -Math.sin(yaw);
+      const r = Math.max(0.42, spec.radius * scale * 1.35);
+      // A fallen trunk lies between the standing ones, not through them.
+      let lies = true;
+      for (let k = -1; k <= 1 && lies; k++) {
+        lies = roomAt(x + ax * half * 0.62 * k, z + az * half * 0.62 * k, r + 0.3, r + 0.3, 'hard');
+      }
+      if (!lies) continue;
+      if (!logPools[v].addOnSlope(x, y, z, yaw, scale, scale, scale, bankNormal)) continue;
+      for (let k = -1; k <= 1; k++) {
+        claim(x + ax * half * 0.62 * k, z + az * half * 0.62 * k, r + 0.3, r + 0.3, 'hard');
+      }
+      const top = y + spec.height * scale;
+      const contact = { hit: false };
+      for (let k = -1; k <= 1; k++) {
+        solids.push({
+          x: x + ax * half * 0.62 * k, z: z + az * half * 0.62 * k,
+          r, type: 'log', kind: JUMPABLE, top, cameraPad: 0.3, volume: true, contact,
+        });
+      }
+    }
+
+    /* Branches the snow broke off: scatter under and around the stands,
+       lying flat and half buried. Decoration only — no collider, no shadow. */
+    for (let i = 0; i < DEADWOOD.branchCandidates; i++) {
+      const z = z0 + hash2(b, 4500 + i, 257) * band;
+      const side = hash2(b, 4520 + i, 257) < 0.5 ? -1 : 1;
+      const distance = lerp(DEADWOOD.branchNear, DEADWOOD.branchFar,
+        Math.pow(hash2(b, 4540 + i, 257), 1.15));
+      const x = vergeXAt(z, side, distance,
+        hash2(b, 4560 + i, 257), hash2(b, 4580 + i, 257));
+      if (occupied(x, z)) continue;
+      ecologyAt(x, z, eco);
+      if (hash2(b, 4600 + i, 257) > (0.10 + 0.75 * eco.stand * down) * density) continue;
+      const v = Math.min(2, Math.floor(hash2(b, 4620 + i, 257) * 3));
+      const scale = lerp(1.0, 1.8, hash2(b, 4640 + i, 257));
+      normalFrom(heightAt, x, z, floraNormal);
+      branchPools[v].addOnSlope(x, heightAt(x, z) - 0.02, z,
+        hash2(b, 4660 + i, 257) * TAU, scale, scale, scale, floraNormal);
     }
 
     // --- race gates ---------------------------------------------------------

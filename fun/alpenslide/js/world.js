@@ -8,6 +8,7 @@ import { createGround } from './ground.js';
 import { buildRun } from './ice.js';
 import { buildForest } from './forest.js';
 import { buildVillage } from './village.js';
+import { venue as place } from './weather.js';
 
 const here = (path) => new URL(path, import.meta.url).href;
 const get = (path, as) => fetch(here(path)).then((r) => {
@@ -19,13 +20,13 @@ export async function loadWorld(renderer, scene, progress) {
   let done = 0;
   const textures = new THREE.TextureLoader();
   const jobs = [
-    get('../data/track.json', 'json'), get('../data/line.json', 'json'), get('../data/world.json', 'json'),
-    get('../data/near.bin', 'arrayBuffer'), get('../data/far.bin', 'arrayBuffer'), get('../data/trees.bin', 'arrayBuffer'),
+    get(`${place.data}track.json`, 'json'), get(`${place.data}line.json`, 'json'), get(`${place.data}world.json`, 'json'),
+    get(`${place.data}near.bin`, 'arrayBuffer'), get(`${place.data}far.bin`, 'arrayBuffer'), get(`${place.data}trees.bin`, 'arrayBuffer'),
     get('../../alpen/assets/models/nature/alpine-trees.glb', 'arrayBuffer'),
     get('../data/rider.glb', 'arrayBuffer'), get('../data/crowd.glb', 'arrayBuffer'), get('../data/venue.glb', 'arrayBuffer'),
     get('../../alpen/assets/models/nature/alpine-shrubs.glb', 'arrayBuffer'), get('../../alpen/assets/models/nature/alpine-boulders.glb', 'arrayBuffer'),
     get('../../alpen/assets/models/nature/alpine-flora.glb', 'arrayBuffer'),
-    ...['../data/near.webp', '../data/far.webp', '../../alpen/assets/textures/tree/alpine-sprigs.webp', '../../alpen/assets/textures/tree/alpine-impostors.webp']
+    ...[`${place.data}near.webp`, `${place.data}far.webp`, '../../alpen/assets/textures/tree/alpine-sprigs.webp', '../../alpen/assets/textures/tree/alpine-impostors.webp']
       .map((path) => textures.loadAsync(here(path))),
     snowpack.ready,
   ];

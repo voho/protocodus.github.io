@@ -1,6 +1,7 @@
 /* One run, from the block to the run-out: the push, the dive, the ride, the
    clock and the tape. Nothing here draws or listens, so the checks run it too. */
-import { createSled, STEP, G } from './physics.js';
+import { createSled, STEP, G, OUT_FOR, LEVELS } from './physics.js';
+import { createRagdoll, COUNT } from './ragdoll.js';
 
 export const CLOCK_FROM = 15;            // metres from the block to the first timing eye
 export const SPLITS = [250, 640, 1050, 1420, 1722];
@@ -36,17 +37,47 @@ export function showTape(sled, at) {
   sled.pose();
 }
 
-export function createRun(track, line) {
-  const sled = createSled(track);
+/* A run other than St. Moritz brings its own timing eyes (track.json) and its
+   pilot's time (line.json), which its medals are set from in the same
+   proportion as St. Moritz's are to its pilot's 64.45 s. */
+const STILL = MEDALS.map(([, limit]) => limit);      // St. Moritz's medal times in still air
+export function courseOf(track, line) {
+  track.brake = line?.brake || null;      // where the pilot drags a shoe
+  if (track.splits) SPLITS.splice(0, SPLITS.length, ...track.splits);
+  // track.handicap: what the day's wind costs the pilot, in seconds, which the medals allow for.
+  [1.0396, 1.0628, 1.0939].forEach((k, i) => { MEDALS[i][1] = (line?.pilot ? Math.round(line.pilot * k * 2) / 2 : STILL[i]) + (track.handicap || 0); });
+}
+
+/* Where the fallen slider's joints and the loose sled's corners were at a time on the tape, written to `out`;
+   null when the slider was on the sled then. `falls` is run.falls. */
+export function readFall(falls, time, out) {
+  const at = Math.max(0, time / TAPE);
+  for (const fall of falls || []) {
+    const i = Math.floor(at) - fall.from, n = fall.frames.length;
+    if (i < 0 || i >= n) continue;
+    const a = fall.frames[i], b = fall.frames[Math.min(n - 1, i + 1)], f = at - Math.floor(at);
+    for (let k = 0; k < a.length; k++) out[k] = a[k] * (1 - f) + b[k] * f;
+    return out;
+  }
+  return null;
+}
+
+export function createRun(track, line, level = 'medium') {
+  courseOf(track, line);
+  const sled = createSled(track, LEVELS[level]);
+  const doll = createRagdoll(track);
+  const vBody = [0, 0, 0], vSled = [0, 0, 0];
   const run = {
+    doll, falls: [], level,
     sled, phase: 'block', time: 0, since: 0, on: 0, stride: 0, splits: [], top: 0, peak: 0, slams: 0,
     tape: [], start: 0, bend: null, pushed: 0, crashes: 0,
   };
-  let speed = 0, lastFoot = 0, rest = 0, spare = 0, taped = 0, fell = -1e9, again = 0, paddling = false, held = 1;
+  let speed = 0, lastFoot = 0, rest = 0, spare = 0, taped = 0, fell = -1e9, again = 0, paddling = false, held = 1, fall = null;
   const trail = [];                      // how fast the sled was, every 5 m
 
   function reset() {
-    Object.assign(run, { phase: 'block', time: 0, since: 0, on: 0, stride: 0, splits: [], top: 0, peak: 0, slams: 0, tape: [], start: 0, bend: null, crashes: 0 });
+    Object.assign(run, { phase: 'block', time: 0, since: 0, on: 0, stride: 0, splits: [], top: 0, peak: 0, slams: 0, tape: [], start: 0, bend: null, crashes: 0, falls: [] });
+    doll.stop(); fall = null;
     speed = 0; lastFoot = 0; spare = 0; taped = 0; fell = -1e9; again = 0; paddling = false; held = 1; trail.length = 0;
     sled.place(1, 0, 0);
     sled.pose();
@@ -76,9 +107,41 @@ export function createRun(track, line) {
     if (again >= 2) { i = Math.ceil((fell + 25) / line.step); while (i < line.q.length - 2 && !low(i)) i++; }
     const s = Math.max(45, i * line.step);
     const pace = trail[Math.floor(s / 5)] || 12;
-    sled.place(s, line.q[Math.round(s / line.step)], Math.max(9, pace * 0.8 ** (again + 1)));
+    sled.place(s, line.q[Math.round(s / line.step)], Math.max(9, pace * sled.level.back ** (again + 1)));
+    doll.stop(); fall = null;
     run.phase = 'ride';
     events.push(['back', s]);
+  }
+
+  /* The slider comes off: from here the body is its own joints, and the sled goes where it will. */
+  function thrown() {
+    sled.pose();
+    sled.velocity(vBody);
+    const { dir, up } = sled, right = [up[1] * dir[2] - up[2] * dir[1], up[2] * dir[0] - up[0] * dir[2], up[0] * dir[1] - up[1] * dir[0]];
+    const fast = Math.hypot(vBody[0], vBody[1], vBody[2]), out = Math.sign(sled.q) || 1;
+    for (let i = 0; i < 3; i++) vSled[i] = vBody[i];
+    let spin;
+    if (sled.spilled) {
+      // Off in the run: the body is rolled off the side it was thrown to, or pitched over the front of a sled that dug in.
+      const over = sled.why === 'wall' ? Math.sign(sled.shift) : sled.why === 'askew' ? Math.sign(sled.yaw) : 0;
+      for (let i = 0; i < 3; i++) {
+        vBody[i] += up[i] * (0.9 + fast * 0.015) - right[i] * over * 1.2;
+        vSled[i] = vSled[i] * (sled.why === 'askew' ? 0.8 : 1.02) + right[i] * over * 1.2;
+      }
+      spin = [dir[0] * over * -5 + right[0] * (over ? 1 : -4), dir[1] * over * -5 + right[1] * (over ? 1 : -4), dir[2] * over * -5 + right[2] * (over ? 1 : -4)];
+    } else {
+      // Over the lip: the wall let go of the sled first, and the body rolls on over it, outward.
+      // The boards on the lip take most of the climb out of both: over the wall, not over the trees.
+      if (vBody[1] > 3) vBody[1] = vSled[1] = 3 + (vBody[1] - 3) * 0.22;
+      for (let i = 0; i < 3; i++) { vBody[i] += up[i] * 0.8; vSled[i] += -up[i] * 0.5 - right[i] * out * 0.6; }
+      const turn = 3.5 + fast * 0.12;
+      spin = [dir[0] * out * -turn - right[0] * 1.5, dir[1] * out * -turn - right[1] * 1.5, dir[2] * out * -turn - right[2] * 1.5];
+    }
+    doll.spawn({ at: sled.pos, dir, up, bodyVel: vBody, sledVel: vSled, spin, s: sled.s, q: sled.q, limp: sled.spilled ? 0.5 : 1,
+      // Knocked off sideways a slider still has the rails in their hands, and is dragged beside the sled for a moment.
+      cling: sled.spilled && sled.why === 'wall' ? 0.45 : 0 });
+    fall = { from: Math.ceil(run.tape.length / TAPE_FIELDS), frames: [] };
+    run.falls.push(fall);
   }
 
   function tick(input, events) {
@@ -111,10 +174,14 @@ export function createRun(track, line) {
           run.crashes++;
           run.over = run.phase === 'done';
           run.phase = 'off';
-          events.push(['crash', sled.s]);
+          thrown();
+          events.push(['crash', sled.s, sled.spilled ? sled.why : 'lip']);
         }
-        if (sled.slam && !before) events.push(['slam', sled.slam]);
-        if (sled.rest) {
+        const struck = doll.hit;
+        doll.step(STEP);
+        if (doll.hit > 0.12 && struck === 0) events.push(['slam', doll.hit]);
+        // Followed until they lie still, and no longer than a camera would stay.
+        if (doll.quiet > 0.5 || doll.age > OUT_FOR + (sled.spilled ? 0.8 : 0)) {
           if (run.over) { run.phase = 'stopped'; events.push(['stopped']); } else back(events);
         }
       } else {
@@ -144,6 +211,7 @@ export function createRun(track, line) {
     if (run.phase !== 'block' && run.since >= taped) {
       taped += TAPE;
       run.tape.push(sled.s, sled.q, sled.yaw, sled.load, input.steer, run.on, run.stride, sled.lift, sled.tumble);
+      if (fall && doll.live) fall.frames.push(Float32Array.from(doll.points));
     }
   }
 
@@ -153,9 +221,16 @@ export function createRun(track, line) {
     spare = Math.min(spare + dt, 0.1);
     while (spare >= STEP && run.phase !== 'stopped') { tick(input, events); spare -= STEP; }
     sled.pose();
+    // Whoever watches a fallen slider watches the body, not the place the sled's sums have got to.
+    if (doll.live) { sled.pos[0] = doll.centre[0]; sled.pos[1] = doll.centre[1]; sled.pos[2] = doll.centre[2]; sled.speed = doll.speed; sled.plough = doll.plough; }
     return events;
   }
 
   reset();
-  return Object.assign(run, { reset, foot, dive, advance });
+  /* How forgiving the ice is from here on: 'easy', 'medium' or 'hard'. */
+  function setLevel(name) { run.level = name; sled.level = LEVELS[name]; }
+
+  return Object.assign(run, { reset, foot, dive, advance, setLevel });
 }
+
+export const FALL_POINTS = COUNT;
