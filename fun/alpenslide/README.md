@@ -46,6 +46,12 @@ Sprint from the block by pressing left and right in turn, then steer with small 
 
 The slider's own movement is `js/gait.js` and `js/loose.js`. Running, each foot stands still on the ice while it is down and is pulled through under the hip between contacts, at a cadence that starts quick and lengthens (`cadence`); the legs are bent to those points, the hips stay high, one hand holds the saddle and the other arm drives. Getting on passes through three poses: gathered with both hands on the sled, over it chest first with the heels up, down on the chest. Lying, the head, trunk, hips and each leg are masses on springs pushed by what the sled just did (a change in its speed across the ice, its turning, its load, a landing) and by rough ice, and they read only what a run's tape holds, so a replay and a ghost move the same way. The start is filmed from the runner's shoulder; a fall is followed close, and slowly for its first moment.
 
+The sled's pan is lacquered carbon cloth, its saddle pad foam under grip tape, and clamps and a
+ballast bar hold the frame together; these are shaders and a few boxes in `js/rider.js`, not new
+meshes. A slider who is thrown starts as the ragdoll from the joints they were drawn with, on the
+ice's own lean, so nothing jumps. In the helmet the view takes a fraction of the neck's slow
+movement from `js/loose.js`: a nod, a swing and a tip of a few degrees at most.
+
 The ice is a mirror at a low angle: `js/ice.js` looks up the reflected ray in the last frame, which `js/post.js` keeps. `js/pilot.js` drives the title screen and sets the time the medals are measured against, and `tools/line.mjs` writes its line to `data/line.json`. `js/guide.js` paints that line on the ice ahead of a slider who has no medal yet. A slider with no run of their own chases the pilot's, slowed to the bronze time. A medal run is met with paper in the air over the run-out (`js/confetti.js`).
 
 `js/world.js` loads the files and stands the place up from `js/ground.js`, `js/ice.js`, `js/forest.js`, `js/undergrowth.js` and `js/village.js`. `js/light.js` is the sky and the shared shading, `js/post.js` the motion blur, glow, sun flare, the television cameras' focus, the visor and the film curve, and `js/main.js` the screens and the loop. `js/camera.js` follows the slider, and films the title screen and the replay from a camera every forty metres, hung over the inside lip of the bend it is in so that nothing stands between it and the slider.

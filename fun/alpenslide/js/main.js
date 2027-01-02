@@ -422,7 +422,7 @@ async function boot() {
     let cut = false;
     if (filmed) cut = cameras.televise(sled, dt);
     else if (sled.off) { if (!still) cameras.watch(sled.pos, dt); }
-    else if (!still) cameras.follow(sled, mode, dt, { on: state.on, time });
+    else if (!still) cameras.follow(sled, mode, dt, { on: state.on, time, head: rider.soft.out });
     if (cut) post.cut();
     rider.helmet.visible = filmed || sled.off || mode === 'chase' || state.on < 0.9;
 

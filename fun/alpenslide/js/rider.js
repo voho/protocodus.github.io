@@ -27,7 +27,7 @@ const PUSH = {
 const MARK = ['#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.0;'];  // see post.js
 
 function material(options, key, colour, caked) {
-  return dress(new THREE.MeshStandardMaterial(options), (shader) => {
+  return dress(new (options.clearcoat ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)(options), (shader) => {
     if (caked) shader.uniforms.uCaked = caked;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aWorn; varying vec3 vRest, vWorn;')
@@ -99,9 +99,34 @@ const SHELL = `
   c = mix(vec3(0.013, 0.028, 0.075), c, smoothstep(-w, w, low));
   diffuseColor.rgb = c;`;
 
+// The belly pan: lacquered carbon cloth, a 2x2 twill of 3 mm tows, with the team's red along the edges.
 const PAN = `
-  diffuseColor.rgb = vec3(0.020, 0.021, 0.024);
-  if (abs(vRest.x) > 0.150) diffuseColor.rgb = vec3(0.56, 0.016, 0.030);`;
+  vec2 tow = vec2(vRest.x + vRest.y * 0.6, vRest.z) / 0.003;
+  vec2 cell = floor(tow);
+  float over = step(2.0, mod(cell.x + cell.y, 4.0));                    // which way the tow on top runs
+  vec2 at = fract(tow) - 0.5;
+  float ridge = 1.0 - 1.6 * (over > 0.5 ? at.x * at.x : at.y * at.y);   // each tow is a low ridge
+  float far = clamp(fwidth(tow.x) * 0.7, 0.0, 1.0);                     // past a few metres the cloth is one grey
+  float cloth = mix((0.55 + 0.75 * over) * ridge, 0.92, far);
+  diffuseColor.rgb = vec3(0.020, 0.021, 0.024) * cloth;
+  float edge = abs(vRest.x) - 0.150, w = clamp(fwidth(edge), 0.0002, 0.004);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.82, 0.85), smoothstep(-w, w, edge + 0.006));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.016, 0.030), smoothstep(-w, w, edge));`;
+
+// Steel drawn and polished along its length: the runners are mirrors, the frame a little duller.
+const STEEL = `
+  float grain = texture2D(uNoise, vec2((vRest.x + vRest.y) * 31.0, vRest.z * 0.9)).r;
+  float knife = smoothstep(0.022, 0.012, vRest.y);
+  diffuseColor.rgb *= mix(0.80 + 0.30 * grain, 1.0, knife);`;
+
+// The rubber: the saddle pad is closed foam under grip tape, the bumpers and the taped rails plain.
+const RUBBER = `
+  float pad = smoothstep(0.135, 0.128, abs(vRest.x)) * smoothstep(0.094, 0.099, vRest.y) * smoothstep(0.125, 0.112, vRest.y);
+  vec2 grit = vRest.xz / 0.0045;
+  float stud = smoothstep(0.42, 0.18, length(fract(grit + vec2(0.5 * mod(floor(grit.y), 2.0), 0.0)) - 0.5));
+  stud *= 1.0 - clamp(fwidth(grit.x) * 0.8, 0.0, 1.0);
+  float seam = smoothstep(0.004, 0.0015, abs(abs(vRest.x) - 0.112)) * (0.5 + 0.5 * step(0.5, fract(vRest.z / 0.008)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.050, 0.053, 0.060) + 0.030 * stud + vec3(0.30, 0.31, 0.33) * seam, pad);`;
 
 export function createRider(nodes) {
   const geometry = (name) => {
@@ -122,11 +147,26 @@ export function createRider(nodes) {
   };
 
   const group = new THREE.Group(), sled = new THREE.Group(), figure = new THREE.Group(), caked = { value: 0 };
+  const steel = material({ color: 0xc3c8ce, roughness: 0.2, metalness: 1 }, 'steel', STEEL);
   sled.add(
-    solid('pan', material({ roughness: 0.32 }, 'pan', PAN)),
-    solid('steel', material({ color: 0xb9bec4, roughness: 0.24, metalness: 1 }, 'steel')),
-    solid('bumpers', material({ color: 0x15171a, roughness: 0.7 }, 'rubber')),
+    solid('pan', material({ roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.08 }, 'pan', PAN)),
+    solid('steel', steel),
+    solid('bumpers', material({ color: 0x15171a, roughness: 0.7 }, 'rubber', RUBBER)),
   );
+  /* What holds it together: a clamp with two bolt heads where each post meets its runner, and the
+     ballast bar slung under the pan between the posts. */
+  const fitted = (g) => {
+    g.setAttribute('aWorn', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).map((_, i) => [0.8, 0, -1][i % 3]), 3));
+    const mesh = new THREE.Mesh(g, steel);
+    mesh.castShadow = mesh.receiveShadow = true;
+    sled.add(mesh);
+    return mesh;
+  };
+  for (const x of [-0.19, 0.19]) for (const z of [-0.30, 0.30]) {
+    fitted(new THREE.BoxGeometry(0.026, 0.017, 0.046)).position.set(x, 0.0125, z);
+    for (const dz of [-0.014, 0.014]) fitted(new THREE.CylinderGeometry(0.0042, 0.0042, 0.006, 6)).position.set(x, 0.0235, z + dz);
+  }
+  fitted(new THREE.BoxGeometry(0.05, 0.016, 0.52)).position.set(0, 0.03, 0);
 
   // The dark under the sled, which no shadow map is fine enough to hold.
   const under = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.9).rotateX(-Math.PI / 2).translate(0, 0.004, -0.12), new THREE.ShaderMaterial({
