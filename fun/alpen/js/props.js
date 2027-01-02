@@ -104,6 +104,7 @@
 import {
   heightAt, nearestCenter, corridorHalfAt, centersAt, waysAt, normalFrom, SNOWPACK, getTerrainMaterialAt,
   chapterTreesAt, gateSlotsIn, guideAt, sideHitsIn, torHeightAt, pillowHeightAt, gradeAt, wanderAt,
+  rockBandAt,
 } from './terrain.js';
 import { createModelUpgrader } from './importedModels.js';
 import { growCardSpruce, createTwigAtlas, SPRUCE_LAYOUT, rootRing } from './spruce.js';
@@ -4589,6 +4590,8 @@ export function createProps(THREE, shading) {
      tree or a stone bedded on the full-detail rock would hang over it. The
      powder band's pillows are the same story with snow, and the far mesh
      leaves them out altogether. And nothing grows on a hut's ground. */
+  const ropeBand = {};
+  const ropeCentres = [0, 0];
   const occupied = (x, z) => torHeightAt(x, z) > 0.2 || pillowHeightAt(x, z) > 0.1
     || onHutGround(x, z);
 
@@ -4659,6 +4662,18 @@ export function createProps(THREE, shading) {
       return true;
     };
     const claim = (x, z, r, core, layer) => { claims.push({ x, z, r, core, layer }); };
+    // Whether a point is inside something built or made of stone: grass does
+    // not grow out of the side of a boulder, a barn or a gun's foot.
+    const inStone = (x, z) => {
+      for (let k = 0; k < claims.length; k++) {
+        const c = claims[k];
+        if (c.layer !== 'hard') continue;
+        const dx = x - c.x;
+        const dz = z - c.z;
+        if (dx * dx + dz * dz < c.core * c.core * 0.8) return true;
+      }
+      return false;
+    };
     /* The nearest free ground to (x, z): itself, or a point on one of a few
        widening rings round it. Only ever further from the piste than it was
        (`out` is the sign of that direction) or along the hill, so a thing
@@ -4682,6 +4697,31 @@ export function createProps(THREE, shading) {
       }
       return null;
     };
+
+    /* The resort's own hardware stands where mountainLife.js puts it, on
+       grids of its own: a snow gun every 120 m just past the groomed edge,
+       on alternate sides, and a lift tower every 200 m under the rope. They
+       were there first. Nothing grows in a gun or round a tower's foot, and
+       (`underRope`, below) no tree stands up through the rope. */
+    for (let k = Math.ceil((40 - (z0 + band)) / 120); 40 - k * 120 >= z0; k++) {
+      const z = 40 - k * 120;
+      const side = k % 2 === 0 ? 1 : -1;
+      centersAt(z, centres);
+      const x = (side > 0 ? centres[1] : centres[0]) + side * (corridorHalfAt(z) + 3.2);
+      claim(x, z, 2.2, 1.5, 'hard');
+    }
+    const ropeXAt = (z) => {
+      rockBandAt(z, ropeBand);
+      centersAt(z, ropeCentres);
+      return ropeCentres[1] + ropeBand.half + ropeBand.powder + ropeBand.rock * 0.55;
+    };
+    for (let k = Math.ceil(z0 / 200); k * 200 < z0 + band; k++) {
+      claim(ropeXAt(k * 200), k * 200, 3.0, 2.2, 'hard');
+    }
+    // The cut under the lift: two ropes 1.8 m either side of the line, and the cabins' width.
+    // The rope hangs 19 m up at mid-span and a cabin a few metres under it.
+    const ROPE_CLEAR = 11;
+    const underRope = (x, z, reach) => Math.abs(x - ropeXAt(z)) < 3.4 + reach;
 
     /* --- readable rock hazard -------------------------------------------
 
@@ -5111,6 +5151,8 @@ export function createProps(THREE, shading) {
          meet, they do not grow through each other. On an island it stays
          where it was drawn or does not grow (either way is a piste). */
       const crownRoom = Math.min(6, Math.max(0.8, treeHeights[v] * s * 0.24)) * 0.66;
+      // Anything tall enough to reach the cabins is felled under the lift; the young wood stays.
+      if (treeHeights[v] * s * 1.2 > ROPE_CLEAR && underRope(x, z, crownRoom)) continue;
       {
         const nearC = Math.abs(x - centres[0]) < Math.abs(x - centres[1]) ? centres[0] : centres[1];
         const free = island
@@ -5118,6 +5160,7 @@ export function createProps(THREE, shading) {
           : findRoom(x, z, crownRoom, radius, 'canopy', Math.sign(x - nearC) || side, 3900 + i);
         if (!free) { for (let k = 0; k < 5; k++) rnd(); continue; }
         if (!island) { x = free.x; z = free.z; }
+        if (treeHeights[v] * s * 1.2 > ROPE_CLEAR && underRope(x, z, crownRoom)) continue;
       }
       const y = heightAt(x, z);
       const yaw = rnd() * TAU;
@@ -5265,7 +5308,7 @@ export function createProps(THREE, shading) {
       // from two metres inside the groomed edge to thirty out, most of them near it
       const distance = lerp(-2, 30, Math.pow(hash2(b, 4700 + i, 273), 1.3));
       const x = vergeXAt(z, side, distance, hash2(b, 4700 + i, 274), hash2(b, 4700 + i, 275));
-      if (occupied(x, z)) continue;
+      if (occupied(x, z) || inStone(x, z)) continue;
       // the groomed snow keeps one in ten that land on it; the rest is open ground
       const surf = getTerrainMaterialAt(x, z);
       const soft = distance < 0 ? 0.1 : clamp01((1 - surf.groomed) * 1.9);
@@ -5313,7 +5356,7 @@ export function createProps(THREE, shading) {
       const side = hash2(b, 5200 + i, 302) < 0.5 ? -1 : 1;
       const distance = lerp(-1.5, 40, Math.pow(hash2(b, 5200 + i, 303), 1.15));
       const x = vergeXAt(z, side, distance, hash2(b, 5200 + i, 304), hash2(b, 5200 + i, 305));
-      if (occupied(x, z)) continue;
+      if (occupied(x, z) || inStone(x, z)) continue;
       const surf = getTerrainMaterialAt(x, z);
       const soft = distance < 0 ? 0.1 : (1 - surf.rock * 0.6);
       const meadow = Math.pow(0.5 + 0.5 * snoise2(x * 0.06, z * 0.06, 991), 1.5);
