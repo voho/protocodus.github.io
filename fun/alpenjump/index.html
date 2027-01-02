@@ -78,7 +78,7 @@
     </div>
     <div class="ride-speed">
       <p class="speed-line"><strong data-speed>0</strong><span>km/h</span></p>
-      <p class="conditions" data-wind></p>
+      <p class="conditions"><svg class="wind-arrow" data-wind-arrow viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v17M6 14l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-wind></span></p>
     </div>
     <div class="ride-event" data-call></div>
     <div class="poise" data-poise><i></i><em data-count></em><b data-number></b></div>
@@ -116,6 +116,12 @@
           <button type="button" data-size="large" aria-pressed="false">Large <span>HS 240</span></button>
           <button type="button" data-size="huge" aria-pressed="false">Huge <span>HS 480</span></button>
         </div>
+      <div class="choice-pills" role="group" aria-label="Hour and weather">
+          <button type="button" data-hour="day" aria-pressed="false">Afternoon</button>
+          <button type="button" data-hour="evening" aria-pressed="false">Evening</button>
+          <button type="button" data-hour="snow" aria-pressed="false">Snowfall</button>
+          <button type="button" data-hour="night" aria-pressed="false">Night</button>
+        </div>
         <div class="go">
           <button class="drop-in main" type="button" data-do="go" disabled data-start data-analytics-cta="curtain_drop_in" data-analytics-action="start"><span data-start-label>Building the hill</span><svg class="drop-in-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <p class="go-hint"><span data-input-help="keyboard">Press Enter or Space</span><span data-input-help="gamepad">Press A</span><span data-input-help="touch">Tap to go up</span></p>
@@ -136,7 +142,7 @@
       <details class="control-guide">
         <summary>How a jump goes <span aria-hidden="true">+</span></summary>
         <div class="control-guide-content">
-          <p class="guide-note">Let go of the bar and ride the track down. A ring closes on the one in the middle of the screen: jump when they meet, at the very edge of the table. In the air the dot in the ring is your body. Keep it in the middle: forward carries further, until it does not. Stand up just before the snow.</p>
+          <p class="guide-note">Let go of the bar and ride the track down. A ring closes on the one in the middle of the screen: jump when they meet, at the very edge of the table. In the air the dot in the ring is your body. Keep it in the middle: forward carries further, until it does not. Stand up just before the snow. A wind in your face carries you, and is paid for in points; one across the hill carries you with it, so lean into it a little. Five judges mark the rest, and the highest and lowest marks are struck.</p>
           <dl class="keys" data-input-help="keyboard">
             <div><dt>Space</dt><dd>Let go of the bar. Jump when the rings meet. Stand up before you land.</dd></div>
             <div><dt>W · S / ↑ · ↓</dt><dd>In the air, lean out over your skis or come back.</dd></div>

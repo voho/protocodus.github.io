@@ -72,3 +72,7 @@ body.touch .ride-tools, body[data-input-device='gamepad'] .ride-tools { display:
   .ride-event .event-name { font-size: 40px; }
   .ride-cue { top: calc(50% + 66px); }
 }
+.choice-pills + .choice-pills { margin-top: 8px; }
+.run-stats s { color: var(--muted); }
+/* The wind as the jumper meets it: the arrow points the way it blows, down the screen for one in the face. */
+.wind-arrow { width: 1.25em; height: 1.25em; margin-right: 6px; vertical-align: -0.28em; transition: transform 0.25s; }

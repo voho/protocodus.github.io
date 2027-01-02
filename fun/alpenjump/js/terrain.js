@@ -53,11 +53,14 @@ const cut = (x, z) => (x > -9 && x < HILL.end + 6 ? 2.5 * (1 - smooth(hillHalf(x
 
 const TREES = { x: 300, halfX: 1080, halfZ: 980, line: 235 };
 /* How thick the forest stands, 0 to 1. */
-function wooded(x, z, y, up) {
+function wooded(x, z, y, up, least = 0.2) {
   if (x > -140 * HILL.scale && x < HILL.end + 90 && Math.abs(z) < laneHalf(x) + (x > 380 * HILL.scale ? 42 : 12)) return 0;
   const band = smooth(TREES.line + 40, TREES.line - 70, y), flat = smooth(0.74, 0.86, up);
-  return band * flat * (0.2 + 0.8 * smooth(0.36, 0.6, fbm(x / 260, z / 260, 3, 21)));
+  return band * flat * (least + (1 - least) * smooth(0.36, 0.6, fbm(x / 260, z / 260, 3, 21)));
 }
+// Where the forest is only painted it is painted whole, thinning towards the tree line:
+// seen from across the valley a forest is one dark coat, not islands of trees.
+const painted = (x, z, y, up, edge) => wooded(x, z, y, up, 0.2 + 0.5 * edge);
 const slopeUp = (x, z, e) => {
   const gx = (natural(x - e, z) - natural(x + e, z)) / (2 * e), gz = (natural(x, z - e) - natural(x, z + e)) / (2 * e);
   const k = 1 / Math.hypot(gx, 1, gz);
@@ -84,9 +87,11 @@ function landMaterial() {
       vec3 rock = mix(vec3(0.17, 0.155, 0.15), vec3(0.34, 0.30, 0.27), strata);
       diffuseColor.rgb = mix(diffuseColor.rgb, rock, bare * 0.9);
       // Where no tree stands as a tree, the forest is painted: broken at its edges, and snow between the crowns.
-      float breakup = texture2D(uNoise, vWorld.xz * 0.0017).r * 0.55 + texture2D(uNoise, vWorld.xz * 0.0071).g * 0.45;
-      float crowns = texture2D(uNoise, vWorld.xz * 0.021).g * 0.6 + texture2D(uNoise, vWorld.xz * 0.0063).r * 0.4;
-      float wood = smoothstep(0.40, 0.58, vCover.x * 0.8 + breakup * 0.55 - 0.12) * (1.0 - bare) * mix(0.10, 1.0, vCover.y);
+      // The noise repeats every few dozen metres; bent and turned it does not show as rows of dots.
+      vec2 bent = vWorld.xz + (texture2D(uNoise, vWorld.zx * 0.0019).rg - 0.5) * 90.0;
+      float breakup = texture2D(uNoise, vWorld.xz * 0.0031).r * 0.40 + texture2D(uNoise, bent * 0.0113).g * 0.30 + texture2D(uNoise, bent.yx * 0.037).r * 0.30;
+      float crowns = texture2D(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * bent * 0.021).g * 0.55 + texture2D(uNoise, bent * 0.0063).r * 0.25 + (n2 - 0.5) * 0.5 + 0.1;
+      float wood = smoothstep(0.40, 0.58, min(1.0, vCover.x * 1.5) * 0.8 + breakup * 0.55 - 0.12) * (1.0 - bare) * mix(0.10, 1.0, vCover.y);
       float gaps = smoothstep(0.30, 0.52, crowns) * (0.75 + 0.25 * smoothstep(3000.0, 800.0, far)) + 0.22 * smoothstep(800.0, 3000.0, far);
       vec3 needles = mix(vec3(0.030, 0.048, 0.040), vec3(0.085, 0.115, 0.095), texture2D(uNoise, vWorld.xz * 0.05).r);
       diffuseColor.rgb = mix(diffuseColor.rgb, needles, wood * min(1.0, gaps));
@@ -127,7 +132,8 @@ export function createTerrain() {
   const near = grid(nx, nz, (i, j) => {
     const x = x0 + i * CELL, z = z0 + j * CELL, rim = i === 0 || j === 0 || i === nx - 1 || j === nz - 1;
     const y = natural(x, z), n = slopeUp(x, z, 4);
-    return { p: [x, y - cut(x, z) - (rim ? 25 : 0), z], n, c: [wooded(x, z, y, n[1]), smooth(0.86, 1, inside(x, z))] };
+    const edge = smooth(0.86, 1, inside(x, z));
+    return { p: [x, y - cut(x, z) - (rim ? 25 : 0), z], n, c: [painted(x, z, y, n[1], edge), edge] };
   });
   const nearMesh = new THREE.Mesh(near, material);
   nearMesh.receiveShadow = true;
@@ -138,7 +144,7 @@ export function createTerrain() {
   const far = grid(AROUND + 1, RINGS, (i, j) => {
     const r = FROM * (TO / FROM) ** (j / (RINGS - 1)), a = (i / AROUND) * Math.PI * 2;
     const x = 300 + Math.sin(a) * r, z = -Math.cos(a) * r, y = natural(x, z), n = slopeUp(x, z, Math.max(6, r * 0.012));
-    return { p: [x, y - 8 * (1 - smooth(1000, 1500, r)), z], n, c: [wooded(x, z, y, n[1]), 1] };
+    return { p: [x, y - 8 * (1 - smooth(1000, 1500, r)), z], n, c: [painted(x, z, y, n[1], 1), 1] };
   }, true);
   const farMesh = new THREE.Mesh(far, material);
   farMesh.frustumCulled = false;
@@ -185,6 +191,8 @@ export function buildVillage() {
   house.count = top.count = placed;
   house.frustumCulled = top.frustumCulled = false;
   const group = new THREE.Group().add(house, top);
+  // At night the windows are lit; from up here a house is one warm point.
+  group.userData.light = (hour) => house.material.emissive.setRGB(1, 0.55, 0.2).multiplyScalar(hour.indoors > 1 ? hour.indoors * 0.6 : 0);
   // The church: a nave, and a tower with a spire.
   const stone = dress(new THREE.MeshStandardMaterial({ color: '#e6dfd2', roughness: 0.9 }));
   const cx = 1575, cz = 655, cy = natural(cx, cz);

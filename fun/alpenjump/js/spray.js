@@ -1,6 +1,6 @@
 /* Ice dust off the runners and the walls, and the frost that hangs in the air. */
 import * as THREE from 'three';
-import { sun } from './light.js';
+import { sun, air } from './light.js';
 
 const COUNT = 900, FROST = 500;
 
@@ -12,7 +12,7 @@ export function createSpray() {
   g.setAttribute('position', new THREE.BufferAttribute(position, 3).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('aLook', new THREE.BufferAttribute(look, 2).setUsage(THREE.DynamicDrawUsage));
   const material = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { uSun: sun, uScale: { value: 500 } },
+    transparent: true, depthWrite: false, uniforms: { uSun: sun, uScale: { value: 500 }, uGround: air.uGround, uSunLight: air.uSunLight },
     vertexShader: `attribute vec2 aLook; varying float vStrength; varying vec3 vWay; uniform float uScale;
       void main() {
         vec4 at = modelViewMatrix * vec4(position, 1.0);
@@ -21,12 +21,12 @@ export function createSpray() {
         gl_Position = projectionMatrix * at;
         gl_PointSize = aLook.y > 0.0 ? clamp(aLook.x * uScale / max(0.2, -at.z), 1.0, 90.0) : 0.0;
       }`,
-    fragmentShader: `varying float vStrength; varying vec3 vWay; uniform vec3 uSun;
+    fragmentShader: `varying float vStrength; varying vec3 vWay; uniform vec3 uSun, uGround, uSunLight;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
         float a = vStrength * pow(max(0.0, 1.0 - d), 1.6);
         float toward = pow(max(dot(normalize(vWay), uSun), 0.0), 6.0);
-        gl_FragColor = vec4(vec3(0.95, 0.98, 1.04) * (0.85 + 2.2 * toward), a);
+        gl_FragColor = vec4(uGround * 0.6 + uSunLight * (0.8 + 1.5 * toward), a);
       }`,
   });
   const points = new THREE.Points(g, material);

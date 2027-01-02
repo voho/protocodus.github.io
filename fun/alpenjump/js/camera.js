@@ -8,7 +8,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 export function createCameras(camera) {
   const eye = new THREE.Vector3(), way = new THREE.Vector3(1, 0, 0), right = new THREE.Vector3(), up = new THREE.Vector3(), aim = new THREE.Vector3(), at = new THREE.Vector3();
   const soft = new THREE.Vector3(), spin = new THREE.Quaternion();
-  let fresh = true, pitch = 0, roll = 0, fov = 70, kick = 0, shot = -1;
+  let fresh = true, pitch = 0, roll = 0, fov = 70, kick = 0, shot = -1, weight = 0;
 
   // Television: [where the jumper is when the shot starts, the post, lens]
   const S = HILL.scale;
@@ -42,6 +42,8 @@ export function createCameras(camera) {
       if (jump.result?.fell) pitch += Math.cos(since * 5.2) * 0.5 * thrown * dt * 8;
       roll += (lean - roll) * (fresh ? 1 : 1 - Math.exp(-dt * 9));
       kick *= Math.exp(-dt * 5);
+      // In the curve of the inrun the body weighs nearly twice what it did: the head is pressed down between the knees.
+      weight += ((jump.phase === 'inrun' ? Math.max(0, (jump.load || 1) - 1) : 0) - weight) * (fresh ? 1 : 1 - Math.exp(-dt * 4));
 
       // What shakes the head: the tracks, then the air, then the ground.
       const rattle = jump.phase === 'inrun' ? (v / 28) ** 2 * 0.006 : jump.phase === 'flight' ? 0.0022 + 0.004 * Math.abs(jump.leanRate) + 0.004 * Math.abs(jump.tiltRate) : jump.phase === 'ride' || jump.phase === 'fall' ? (v / 30) * 0.004 : 0;
@@ -49,7 +51,7 @@ export function createCameras(camera) {
       const jx = (Math.sin(t * 71) + Math.sin(t * 113.3)) * rattle + kick * 0.03 * Math.sin(t * 40) + breath * Math.sin(t * 0.7) * 0.012;
       const jy = (Math.sin(t * 89) + Math.sin(t * 131.7)) * rattle + kick * 0.06 * Math.cos(t * 33) + breath * Math.sin(t * 1.5) * 0.008;
 
-      const yaw = look.x * (mode === 'head' ? 0.75 : 0.35) + jx, tip = pitch + look.y * 0.5 + jy;
+      const yaw = look.x * (mode === 'head' ? 0.75 : 0.35) + jx, tip = pitch + look.y * 0.5 + jy + weight * 0.13;
       way.set(Math.cos(tip) * Math.cos(yaw), -Math.sin(tip), Math.cos(tip) * Math.sin(yaw));
       right.crossVectors(way, UP).normalize();
       up.crossVectors(right, way).applyQuaternion(spin.setFromAxisAngle(way, roll + jx * 0.6));
@@ -57,7 +59,9 @@ export function createCameras(camera) {
       jumper.eye.getWorldPosition(eye);
       if (mode === 'head') {
         // Just ahead of the face, so that nothing of the head is in the way.
-        camera.position.copy(eye).addScaledVector(way, 0.16).addScaledVector(up, 0.10);
+        camera.position.copy(eye).addScaledVector(way, 0.16).addScaledVector(up, 0.10 - weight * 0.05);
+        // A fall lays the head in the snow; the eyes stay out of it.
+        if (jump.phase === 'fall' || jump.phase === 'done') camera.position.y = Math.max(camera.position.y, hillY(camera.position.x) + 0.3);
         camera.near = 0.08;
       } else {
         at.set(jump.pos[0], jump.pos[1] + 0.9, jump.pos[2]);
@@ -81,8 +85,9 @@ export function createCameras(camera) {
       const cutNow = next !== shot || fresh;
       shot = next;
       const post = posts[shot];
-      at.set(jump.pos[0], jump.pos[1] + 0.8, jump.pos[2]);
-      soft.lerp(at, cutNow ? 1 : 1 - Math.exp(-dt * 7));
+      // Aimed a little ahead of the jumper, as an operator who knows the hill does.
+      at.set(jump.pos[0] + jump.vel[0] * 0.07, jump.pos[1] + 0.8 + jump.vel[1] * 0.07, jump.pos[2]);
+      soft.lerp(at, cutNow ? 1 : 1 - Math.exp(-dt * 9));
       camera.position.copy(post.at);
       camera.up.copy(UP);
       camera.lookAt(soft);

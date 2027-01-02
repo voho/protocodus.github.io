@@ -9,6 +9,8 @@ import { dress } from './light.js';
 import { builder, words } from './kit.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+/* The mark to beat, in metres: a green line thrown across the hill, as television draws it. 0 for none. */
+export const toBeat = { value: 0 };
 const UP = V(0, 1, 0);
 
 function landingHill() {
@@ -38,8 +40,8 @@ function landingHill() {
   g.setIndex(index);
   const S = HILL.scale, f = (v) => (v * S).toFixed(1);
   const material = snowMaterial({
-    key: `hill${HILL.hs}`,
-    pars: 'varying vec2 vMark;', vertex: 'vMark = uv;', head: 'varying vec2 vMark;',
+    key: `hill${HILL.hs}`, uniforms: { uBeat: toBeat },
+    pars: 'varying vec2 vMark;', vertex: 'vMark = uv;', head: 'varying vec2 vMark; uniform float uBeat;',
     colour: `
       float m = vMark.x, side = abs(vMark.y), wm = fwidth(m) * 1.2 + 0.02;
       // Groomed flat, then marked by every pair of skis that has come down it.
@@ -57,7 +59,10 @@ function landingHill() {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.11, 0.055), cross * 0.9);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.12, 0.42), border * 0.92);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.02, 0.03), red * 0.92);
-      snowy = 1.0 - 0.7 * max(max(cross, border), red);`,
+      float beat = (1.0 - smoothstep(0.11, 0.11 + wm, abs(m - uBeat))) * step(side, 0.955) * step(1.0, uBeat);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02, 0.30, 0.08), beat * 0.85);
+      totalEmissiveRadiance += vec3(0.04, 1.3, 0.22) * beat;
+      snowy = 1.0 - 0.7 * max(max(cross, border), max(red, beat));`,
     relief: 'slope.y += sin(vWorld.z * 31.0) * 0.10 * exp(-far / 22.0) * step(abs(vMark.y), 1.0) * snowy;',
   });
   const mesh = new THREE.Mesh(g, material);
@@ -85,7 +90,8 @@ function inrun(steel, concrete) {
     for (const k of [-1, 1]) {
       const q = (a, b, c, e, tint) => (k > 0 ? steel.quad(a, b, c, e, tint) : steel.quad(e, c, b, a, tint));
       // wall: inside, top, outside; then half the belly of the girder
-      q(spot(g, k * H, 0), spot(f, k * H, 0), spot(f, k * H, 0.62), spot(g, k * H, 0.62), '#cfd6dc');
+      // The inside of the walls in panels of two greys, which go by faster and faster.
+      q(spot(g, k * H, 0), spot(f, k * H, 0), spot(f, k * H, 0.62), spot(g, k * H, 0.62), Math.floor(d / 2) % 2 ? '#dfe5ea' : '#c3cbd3');
       q(spot(g, k * H, 0.62), spot(f, k * H, 0.62), spot(f, k * (H + 0.22), 0.62), spot(g, k * (H + 0.22), 0.62), '#e8ecef');
       q(spot(g, k * (H + 0.22), 0.62), spot(f, k * (H + 0.22), 0.62), spot(f, k * (H + 0.22), -1.1), spot(g, k * (H + 0.22), -1.1), grey);
       q(spot(f, 0, -1.1), spot(g, 0, -1.1), spot(g, k * (H + 0.22), -1.1), spot(f, k * (H + 0.22), -1.1), '#6d757c');
@@ -119,6 +125,10 @@ function inrun(steel, concrete) {
         c = mix(c, vec3(0.97), lip * 0.6);
         float stripe = 1.0 - smoothstep(0.035, 0.035 + w, abs(ax - 1.18));
         c = mix(c, vec3(0.62, 0.03, 0.04), stripe * 0.9);
+        // a mark across the floor every five metres, and the cuts the ice is laid in
+        float wy = fwidth(vAt.y);
+        c = mix(c, vec3(0.30, 0.36, 0.44), (1.0 - smoothstep(0.04, 0.04 + wy, abs(fract(vAt.y / 5.0 + 0.5) - 0.5) * 5.0)) * (1.0 - track) * step(ax, 1.14) * 0.55);
+        c *= 1.0 - 0.10 * (1.0 - smoothstep(0.012, 0.012 + wy, abs(fract(vAt.y + 0.5) - 0.5))) * (1.0 - track);
         // the edge of the table, in fir green
         c = mix(c, vec3(0.03, 0.14, 0.06), (1.0 - smoothstep(0.28, 0.32, vAt.y)) * (1.0 - track));
         c = mix(c, vec3(0.03, 0.12, 0.42), (1.0 - smoothstep(0.1, 0.13, abs(vAt.y - ${INRUN.table.toFixed(1)}))) * (1.0 - track) * 0.8);
@@ -175,8 +185,9 @@ function atlas(lines, { width = 1024, row = 128, paper, ink = '#fff', font = '70
 
 /* People: the near ones are Alpenslide's twelve spectators (see buildCrowd in
    fun/alpenslide/js/village.js, which this follows), drawn whole close to the
-   camera and lighter beyond; the thousands in the stands are two boxes each. */
-const CROWD_BAY = 40, CROWD_NEAR = 45;
+   camera, lighter beyond, and from far up the hill as the two boxes each that the
+   thousands in the stands always are: from the gate they are a few pixels tall. */
+const CROWD_BAY = 40, CROWD_NEAR = 45, CROWD_FAR = 170;
 function people(models, whole, boxes) {
   const group = new THREE.Group();
   const coats = ['#b3152b', '#1d3f73', '#e0a021', '#2c6e5a', '#22262b', '#c9542c', '#7c8fa6', '#5a2a5c', '#ece7dd', '#3f86b5'];
@@ -227,6 +238,43 @@ function people(models, whole, boxes) {
     if (!bays.has(key)) bays.set(key, []);
     bays.get(key).push([...spot, i]);
   });
+  // A body and a head; they bob out of step so the stand is never still.
+  const body = new THREE.BoxGeometry(0.46, 1.25, 0.3).translate(0, 0.78, 0), head = new THREE.BoxGeometry(0.22, 0.26, 0.23).translate(0, 1.6, 0);
+  const sway = (material) => dress(material, (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uClock, uCheer; varying float vFlash;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float who = float(gl_InstanceID);
+        // They jump higher the louder it gets, and here and there a camera flashes.
+        transformed.y += max(0.0, sin(uClock * (4.0 + fract(who * 0.71) * 3.0) + who)) * (0.06 + 0.16 * uCheer) * step(0.45 - 0.3 * uCheer, fract(who * 0.618));
+        vFlash = step(1.0 - 0.0012 - 0.01 * uCheer, fract(sin(who * 12.9898 + floor(uClock * 14.0) * 78.233) * 43758.5453));`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFlash;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(26.0, 28.0, 32.0) * vFlash;');
+  }, 'bodies');
+  const coat = sway(new THREE.MeshStandardMaterial({ roughness: 0.9 })), skin = sway(new THREE.MeshStandardMaterial({ roughness: 0.8 }));
+  // spots: [x, y, z, facing, who]
+  const blocks = (spots) => {
+    const bodies = new THREE.InstancedMesh(body, coat, spots.length), heads = new THREE.InstancedMesh(head, skin, spots.length);
+    spots.forEach(([x, y, z, facing, i], n) => {
+      turn.setFromAxisAngle(UP, facing);
+      m.compose(at.set(x, y, z), turn, size.setScalar(0.9 + ((i * 29) % 10) * 0.02));
+      bodies.setMatrixAt(n, m); heads.setMatrixAt(n, m);
+      bodies.setColorAt(n, tint.set(coats[(i * 7 + (i >> 3)) % coats.length]));
+      heads.setColorAt(n, tint.set(i % 3 ? coats[(i * 5) % coats.length] : '#9a6a52'));
+    });
+    bodies.computeBoundingSphere(); heads.computeBoundingSphere();
+    group.add(bodies, heads);
+    return [bodies, heads];
+  };
+  const stretches = new Map();
+  for (const [key, here] of bays) {
+    const stretch = key.slice(0, key.lastIndexOf(' '));
+    if (!stretches.has(stretch)) stretches.set(stretch, { spots: [] });
+    stretches.get(stretch).spots.push(...here);
+  }
+  for (const stretch of stretches.values()) {
+    stretch.dots = blocks(stretch.spots);
+    stretch.mid = stretch.dots[0].boundingSphere.center;
+  }
   const lods = [];
   for (const [key, here] of bays) {
     const pose = key.split(' ')[2];
@@ -250,28 +298,16 @@ function people(models, whole, boxes) {
     });
     near.computeBoundingSphere(); far.computeBoundingSphere();
     near.visible = false;
-    lods.push({ near, far, mid: near.boundingSphere.center });
+    lods.push({ near, far, mid: near.boundingSphere.center, stretch: stretches.get(key.slice(0, key.lastIndexOf(' '))) });
   }
   const look = (eye) => {
-    for (const { near, far, mid } of lods) far.visible = !(near.visible = mid.distanceToSquared(eye) < CROWD_NEAR * CROWD_NEAR);
+    for (const stretch of stretches.values()) stretch.dots[0].visible = stretch.dots[1].visible = stretch.mid.distanceToSquared(eye) > CROWD_FAR * CROWD_FAR;
+    for (const { near, far, mid, stretch } of lods) {
+      near.visible = !stretch.dots[0].visible && mid.distanceToSquared(eye) < CROWD_NEAR * CROWD_NEAR;
+      far.visible = !stretch.dots[0].visible && !near.visible;
+    }
   };
-  // A body and a head; they bob out of step so the stand is never still.
-  const body = new THREE.BoxGeometry(0.46, 1.25, 0.3).translate(0, 0.78, 0), head = new THREE.BoxGeometry(0.22, 0.26, 0.23).translate(0, 1.6, 0);
-  const sway = (material, key) => dress(material, (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uClock;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat who = float(gl_InstanceID); transformed.y += max(0.0, sin(uClock * (4.0 + fract(who * 0.71) * 3.0) + who)) * 0.09 * step(0.45, fract(who * 0.618));');
-  }, key);
-  const bodies = new THREE.InstancedMesh(body, sway(new THREE.MeshStandardMaterial({ roughness: 0.9 }), 'bodies'), boxes.length);
-  const heads = new THREE.InstancedMesh(head, sway(new THREE.MeshStandardMaterial({ roughness: 0.8 }), 'bodies'), boxes.length);
-  boxes.forEach(([x, y, z, facing], i) => {
-    turn.setFromAxisAngle(UP, facing);
-    m.compose(at.set(x, y, z), turn, size.setScalar(0.9 + ((i * 29) % 10) * 0.02));
-    bodies.setMatrixAt(i, m); heads.setMatrixAt(i, m);
-    bodies.setColorAt(i, tint.set(coats[(i * 7 + (i >> 3)) % coats.length]));
-    heads.setColorAt(i, tint.set(i % 3 ? coats[(i * 5) % coats.length] : '#9a6a52'));
-  });
-  bodies.frustumCulled = heads.frustumCulled = false;
-  group.add(bodies, heads);
+  blocks(boxes.map((spot, i) => [...spot, i]));
   return { group, look };
 }
 
@@ -310,7 +346,7 @@ function flags(spots, wood) {
 export function buildHill(models) {
   const group = new THREE.Group();
   const plain = () => dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
-  const steel = builder(), concrete = builder(), wood = builder(), I = new THREE.Matrix4();
+  const steel = builder(), concrete = builder(), wood = builder(), lamps = builder(), I = new THREE.Matrix4();
   group.add(landingHill(), inrun(steel, concrete));
 
   // Boards along both edges of the hill, and the metre signs above them.
@@ -367,7 +403,7 @@ export function buildHill(models) {
   const seat = (x, y, z, facing, row) => {
     const n = seats++;
     if ((n * 37) % 100 < 14) return;
-    (row < 2 && n % 3 === 0 ? whole : boxes).push([x, y, z, facing]);
+    (row < 2 ? whole : boxes).push([x, y, z, facing]);
   };
   for (const k of [-1, 1]) for (let r = 0; r < ROWS; r++) {
     const from = 424 * S, to = Math.min(from + 128 * Math.max(1, S), HILL.end - 8);
@@ -387,7 +423,7 @@ export function buildHill(models) {
   for (let x = 150 * S; x < 420 * S; x += 1.7) for (const k of [-1, 1]) {
     if ((x * 7 + k) % 5 < 1.6) continue;
     const z = k * (hillHalf(x) + 2.4 + ((x * 13) % 7) * 0.22);
-    (((x * 10) | 0) % 4 === 0 ? whole : boxes).push([x, natural(x, z), z, k > 0 ? Math.PI : 0]);
+    whole.push([x, natural(x, z), z, k > 0 ? Math.PI : 0]);
   }
   for (let i = 0; i < 9; i++) whole.push([20 * S - 3.6 + i * 0.9, natural(20 * S, hillHalf(20 * S) + 6) + 2.72, hillHalf(20 * S) + 5.6, Math.PI]);
   const crowd = people(models, whole, boxes);
@@ -423,7 +459,47 @@ export function buildHill(models) {
     const x = at * S, z = k * (hillHalf(x) + 15 + (at > 400 ? 14 : 0)), y = natural(x, z);
     steel.beam(V(x, y - 1, z), V(x, y + 34, z), 0.5, '#aab1b7');
     steel.box(I, x, y + 34.5, z, 0.5, 1.1, 2.6, '#2c343b');
+    // Three rows of lamps, turned down onto the hill.
+    for (let row = 0; row < 3; row++) for (let n = -2; n <= 2; n++) {
+      const at = V(x + n * 1.0, y + 33.6 + row * 0.8, z - k * (0.3 + row * 0.12));
+      lamps.quad(...[[-0.36, -0.28], [0.36, -0.28], [0.36, 0.28], [-0.36, 0.28]].map(([dx, dy]) => at.clone().add(V(dx * k, dy, 0))), '#fff');
+    }
   }
+  // And a row of small ones under the rail of the inrun, for the tracks.
+  for (let d = 6; d < INRUN.top; d += 8) {
+    if (Math.abs(d - INRUN.gate) < 5) continue;       // not at the jumper's elbow on the bar
+    const at = inrunAt(d), o = V(at.x, at.y, 0).addScaledVector(V(Math.sin(at.a), Math.cos(at.a), 0), 1.18);
+    for (const k of [-1, 1]) lamps.quad(...[[-0.3, -0.05], [0.3, -0.05], [0.3, 0.05], [-0.3, 0.05]].map(([dx, dy]) => o.clone().add(V(dx * k * Math.cos(at.a), dy - dx * k * Math.sin(at.a), k * (INRUN.half + 0.02)))), '#2a2a2a');
+  }
+  // The light itself, where it comes down through the air: a cone from each mast, seen only at night.
+  const beam = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uOn: { value: 0 } },
+    vertexShader: 'varying float vAlong, vFace; void main() { vAlong = uv.y; vec4 at = modelViewMatrix * vec4(position, 1.0); vFace = abs(dot(normalize(normalMatrix * normal), normalize(at.xyz))); gl_Position = projectionMatrix * at; }',
+    fragmentShader: 'varying float vAlong, vFace; uniform float uOn; void main() { gl_FragColor = vec4(vec3(1.0, 0.93, 0.8) * uOn * vFace * vFace * vAlong * vAlong * vAlong, 1.0); }',
+  });
+  for (const [at, k] of [[70, -1], [150, 1], [250, -1], [340, 1], [470, -1], [470, 1]]) {
+    const x = at * S, z = k * (hillHalf(x) + 15 + (at > 400 ? 14 : 0)), from = V(x, natural(x, z) + 34.4, z), to = V(x, hillY(x), 0), long = from.distanceTo(to) * 0.8;
+    // uv.y runs from 0 at the wide end to 1 at the lamp
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(long * 0.24, long, 20, 1, true).translate(0, -long / 2, 0), beam);
+    cone.position.copy(from);
+    cone.quaternion.setFromUnitVectors(V(0, -1, 0), to.sub(from).normalize());
+    cone.renderOrder = 7;
+    group.add(cone);
+  }
+  // The start signal, on the right wall a few metres below the bar: red, then green when the track is free.
+  const signal = dress(new THREE.MeshBasicMaterial());
+  {
+    const at = inrunAt(INRUN.gate - 5), up = V(Math.sin(at.a), Math.cos(at.a), 0), o = V(at.x, at.y, INRUN.half + 0.11).addScaledVector(up, 1.55);
+    steel.beam(V(at.x, at.y, INRUN.half + 0.11).addScaledVector(up, 0.62), o, 0.06, '#2c343b');
+    steel.box(I, o.x, o.y, o.z, 0.1, 0.22, 0.22, '#15191d');
+    const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.15, 20), signal);
+    lamp.position.copy(o).add(V(-0.11, 0, 0)); lamp.rotation.y = -Math.PI / 2;
+    group.add(lamp);
+  }
+  const glow = dress(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, vertexColors: true }));
+  const lampMesh = lamps.mesh(glow);
+  lampMesh.castShadow = lampMesh.receiveShadow = false;
+  group.add(lampMesh);
   const flagSpots = [[3, -7], [3, 7], [40 * S, -(hillHalf(40 * S) + 4)], [40 * S, hillHalf(40 * S) + 4]];
   for (let x = 110 * S; x <= 410 * S; x += 60 * S) for (const k of [-1, 1]) flagSpots.push([x, k * (hillHalf(x) + 5.5), 8]);
   for (const k of [-1, 1]) for (let x = 440 * S; x < HILL.end; x += 28 * S) flagSpots.push([x, k * (hillHalf(x) + 17), 9]);
@@ -431,5 +507,15 @@ export function buildHill(models) {
   group.add(flag.mesh);
 
   group.add(steel.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.55 }))), concrete.mesh(plain()), wood.mesh(plain()));
-  return { group, paint, wind: flag.wind, look: crowd.look };
+  return {
+    group, paint, wind: flag.wind, look: crowd.look,
+    /* The lamps burn at night, and the screen is turned down so as not to dazzle. */
+    /* The signal at the bar: green when the jumper may go. */
+    signal(go) { signal.color.setRGB(go ? 0.1 : 6, go ? 6 : 0.1, 0.15); },
+    light(hour) {
+      beam.uniforms.uOn.value = hour.flood * 0.05;
+      glow.color.setRGB(1, 0.93, 0.8).multiplyScalar(hour.flood ? 34 : 0.06);
+      panel.material.color.setScalar(hour.flood ? 1.5 : 2.1);
+    },
+  };
 }
