@@ -431,7 +431,7 @@ card material can turn it back into the prop snow colour per texel.
 
 ## The crowd at a kicker or a halfpipe — Alpenslide's spectators
 
-`js/bigair.js` fetches `fun/alpenslide/data/crowd.glb` (twelve dressed
+`js/bigair.js` fetches `fun/alpenslide/data/crowd.glb` (sixteen dressed
 spectators on MakeHuman bodies, CC0; see `fun/alpenslide/CREDITS.md` and
 `fun/alpenslide/tools/models/crowd.py`) rather than keep a copy. It draws the
 near-detail nodes, one instanced draw per pose, and colours them from the

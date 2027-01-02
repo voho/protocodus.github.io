@@ -2669,7 +2669,7 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
   }
   const src = await readFile(new URL('js/props.js', base), 'utf8');
   const loop = src.slice(src.indexOf('THE TRACKSIDE FLORA. Small plants'),
-    src.indexOf('Occasional natural glacial erratics'));
+    src.indexOf('// --- the young forest'));
   assert.ok(loop.length > 500 && !loop.includes('solids.push'), 'the trackside flora is not a solid');
 }
 /* The modelled range (`tools/blender/backdrop.py` → alps.glb and its two

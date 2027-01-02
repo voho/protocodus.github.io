@@ -2,8 +2,9 @@
 
     python -I tools/models/crowd.py <mpfb2 checkout> [--preview DIR]
 
-Each is a MakeHuman body (human.py) of some build, bent into a pose and then
-dressed for a winter's day: a padded jacket and trousers grown out of the
+Each is a MakeHuman body (human.py) of some build, stood the way somebody
+waiting by a run stands (STANCES: the weight on one leg, a foot out, the
+knees soft, both feet flat on the ground), bent into a pose and then dressed for a winter's day: a padded jacket and trousers grown out of the
 body's own clothing shell, boots, gloves, a knitted hat fitted to the head,
 and a scarf, sunglasses, long hair and a bobble that js/village.js leaves off
 some of them. Every piece is thinned to what a crowd can afford, and carries
@@ -39,28 +40,90 @@ ARMS = {
     'film': ((0.06, -0.50, 0.85), (-0.40, 0.70, 0.52)),
     'clap': ((0.10, -0.86, 0.42), (-0.60, 0.32, 0.72)),
     'point': ((0.25, -0.08, 0.95), (0.20, 0.0, 0.98)),
+    'cross-a': ((0.14, -0.94, 0.30), (-0.93, 0.20, 0.30)),          # arms folded, one forearm over the other
+    'cross-b': ((0.14, -0.94, 0.34), (-0.94, 0.04, 0.34)),
+    'rail': ((0.16, -0.82, 0.52), (-0.06, -0.10, 1.0)),             # both hands on the barrier
+    'shade': ((0.50, 0.10, 0.62), (-0.62, 0.72, -0.06)),            # a hand over the eyes, against the sun
+    'hips': ((0.50, -0.82, -0.22), (-0.50, -0.55, 0.50)),           # hands on the hips
 }
-#        build     pose       left      right     fists head yaw, pitch  extras
+# How somebody stands. Nobody waiting by a bob run stands to attention: the weight is on one leg, a foot is
+# out in front or to the side, the knees are soft, the back leans into what the arms are doing.
+#   sway: the hips, metres towards the figure's left; drop: metres the hips sink (more is taken if a leg cannot reach)
+#   left, right: each foot from where it would stand, (metres out to its own side, metres ahead)
+#   lean, pitch, twist: the back, radians: towards its left, forwards, turned to its left
+STANCES = {
+    'easy-l': dict(sway=0.045, drop=0.012, left=(0.0, -0.02), right=(0.035, 0.13), lean=-0.05, pitch=0.02, twist=0.06),
+    'easy-r': dict(sway=-0.045, drop=0.012, left=(0.035, 0.13), right=(0.0, -0.02), lean=0.05, pitch=0.02, twist=-0.06),
+    'square': dict(sway=0.0, drop=0.02, left=(0.04, 0.02), right=(0.045, -0.01), lean=0.0, pitch=-0.05, twist=0.0),
+    'wide': dict(sway=0.015, drop=0.03, left=(0.08, 0.03), right=(0.075, -0.03), lean=-0.02, pitch=-0.07, twist=0.0),
+    'step-l': dict(sway=-0.02, drop=0.02, left=(0.02, 0.19), right=(0.02, -0.08), lean=0.03, pitch=0.06, twist=-0.10),
+    'step-r': dict(sway=0.02, drop=0.02, left=(0.02, -0.08), right=(0.02, 0.19), lean=-0.03, pitch=0.06, twist=0.10),
+    'lean-in': dict(sway=0.0, drop=0.045, left=(0.04, 0.10), right=(0.05, -0.06), lean=0.0, pitch=0.16, twist=0.0),
+    'side-l': dict(sway=0.06, drop=0.01, left=(-0.01, 0.0), right=(0.10, 0.04), lean=-0.08, pitch=0.0, twist=0.0),
+    'side-r': dict(sway=-0.06, drop=0.01, left=(0.10, 0.04), right=(-0.01, 0.0), lean=0.08, pitch=0.0, twist=0.0),
+    'tiptoe': dict(sway=0.01, drop=0.0, left=(-0.02, 0.0), right=(-0.01, 0.03), lean=0.0, pitch=-0.09, twist=0.0),
+}
+#        build     pose       left      right     fists head yaw, pitch  extras                stance
 PEOPLE = [
-    ('man', 'pockets', 'pocket', 'pocket', 0.4, (0.25, 0.0), ('pocket-l', 'pocket-r')),
-    ('man', 'cheer', 'up', 'up', 1.0, (0.0, -0.12), ()),
-    ('man', 'bell', 'pocket', 'bell', 1.0, (-0.2, 0.0), ('bell', 'pocket-l')),
-    ('man', 'film', 'film', 'film', 0.5, (0.0, 0.05), ('phone',)),
-    ('woman', 'stand', 'down', 'down', 0.3, (-0.3, 0.0), ('hair',)),
-    ('woman', 'wave', 'wave', 'down', 0.2, (0.15, -0.08), ('hair',)),
-    ('woman', 'clap', 'clap', 'clap', 0.1, (0.0, 0.0), ()),
-    ('woman', 'film', 'film', 'film', 0.5, (0.0, 0.05), ('phone', 'hair')),
-    ('big', 'pockets', 'pocket', 'pocket', 0.4, (-0.2, 0.0), ('pocket-l', 'pocket-r')),
-    ('big', 'clap', 'clap', 'clap', 0.1, (0.1, 0.0), ()),
-    ('slim', 'cheer', 'up', 'up', 1.0, (0.0, -0.15), ('hair',)),
-    ('slim', 'point', 'down', 'point', 0.5, (-0.35, 0.0), ('hair',)),
+    ('man', 'pockets', 'pocket', 'pocket', 0.4, (0.25, 0.0), ('pocket-l', 'pocket-r'), 'easy-l'),
+    ('man', 'cheer', 'up', 'up', 1.0, (0.0, -0.12), (), 'wide'),
+    ('man', 'bell', 'pocket', 'bell', 1.0, (-0.2, 0.0), ('bell', 'pocket-l'), 'step-r'),
+    ('man', 'film', 'film', 'film', 0.5, (0.0, 0.05), ('phone',), 'lean-in'),
+    ('woman', 'stand', 'down', 'down', 0.3, (-0.3, 0.0), ('hair',), 'side-r'),
+    ('woman', 'wave', 'wave', 'down', 0.2, (0.15, -0.08), ('hair',), 'tiptoe'),
+    ('woman', 'clap', 'clap', 'clap', 0.1, (0.0, 0.0), ('hood',), 'easy-r'),
+    ('woman', 'film', 'film', 'film', 0.5, (0.0, 0.05), ('phone', 'hair'), 'step-l'),
+    ('big', 'pockets', 'pocket', 'pocket', 0.4, (-0.2, 0.0), ('pocket-l', 'pocket-r', 'hood'), 'side-l'),
+    ('big', 'clap', 'clap', 'clap', 0.1, (0.1, 0.0), (), 'square'),
+    ('slim', 'cheer', 'up', 'up', 1.0, (0.0, -0.15), ('hair',), 'square'),
+    ('slim', 'point', 'down', 'point', 0.5, (-0.35, 0.0), ('hair',), 'step-r'),
+    ('man', 'folded', 'cross-a', 'cross-b', 0.3, (0.15, 0.0), ('hood',), 'side-l'),
+    ('woman', 'rail', 'rail', 'rail', 0.15, (-0.12, 0.05), ('hair',), 'lean-in'),
+    ('big', 'shade', 'shade', 'pocket', 0.1, (0.2, -0.06), ('pocket-r',), 'easy-r'),
+    ('slim', 'hips', 'hips', 'hips', 0.5, (0.25, 0.0), (), 'side-r'),
 ]
+NARROW = 0.064          # metres each foot comes in from where the base mesh stands them
 
 
-def posed(h, left, right, fists, look):
-    turns = {'head': [('y', look[0] * 0.6), ('x', look[1])], 'neck_01': ('y', look[0] * 0.4)}
-    for side, lean in (('_l', -0.075), ('_r', 0.075)):          # the base stands with its feet wide apart
-        turns['thigh' + side], turns['foot' + side] = ('z', lean), ('z', -lean)
+def stand(h, stance):
+    """The legs of a stance: each foot flat on the ground where the stance puts it, the knee bent as far as
+    that takes. Returns the bones' turns and how far the whole body moves."""
+    st = STANCES[stance]
+    drop = st['drop']
+    legs = []
+    for side, out in (('_l', 1), ('_r', -1)):
+        hip, knee, ankle = (h.bones[b + side][1] for b in ('thigh', 'calf', 'foot'))
+        dx, dz = st['left' if out > 0 else 'right']
+        legs.append((side, out, hip, knee, ankle, ankle + V([out * (dx - NARROW), 0, dz]) - V([st['sway'], 0, 0])))
+    reach = lambda hip, knee, ankle: (np.linalg.norm(knee - hip) + np.linalg.norm(ankle - knee)) * 0.9985
+    while any(np.linalg.norm(foot + V([0, drop, 0]) - hip) > reach(hip, knee, ankle) for _, _, hip, knee, ankle, foot in legs):
+        drop += 0.003          # the hips come down until both feet are on the ground
+    turns = {}
+    for side, out, hip, knee, ankle, foot in legs:
+        upper, lower = np.linalg.norm(knee - hip), np.linalg.norm(ankle - knee)
+        to = foot + V([0, drop, 0]) - hip
+        far = np.linalg.norm(to)
+        to /= far
+        bend = math.acos(np.clip((upper ** 2 + far ** 2 - lower ** 2) / (2 * upper * far), -1, 1))
+        ahead = V([out * 0.16, 0, 1.0])          # the knees go forwards, and a little apart
+        ahead -= to * (ahead @ to)
+        ahead /= np.linalg.norm(ahead)
+        thigh = to * math.cos(bend) + ahead * math.sin(bend)
+        shin = hip + to * far - (hip + thigh * upper)
+        first = aim(knee - hip, thigh)
+        second = aim(ankle - knee, first.T @ shin)
+        turns['thigh' + side], turns['calf' + side], turns['foot' + side] = first, second, (first @ second).T
+    return turns, (st['sway'], -drop, 0)
+
+
+def posed(h, left, right, fists, look, stance):
+    st = STANCES[stance]
+    turns, root = stand(h, stance)
+    # the back leans and turns with the stance, and the head stays level over it
+    turns['spine_01'] = [('z', st['lean'] * 0.5), ('x', st['pitch'] * 0.5), ('y', st['twist'] * 0.5)]
+    turns['spine_02'] = [('z', st['lean'] * 0.5), ('x', st['pitch'] * 0.5), ('y', st['twist'] * 0.5)]
+    turns['neck_01'] = [('y', look[0] * 0.4 - st['twist'] * 0.6), ('z', -st['lean'] * 0.7), ('x', -st['pitch'] * 0.5)]
+    turns['head'] = [('y', look[0] * 0.6), ('x', look[1])]
     across = h.bones['pinky_01_l'][1] - h.bones['index_01_l'][1]
     palm = np.cross(h.bones['middle_01_l'][2] - h.bones['middle_01_l'][1], across)
     for side, m, name in (('_l', np.eye(3), left), ('_r', MIRROR, right)):
@@ -74,7 +137,7 @@ def posed(h, left, right, fists, look):
             for joint, angle in (('01', 0.3 + fists), ('02', 0.4 + fists), ('03', 0.25 + 0.6 * fists)):
                 _, head, tail = h.bones[f'{finger}_{joint}_l']
                 turns[f'{finger}_{joint}{side}'] = m @ rot(np.cross(palm, tail - head), -angle) @ m
-    return h.posed(turns)
+    return h.posed(turns, root)
 
 
 def tris(faces):
@@ -145,7 +208,17 @@ def dress(h, v, heads, tails, extras, fine=True):
     body = h.part('body')
     skin = kit.shade(v, tris(body))
     hv, hf, _ = cut(v, body, head > 0.5)
-    add(SKIN, kit.thin(hv, hf, few(480, 90)))
+    centre, up, ahead, left, eyes = frame_of(v, h, heads, tails)
+    # Only the skin that shows is kept: what the hat covers is left out, and its triangles go to the face,
+    # which is what a camera by the run looks at.
+    off = hv - centre
+    polar = np.arccos(np.clip(off @ up / np.maximum(np.linalg.norm(off, axis=1), 1e-9), -1, 1))
+    around = np.arctan2(off @ left, off @ ahead)
+    rim = np.radians(90 - 24 * np.cos(around) + 6 * np.cos(2 * around))
+    shows = polar > rim - 0.30
+    fv, ff = hv, hf[shows[hf].any(1)]
+    used, ff = np.unique(ff, return_inverse=True)
+    add(SKIN, kit.thin(fv[used], ff.reshape(-1, 3), few(560, 90)))
     for side, x in (('l', 1), ('r', -1)):          # a hand in a pocket is not there to see
         if 'pocket-' + side not in extras:
             add(GLOVES, kit.thin(*shell(v, skin, body, (hand > 0.5) & (h.v[:, 0] * x > 0), 0.004, 0.004, 1), few(96, 20)))
@@ -155,33 +228,40 @@ def dress(h, v, heads, tails, extras, fine=True):
         if fine:
             add(BLACK, kit.thin(sole[0], sole[2], 28))
 
-    centre, up, ahead, left, eyes = frame_of(v, h, heads, tails)
     cast = kit.caster(hv, hf)
     way = lambda polar, around: math.cos(polar) * up + math.sin(polar) * (math.cos(around) * ahead + math.sin(around) * left)
     skull = lambda polar, around: cast(centre, way(polar, around)) or 0.09
 
-    # the hat: the head's own shape a finger's width out, with a turned-up band; low over the ears and the nape
+    # the hat: the head's own shape a finger's width out, with a turned-up band; low over the ears and the nape.
+    # Or the jacket's hood, up: open from the brow round the cheeks to the chin, and down over the nape to the collar.
+    hood = 'hood' in extras
     cols, rows = few(22, 9), few(6, 3)
     rings = []
     for row in range(-1, rows + 1):
         ring = []
         for col in range(cols):
             around = col * math.tau / cols
-            rim = math.radians(90 - 24 * math.cos(around) + 6 * math.cos(2 * around))
-            polar = rim + (0.16 - rim) * max(0, row) / rows
-            far = skull(polar, around) + (0.001 if row < 0 else 0.022 if row < few(2, 1) else 0.014 + 0.012 * (row / rows) ** 2)
+            if hood:
+                rim = math.radians(112 - 50 * math.cos(around))
+                polar = rim + (0.16 - rim) * max(0, row) / rows
+                far = skull(min(polar, math.radians(118)), around) + (0.016 if row < 0 else 0.040 + 0.012 * math.sin(math.pi * row / rows))
+            else:
+                rim = math.radians(90 - 24 * math.cos(around) + 6 * math.cos(2 * around))
+                polar = rim + (0.16 - rim) * max(0, row) / rows
+                far = skull(polar, around) + (0.001 if row < 0 else 0.022 if row < few(2, 1) else 0.014 + 0.012 * (row / rows) ** 2)
             ring.append(centre + way(polar + (0.03 if row < 0 else 0), around) * far)
         rings.append(ring)
     hv2, _, hf2 = kit.loft(V(rings), caps=False)
-    crown = centre + up * (skull(0, 0) + 0.030)
+    crown = centre + up * (skull(0, 0) + (0.041 if hood else 0.030))
     top = (len(rings) - 1) * cols
     j = np.arange(cols)
     fan = np.stack([top + j, top + (j + 1) % cols, np.full(cols, len(hv2))], 1)
     hv2 = np.r_[hv2, [crown]]
     if np.cross(hv2[fan[0, 1]] - hv2[fan[0, 0]], hv2[fan[0, 2]] - hv2[fan[0, 0]]) @ up < 0:
         fan = fan[:, ::-1]
-    add(HAT, kit.solid(hv2, np.r_[hf2, fan]))
-    add(BOBBLE, kit.tube([crown + up * 0.018, crown + up * 0.030], 0.040, sides=few(7, 4)))
+    add(JACKET if hood else HAT, kit.solid(hv2, np.r_[hf2, fan]))
+    if not hood:
+        add(BOBBLE, kit.tube([crown + up * 0.018, crown + up * 0.030], 0.040, sides=few(7, 4)))
 
     # eyes: a white and a dark disc behind each pair of lids
     for eye in eyes if fine else ():
@@ -191,7 +271,7 @@ def dress(h, v, heads, tails, extras, fine=True):
             add(part, kit.solid(np.r_[ring, [at]], V([[k, (k + 1) % 8, 8] for k in range(8)])))
 
     # sunglasses: one dark band across the eyes, bent round the face
-    band, mid = [], eyes.mean(0) + ahead * 0.027
+    band, mid = [], eyes.mean(0) + ahead * 0.038          # clear of the brow and the bridge of the nose
     for x in np.linspace(-0.070, 0.070, few(9, 3)):
         at = mid + left * x - ahead * (x / 0.070) ** 2 * 0.034
         tall = 0.020 - 0.006 * (x / 0.070) ** 2
@@ -237,9 +317,9 @@ def build(mpfb, out, preview=None):
     kit.fresh()
     nodes, shown = {}, []
     humans = {name: Human(mpfb, shape) for name, shape in BUILDS.items()}
-    for n, (who, pose, left, right, fists, look, extras) in enumerate(PEOPLE):
+    for n, (who, pose, left, right, fists, look, extras, stance) in enumerate(PEOPLE):
         h = humans[who]
-        v, heads, tails = posed(h, left, right, fists, look)
+        v, heads, tails = posed(h, left, right, fists, look, stance)
         for name, fine in ((f'{who}-{pose}', True), (f'{who}-{pose}-far', False)):
             parts = dress(h, v, heads, tails, extras, fine)
             ao = kit.occlusion([p[1:] for p in parts], reach=0.30, rays=32)
@@ -255,6 +335,8 @@ def build(mpfb, out, preview=None):
     kit.write_glb(out, nodes)
     if preview:
         kit.preview(f'{preview}/crowd.png', shown, eye=(0.3, 1.9, 6.2), look=(0, 0.95, -0.6), size=(1500, 900), lens=40)
+        kit.preview(f'{preview}/crowd-new.png', [(pv + [0, 0, 3.2], pn, pf, c) for pv, pn, pf, c in shown[12:]], eye=(-1.2, 1.5, 4.4), look=(-1.2, 0.95, 0), size=(1500, 800), lens=45)
+        kit.preview(f'{preview}/crowd-hood.png', [(pv - pv.mean(0) * [1, 0, 1] + [k * 0.8 - 0.4, 0, 0], pn, pf, c) for k, (pv, pn, pf, c) in enumerate([shown[8], shown[12]])], eye=(1.3, 1.75, 1.6), look=(0, 1.55, 0), size=(1300, 800), lens=50)
         kit.preview(f'{preview}/crowd-near.png', shown[:3], eye=(-1.6, 1.65, 2.0), look=(-1.45, 1.3, 0), size=(1100, 800), lens=50)
 
 
