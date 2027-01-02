@@ -91,7 +91,7 @@ export function buildProps({ venue, hut, lift, rocks, rockMap }) {
   }, 'stone');
   const spots = Object.keys(rocks).map(() => []);
   const dice = (n, k) => { const v = Math.sin(n * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
-  for (let n = 0; n < 60; n++) {
+  for (let n = 0; n < 26; n++) {
     const bx = (dice(n, 1) * 500 - 40) * S, side = n % 2 ? 1 : -1;
     if (side < 0 && Math.abs(bx - x) < 16 * S) continue;          // the hut stands here
     const bz = side * (hillHalf(Math.max(0, bx)) + (bx > 400 * S ? 24 : 11) + dice(n, 2) * 30);
@@ -108,7 +108,7 @@ export function buildProps({ venue, hut, lift, rocks, rockMap }) {
     const mesh = new THREE.InstancedMesh(g, stone, spots[i].length);
     spots[i].forEach(([bx, bz, k, yaw], n) => mesh.setMatrixAt(n, m.compose(at.set(bx, natural(bx, bz) - 0.3 * k, bz), turn.setFromAxisAngle(UP, yaw), size.setScalar(k))));
     mesh.computeBoundingSphere();
-    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.receiveShadow = true;     // they throw none: under the trees it would not show, and it is drawn twice more
     group.add(mesh);
   });
 
