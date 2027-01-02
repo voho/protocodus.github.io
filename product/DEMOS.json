@@ -256,7 +256,7 @@
     ]
   },
   "basstra": {
-    "engine": "3.14.8",
+    "engine": "3.14.12",
     "intro": "Eight factory patches, from a clean direct bass to a stack.",
     "tracks": [
       {
@@ -264,70 +264,70 @@
         "source": "dsp-product-lib/Products/Basstra/Docs/audio/01-4x10-modern.wav",
         "file": "01-4x10-modern.mp3",
         "seconds": 8.7,
-        "peaks": "3xuttsssrrqpnmmmmzvusrrsstttssrrtriihhhhhhhhhgggronnqoooomlllkjwwttuuvvuutttttttttssrrc311000000000000000000000000000000",
-        "gain_db": 1.5,
-        "source_sha256": "b207ae89d5735eef13887dd3478763945b7ea71ae2e0e335a5a616ccdd9b3ac5",
-        "sha256": "f2e407c9829235c0db72c8b575396e78d98874ffbb2f2da408609b5b249e94d1"
+        "peaks": "3xutttssrrqpnmmmmzvurrrstttttssrtsiiiiiiiihhggggronmqpooomlllkjxwtuuvvvuuuuuuuttttssrrc311000000000000000000000000000000",
+        "gain_db": 1.6,
+        "source_sha256": "b8c90ab937eb6e7554e817babee94765181072f8952340da663bb1b64dcf0e0e",
+        "sha256": "06f0081e50cde03841a029f97783303c98af14b57333fede5c4bd45e449bf05a"
       },
       {
         "title": "Bridge Bite",
         "source": "dsp-product-lib/Products/Basstra/Docs/audio/02-bridge-bite.wav",
         "file": "02-bridge-bite.mp3",
         "seconds": 9.9,
-        "peaks": "0tmkiiemjhkkhlkgjhfpqkjhhtqmjigttnkkiutnonlzyqnkjxsoprllnjjd9gkegkgnqjipkioiggfedcccbbbba9200000000000000000000000000000",
+        "peaks": "0tmkiiemjhkkhlkgjhfpqkjhhtqmjifttnkkiutnonlzyqmkjxsoprllnjjeagkegkgnqjipkioiggfedcccbbbba9200000000000000000000000000000",
         "gain_db": 4.7,
-        "source_sha256": "153c814a727f5afe4127d7e916c695074d4ed543cf418aa1d7602cbc0bb52387",
-        "sha256": "f297a98c4617ffd1a70bb5499f968273fc9335a750dddfa5c7ac65dfa45f2f53"
+        "source_sha256": "bc905f283183c8b78b2baa2d9f9c49204e37ff9bb723166109a7ce4d7f7ba66c",
+        "sha256": "eee987229662804dc2c5648cfdb219eb4d97fc5849c063e72de1d599e6aec6d8"
       },
       {
         "title": "Clean Studio",
         "source": "dsp-product-lib/Products/Basstra/Docs/audio/03-clean-studio.wav",
         "file": "03-clean-studio.mp3",
         "seconds": 9.7,
-        "peaks": "0vjgh310fdcbl51vdcc200ebba000yjhh711ggcbn721wee7110gbc6000zrpppo7gdcb100zsoomljjjiihhhgggff20000000000000000000000000000",
-        "gain_db": 5.4,
-        "source_sha256": "c011cda959c33542cb15e25f59971856acb7662022037a8fd16d94f9e808cedc",
-        "sha256": "090459e2c02eee1a639b65fb8ad5f7d917903ac2f3d5e6d206dfd53ab018c340"
+        "peaks": "0wkhi310gdcbl51wddc200fbbb000zkhh721hgcbo721xfe8110gcc6000zsqqqp7hddc100ysoonmllkjjiiiihhgg30000000000000000000000000000",
+        "gain_db": 5.9,
+        "source_sha256": "febc84fc5a57ca26b7c1b0f471664e90e738ec134b50ff572908e1488ddddf2b",
+        "sha256": "1cef96c9bc75f829b967b4248eb57b1a9dcb1b72209bf40ac06458c972ebebac"
       },
       {
         "title": "Init",
         "source": "dsp-product-lib/Products/Basstra/Docs/audio/07-init.wav",
         "file": "07-init.mp3",
         "seconds": 11.2,
-        "peaks": "0vqqppnlplljhiiheimlkifffeeoummljpoojjrjjjhgtrnmqklkiiqpnnggghhgfeeeqmkpmjwzomqnmlkjihgfeeeeeed2000000000000000000000000",
+        "peaks": "0vqqqpompmlkiiihejnlkjgfgeentmmlknookkrjjkhhurnnqklkiirqoohhghhgffeeqmkpmjuzooromlkjihgffffffee2000000000000000000000000",
         "gain_db": 3.9,
-        "source_sha256": "182d888cec291dcd2e1267e9d3fdb9f123d0df157dcced306e9c37f8cb885bcb",
-        "sha256": "86d130ae0222d74bfae8d689a33b488ed7a2406585625e9826122439556c531b"
+        "source_sha256": "7e4597366cb873628e8c2e40d963e1e7d584582690702084cd08cb1dbc1c6fb1",
+        "sha256": "8ba289537dfd322467885bcebf57f0e9cc2990db1e835d61cdd5a190d0bbfe77"
       },
       {
         "title": "J Bridge Bark",
         "source": "dsp-product-lib/Products/Basstra/Docs/audio/08-j-bridge-bark.wav",
         "file": "08-j-bridge-bark.mp3",
         "seconds": 11.1,
-        "peaks": "0qlmdghf4beedd6b4gfgigfggmlokj7nmj4glkii3e4lifjgggfgliffdffedckjhgfdcchgpihlkizvqrrpnlkjihgfedc0000000000000000000000000",
-        "gain_db": 3.8,
-        "source_sha256": "af257016af572187f15086c937f93753dfe4e49c066cfd2a23615d1c8aa7333e",
-        "sha256": "6748b3caa1737d0f741231d2f13751c7320d74bd949b4e8e51adbd509827b178"
+        "peaks": "0smndhhg4cffdd6b4hggjhghhnnplk8onk4hmlii3f4mjfkhhhghmjggdffedclkigfddchhqjimlizupqqpmlkjhhgfedc0000000000000000000000000",
+        "gain_db": 3.9,
+        "source_sha256": "0024cc8fbe643ab5ab4ae9f789aa041fb51550a3d169b07d48ff093c3505ddc6",
+        "sha256": "42dbe276fdb1c1b9df9c44e7b7dabf6036173bd72cd00de8348f40a9735ba04c"
       },
       {
         "title": "Rock Stack",
         "source": "dsp-product-lib/Products/Basstra/Docs/audio/10-rock-stack.wav",
         "file": "10-rock-stack.mp3",
         "seconds": 9.6,
-        "peaks": "0xwuwvuuussrpustppsywvxwuzxyvvyxuuusxvwxwvzwuvxwwrsxwvrqqrqrponpnssrwvvsooppponnnnnnnnmmmk311000000000000000000000000000",
+        "peaks": "0xwuwvuuussrpustppsywvxwuzxywvyxuuusxvwxwvzwuvxxwrsxwvrqqrqrponpnssrwvvsopppponnnnnnnnnmmk311000000000000000000000000000",
         "gain_db": 4.5,
-        "source_sha256": "ff44b1a580f229b9c2884570632958bbf3e17f823c9e063e7ba6057edabd7fa6",
-        "sha256": "9c5d9fa267560629185ae1d9b84cc023b7619d6692f82f27df7c7303b941270f"
+        "source_sha256": "e8cb9e40c93c042ef192200416e1caa137822190a1a7c7997e80db8b391bc443",
+        "sha256": "aaa84f88d28d36fb8e284b5093a4a4a41b22bd544f9a68aec01fd3226d1f4a73"
       },
       {
         "title": "Sub Split",
         "source": "dsp-product-lib/Products/Basstra/Docs/audio/15-sub-split.wav",
         "file": "15-sub-split.mp3",
         "seconds": 10.2,
-        "peaks": "0znnqqpmnnnnlljkk7xlllxqppxsrvvutsuznqssspnnooonmnfxnllrxnnnvuwwvsrrrrrrqqqpszrttrnpqqqpoomok300000000000000000000000000",
+        "peaks": "0znnqqpmnonnmlkkk7xlllxqppxsquvutsuzppqrqommmmmmmmgynllrxoonvtuvusssssrqrrrprzmqrrpnppponmlmh300000000000000000000000000",
         "gain_db": 6.4,
-        "source_sha256": "1b45f5f2f316cea08ea1dacd7c74d9a4508d3758408fa2040eed8f2d954aeb4c",
-        "sha256": "664b78db8805b997a3e2deaaf15325914a38f7059ba61ec26661d3b7ab15dea3"
+        "source_sha256": "2f2608632f3a1948695eea32b5214932f0d0d70d033a385cae1d48dfcafd30a5",
+        "sha256": "a168d5415c39d093394f7788a7fad852eae9239d807aae8ac91f8f8127507e53"
       },
       {
         "title": "Tube Warmth",
@@ -335,9 +335,9 @@
         "file": "17-tube-warmth.mp3",
         "seconds": 10.6,
         "peaks": "0ljiihkmkhffmjjjfbbbbbbhfffeedffbbigfffeeedddgfeemkkjhffeeedphgfffeedddb10tzooonmlkkjjiihhga1010000000000000000000000000",
-        "gain_db": 6.6,
-        "source_sha256": "272cf0560f885046a5c39fce0e1a2ed228d90860e8486190b0d59d2816584ad5",
-        "sha256": "e66f8376eb712a991290a9c1db0bc0ff0d65fc2fb69d57e3ef5f87d34decbe9c"
+        "gain_db": 6.7,
+        "source_sha256": "08c0a94b80fab6ff1a706e3e2e943da78efa62dda9b00060884c315b995cee71",
+        "sha256": "623debf2a5d9e6b885501262e23279ffff710b2e104cefa68a45d163063c372d"
       }
     ]
   },
@@ -686,7 +686,7 @@
     ]
   },
   "electry": {
-    "engine": "3.14.15",
+    "engine": "3.14.19",
     "intro": "Eight factory patches, from a clean neck pickup to modern metal.",
     "tracks": [
       {
@@ -744,10 +744,10 @@
         "source": "dsp-product-lib/Products/Electry/Docs/audio/11-t-british-crunch.wav",
         "file": "11-t-british-crunch.mp3",
         "seconds": 10.9,
-        "peaks": "000nidda89mjheb99ffcaa99hgcc98eiec987gfb98654433ujgeebbb99775rzqlifedbbbbaa999977776666655555432110000000000000000000000",
+        "peaks": "000nidda89mjheb98ffcaa89hfcc98eidb987gfb98554433tjhfebbb9a775qzqliffecbbbaaa99977777766665555441110000000000000000000000",
         "gain_db": 2.6,
-        "source_sha256": "458dc3d3a95a1b23fba501152f0cd595a52637d30d8f8661d418b45ce0d9abcd",
-        "sha256": "5e603e2b7d46f60175b70bd31302db5dbf0632125a401a6bc6236463deebb25b"
+        "source_sha256": "5594436f0d8e1313ae25212b05d36bf45b1b05bc89cc79afa4e51ca7cac78248",
+        "sha256": "a69a25e68f497e1e510db23bf79de5bb7a7a9a9ac1ef3d16c32f363546a14b7e"
       },
       {
         "title": "S Hot Rod Lead",

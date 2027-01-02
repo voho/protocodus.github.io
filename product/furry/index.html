@@ -32,7 +32,7 @@
   "applicationCategory": "MultimediaApplication",
   "operatingSystem": "macOS, Windows",
   "softwareRequirements": "Reason 14 or later",
-  "softwareVersion": "1.0.0f1",
+  "softwareVersion": "1.0.3f1",
   "author": {
     "@type": "Organization",
     "name": "Protocodus",
@@ -132,7 +132,7 @@
               <span class="product-status">In development · not in the Reason Shop yet</span>
               <a href="#listen" class="detail-link" data-analytics-cta="hero_listen" data-analytics-action="listen_demo">Hear the drums <span aria-hidden="true">↓</span></a>
             </div>
-            <p class="availability-note">Made for Reason 14 or later. Latest version 1.0.0f1, 1 January 2027. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
+            <p class="availability-note">Made for Reason 14 or later. Latest version 1.0.3f1, 1 January 2027. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a></p>
           </div>
           <div class="instrument-actions">
             <p class="hero-sub">Turn Tension left to quiet the room between snare hits. Turn it right to bring out the ring of the drum and the room around it. At noon, drive the diode bridge with Input for saturation alone.</p>
@@ -142,7 +142,7 @@
         <figure class="shot hero-shot">
           <a class="screenshot-link" href="furry-rack-front.webp?v=b9624d1cce9d" aria-label="View the Furry Rack Extension front panel at full size" data-analytics-cta="front_panel" data-analytics-action="view_screenshot">
             <img src="furry-rack-front.webp?v=b9624d1cce9d" width="1508" height="276" fetchpriority="high" decoding="async" alt="Furry with graphite fur, a blue Expand needle and a red Compress needle beside Tension">
-            <span class="shot-caption">Front panel · 1.0.0f1 release candidate <span>View full size <span aria-hidden="true">↗</span></span></span>
+            <span class="shot-caption">Front panel · 1.0.3f1 release candidate <span>View full size <span aria-hidden="true">↗</span></span></span>
           </a>
         </figure>
       </div>
@@ -164,17 +164,17 @@
           <span class="tag">Back panel</span>
           <h2 class="title">Give every other snare a little more bite.</h2>
           <p class="lede">Send a short pulse from a sequencer to Color CV and raise its trim until the accent comes through. Use the other two inputs to move Tension and Mix independently.</p>
-          <a href="Furry_User_Guide.pdf?v=072a550cc93b" class="text-link" data-analytics-cta="user_guide" data-analytics-action="view_manual">Download the user guide and schematics (PDF) ↗</a>
+          <a href="Furry_User_Guide.pdf?v=d7585643932d" class="text-link" data-analytics-cta="user_guide" data-analytics-action="view_manual">Download the user guide and schematics (PDF) ↗</a>
         </div>
         <figure class="shot">
-          <a class="screenshot-link" href="furry-rack-rear.webp?v=f60dc5030824" aria-label="View the Furry Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
-            <img src="furry-rack-rear.webp?v=f60dc5030824" width="1508" height="276" loading="lazy" decoding="async" alt="Furry rear panel with three CV inputs and individual trims for Color, Tension and Mix between the stereo audio sockets and outer vent grilles">
-            <span class="shot-caption">Rear panel · 1.0.0f1 release candidate <span>View full size <span aria-hidden="true">↗</span></span></span>
+          <a class="screenshot-link" href="furry-rack-rear.webp?v=19e182f7708a" aria-label="View the Furry Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
+            <img src="furry-rack-rear.webp?v=19e182f7708a" width="1508" height="276" loading="lazy" decoding="async" alt="Furry rear panel with stereo Sidechain inputs, and three CV inputs with individual trims for Color, Tension and Mix between the stereo audio sockets and outer vent grilles">
+            <span class="shot-caption">Rear panel · 1.0.3f1 release candidate <span>View full size <span aria-hidden="true">↗</span></span></span>
           </a>
         </figure>
         <dl class="platforms specs" aria-label="Furry specifications">
           <div><dt>Format</dt><dd>Rack Extension for Reason 14 or later · 2U effect</dd></div>
-          <div><dt>Audio &amp; CV</dt><dd>Stereo input and output, three bipolar CV inputs with trims</dd></div>
+          <div><dt>Audio &amp; CV</dt><dd>Stereo input, output and sidechain, three bipolar CV inputs with trims</dd></div>
           <div><dt>Oversampling</dt><dd>4× at 44.1 and 48 kHz, 2× at 88.2 and 96 kHz, native at 192 kHz</dd></div>
           <div><dt>Meters</dt><dd>Expand and Compress in dB, plus input and output peaks</dd></div>
         </dl>
@@ -271,7 +271,7 @@
         </div>
         <ul class="answers">
           <li><h3>What it models</h3><p>A circuit with four diodes arranged in a bridge. The model follows the transistors that drive it and the way the diodes change gain as the signal passes through.</p></li>
-          <li><h3>How it works</h3><p>The bridge turns down quiet sounds in expansion and holds back peaks in compression. Automatic gain follows the average input level on both channels as you turn Tension.</p></li>
+          <li><h3>How it works</h3><p>The bridge turns down quiet sounds in expansion and holds back peaks in compression. On the expansion side, automatic gain follows the average input level. Compression keeps its own gain, so trim it with Output.</p></li>
           <li><h3>Why it’s good</h3><p>A loud hit on one side turns both channels down together, keeping the kit in place across the stereo field. The blue and red needles and the numbers beneath them show exactly how much the bridge takes off.</p></li>
           <li><h3>How it sounds</h3><p>With a light touch, the snare still cracks and the hats stay clear. Push Input and Color together and the loudest hits start to growl.</p></li>
           <li><h3>In your songs</h3><p>Use a little expansion to make space for the bass between kicks. For a bigger chorus, compress the drum bus hard, then turn Mix down until the original attack comes back.</p></li>
@@ -283,6 +283,7 @@
           <li>Color for transistor and diode saturation</li>
           <li>Mix with a time-aligned dry path</li>
           <li>Separate CV trims for Color, Tension and Mix</li>
+            <li>Stereo Sidechain inputs for ducking and gating</li>
         </ul>
       </div>
     </section>
@@ -294,11 +295,13 @@
           <h2 class="title">What’s new in Furry.</h2>
         </div>
         <div class="version-history">
-          <article data-development-version="1.0.0f1">
-            <h3>1.0.0f1 <span>Latest version<br>1 January 2027</span></h3>
+          <article data-development-version="1.0.3f1">
+            <h3>1.0.3f1 <span>Latest version<br>1 January 2027</span></h3>
             <ul>
-              <li>Automatic gain keeps the loop close to its original loudness as you move Tension in either direction.</li>
-              <li>Listen to the updated drum, vocal, bass and guitar examples above.</li>
+              <li>Patch a kick into the new Sidechain inputs to duck a bass, or to open a held chord on each beat.</li>
+              <li>Compression now keeps the gain of its recovery stage and can get much louder. Turn Output down before you open an older song with Tension far to the right.</li>
+              <li>Expansion stays close to the original loudness as you turn Tension.</li>
+              <li>Furry uses less CPU, and almost none when it is off or bypassed.</li>
             </ul>
           </article>
           <article data-development-version="0.2.2d9">

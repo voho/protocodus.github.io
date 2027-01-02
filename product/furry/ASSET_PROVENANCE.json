@@ -2,14 +2,14 @@
  "product": "Furry",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2027-01-01",
-  "build_version": "1.0.0f1",
-  "source_version": "1.0.0f1",
-  "version_on_panel": "1.0.0f1",
+  "reviewed": "2027-01-02",
+  "build_version": "1.0.3f1",
+  "source_version": "1.0.3f1",
+  "version_on_panel": "1.0.3f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "35cb827dfbe2d7b924e2bb1293aac6ec834dc112",
-  "note": "Full-size PNG panels from the locally verified Rack release candidate, encoded with cwebp in lossless mode. The decoded pixels match the originals.",
+  "source_commit": "0dbb81efcb54570e7b4560a02b0720ad6e343ea7",
+  "note": "Full-size PNG panels from the Rack release candidate in dist/, encoded as lossless WebP. The front is unchanged since 1.0.0f1; the rear adds the Sidechain inputs.",
   "assets": [
    {
     "file": "furry-rack-front.webp",
@@ -23,15 +23,20 @@
    },
    {
     "file": "furry-rack-rear.webp",
-    "sha256": "f60dc5030824b9c51b0a539ec79faf1f1a6eb49d8ba1d8d1af8ae07900927c44",
+    "sha256": "19e182f7708a4ffd756ded153fa5c0743ba6bb442fa83466a4ae5177a17a4e79",
     "source": "dist/Furry_Back.png",
-    "source_sha256": "7caa15dd6d8d0fd3be20c5eb1b05aac2c5d4c371471c6b08643b75ef32dc0602",
+    "source_sha256": "c676274248484bfed490cdf0ac132872729d803150d1ce9191ff35143d27d95d",
     "pixels": [
      1508,
      276
     ]
    }
-  ]
+  ],
+  "earlier": {
+   "build_version": "1.0.0f1",
+   "version_on_panel": "1.0.0f1",
+   "source_commit": "35cb827dfbe2d7b924e2bb1293aac6ec834dc112"
+  }
  },
  "cover": {
   "file": "Furry_Thumbnail_800.png",
@@ -86,11 +91,11 @@
  },
  "user_guide": {
   "file": "Furry_User_Guide.pdf",
-  "sha256": "072a550cc93bfa5bb4d37840c5e7375559e9ca20cfeeafb565e3cf49fa2881cc",
+  "sha256": "d7585643932d65be4b1119fee0d235a8ade6286b8033d70ac0ea7b1d47349070",
   "source": "dist/Furry_User_Guide.pdf",
-  "source_sha256": "072a550cc93bfa5bb4d37840c5e7375559e9ca20cfeeafb565e3cf49fa2881cc",
-  "source_commit": "35cb827dfbe2d7b924e2bb1293aac6ec834dc112",
-  "version": "1.0.0f1",
-  "bytes": 1253707
+  "source_sha256": "d7585643932d65be4b1119fee0d235a8ade6286b8033d70ac0ea7b1d47349070",
+  "source_commit": "0dbb81efcb54570e7b4560a02b0720ad6e343ea7",
+  "version": "1.0.3f1",
+  "bytes": 1258977
  }
 }
