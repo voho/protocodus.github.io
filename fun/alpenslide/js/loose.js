@@ -57,7 +57,7 @@ export function createLoose(seed = 0) {
     // kicks: what a sudden change throws
     parts.headSide.v += -knock * 1.8 + turned * 9;
     parts.bend.v += -knock * 0.9;
-    parts.swing.v += knock * 1.7 - turned * 30;
+    parts.swing.v += knock * 1.4 - turned * 24;
     parts.roll.v += -knock * 0.8;
     parts.split.v += hard * 0.9;
     parts.elbows.v += hard * 0.9 + Math.abs(pressed) * 1.2;
@@ -83,7 +83,7 @@ export function createLoose(seed = 0) {
       move(parts.lift, Math.max(0, 1 - g) * 0.02, rough(41, 73, 109) * 2.6 * shake, h);
       if (parts.lift.x < -0.006) { parts.lift.x = -0.006; parts.lift.v = Math.max(0, parts.lift.v); }
       // The legs trail behind whatever the sled does sideways, and are heavy enough to float in no g.
-      move(parts.swing, clamp(dq * 0.055, -0.18, 0.18), rough(23, 37, 59) * 5 * shake, h);
+      move(parts.swing, clamp(dq * 0.04, -0.11, 0.11), rough(23, 37, 59) * 5 * shake, h);
       move(parts.split, 0, 0, h);
       const float = clamp((1 - g) * 0.05, -0.05, 0.09) + (feel.toes || 0) * -0.02;
       move(parts.legL, float + Math.max(0, -steer) * -0.035, rough(43, 67, 101) * 80 * shake, h);

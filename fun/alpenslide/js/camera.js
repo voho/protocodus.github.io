@@ -60,10 +60,10 @@ export function createCameras(track, camera, ground) {
         // The start is filmed from close behind the runner's shoulder, low, with the sled beside them;
         // as they get on the camera swings in behind the sled.
         const off = 1 - on * on * (3 - 2 * on);
-        const back = 3.15 + sled.speed * 0.006 - 0.75 * off, high = 1.0 + 0.1 * off;
+        const back = 2.55 + sled.speed * 0.006 - 0.15 * off, high = 0.86 + 0.24 * off;
         camera.position.copy(pos).addScaledVector(softDir, -back).addScaledVector(softUp, high)
           .addScaledVector(side, jx - 1.25 * off).addScaledVector(softUp, jy);
-        look.copy(pos).addScaledVector(softDir, 5 - 3.6 * off).addScaledVector(softUp, 0.52 + 0.1 * off).addScaledVector(side, -0.1 * off);
+        look.copy(pos).addScaledVector(softDir, 6 - 4.6 * off).addScaledVector(softUp, 0.5 + 0.12 * off).addScaledVector(side, -0.1 * off);
       }
       camera.up.copy(softUp);
       camera.lookAt(look);
