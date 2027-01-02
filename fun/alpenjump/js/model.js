@@ -77,7 +77,9 @@ export const hillHalf = (x) => (11 + 15 * Math.min(1, Math.max(0, x) / (230 * HI
 /* How the air carries a body: lean is how far the jumper has come forward
    over the skis (0 is the flying position, -1 upright, 1 and past it is
    falling over the tips), tilt is how far one side has dropped. */
-const KL = 0.00682, KD = 0.0040;
+const KL = 0.00676, KD = 0.0040;
+// How far the best lean moves for each radian the flight steepens.
+const STEEPEN = 0.55;
 // How much of the measured wind reaches the jumper: close over the snow the air is slower than at the masts.
 const WIND = 0.33;
 // The body unfolds in the same second on every hill, which is a bigger share of
@@ -109,6 +111,7 @@ export function createJump() {
     gusts: 1,                 // how restless both are
     track: 0.028,             // how the inrun holds the skis back
     load: 1,                  // how many times their own weight the legs carry
+    best: 0.12,               // the lean that flies furthest at this moment: it moves forward as the flight steepens
     seed: 0, time: 0, air: 0,
     push: null,               // how well the take-off was timed, 0 to 1
     pushed: false, early: 0, called: false,
@@ -121,7 +124,7 @@ export function createJump() {
   jump.reset = (wind = 1, seed = Math.random() * 100, { cross = 0, gusts = 1, track = 0.028 } = {}) => {
     Object.assign(jump, {
       phase: 'gate', d: INRUN.gate, speed: 0, lean: -1, leanRate: 0, tilt: 0, tiltRate: 0, open: 0,
-      wind, cross, gusts, track, load: 1, blown: 0, blownTime: 0, tumble: 0, brake: 0, seed, time: 0, air: 0, push: null, pushed: false, early: 0, called: false, height: 0, shake: 0, wobble: 0, wobbleTime: 0, result: null,
+      wind, cross, gusts, track, load: 1, best: 0.12, blown: 0, blownTime: 0, tumble: 0, brake: 0, seed, time: 0, air: 0, push: null, pushed: false, early: 0, called: false, height: 0, shake: 0, wobble: 0, wobbleTime: 0, result: null,
     });
     const at = inrunAt(jump.d);
     jump.pos = [at.x, at.y, 0]; jump.vel = [0, 0, 0];
@@ -243,7 +246,7 @@ export function createJump() {
       if (jump.lean < -1) { jump.lean = -1; jump.leanRate = Math.max(0, jump.leanRate); }
       if (jump.lean > 1.5) { jump.lean = 1.5; jump.leanRate = Math.min(0, jump.leanRate); }
       jump.tilt = Math.max(-1.2, Math.min(1.2, jump.tilt));
-      if (!jump.called) { jump.wobble += (Math.abs(jump.lean - 0.1) + Math.abs(jump.tilt)) * dt; jump.wobbleTime += dt; }
+      if (!jump.called) { jump.wobble += (Math.abs(jump.lean - jump.best) + Math.abs(jump.tilt)) * dt; jump.wobbleTime += dt; }
 
       const [vx, vy, vz] = jump.vel;
       // What carries the body is the air going past it, and the air is moving too:
@@ -253,7 +256,12 @@ export function createJump() {
       const ax = vx + reach * Math.cos(lie), ay = vy - reach * Math.sin(lie), az = vz - side;
       const air = Math.hypot(ax, ay, az);
       const near = Math.exp(-Math.max(0, jump.height) / (2.5 * HILL.scale));
-      const kl = lift(jump.lean, jump.tilt, jump.open) * (1 + 0.22 * near), kd = drag(jump.lean, jump.tilt, jump.open);
+      // The steeper the air comes up at the body, the further forward it has to lie to meet it flat:
+      // off the table the skis are almost level with the flight, by the end the snow is coming up at 35 degrees.
+      const steep = Math.atan2(-ay, ax);
+      jump.best = 0.12 + Math.max(-0.2, Math.min(0.2, STEEPEN * (steep - 0.42)));
+      const lying = jump.lean - jump.best + 0.12;
+      const kl = lift(lying, jump.tilt, jump.open) * (1 + 0.22 * near), kd = drag(lying, jump.tilt, jump.open);
       jump.blown += head * dt; jump.blownTime += dt;
       const flat = Math.hypot(ax, ay), roll = jump.tilt * 0.5;
       const lx = -ay / flat, ly = ax / flat;

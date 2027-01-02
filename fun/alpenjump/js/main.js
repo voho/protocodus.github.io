@@ -360,7 +360,7 @@ async function boot() {
       poise.classList.toggle('on', jump.phase === 'flight' || jump.phase === 'inrun');
       poise.classList.toggle('fly', jump.phase === 'flight');
       if (jump.phase === 'flight') {
-        poise.firstElementChild.style.transform = `translate(${(jump.tilt * 46).toFixed(1)}px, ${(-(jump.lean - 0.12) * 46).toFixed(1)}px)`;
+        poise.firstElementChild.style.transform = `translate(${(jump.tilt * 46).toFixed(1)}px, ${(-(jump.lean - jump.best) * 46).toFixed(1)}px)`;
         poise.classList.toggle('risk', Math.abs(jump.tilt) > 0.5 || jump.lean > 0.55 || jump.lean < -0.45);
       }
       // The way to the edge: a ring that closes on the one in the middle, and the last three seconds counted.

@@ -21,12 +21,12 @@ function fly({ pushAt = 1.2, pilot = 'steady', openAt = 2.2, wind = 1, seed = 3,
     if (jump.phase === 'inrun' && pushAt !== null && jump.d <= pushAt) jump.act();
     let stick = { x: 0, y: 0 };
     if (jump.phase === 'flight') {
-      if (pilot === 'steady') stick = { x: Math.max(-1, Math.min(1, -jump.tilt * 3 - jump.tiltRate * 1.2)), y: Math.max(-1, Math.min(1, (0.12 - jump.lean) * 3 - jump.leanRate * 1.2)) };
+      if (pilot === 'steady') stick = { x: Math.max(-1, Math.min(1, -jump.tilt * 3 - jump.tiltRate * 1.2)), y: Math.max(-1, Math.min(1, (jump.best - jump.lean) * 3 - jump.leanRate * 1.2)) };
       if (pilot === 'forward') stick = { x: 0, y: 1 };
       if (pilot === 'eager' && jump.air < 0.8) stick = { x: 0, y: 1 };
-      else if (pilot === 'eager') stick = { x: Math.sign(-jump.tilt * 3 - jump.tiltRate * 1.2), y: Math.sign((0.12 - jump.lean) * 3 - jump.leanRate * 1.2) };
+      else if (pilot === 'eager') stick = { x: Math.sign(-jump.tilt * 3 - jump.tiltRate * 1.2), y: Math.sign((jump.best - jump.lean) * 3 - jump.leanRate * 1.2) };
       // Leaning into a side wind: a little roll against the drift, as a jumper holds it.
-      if (pilot === 'into') { const want = Math.max(-0.4, Math.min(0.4, -jump.pos[2] * 0.08 - jump.vel[2] * 0.25)); stick = { x: Math.max(-1, Math.min(1, (want - jump.tilt) * 3 - jump.tiltRate * 1.2)), y: Math.max(-1, Math.min(1, (0.12 - jump.lean) * 3 - jump.leanRate * 1.2)) }; }
+      if (pilot === 'into') { const want = Math.max(-0.4, Math.min(0.4, -jump.pos[2] * 0.08 - jump.vel[2] * 0.25)); stick = { x: Math.max(-1, Math.min(1, (want - jump.tilt) * 3 - jump.tiltRate * 1.2)), y: Math.max(-1, Math.min(1, (jump.best - jump.lean) * 3 - jump.leanRate * 1.2)) }; }
       top = Math.max(top, jump.height);
       wide = Math.max(wide, Math.abs(jump.pos[2]));
       if (openAt !== null && jump.air > 1 && jump.height < openAt) jump.act();
