@@ -467,6 +467,7 @@ export function buildHill(models) {
   }
   // And a row of small ones under the rail of the inrun, for the tracks.
   for (let d = 6; d < INRUN.top; d += 8) {
+    if (Math.abs(d - INRUN.gate) < 5) continue;       // not at the jumper's elbow on the bar
     const at = inrunAt(d), o = V(at.x, at.y, 0).addScaledVector(V(Math.sin(at.a), Math.cos(at.a), 0), 1.18);
     for (const k of [-1, 1]) lamps.quad(...[[-0.3, -0.05], [0.3, -0.05], [0.3, 0.05], [-0.3, 0.05]].map(([dx, dy]) => o.clone().add(V(dx * k * Math.cos(at.a), dy - dx * k * Math.sin(at.a), k * (INRUN.half + 0.02)))), '#2a2a2a');
   }

@@ -26,7 +26,7 @@ export function createSpray() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
         float a = vStrength * pow(max(0.0, 1.0 - d), 1.6);
         float toward = pow(max(dot(normalize(vWay), uSun), 0.0), 6.0);
-        gl_FragColor = vec4(uGround * 0.6 + uSunLight * (0.95 + 2.2 * toward), a);
+        gl_FragColor = vec4(uGround * 0.6 + uSunLight * (0.8 + 1.5 * toward), a);
       }`,
   });
   const points = new THREE.Points(g, material);
