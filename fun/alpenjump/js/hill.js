@@ -185,8 +185,9 @@ function atlas(lines, { width = 1024, row = 128, paper, ink = '#fff', font = '70
 
 /* People: the near ones are Alpenslide's twelve spectators (see buildCrowd in
    fun/alpenslide/js/village.js, which this follows), drawn whole close to the
-   camera and lighter beyond; the thousands in the stands are two boxes each. */
-const CROWD_BAY = 40, CROWD_NEAR = 45;
+   camera, lighter beyond, and from far up the hill as the two boxes each that the
+   thousands in the stands always are: from the gate they are a few pixels tall. */
+const CROWD_BAY = 40, CROWD_NEAR = 45, CROWD_FAR = 170;
 function people(models, whole, boxes) {
   const group = new THREE.Group();
   const coats = ['#b3152b', '#1d3f73', '#e0a021', '#2c6e5a', '#22262b', '#c9542c', '#7c8fa6', '#5a2a5c', '#ece7dd', '#3f86b5'];
@@ -237,6 +238,43 @@ function people(models, whole, boxes) {
     if (!bays.has(key)) bays.set(key, []);
     bays.get(key).push([...spot, i]);
   });
+  // A body and a head; they bob out of step so the stand is never still.
+  const body = new THREE.BoxGeometry(0.46, 1.25, 0.3).translate(0, 0.78, 0), head = new THREE.BoxGeometry(0.22, 0.26, 0.23).translate(0, 1.6, 0);
+  const sway = (material) => dress(material, (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uClock, uCheer; varying float vFlash;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float who = float(gl_InstanceID);
+        // They jump higher the louder it gets, and here and there a camera flashes.
+        transformed.y += max(0.0, sin(uClock * (4.0 + fract(who * 0.71) * 3.0) + who)) * (0.06 + 0.16 * uCheer) * step(0.45 - 0.3 * uCheer, fract(who * 0.618));
+        vFlash = step(1.0 - 0.0012 - 0.01 * uCheer, fract(sin(who * 12.9898 + floor(uClock * 14.0) * 78.233) * 43758.5453));`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFlash;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(26.0, 28.0, 32.0) * vFlash;');
+  }, 'bodies');
+  const coat = sway(new THREE.MeshStandardMaterial({ roughness: 0.9 })), skin = sway(new THREE.MeshStandardMaterial({ roughness: 0.8 }));
+  // spots: [x, y, z, facing, who]
+  const blocks = (spots) => {
+    const bodies = new THREE.InstancedMesh(body, coat, spots.length), heads = new THREE.InstancedMesh(head, skin, spots.length);
+    spots.forEach(([x, y, z, facing, i], n) => {
+      turn.setFromAxisAngle(UP, facing);
+      m.compose(at.set(x, y, z), turn, size.setScalar(0.9 + ((i * 29) % 10) * 0.02));
+      bodies.setMatrixAt(n, m); heads.setMatrixAt(n, m);
+      bodies.setColorAt(n, tint.set(coats[(i * 7 + (i >> 3)) % coats.length]));
+      heads.setColorAt(n, tint.set(i % 3 ? coats[(i * 5) % coats.length] : '#9a6a52'));
+    });
+    bodies.computeBoundingSphere(); heads.computeBoundingSphere();
+    group.add(bodies, heads);
+    return [bodies, heads];
+  };
+  const stretches = new Map();
+  for (const [key, here] of bays) {
+    const stretch = key.slice(0, key.lastIndexOf(' '));
+    if (!stretches.has(stretch)) stretches.set(stretch, { spots: [] });
+    stretches.get(stretch).spots.push(...here);
+  }
+  for (const stretch of stretches.values()) {
+    stretch.dots = blocks(stretch.spots);
+    stretch.mid = stretch.dots[0].boundingSphere.center;
+  }
   const lods = [];
   for (const [key, here] of bays) {
     const pose = key.split(' ')[2];
@@ -260,34 +298,16 @@ function people(models, whole, boxes) {
     });
     near.computeBoundingSphere(); far.computeBoundingSphere();
     near.visible = false;
-    lods.push({ near, far, mid: near.boundingSphere.center });
+    lods.push({ near, far, mid: near.boundingSphere.center, stretch: stretches.get(key.slice(0, key.lastIndexOf(' '))) });
   }
   const look = (eye) => {
-    for (const { near, far, mid } of lods) far.visible = !(near.visible = mid.distanceToSquared(eye) < CROWD_NEAR * CROWD_NEAR);
+    for (const stretch of stretches.values()) stretch.dots[0].visible = stretch.dots[1].visible = stretch.mid.distanceToSquared(eye) > CROWD_FAR * CROWD_FAR;
+    for (const { near, far, mid, stretch } of lods) {
+      near.visible = !stretch.dots[0].visible && mid.distanceToSquared(eye) < CROWD_NEAR * CROWD_NEAR;
+      far.visible = !stretch.dots[0].visible && !near.visible;
+    }
   };
-  // A body and a head; they bob out of step so the stand is never still.
-  const body = new THREE.BoxGeometry(0.46, 1.25, 0.3).translate(0, 0.78, 0), head = new THREE.BoxGeometry(0.22, 0.26, 0.23).translate(0, 1.6, 0);
-  const sway = (material, key) => dress(material, (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uClock, uCheer; varying float vFlash;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        float who = float(gl_InstanceID);
-        // They jump higher the louder it gets, and here and there a camera flashes.
-        transformed.y += max(0.0, sin(uClock * (4.0 + fract(who * 0.71) * 3.0) + who)) * (0.06 + 0.16 * uCheer) * step(0.45 - 0.3 * uCheer, fract(who * 0.618));
-        vFlash = step(1.0 - 0.0012 - 0.01 * uCheer, fract(sin(who * 12.9898 + floor(uClock * 14.0) * 78.233) * 43758.5453));`);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFlash;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(26.0, 28.0, 32.0) * vFlash;');
-  }, key);
-  const bodies = new THREE.InstancedMesh(body, sway(new THREE.MeshStandardMaterial({ roughness: 0.9 }), 'bodies'), boxes.length);
-  const heads = new THREE.InstancedMesh(head, sway(new THREE.MeshStandardMaterial({ roughness: 0.8 }), 'bodies'), boxes.length);
-  boxes.forEach(([x, y, z, facing], i) => {
-    turn.setFromAxisAngle(UP, facing);
-    m.compose(at.set(x, y, z), turn, size.setScalar(0.9 + ((i * 29) % 10) * 0.02));
-    bodies.setMatrixAt(i, m); heads.setMatrixAt(i, m);
-    bodies.setColorAt(i, tint.set(coats[(i * 7 + (i >> 3)) % coats.length]));
-    heads.setColorAt(i, tint.set(i % 3 ? coats[(i * 5) % coats.length] : '#9a6a52'));
-  });
-  bodies.frustumCulled = heads.frustumCulled = false;
-  group.add(bodies, heads);
+  blocks(boxes.map((spot, i) => [...spot, i]));
   return { group, look };
 }
 

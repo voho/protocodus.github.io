@@ -190,6 +190,16 @@ function skyMaterial(clouds) {
           vec3 g = d * 190.0, cell = floor(g);
           float h = fract(sin(dot(cell, vec3(127.1, 311.7, 74.7))) * 43758.5453);
           c += vec3(0.8, 0.88, 1.0) * smoothstep(0.9965, 1.0, h) * smoothstep(0.45, 0.1, length(fract(g) - 0.5)) * smoothstep(0.0, 0.2, d.y) * uAir.y * (1.2 + 6.0 * fract(h * 917.0));
+          // A gibbous moon ahead of the hill: a lit ball, so its dark limb is round.
+          vec3 moon = normalize(vec3(0.92, 0.25, -0.33)), mx = normalize(cross(vec3(0.0, 1.0, 0.0), moon)), my = cross(moon, mx);
+          vec2 m = vec2(dot(d, mx), dot(d, my)) / 0.021;
+          float r2 = dot(m, m);
+          c += vec3(0.10, 0.13, 0.2) * exp(-r2 * 0.05) * uAir.y * step(0.0, dot(d, moon));
+          if (r2 < 1.0 && dot(d, moon) > 0.0) {
+            vec3 n = vec3(m, sqrt(1.0 - r2));
+            float seas = texture2D(uNoise, m * 0.11 + 0.4).r;
+            c = vec3(0.9, 0.93, 1.0) * (0.02 + 2.6 * smoothstep(-0.05, 0.25, dot(n, normalize(vec3(-0.55, 0.35, 0.75)))) * (0.62 + 0.38 * smoothstep(0.35, 0.6, seas))) * smoothstep(1.0, 0.86, r2) + c * smoothstep(0.86, 1.0, r2);
+          }
         }` : `
         // Snow lies all round, so the light from below is the light of snow.
         c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))), 0.28);
