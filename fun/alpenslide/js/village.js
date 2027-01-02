@@ -152,7 +152,7 @@ function buildHouses(houses, ground) {
 }
 
 /* The Rhaetian Railway: rails, masts, two stone bridges, and a red train. */
-function buildRailway(rails, bridges, track) {
+function buildRailway(rails, bridges, track, ground) {
   if (!rails.length) return { group: new THREE.Group(), move() {} };      // not every run has a railway beside it
   const group = new THREE.Group(), b = builder(), m = new THREE.Matrix4();
   const V = (p, dy = 0) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
@@ -183,7 +183,30 @@ function buildRailway(rails, bridges, track) {
     b.box(m, 0, -0.75, 0, 2.3, 0.5, gap + 3, '#8d877d');
     b.box(m, -2.3, 0.05, 0, 0.18, 0.5, gap + 3, '#979187');
     b.box(m, 2.3, 0.05, 0, 0.18, 0.5, gap + 3, '#979187');
-    for (const k of [-1, 1]) b.box(m, 0, -5, k * (gap + 1.6), 2.2, 4, 1.6, '#857e73');
+    // The abutments stand on the ground, however deep the run lies in its cutting.
+    for (const k of [-1, 1]) {
+      const foot = new THREE.Vector3(0, 0, k * (gap + 1.6)).applyMatrix4(m);
+      const drop = Math.max(9, y - ground(foot.x, foot.z) + 3);
+      b.box(m, 0, -1 - (drop - 1) / 2, k * (gap + 1.6), 2.2, (drop - 1) / 2, 1.6, '#857e73');
+    }
+  }
+  // Where the line runs above the ground beside the run it is carried on a stone viaduct, not on air.
+  for (const line of rails) {
+    for (let i = 0; i + 2 < line.length; i += 2) {
+      const a = V(line[i]), c = V(line[i + 2]);
+      if (Math.max(Math.abs(a.x), Math.abs(a.z)) > 640) continue;
+      const lift = Math.max(a.y - ground(a.x, a.z), c.y - ground(c.x, c.z));
+      if (lift < 0.9) continue;
+      const mid = a.clone().add(c).multiplyScalar(0.5), span = a.distanceTo(c) / 2 + 0.15;
+      const crossing = bridges.some(([x, , z]) => Math.hypot(a.x - x, a.z - z) < 9);
+      m.makeRotationY(Math.atan2(c.x - a.x, c.z - a.z)).setPosition(mid.x, mid.y, mid.z);
+      b.box(m, 0, -0.75, 0, 2.3, 0.5, span, '#8d877d');
+      for (const k of [-2.3, 2.3]) b.box(m, k, 0.05, 0, 0.18, 0.5, span, '#979187');
+      if (crossing) continue;                                  // the bridge has its own abutments, clear of the ice
+      const drop = a.y - ground(a.x, a.z) + 3;
+      m.makeRotationY(Math.atan2(c.x - a.x, c.z - a.z)).setPosition(a.x, a.y, a.z);
+      b.box(m, 0, -1.25 - drop / 2, 0, 2.1, drop / 2, 1.3, '#857e73');
+    }
   }
   const stone = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   group.add(b.mesh(stone));
@@ -464,7 +487,7 @@ function buildFlags(track, ground, lay) {
 export function buildVillage(data, track, ground, venue) {
   const group = new THREE.Group();
   group.add(buildHouses(data.houses, ground));
-  const railway = buildRailway(data.rails, data.bridges, track);
+  const railway = buildRailway(data.rails, data.bridges, track, ground);
   group.add(railway.group);
 
   const lay = layoutFor(track);
