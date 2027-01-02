@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { lipOf, floorOf, bankFall } from './track.js';
 import { dress } from './light.js';
 import { snowMaterial, WORLD_VERTEX } from './ground.js';
-import { venue } from './weather.js';
+import { venue, weather } from './weather.js';
 
 const ACROSS = [0, 0.08, 0.16, 0.24, 0.31, 0.38, 0.45, 0.52, 0.59, 0.66, 0.74, 0.82, 0.90, 0.96, 1];
 const BANK = [0, 0.10, 0.28, 0.55, 1.0, 1.7, 2.7, 4.0, 5.8, 8.0, 10.8];
@@ -57,6 +57,13 @@ function iceMaterial() {
         ice = mix(ice, ice * 0.80, clear * 0.5 * smoothstep(0.35, 0.75, texture2D(uNoise, (sq + slant * 0.12) * vec2(0.09, 0.14)).r));
         ice += (vec3(0.20, 0.22, 0.22) * under1 + vec3(0.09, 0.12, 0.13) * under2) * clear;
         ice = mix(ice, vec3(0.80, 0.88, 0.92), lines * 0.55);
+        // The ice is laid in sections: on a built run over the joints of the concrete, on a natural one block by block.
+        // The seams go by under the chin several times a second, which is most of what speed looks like from a sled.
+        float gap = ${venue.natural ? '7.0' : '4.5'};
+        float joint = abs(fract((sq.x + (lumps - 0.5) * ${venue.natural ? '0.5' : '0.06'}) / gap + 0.5) - 0.5) * gap;
+        float seam = (1.0 - smoothstep(0.05, 0.13, joint)) * smoothstep(140.0, 40.0, farIce) * (1.0 - rime);
+        ice = mix(ice, ice * vec3(0.62, 0.68, 0.72), seam * 0.75);
+        ice += vec3(0.07) * (1.0 - smoothstep(0.13, 0.34, joint)) * (1.0 - seam) * smoothstep(60.0, 15.0, farIce) * (1.0 - rime);
         // Frost crystals on the surface, each catching the sun at its own angle.
         vec2 cell = sq * vec2(34.0, 41.0);
         float crystal = texture2D(uNoise, cell / 256.0).a, facet = texture2D(uNoise, cell / 256.0 + 0.5).a;
@@ -80,6 +87,8 @@ function iceMaterial() {
         // Down in the channel the walls hide part of the sky.
         float open = mix(0.66, 1.0, smoothstep(0.0, 1.0, edge));
         reflectedLight.indirectDiffuse *= open;
+        // But ice in the shade is lit by the sunlit snow and the wall across from it, and stays pale.
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.105, 0.11, 0.115) * (1.0 - ${weather.gloom.toFixed(2)} * 0.6);
         reflectedLight.indirectSpecular *= mix(0.75, 1.0, edge);
         // Light that went in through the back of the wall comes out green-blue.
         vec3 sunView = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
