@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { loadWorld } from './world.js';
 import { createRun, readTape, showTape, medalFor, SPLITS, MEDALS } from './run.js';
-import { createSled } from './physics.js';
+import { createSled, STEP } from './physics.js';
 import { createPilot } from './pilot.js';
 import { createRider } from './rider.js';
 import { createCameras } from './camera.js';
@@ -73,7 +73,19 @@ async function boot() {
   ice.ground = ground.height;            // where a slider who leaves the run comes down
   const run = createRun(ice, line), film = createSled(ice);
   const pilot = createPilot(ice), idle = { steer: 0, toes: 0 };
+
+  /* A slider with no run of their own yet chases the pilot's, slowed to the bronze time. */
+  function pacer() {
+    const trial = createRun(ice, line), drive = createPilot(ice);
+    let side = -1, next = 0;
+    for (let time = 0; trial.phase !== 'done' && time < 120; time += STEP) {
+      if (time >= next && (trial.phase === 'block' || trial.phase === 'push')) { trial.foot(side = -side); next += 1 / 8; }
+      trial.advance(STEP, drive(trial.sled, STEP));
+    }
+    return { tape: trial.tape, quick: trial.time / MEDALS.at(-1)[1] };
+  }
   let screen = 'loading', mode = 'chase', best = readBest();
+  const setter = best ? null : pacer();
   let tape = null, tapeTime = 0, cardIn = 0, time = 0, shown = {};
 
   // One curtain is the menu, the pause and the result; off it, the ride and its HUD.
@@ -290,7 +302,7 @@ async function boot() {
     if (cut) post.cut();
     rider.helmet.visible = filmed || sled.off || mode === 'chase' || state.on < 0.9;
 
-    const ghost = screen === 'run' && best && run.phase !== 'block' && readTape(best.tape, run.since - run.pushed, shown);
+    const ghost = screen === 'run' && run.phase !== 'block' && readTape((best || setter).tape, (run.since - run.pushed) * (best ? 1 : setter.quick), shown);
     rival.group.visible = !!ghost;
     guide.update(sled.s, screen === 'run' && !filmed && !sled.off && !(best && medalFor(best.time)), dt);
     if (ghost) {
