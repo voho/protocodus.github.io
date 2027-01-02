@@ -145,6 +145,8 @@ export function createAudio({ context = null } = {}) {
     voice.start();
 
     const ice = loop(buffers.ice, 0.05), fine = loop(buffers.ice, 0.05);
+    // The sled being chased, or chasing: only its runners, from where it is on the ice.
+    const other = layer(null, 'bandpass', 700, 0.6, out, loop(buffers.ice, 0.05));
     const thin = filter('highpass', 85, 0.7);
     ice.connect(thin);
     const rumble = layer(null, 'lowpass', 120, 0.8, sled, thin);
@@ -154,7 +156,7 @@ export function createAudio({ context = null } = {}) {
     const side = ctx.createStereoPanner(), crowdSide = ctx.createStereoPanner(), head = gained(1), crowd = gained();
     side.connect(sled); crowdSide.connect(out); crowd.connect(crowdSide); crowd.connect(far); head.connect(out);
     parts = {
-      ice, fine, rumble, frame, hum, side, crowdSide, head, crowd, walls, wall, arch, speaker, speakerSide, talker: { voice, mouths, said },
+      ice, fine, other, rumble, frame, hum, side, crowdSide, head, crowd, walls, wall, arch, speaker, speakerSide, talker: { voice, mouths, said },
       grit: layer(null, 'bandpass', 1200, 0.9, sled, fine),
       hiss: layer(buffers.pink, 'highpass', 2600, 0.6, sled),
       carve: layer(buffers.white, 'bandpass', 3600, 2.4, sled),
@@ -357,8 +359,9 @@ export function createAudio({ context = null } = {}) {
        toes 0..1 dragged; plough: how deep in the snow beside the run; fall: m/s through the air once thrown
        off, turning over by `tumble` radians; under 0..1: a bridge overhead; speaker 0..1: a loudspeaker close by, on `speakerSide`; near 0..1: how close the crowd is,
        on `crowdSide`; inside: in the helmet; wind 0..1: the day's own wind; level: the whole mix.
+       rival: { ahead (m along the run, behind is negative), speed } while another sled is on the ice.
        ear: { distance (m), closing (m/s, moving away is positive), pan } when it is heard from beside the run. */
-    update(dt, { riding = 0, speed = 0, load = 1, rub = 0, side = 0, yaw = 0, toes = 0, plough = 0, fall = 0, tumble = 0, under = 0, speaker = 0, speakerSide = 0, near = 0, crowdSide = 0, inside = false, wind = 0.25, level = 1, ear: from = null } = {}) {
+    update(dt, { riding = 0, speed = 0, load = 1, rub = 0, side = 0, yaw = 0, toes = 0, plough = 0, fall = 0, tumble = 0, under = 0, speaker = 0, speakerSide = 0, near = 0, crowdSide = 0, inside = false, wind = 0.25, level = 1, ear: from = null, rival = null } = {}) {
       if (!ctx) return;
       const v = Math.min(1.25, speed / 36), press = clamp((load - 1) / 4), weight = Math.min(1, load * 1.5), skid = Math.min(1, Math.abs(yaw) * 9);
       const d = from ? from.distance : 0, shift = from ? clamp(340 / (340 + from.closing), 0.8, 1.25) : 1;
@@ -384,6 +387,9 @@ export function createAudio({ context = null } = {}) {
       const surge = dt > 0 ? (load - lastLoad) / dt : 0;
       lastLoad = load; sinceSurge += dt;
       if (riding > 0.9 && surge > 6 && sinceSurge > 0.9 && v > 0.4) { sinceSurge = 0; burst(buffers.brown, 'lowpass', 150, 0.8, Math.min(1, surge / 25) * v * 0.9, 0.4); }
+      const close = rival ? clamp(1 - Math.abs(rival.ahead) / 30) : 0, theirs = rival ? Math.min(1.25, rival.speed / 36) : 0;
+      ease(parts.other.gain.gain, from ? 0 : close * close * theirs * 0.5, 0.08);
+      if (rival) { ease(parts.other.source.playbackRate, Math.max(0.05, rival.speed / 20), 0.08); ease(parts.other.filter.frequency, 350 + close * 900 + theirs * 500, 0.08); }
       // Askew, the runners cut instead of sliding.
       ease(parts.carve.gain.gain, riding * v * v * skid * 0.2);
       ease(parts.carve.filter.frequency, (3200 + v * 1400) * shift);

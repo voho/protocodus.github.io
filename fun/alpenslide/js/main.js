@@ -236,7 +236,7 @@ async function boot() {
   };
   /* What the sound needs to know of this frame. Filmed, the sled is heard from the camera: far off, going by, gone. */
   let heardFrom = 0, closing = 0;
-  function listen(dt, state, control, filmed, cut) {
+  function listen(dt, state, control, filmed, cut, rival) {
     const { sled } = state, at = camera.position, m = camera.matrixWorld.elements;
     const right = (x, z) => { const k = Math.hypot(x, z) || 1; return (x * m[0] + z * m[2]) / k; };
     const near = nearCrowd(sled.pos[0], sled.pos[2]);
@@ -254,7 +254,7 @@ async function boot() {
     audio.update(dt, {
       riding: sled.air > 0 || sled.off ? 0 : 0.3 + 0.7 * state.on, speed: sled.speed, load: sled.load, rub: sled.off ? 0 : sled.rub, side: sled.q, yaw: sled.yaw,
       toes: control.toes, plough: sled.off ? sled.plough || 0 : 0, fall: sled.off && !sled.rest ? sled.speed : 0, tumble: sled.tumble || 0, under: sled.off ? 0 : under, speaker, speakerSide, near, crowdSide: right(nearest[0] - at.x, nearest[1] - at.z),
-      inside: !filmed && !sled.off && mode === 'helmet', level: screen === 'title' ? 0.55 : 1, ear,
+      inside: !filmed && !sled.off && mode === 'helmet', level: screen === 'title' ? 0.55 : 1, ear, rival,
     });
   }
   const lineAt = (s) => line.q[Math.min(line.q.length - 1, Math.round(s / line.step))];
@@ -371,7 +371,7 @@ async function boot() {
       }
     }
     if (!still) {
-      listen(dt, state, control, filmed, cut);
+      listen(dt, state, control, filmed, cut, ghost && ghost.on > 0.9 && !sled.off ? { ahead: ghost.s - sled.s, speed: ghost.speed || 0 } : null);
     }
   }
 
