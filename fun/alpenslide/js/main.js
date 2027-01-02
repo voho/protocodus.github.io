@@ -340,7 +340,11 @@ async function boot() {
     const fall = state === run && run.doll.live ? run.doll.points : state.fall;
     if (!sled.off) rider.caked.value = Math.max(0, rider.caked.value - dt * sled.speed * 0.0025);
     if (fall) rider.rag(fall);
-    else { rider.place(sled.pos, sled.dir, sled.up); thrown(rider, sled.tumble); }
+    else {
+      rider.place(sled.pos, sled.dir, sled.up); thrown(rider, sled.tumble);
+      // Knocked across the saddle, the body is seen there, hanging off the side it was thrown to, until it is back.
+      if (!sled.off) { rider.figure.position.x = -(sled.shift || 0) * (state.on || 0); rider.figure.rotation.z = (sled.shift || 0) * 1.1 * (state.on || 0); }
+    }
     if (fall) { /* the joints are the pose */ } else if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time, flail: sled.rest ? 0 : Math.min(1, 0.25 + sled.speed / 14) });
     else rider.pose({ on: state.on, stride: state.stride, pace: Math.min(1, sled.speed / 5), steer: control.steer, toes: control.toes, load: sled.load, shake: Math.min(1, sled.speed / 30), time, cheer: won });
     if (!still) dust(state, dt, control.toes);
@@ -389,7 +393,9 @@ async function boot() {
       // The run through the pad: the hum of the runners, the weight of a bend, a wall rubbed along.
       if (state.on === 1 && !sled.off && sled.air === 0) {
         const fast = Math.min(1, sled.speed / 40);
-        input.rumble(Math.max(0, sled.load - 2.5) * 0.09 + sled.rub * 0.35, fast * fast * 0.22 + sled.rub * 0.4 + control.toes * 0.3);
+        input.rumble(Math.max(0, sled.load - 2.5) * 0.09 + sled.rub * 0.35 + Math.abs(sled.shift) * 3, fast * fast * 0.22 + sled.rub * 0.4 + control.toes * 0.3);
+        // Most of the way to being thrown: say so while there is still time to let the sled settle.
+        if (Math.abs(sled.shift) > sled.level.seat * 0.7) hud.say('Hold on', 'One more knock like that and you are off', 1.2, 'warn');
       }
     }
     if (!still) {
