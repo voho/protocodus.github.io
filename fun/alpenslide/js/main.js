@@ -30,10 +30,14 @@ function readLevel() {
 function readBest(level) {
   try { return JSON.parse(localStorage.getItem(store(level))); } catch { return null; }
 }
+// The falls of a run, for its ghost: centimetres are enough, and a run that is mostly falls keeps none.
+function keepFalls(falls) {
+  return falls.length > 4 ? [] : falls.map(({ from, frames }) => ({ from, frames: frames.map((f) => Array.from(f, (v) => Math.round(v * 100) / 100)) }));
+}
 function saveBest(run) {
   // Three decimals are a millimetre on the ice and a tenth of the size.
   const tape = Array.from(run.tape, (v) => Math.round(v * 1000) / 1000);
-  try { localStorage.setItem(store(run.level), JSON.stringify({ time: run.time, splits: run.splits, top: run.top, tape })); } catch { /* a full or closed store costs the ghost, not the game */ }
+  try { localStorage.setItem(store(run.level), JSON.stringify({ time: run.time, splits: run.splits, top: run.top, tape, falls: keepFalls(run.falls) })); } catch { /* a full or closed store costs the ghost, not the game */ }
 }
 
 function track(event, parameters) {
@@ -79,6 +83,7 @@ async function boot() {
   rival.group.visible = false;
 
   ice.ground = ground.height;            // where a slider who leaves the run comes down
+  ice.trunks = forest.trunks;            // and what stands in their way there
   let level = readLevel();
   const run = createRun(ice, line, level), film = createSled(ice);
   const pilot = createPilot(ice), idle = { steer: 0, toes: 0 };
@@ -97,7 +102,7 @@ async function boot() {
   let screen = 'loading', mode = 'chase', best = readBest(level);
   let setter = best ? null : pacer();
   let tape = null, falls = null, tapeTime = 0, cardIn = 0, time = 0, shown = {};
-  const fallen = new Float32Array(FALL_POINTS * 3);
+  const fallen = new Float32Array(FALL_POINTS * 3), ghostFallen = new Float32Array(FALL_POINTS * 3);
 
   const levelButtons = [...document.querySelectorAll('[data-level]')];
   function paintLevel() {
@@ -187,7 +192,7 @@ async function boot() {
     $('splits').innerHTML = hud.table(run.splits, old?.splits);
     $('facts').innerHTML = stat('Push', Math.round(run.start * 3.6), 'km/h') + stat('Top speed', Math.round(run.top * 3.6), 'km/h') + stat('Hardest', run.peak.toFixed(1), 'g')
       + stat('Wall hits', run.slams) + (run.crashes ? stat('Off the run', run.crashes) : '');
-    if (!old || run.time < old.time) { saveBest(run); best = { time: run.time, splits: run.splits.slice(), top: run.top, tape: run.tape.slice() }; }
+    if (!old || run.time < old.time) { saveBest(run); best = { time: run.time, splits: run.splits.slice(), top: run.top, tape: run.tape.slice(), falls: keepFalls(run.falls) }; }
     track('game_end', { result: run.crashes ? 'finish_after_crash' : 'finish', score: Math.round(run.time * 100), duration_seconds: Math.round(run.since) });
     tape = run.tape; falls = run.falls; tapeTime = 0;
     cameras.cut(); post.cut();
@@ -353,9 +358,14 @@ async function boot() {
     guide.update(sled.s, screen === 'run' && !filmed && !sled.off && !(best && medalFor(best.time)), dt);
     if (ghost) {
       showTape(film, ghost);
-      rival.place(film.pos, film.dir, film.up);
-      thrown(rival, film.tumble);
-      rival.pose({ on: ghost.on, stride: ghost.stride, pace: 1, steer: ghost.steer, load: 1, time });
+      // A best run with a fall in it falls again, joint for joint.
+      const fell = best && readFall(best.falls, run.since - run.pushed, ghostFallen);
+      if (fell) rival.rag(fell);
+      else {
+        rival.place(film.pos, film.dir, film.up);
+        thrown(rival, film.tumble);
+        rival.pose({ on: ghost.on, stride: ghost.stride, pace: 1, steer: ghost.steer, load: 1, time });
+      }
       shade.uniforms.uSeen.value = Math.min(1, Math.max(0, (Math.abs(ghost.s - sled.s) - 1.5) / 4));
     }
 

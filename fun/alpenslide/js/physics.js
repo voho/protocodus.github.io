@@ -64,7 +64,7 @@ const SEAT_KICK = 0.62;             // how much of what a wall takes from the sl
    back: the share of their pace a slider put back on the ice keeps. */
 export const LEVELS = {
   easy: { seat: Infinity, askew: Infinity, drop: Infinity, lip: 3, balance: 1.5, wobble: 0, back: 0.9 },
-  medium: { seat: 0.27, askew: 0.62, drop: 9, lip: 0, balance: 1, wobble: 1.6, back: 0.8 },
+  medium: { seat: 0.235, askew: 0.55, drop: 9, lip: 0, balance: 1, wobble: 1.6, back: 0.8 },
   hard: { seat: 0.17, askew: 0.44, drop: 6.5, lip: -1.5, balance: 0.55, wobble: 3.2, back: 0.7 },
 };
 
