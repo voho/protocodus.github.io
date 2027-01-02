@@ -119,6 +119,7 @@ async function boot() {
     cameras.cut(); post.cut();
     input.calm();
     audio.start();
+    audio.announce(1.6);
     audio.bell();
     show('run');
     hud.say('On the block', { keyboard: 'Tap ← → ← → to sprint', touch: 'Tap left, right, left, right to sprint', gamepad: 'LB, RB, LB, RB to sprint' }[input.device]);
@@ -186,7 +187,7 @@ async function boot() {
       else if (screen === 'pause') { show('run'); audio.wake(); }
     } else if ((name === 'left' || name === 'right') && screen === 'run' && (run.phase === 'block' || run.phase === 'push')) {
       run.foot(name === 'left' ? -1 : 1);
-      audio.foot();
+      audio.foot(name === 'left' ? -1 : 1);
     }
   };
   const input = createInput(act);
@@ -226,11 +227,31 @@ async function boot() {
 
   const middle = new THREE.Vector3(), ahead = new THREE.Vector3();
   let won = 0;
+  const nearest = [0, 0];
   const nearCrowd = (x, z) => {
     let d = 1e9;
-    for (let i = 0; i < village.crowd.length; i += 4) { const [a, , b] = village.crowd[i]; d = Math.min(d, (a - x) ** 2 + (b - z) ** 2); }
+    for (let i = 0; i < village.crowd.length; i += 4) { const [a, , b] = village.crowd[i], to = (a - x) ** 2 + (b - z) ** 2; if (to < d) { d = to; nearest[0] = a; nearest[1] = b; } }
     return Math.max(0, 1 - Math.sqrt(d) / 45);
   };
+  /* What the sound needs to know of this frame. Filmed, the sled is heard from the camera: far off, going by, gone. */
+  let heardFrom = 0, closing = 0;
+  function listen(dt, state, control, filmed, cut) {
+    const { sled } = state, at = camera.position, m = camera.matrixWorld.elements;
+    const right = (x, z) => { const k = Math.hypot(x, z) || 1; return (x * m[0] + z * m[2]) / k; };
+    const near = nearCrowd(sled.pos[0], sled.pos[2]);
+    let ear = null;
+    if (filmed) {
+      const distance = Math.hypot(sled.pos[0] - at.x, sled.pos[1] - at.y, sled.pos[2] - at.z);
+      closing += ((cut || !dt ? 0 : Math.max(-50, Math.min(50, (distance - heardFrom) / dt))) - closing) * (cut ? 1 : 0.25);
+      heardFrom = distance;
+      ear = { distance, closing, pan: right(sled.pos[0] - at.x, sled.pos[2] - at.z) };
+    }
+    audio.update(dt, {
+      riding: sled.air > 0 || sled.off ? 0 : 0.3 + 0.7 * state.on, speed: sled.speed, load: sled.load, rub: sled.off ? 0 : sled.rub, side: sled.q, yaw: sled.yaw,
+      toes: control.toes, plough: sled.off ? sled.plough || 0 : 0, fall: sled.off && !sled.rest ? sled.speed : 0, tumble: sled.tumble || 0, near, crowdSide: right(nearest[0] - at.x, nearest[1] - at.z),
+      inside: !filmed && !sled.off && mode === 'helmet', level: screen === 'title' ? 0.55 : 1, ear,
+    });
+  }
   const lineAt = (s) => line.q[Math.min(line.q.length - 1, Math.round(s / line.step))];
 
   function dust(state, dt, toes) {
@@ -263,14 +284,14 @@ async function boot() {
       for (const [what, a, b] of run.advance(dt, control)) {
         if (screen === 'title') continue;
         if (what === 'slam') {
-          audio.thud(a); cameras.knock(a); input.rumble(0.5 + a * 0.5, 0.6);
+          audio.thud(a, { snow: run.sled.off, side: run.sled.q }); cameras.knock(a); input.rumble(0.5 + a * 0.5, 0.6);
           if (run.sled.off) { spray.throw(900 * a, 0.1, run.sled.pos, [0, 2.5, 0], 3.5, 0.08, 1.1); spray.puff(3 + 5 * a, 1, run.sled.pos, [0, 1.2, 0], 2, 0.75, 2, 0.7); }
         }
         else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device] + (best && medalFor(best.time) ? '' : '. Keep to the blue line'), best ? 2 : 4.5); }
-        else if (what === 'split') { hud.split(b - (best || setter).splits[a]); audio.beep(a === SPLITS.length - 1); }
-        else if (what === 'finish') { if (medalFor(a)) { audio.thud(0.6); confetti.burst([[15, 3], [15, -3], [45, 3], [45, -3], [80, 3], [80, -3]].map(([on, k]) => { const c = ice.centre(ice.finish + on); return [c.x - c.fz * k, c.y + 1, c.z + c.fx * k]; })); } audio.fanfare(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
+        else if (what === 'split') { hud.split(b - (best || setter).splits[a]); audio.beep(a === SPLITS.length - 1); audio.pass(); }
+        else if (what === 'finish') { if (medalFor(a)) { audio.thud(0.6); confetti.burst([[15, 3], [15, -3], [45, 3], [45, -3], [80, 3], [80, -3]].map(([on, k]) => { const c = ice.centre(ice.finish + on); return [c.x - c.fz * k, c.y + 1, c.z + c.fx * k]; })); } audio.finish(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
         else if (what === 'paddle') hud.say('Out of speed', 'Paddling along by hand', 3, 'warn');
-        else if (what === 'crash') { audio.thud(1); audio.gasp(); rider.caked.value = 0.8; hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
+        else if (what === 'crash') { audio.thud(1); audio.clatter(); audio.gasp(); rider.caked.value = 0.8; hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
         else if (what === 'back') { cameras.cut(); post.cut(); hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
       }
       if (before === 'block' && run.phase === 'push') hud.say('Sprint', 'Faster! Left, right, left, right', 3.5);
@@ -345,8 +366,7 @@ async function boot() {
       }
     }
     if (!still) {
-      const near = nearCrowd(sled.pos[0], sled.pos[2]);
-      audio.update(dt, { riding: sled.air > 0 ? 0 : state.on * (filmed ? 0.45 : 1), speed: sled.speed, load: sled.load, rub: sled.rub, yaw: sled.yaw, near: near * (filmed ? 0.5 : 1), inside: mode === 'helmet' });
+      listen(dt, state, control, filmed, cut);
     }
   }
 
