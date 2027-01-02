@@ -293,8 +293,8 @@ async function boot() {
     const state = pace(still ? 0 : dt), { sled } = state, control = state.control || idle;
     const filmed = screen === 'title' || (screen === 'result' && tape);
 
-    // Past the finish with a medal, and slow enough to let go with one hand.
-    won += ((!filmed && run.phase !== 'ride' && state.on === 1 && medalFor(run.time) && sled.s > ice.finish && sled.speed < 16 ? 1 : 0) - won) * Math.min(1, dt * 5);
+    // Past the finish with a medal: the result card comes up four seconds later, long before the sled is slow.
+    won += ((!filmed && run.phase !== 'ride' && state.on === 1 && medalFor(run.time) && sled.s > ice.finish ? 1 : 0) - won) * Math.min(1, dt * 5);
     rider.place(sled.pos, sled.dir, sled.up);
     if (!sled.off) rider.caked.value = Math.max(0, rider.caked.value - dt * sled.speed * 0.0025);
     thrown(rider, sled.tumble);
