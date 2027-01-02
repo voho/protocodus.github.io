@@ -339,7 +339,7 @@
       const loading = Promise.all(
         m.textures[key].paths.map(async (path) => {
           const image = new Image();
-          image.src = './art/' + path + '?v=060d1';
+          image.src = './art/' + path + '?v=061d1';
           await image.decode();
           return image;
         })
@@ -618,7 +618,7 @@
       '<?xml version="1.0"?>',
       '<JukeboxPatch version="1.0">',
       '    <DeviceNameInEnglish>Streng Bowed Strings</DeviceNameInEnglish>',
-      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.60.0d1">',
+      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.61.0d1">',
       '        <Object name="custom_properties">'
     ];
     keys.forEach((k, i) => {
@@ -654,7 +654,7 @@
         'JukeboxPatch > Properties[deviceProductID="cz.protocodus.Streng"][deviceVersion] > Object[name="custom_properties"]'
       );
       const version = obj?.parentElement.getAttribute('deviceVersion');
-      if (!['0.56.0d1', '0.57.0d1', '0.57.0d2', '0.58.0d1', '0.59.0d1', '0.60.0d1'].includes(version) || p.querySelector('parsererror'))
+      if (!['0.56.0d1', '0.57.0d1', '0.57.0d2', '0.58.0d1', '0.59.0d1', '0.60.0d1', '0.61.0d1'].includes(version) || p.querySelector('parsererror'))
         throw Error('Wrong device or version');
       const vals = patches[0].values.slice(),
         seen = new Set();
@@ -684,7 +684,7 @@
       vals[53] = 0;
       recall(vals, file.name.replace(/\.(repatch|xml)$/i, ''), -1);
     } catch (e) {
-      notice('Choose a complete Streng 0.56 to 0.60 patch. ' + e.message + '.');
+      notice('Choose a complete Streng 0.56 to 0.61 patch. ' + e.message + '.');
     }
     $('localFile').value = '';
   }
@@ -715,7 +715,7 @@
     // Current browsers use SIMD. Some mobile builds expose scalar Wasm only.
     for (const name of ['simd', 'scalar']) {
       try {
-        const response = await fetch('./dsp/streng-' + name + '.wasm?v=060d1');
+        const response = await fetch('./dsp/streng-' + name + '.wasm?v=061d1');
         if (!response.ok) throw Error('Streng ' + response.status);
         const module = await WebAssembly.compile(await response.arrayBuffer());
         $('engine').dataset.renderer = name;

@@ -35,6 +35,26 @@ function score(patch, rate, block, gesture) {
   commands.push(['reset', 0, 0]);
   for (let i = 48; i < bank.keys.length; i++)
     if (i !== 50 || patch.values[i]) set(bank.keys[i], patch.values[i]);
+  if (gesture === 'crossing') {
+    set('instrument', 0);
+    set('players', 0);
+    set('space', 0);
+    set('articulation', 1 / 6);
+    set('dynamics', 0.66);
+    set('speed', 0.54);
+    set('attack', 0.53);
+    set('vibrato', 0);
+    set('legato_time', 0.35);
+    // Move to open D from B2 and B3 with a 14 ms gap.
+    for (const key of [47, 50, 59, 50]) {
+      gate(key, 89);
+      play(9600);
+      gate(key);
+      play(672);
+    }
+    play(12000);
+    return commands;
+  }
   if (gesture === 'descent' || gesture === 'soft' || gesture === 'separate') {
     set('instrument', 0);
     set('players', 0);
@@ -158,14 +178,15 @@ try {
     exe
   ]);
   // Solo cello gestures exercise the return from a low finger change,
-  // the response to a soft D string and the lift after separated notes.
+  // the catch on D, the detached lift and a change of string in Legato.
   const cases = bank.patches.map((p) => [p, 48000, 128, 'auto']);
   cases.push(
     [bank.patches[2], 44100, 79, 'manual'],
     [bank.patches[1], 96000, 237, 'auto'],
     [bank.patches[0], 48000, 128, 'descent'],
     [bank.patches[0], 96000, 237, 'soft'],
-    [bank.patches[0], 44100, 79, 'separate']
+    [bank.patches[0], 44100, 79, 'separate'],
+    [bank.patches[2], 48000, 113, 'crossing']
   );
   for (const [patch, rate, block, gesture] of cases) {
     const commands = score(patch, rate, block, gesture);
