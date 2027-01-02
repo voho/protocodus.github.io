@@ -65,8 +65,11 @@
 ## News
 
 - [News: Audio Tools, Rack Devices and Games](https://protocodus.cz/news/)
+- [2027 in Audio Tools, Devices and Games](https://protocodus.cz/news/2027/)
 - [2026 in Audio Tools, Devices and Games](https://protocodus.cz/news/2026/)
+- [January 2027 News: Audio and Games](https://protocodus.cz/news/2027/01/)
 - [December 2026 News: Audio and Games](https://protocodus.cz/news/2026/12/)
+- [1 January 2027: Play Streng in your browser, and meet Furry and Perec](https://protocodus.cz/news/2027/01/01/)
 - [31 December 2026: Stemmer turns into a practice mixer](https://protocodus.cz/news/2026/12/31/)
 - [30 December 2026: New builds of YouKnow, Ceres and Press78](https://protocodus.cz/news/2026/12/30/)
 - [29 December 2026: Two new free tools: Stemmer and Samplay](https://protocodus.cz/news/2026/12/29/)
