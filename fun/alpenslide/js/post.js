@@ -51,7 +51,8 @@ void main() {
 const FILM = `
 varying vec2 vUv;
 uniform sampler2D tScene, tGlow, tDepth;
-uniform float uSpeed, uPress, uGrain, uAspect, uExposure, uHelmet, uShafts, uLens;
+uniform float uSpeed, uPress, uGrain, uAspect, uExposure, uHelmet, uShafts, uLens, uWet;
+const float FALL = ${weather.fall.toFixed(3)};
 uniform vec3 uSunAt;     // where the sun is on the picture, and how far in front of the lens (0 behind it)
 uniform vec4 uFocus;     // metres to what the lens is focused on (0: on everything), how wide it is open, the camera's near and far
 float away(vec2 uv) { return uFocus.z * uFocus.w / (uFocus.w - texture2D(tDepth, uv).r * (uFocus.w - uFocus.z)); }
@@ -160,6 +161,18 @@ void main() {
     float rime = cloudy(w * 9.0) * 0.5 + cloudy(w * 23.0) * 0.3 + cloudy(w * 61.0) * 0.2;
     float frost = smoothstep(0.55, 1.0, hole) * (0.3 + 0.7 * uSpeed) * smoothstep(0.38, 0.72, rime);
     c = mix(c, c * 0.85 + vec3(0.26, 0.29, 0.33), frost * 0.42 * uHelmet);
+    if (FALL > 0.5) {
+      // Snow in the air lands on the visor: each flake a soft white smudge that melts and runs off with the wind of the ride.
+      for (int k = 0; k < 2; k++) {
+        vec2 g = w * (k == 0 ? 6.0 : 11.0) + float(k) * 17.3, cell = floor(g);
+        float born = hash(cell) * 9.0, age = fract(uWet * (0.16 + 0.1 * hash(cell + 3.1)) + born), turn = floor(uWet * (0.16 + 0.1 * hash(cell + 3.1)) + born);
+        float there = step(0.62, hash(cell + turn * 7.7));
+        vec2 at = cell + 0.25 + 0.5 * vec2(hash(cell + turn + 1.3), hash(cell + turn + 2.9)) + normalize(d + 0.001) * age * age * 0.35 * uSpeed;
+        vec2 off = (g - at) * vec2(1.0, 1.0 - 0.45 * age);
+        float blob = smoothstep(0.16 + 0.1 * hash(cell + 5.5), 0.02, length(off)) * smoothstep(0.0, 0.04, age) * (1.0 - age) * there;
+        c = mix(c, c * 0.8 + vec3(0.42, 0.45, 0.49), blob * 0.5 * uHelmet);
+      }
+    }
     c *= 1.0 + 0.10 * uHelmet * smoothstep(0.9, 0.2, hole) * (v.y + 0.5);
     c = mix(c, vec3(0.004, 0.005, 0.007) + c * 0.02, smoothstep(0.80, 1.12, hole) * uHelmet);
   }
@@ -186,7 +199,7 @@ export function createPost(renderer) {
   const up = pass(UP, { tIn: null, uTexel: new THREE.Vector2(), uGain: 1 });
   up.blending = THREE.CustomBlending; up.blendSrc = up.blendDst = THREE.OneFactor;
   const film = pass(FILM, { tScene: smeared.texture, tGlow: steps[0].texture, uSpeed: 0, uPress: 0, uGrain: 0, uAspect: 1, uExposure: 1.5,
-    tDepth: scene.depthTexture, uHelmet: 0, uShafts: 1, uLens: 1, uSunAt: new THREE.Vector3(), uFocus: new THREE.Vector4() });
+    tDepth: scene.depthTexture, uHelmet: 0, uWet: 0, uShafts: 1, uLens: 1, uSunAt: new THREE.Vector3(), uFocus: new THREE.Vector4() });
   const draw = (material, target) => { quad.material = material; renderer.setRenderTarget(target); renderer.render(stage, eye); };
   const now = new THREE.Matrix4(), last = new THREE.Matrix4(), sunAt = new THREE.Vector3(), ahead = new THREE.Vector3();
   mirror.map.value = smeared.texture;
@@ -214,6 +227,7 @@ export function createPost(renderer) {
       film.uniforms.uSunAt.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5,
         facing > 0 ? Math.max(0, 1 - Math.max(0, Math.max(Math.abs(sunAt.x), Math.abs(sunAt.y)) - 0.9) / 0.5) * (1 - weather.gloom) ** 2 : 0);
       film.uniforms.uHelmet.value = helmet;
+      film.uniforms.uWet.value = (film.uniforms.uWet.value + dt) % 600;
       film.uniforms.uLens.value = 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
       film.uniforms.uFocus.value.set(focus, 0.006 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), camera.near, camera.far);
       if (fresh) last.copy(now);
