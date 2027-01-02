@@ -1,0 +1,356 @@
+/* Alpenslide: the screens, the loop, and what is drawn in each. */
+import * as THREE from 'three';
+import { loadWorld } from './world.js';
+import { createRun, readTape, showTape, medalFor, SPLITS, MEDALS } from './run.js';
+import { createSled } from './physics.js';
+import { createPilot } from './pilot.js';
+import { createRider } from './rider.js';
+import { createCameras } from './camera.js';
+import { createSpray } from './spray.js';
+import { createPost } from './post.js';
+import { createSnowfall } from './snowfall.js';
+import { createAudio } from './audio.js';
+import { createInput } from './input.js';
+import { createHud, clockText, gapText } from './hud.js';
+import { clock } from './light.js';
+import { createFramePacer } from '../../alpen/js/frame-pacer.js';
+
+const $ = (name) => document.querySelector(`[data-${name}]`);
+const STORE = 'alpenslide-best-2';
+const body = document.body;
+
+function readBest() {
+  try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; }
+}
+function saveBest(run) {
+  // Three decimals are a millimetre on the ice and a tenth of the size.
+  const tape = Array.from(run.tape, (v) => Math.round(v * 1000) / 1000);
+  try { localStorage.setItem(STORE, JSON.stringify({ time: run.time, splits: run.splits, top: run.top, tape })); } catch { /* a full or closed store costs the ghost, not the game */ }
+}
+
+function track(event, parameters) {
+  window.protocodusAnalytics?.track(event, { game_name: 'alpenslide', game_mode: 'time_trial', level: 'st_moritz', ...parameters });
+}
+
+async function boot() {
+  const canvas = document.getElementById('stage');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.08, 60000);
+  const progress = (share) => {
+    const percent = Math.round(share * 100);
+    $('loading-fill').style.width = `${percent}%`;
+    $('loading-bar').setAttribute('aria-valuenow', percent);
+    $('loading-label').textContent = `Preparing the ice · ${percent}%`;
+  };
+
+  const world = await loadWorld(renderer, scene, progress);
+  const { track: ice, line, sky, ground, forest, village } = world;
+  const rider = createRider(world.rider), rival = createRider(world.rider);
+  const spray = createSpray(), snowfall = createSnowfall(), post = createPost(renderer), audio = createAudio();
+  const cameras = createCameras(ice, camera, ground.height), hud = createHud(ice);
+  scene.add(rider.group, rival.group, spray.points, spray.powder, snowfall.points);
+
+  // The best run slides along as a figure of pale light.
+  const shade = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: { uSeen: { value: 0 } },
+    vertexShader: `#include <common>\n#include <skinning_pars_vertex>\nvarying float vRim;
+      void main() {
+        #include <beginnormal_vertex>\n#include <skinbase_vertex>\n#include <skinnormal_vertex>\n#include <defaultnormal_vertex>\n#include <begin_vertex>\n#include <skinning_vertex>
+        vec4 at = modelViewMatrix * vec4(transformed, 1.0);
+        vRim = 1.0 - abs(dot(normalize(transformedNormal), normalize(at.xyz)));
+        gl_Position = projectionMatrix * at;
+      }`,
+    fragmentShader: 'varying float vRim; uniform float uSeen; void main() { gl_FragColor = vec4(vec3(0.75, 1.5, 2.0), uSeen * (0.16 + 0.75 * vRim * vRim)); }',
+  });
+  rival.group.traverse((o) => { if (o.isMesh) { o.material = shade; o.castShadow = false; } });
+  rival.group.visible = false;
+
+  ice.ground = ground.height;            // where a slider who leaves the run comes down
+  const run = createRun(ice, line), film = createSled(ice);
+  const pilot = createPilot(ice), idle = { steer: 0, toes: 0 };
+  let screen = 'loading', mode = 'chase', best = readBest();
+  let tape = null, tapeTime = 0, cardIn = 0, time = 0, shown = {};
+
+  // One curtain is the menu, the pause and the result; off it, the ride and its HUD.
+  const curtain = document.querySelector('.curtain'), PLACE = 'Skeleton · St. Moritz to Celerina';
+  const CURTAIN = { loading: 'start', title: 'start', pause: 'paused', result: 'result' };
+  const show = (name) => {
+    screen = name;
+    curtain.classList.toggle('on', name !== 'run');
+    hud.show(name === 'run');
+    if (name === 'run') { document.activeElement?.blur(); return; }
+    curtain.dataset.screen = CURTAIN[name];
+    if (name !== 'result') $('eyebrow').textContent = PLACE;
+    curtain.querySelector('.drop-in').focus({ preventScroll: true });
+  };
+  const capital = (word) => `${word[0].toUpperCase()}${word.slice(1)}`;
+  const stat = (label, value, unit = '') => `<p><span>${label}</span><strong>${value}${unit && ` <small>${unit}</small>`}</strong></p>`;
+
+  function paintBest() {
+    $('best').innerHTML = (best ? stat('Your best', clockText(best.time)) : '') + MEDALS.map(([name, limit]) => stat(capital(name), clockText(limit))).join('');
+    hud.best(best?.time);
+  }
+
+  function begin(action) {
+    run.reset();
+    tape = null; cardIn = 0;
+    hud.reset();
+    cameras.cut(); post.cut();
+    input.calm();
+    audio.start();
+    show('run');
+    hud.say('On the block', { keyboard: 'Tap ← → ← → to sprint', touch: 'Tap left, right, left, right to sprint', gamepad: 'LB, RB, LB, RB to sprint' }[input.device]);
+    track('game_start', { action });
+  }
+
+  function toTitle() {
+    run.reset();
+    tape = null;
+    cameras.cut(); post.cut();
+    audio.rest();
+    paintBest();
+    show('title');
+    demo();
+  }
+
+  /* Behind the menu the pilot rides, already on the sled. */
+  function demo() {
+    run.phase = 'ride'; run.on = 1;
+    run.sled.place(210, 0, 17);
+  }
+
+  /* A slider thrown off the run turns over and over, and the sled goes its own way. */
+  const roll = new THREE.Euler();
+  function thrown(rig, turned) {
+    if (!turned && !rig.loose) return;
+    rig.loose = turned > 0;
+    const away = Math.min(3.2, turned * 0.28);
+    rig.figure.quaternion.setFromEuler(roll.set(turned * 0.83, turned * 0.31, turned));
+    rig.figure.position.set(0, turned ? 0.25 : 0, 0);
+    rig.sled.quaternion.setFromEuler(roll.set(turned * 0.4, turned * 1.3, turned * 0.6));
+    rig.sled.position.set(away * 0.8, 0, away);
+  }
+
+  function result() {
+    const medal = medalFor(run.time), old = best;
+    $('eyebrow').textContent = medal ? `${capital(medal)} medal` : 'Finish';
+    $('final').textContent = clockText(run.time);
+    const goal = MEDALS.filter(([, limit]) => run.time > limit).pop();
+    $('verdict').textContent = old && run.time >= old.time ? `${(run.time - old.time).toFixed(2)} s off your best, ${clockText(old.time)}.`
+      : goal ? `${old ? `Your best by ${(old.time - run.time).toFixed(2)} s. ` : ''}${(run.time - goal[1]).toFixed(2)} s from ${goal[0]}.` : 'Your best, and nothing left above it but the clock.';
+    $('splits').innerHTML = hud.table(run.splits, old?.splits);
+    $('facts').innerHTML = stat('Push', Math.round(run.start * 3.6), 'km/h') + stat('Top speed', Math.round(run.top * 3.6), 'km/h') + stat('Hardest', run.peak.toFixed(1), 'g')
+      + stat('Wall hits', run.slams) + (run.crashes ? stat('Off the run', run.crashes) : '');
+    if (!old || run.time < old.time) { saveBest(run); best = { time: run.time, splits: run.splits.slice(), top: run.top, tape: run.tape.slice() }; }
+    track('game_end', { result: run.crashes ? 'finish_after_crash' : 'finish', score: Math.round(run.time * 100), duration_seconds: Math.round(run.since) });
+    tape = run.tape; tapeTime = 0;
+    cameras.cut(); post.cut();
+    show('result');
+  }
+
+  const act = (name) => {
+    if (name === 'mute') { sound(audio.toggle()); return; }
+    if (screen === 'loading') return;
+    if (name === 'go') {
+      if (screen === 'run') run.dive();
+      else if (screen === 'pause') act('pause');
+      else begin(screen === 'result' ? 'retry' : 'start');
+    } else if (name === 'restart') { if (screen !== 'title') begin('restart'); }
+    else if (name === 'title') toTitle();
+    else if (name === 'camera') { mode = mode === 'chase' ? 'helmet' : 'chase'; cameras.cut(); post.cut(); }
+    else if (name === 'pause') {
+      if (screen === 'run') { show('pause'); audio.sleep(); input.calm(); stale = true; }
+      else if (screen === 'pause') { show('run'); audio.wake(); }
+    } else if ((name === 'left' || name === 'right') && screen === 'run' && (run.phase === 'block' || run.phase === 'push')) {
+      run.foot(name === 'left' ? -1 : 1);
+      audio.foot();
+    }
+  };
+  const input = createInput(act);
+  function sound(off) {
+    document.querySelector('[data-do="mute"]').setAttribute('aria-pressed', String(off));
+    $('muted').hidden = !off;
+  }
+  sound(audio.muted);
+  for (const button of document.querySelectorAll('[data-do]')) button.addEventListener('click', () => act(button.dataset.do));
+  // The whole menu is its main button, as the hint under it says.
+  curtain.addEventListener('click', (e) => { if (!e.target.closest('a, button, details')) act('go'); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'run') act('pause'); });
+
+  // ---- size and pace: fewer pixels before fewer frames
+  let scale = 1, slow = 0, quick = 0, stale = true;
+  function resize() {
+    stale = true;
+    const ratio = Math.min(devicePixelRatio || 1, 1.75) * scale;
+    renderer.setPixelRatio(1);
+    const w = Math.max(2, Math.round(innerWidth * ratio)), h = Math.max(2, Math.round(innerHeight * ratio));
+    renderer.setSize(w, h, false);
+    post.size(w, h);
+    snowfall.size(h);
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    spray.material.uniforms.uScale.value = h;
+    post.cut();
+  }
+  window.addEventListener('resize', resize);
+  function watchPace(raw) {
+    if (raw > 0.2) return;
+    slow += raw > 0.0215 ? 1 : -slow * 0.05;
+    quick = raw < 0.0175 ? quick + 1 : 0;
+    if (slow > 40 && scale > 0.5) { scale = Math.max(0.5, scale * 0.86); slow = 0; quick = 0; resize(); if (scale < 0.75) forest.thin(); }
+    else if (quick > 900 && scale < 1) { scale = Math.min(1, scale * 1.1); quick = 0; resize(); }
+  }
+
+  const middle = new THREE.Vector3();
+  const nearCrowd = (x, z) => {
+    let d = 1e9;
+    for (let i = 0; i < village.crowd.length; i += 4) { const [a, , b] = village.crowd[i]; d = Math.min(d, (a - x) ** 2 + (b - z) ** 2); }
+    return Math.max(0, 1 - Math.sqrt(d) / 45);
+  };
+  const lineAt = (s) => line.q[Math.min(line.q.length - 1, Math.round(s / line.step))];
+
+  function dust(state, dt, toes) {
+    const { sled } = state, v = sled.speed;
+    // Out of the run it is snow, and a body going through it leaves a cloud standing.
+    if (sled.plough > 1.5) spray.puff(sled.plough * 1.2, dt, sled.pos, sled.dir.map((d) => d * sled.plough * 0.3), 0.8, 0.55, 1.4, 0.45);
+    if (v < 4 || sled.air > 0) return;
+    const at = sled.pos, back = (k) => at.map((p, i) => p + sled.dir[i] * k + sled.up[i] * 0.04), way = sled.dir.map((d, i) => d * v * 0.45 + sled.up[i] * 1.1);
+    spray.throw(v * (0.8 + Math.abs(sled.yaw) * 42), dt, back(-0.45), way, 0.7, 0.022, 0.4);
+    if (sled.rub > 0.1) spray.throw(220 * sled.rub, dt, back(0.1), way, 1.6, 0.03, 0.45);
+    if (toes > 0.1) { spray.throw(260 * toes, dt, back(-1.35), way, 1.1, 0.03, 0.5); spray.puff(toes * Math.min(1, v / 20) * 14, dt, back(-1.5), way.map((w) => w * 0.5), 0.4, 0.35, 0.8, 0.3 * toes); }
+    if (sled.slam) spray.throw(70, 1, back(0), way, 3, 0.05, 0.7);
+  }
+
+  function pace(dt) {
+    let state = run, control = idle;
+    if (screen === 'run' || screen === 'title') {
+      if (screen === 'title') {
+        control = run.sled.s > ice.finish ? { steer: 0, toes: 1 } : pilot(run.sled, dt);
+        if (run.phase === 'stopped') { run.reset(); demo(); cameras.cut(); }
+      } else {
+        control = input.read(dt);
+        // Past the finish the slider brakes without being told.
+        if (run.phase === 'done') control = { steer: control.steer, toes: 1 };
+      }
+      const before = run.phase;
+      for (const [what, a, b] of run.advance(dt, control)) {
+        if (screen === 'title') continue;
+        if (what === 'slam') {
+          audio.thud(a); cameras.knock(a);
+          if (run.sled.off) { spray.throw(900 * a, 0.1, run.sled.pos, [0, 2.5, 0], 3.5, 0.08, 1.1); spray.puff(3 + 5 * a, 1, run.sled.pos, [0, 1.2, 0], 2, 0.75, 2, 0.7); }
+        }
+        else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device], best ? 2 : 4.5); }
+        else if (what === 'split') { hud.split(best ? b - best.splits[a] : null); audio.beep(a === SPLITS.length - 1); }
+        else if (what === 'finish') { audio.fanfare(medalFor(a)); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
+        else if (what === 'crash') { audio.thud(1); hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
+        else if (what === 'back') { cameras.cut(); post.cut(); hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
+      }
+      if (before === 'block' && run.phase === 'push') hud.say('Sprint', 'Faster! Left, right, left, right', 3.5);
+      if (screen === 'run' && cardIn > 0 && (cardIn -= dt) <= 0) { result(); return { sled: run.sled, phase: 'cut', on: 1, stride: 0 }; }
+    } else if (screen === 'result' && tape) {
+      tapeTime += dt;
+      const at = readTape(tape, tapeTime, shown);
+      if (!at) { tapeTime = 0; cameras.cut(); return pace(0); }
+      showTape(film, at);
+      state = { sled: film, phase: 'film', on: at.on, stride: at.stride };
+      control = { steer: at.steer, toes: 0 };
+    }
+    state.control = control;
+    return state;
+  }
+
+  function frame(raw) {
+    const dt = Math.min(raw, 0.05), still = screen === 'pause';
+    if (!still) { time += dt; clock.value = time; }
+    const state = pace(still ? 0 : dt), { sled } = state, control = state.control || idle;
+    const filmed = screen === 'title' || (screen === 'result' && tape);
+
+    rider.place(sled.pos, sled.dir, sled.up);
+    thrown(rider, sled.tumble);
+    if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time });
+    else rider.pose({ on: state.on, stride: state.stride, pace: Math.min(1, sled.speed / 5), steer: control.steer, toes: control.toes, load: sled.load, shake: Math.min(1, sled.speed / 30), time });
+    if (!still) dust(state, dt, control.toes);
+
+    let cut = false;
+    if (filmed) cut = cameras.televise(sled, dt);
+    else if (sled.off) { if (!still) cameras.watch(sled.pos, dt); }
+    else if (!still) cameras.follow(sled, mode, dt, { on: state.on, time });
+    if (cut) post.cut();
+    rider.helmet.visible = filmed || sled.off || mode === 'chase' || state.on < 0.9;
+
+    const ghost = screen === 'run' && best && run.phase !== 'block' && readTape(best.tape, run.since - run.pushed, shown);
+    rival.group.visible = !!ghost;
+    if (ghost) {
+      showTape(film, ghost);
+      rival.place(film.pos, film.dir, film.up);
+      thrown(rival, film.tumble);
+      rival.pose({ on: ghost.on, stride: ghost.stride, pace: 1, steer: ghost.steer, load: 1, time });
+      shade.uniforms.uSeen.value = Math.min(1, Math.max(0, (Math.abs(ghost.s - sled.s) - 1.5) / 4));
+    }
+
+    // On a wide screen the card covers the left, so the picture moves over.
+    if (filmed && innerWidth > 640) camera.setViewOffset(innerWidth, innerHeight, -250, 0, innerWidth, innerHeight);
+    else if (camera.view?.enabled) camera.clearViewOffset();
+    camera.updateMatrixWorld();
+    middle.copy(camera.position).lerp(rider.group.position.lengthSq() ? rider.group.position : camera.position, 0.5);
+    sky.follow(middle.x + (camera.position.x - middle.x) * -0.6, middle.y, middle.z + (camera.position.z - middle.z) * -0.6);
+    forest.update(camera.position);
+    village.update(camera.position);
+    if (!still) spray.update(dt, camera, time);
+    const quickness = filmed ? 0 : Math.min(1, sled.speed / 42), press = filmed ? 0 : Math.max(0, Math.min(1, (sled.load - 3.2) / 3));
+    post.render(scene, camera, dt, quickness, press * (state.on || 0));
+
+    if (screen === 'run') hud.update(run, lineAt(sled.s), dt);
+    if (!still) {
+      const near = nearCrowd(sled.pos[0], sled.pos[2]);
+      audio.update(dt, { riding: sled.air > 0 ? 0 : state.on * (filmed ? 0.45 : 1), speed: sled.speed, load: sled.load, rub: sled.rub, yaw: sled.yaw, near: near * (filmed ? 0.5 : 1), inside: mode === 'helmet' });
+    }
+  }
+
+  resize();
+  toTitle();
+  // Every shader is built here, behind the loading picture, rather than in the first bend.
+  rival.group.visible = true;
+  await renderer.compileAsync(scene, camera);
+  rival.group.visible = false;
+  frame(0.016);
+  // The standing shadows, drawn once: the ground casts in them, the slider does not.
+  rider.group.visible = false;
+  sky.wide.shadow.needsUpdate = true;
+  frame(0.016);
+  rider.group.visible = true;
+  for (const mesh of world.land) mesh.castShadow = false;
+  progress(1);
+  $('loading').hidden = true;
+  // The loading picture gives way to the run itself, and the menu gains its buttons.
+  body.classList.add('ready', 'loaded');
+  curtain.querySelector('.drop-in').focus({ preventScroll: true });
+
+  // Alpen's pacing: a panel faster than sixty a second is not a reason to draw more.
+  const skip = createFramePacer(17.2);
+  let last = 0;
+  renderer.setAnimationLoop((now) => {
+    input.poll();
+    // A paused run is not drawn twice, unless the window has changed under it.
+    if (screen === 'pause' && !stale) { last = 0; return; }
+    if (skip(now, last)) return;
+    stale = false;
+    const raw = last ? Math.max(0.0005, (now - last) / 1000) : 0.016;
+    last = now;
+    frame(raw);
+    watchPace(raw);
+  });
+  // For the checks, and for tools/stills.mjs: what a picture is taken with.
+  window.alpenslide = { run, act, frame, renderer, scene, camera, post, line, get screen() { return screen; } };
+}
+
+boot().catch((error) => {
+  console.error(error);
+  const webgl = !!document.createElement('canvas').getContext('webgl2');
+  $('loading').classList.add('failed');
+  $('loading-label').textContent = webgl ? 'The run could not be loaded · try reloading' : 'Alpenslide needs WebGL 2 · try another browser, or turn on hardware acceleration';
+  body.classList.toggle('no-webgl', !webgl);
+});

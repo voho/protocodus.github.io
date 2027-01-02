@@ -14,6 +14,7 @@
     "test:streng": "node tests/streng/browser.mjs",
     "test:rally": "node fun/rally/tests/simulation-check.mjs && node fun/rally/tests/rivals-check.mjs && node fun/rally/tests/lighting-check.mjs && node fun/rally/tests/loading-check.mjs && node fun/rally/tests/quality-check.mjs && node fun/rally/tests/audio-check.mjs",
     "test:rally:browser": "node fun/rally/tests/browser-check.mjs",
+    "test:alpenslide": "node fun/alpenslide/tests/physics-check.mjs",
     "test:podcare": "node tests/podcare/languages-check.mjs && node tests/podcare/dsp-check.mjs && node tests/podcare/restore-check.mjs && node tests/podcare/polish-check.mjs && node tests/podcare/master-check.mjs && node tests/podcare/presets-check.mjs",
     "test:stemmer": "node tests/stemmer/signal-check.mjs",
     "test:samplay": "node tests/samplay/engine-check.mjs"
