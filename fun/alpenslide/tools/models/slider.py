@@ -1,4 +1,5 @@
-"""The slider, the helmet and the sled: data/rider.glb.
+"""The slider, the helmet and the sled: data/rider.glb. And data/jumper.glb: the
+same figure as a ski jumper, which Alpenjump wears.
 
     python -I tools/models/slider.py <mpfb2 checkout> [--preview DIR]
 
@@ -10,6 +11,10 @@ are the base mesh's, gathered onto the thirteen bones the game moves.
 
 The helmet is one smooth shell found by casting rays out of the head; the
 sled is lofted sections and bent bars.
+
+The jumper is leaner, holds the fingers straight and stands in boots to the
+shin. It has the slider's bones, joints and attributes, in a file of its own
+so that nobody downloads a body their game does not draw.
 """
 import math, sys
 from pathlib import Path
@@ -41,7 +46,7 @@ def aim(a, b):
     return np.eye(3) if s < 1e-9 else rot(axis / s, np.arctan2(s, a @ b))
 
 
-def rest_pose(h):
+def rest_pose(h, curl=CURL):
     turns = {}
     sides = (('_l', np.eye(3)), ('_r', MIRROR))
     for upper, lower in (('upperarm', 'lowerarm'), ('thigh', 'calf')):
@@ -62,7 +67,7 @@ def rest_pose(h):
     for side, m in sides:
         turns['foot' + side] = m @ (legs.T @ flat @ legs) @ m
         for finger in FINGERS:
-            for joint, angle in CURL.items():
+            for joint, angle in curl.items():
                 _, head, tail = h.bones[f'{finger}_{joint}_l']
                 axis = np.cross(palm, tail - head) if finger != 'thumb' else tail - head
                 turns[f'{finger}_{joint}{side}'] = m @ rot(axis, -angle if finger != 'thumb' else 0.0) @ m
@@ -108,6 +113,21 @@ def shoe(points, collar=0.098, pad=0.005, sole=0.0045, shaft=0.0):
     sx, sy = squircle(22, 0.4)
     under = np.stack([np.stack([c + (w + 0.0025) * e * sx, sole + up + sole * sy, np.full(22, z)], 1) for c, w, e, z, up in zip(cx, half, ends, zs, spring)])
     return kit.loft(upper), kit.loft(under)
+
+
+def shaft(leg, low, high, pad=0.012):
+    """A boot's shaft: rings a little outside a standing lower leg from low to high, turned in at the top
+    to meet it, and carried down to the sole so that its back is the boot's heel."""
+    a, b = squircle(22, 0.8)
+
+    def ring(y, pad):
+        near = leg[np.abs(leg[:, 1] - y) < 0.03]       # wide enough to hold a whole loop of the mesh
+        c, half = (near.max(0) + near.min(0)) / 2, (near.max(0) - near.min(0)) / 2 + pad
+        return np.stack([c[0] + half[0] * b, np.full(22, y), c[2] + half[2] * a], 1)
+    rings = [ring(y, pad) for y in np.linspace(low, high, 8)]
+    rings.insert(0, rings[0] * [1, 0, 1] + [0, 0.02, 0])
+    rings += [ring(high, pad * 0.5) + [0, 0.004, 0], ring(high - 0.008, 0.001)]
+    return kit.loft(V(rings), caps=False)
 
 
 # ---- the helmet, in the frame of the head joint
@@ -239,12 +259,12 @@ def sled():
     return {'pan': pan, 'steel': kit.merge(*steel), 'bumpers': kit.merge(*rubber)}
 
 
-def build(mpfb, out, preview=None):
-    kit.fresh()
+def figure(mpfb, build, curl=CURL, boot=0.0):
+    """A man of some build stood at rest, the head off and shoes on: sprint spikes, or boots whose
+    shafts end `boot` metres above the ground. Returns the node, and what the helmet and the previews ask."""
     third = 1 / 3
-    h = Human(mpfb, {'caucasian-male-young': third, 'asian-male-young': third, 'african-male-young': third,
-                     'universal-male-young-maxmuscle-averageweight': 0.5})
-    v, heads, tails = h.posed(rest_pose(h))
+    h = Human(mpfb, {'caucasian-male-young': third, 'asian-male-young': third, 'african-male-young': third, **build})
+    v, heads, tails = h.posed(rest_pose(h, curl))
     lift = -v[:BODY, 1].min()
     v[:, 1] += lift
     names = h.names
@@ -277,12 +297,20 @@ def build(mpfb, out, preview=None):
     part = np.zeros(len(bv))
     bone, weight = top[src], wt[src]
     for side in 'LR':
-        for piece, (sv, sn, sf) in zip((2.0, 3.0), shoe(v[:BODY][foot_w[side][:BODY] > 0.5])):
+        foot, shin = order.index('foot' + side), order.index('shin' + side)
+        stout = dict(collar=0.10, pad=0.009, sole=0.010) if boot else {}
+        worn = list(zip((2.0, 3.0), shoe(v[:BODY][foot_w[side][:BODY] > 0.5], **stout)))
+        if boot:
+            leg = v[:BODY][(share('calf_' + side.lower()) > 0.5)[:BODY]]
+            worn.append((2.0, shaft(leg[leg[:, 1] < boot + 0.06], 0.085, boot)))
+        for piece, (sv, sn, sf) in worn:
             bf = np.r_[bf, sf + len(bv)]
             bv, bn = np.r_[bv, sv], np.r_[bn, sn]
             part, cuff = np.r_[part, np.full(len(sv), piece)], np.r_[cuff, np.full(len(sv), -1.0)]
-            bone = np.r_[bone, np.tile([order.index('foot' + side), 0, 0, 0], (len(sv), 1))]
-            weight = np.r_[weight, np.tile([1.0, 0, 0, 0], (len(sv), 1))]
+            # a shoe goes with the foot; what stands above the ankle goes over to the shin
+            up = np.clip((sv[:, 1] - 0.09) / 0.07, 0, 1) if boot else np.zeros(len(sv))
+            bone = np.r_[bone, np.tile([foot, shin, 0, 0], (len(sv), 1)) if boot else np.tile([foot, 0, 0, 0], (len(sv), 1))]
+            weight = np.r_[weight, np.stack([1 - up, up, 0 * up, 0 * up], 1)]
 
     joints = {name: (heads[JOINT[name]] + [0, lift, 0]).round(4).tolist() for name in order}
     for side in 'lr':        # the middle of each palm, which the game brings to the sled's rails
@@ -291,9 +319,18 @@ def build(mpfb, out, preview=None):
     skull = v[:BODY][head_w[:BODY] > 0.8] - neck
     centre, half = (skull.max(0) + skull.min(0)) / 2, (skull.max(0) - skull.min(0)) / 2
     ao = kit.occlusion([(bv, bn, bf)], reach=0.35)[0]
-    nodes = {'body': {'POSITION': bv.astype('f4'), 'NORMAL': bn.astype('f4'), 'index': bf, '_BONE': bone.astype('u2'), '_WEIGHT': weight.astype('f4'),
-                      '_PART': part.astype('f4'), '_CUFF': cuff.astype('f4'), '_AO': ao,
-                      'extras': {'joints': joints, 'height': round(float(v[:BODY, 1].max()), 3)}}}
+    node = {'POSITION': bv.astype('f4'), 'NORMAL': bn.astype('f4'), 'index': bf, '_BONE': bone.astype('u2'), '_WEIGHT': weight.astype('f4'),
+            '_PART': part.astype('f4'), '_CUFF': cuff.astype('f4'), '_AO': ao,
+            'extras': {'joints': joints, 'height': round(float(v[:BODY, 1].max()), 3)}}
+    print('joints', joints)
+    paint = np.select([part[:, None] == 2, part[:, None] == 3, cuff[:, None] > -0.02], [[0.8, 0.1, 0.1], [0.03, 0.03, 0.03], [0.03, 0.03, 0.03]], [0.1, 0.16, 0.45]) * ao[:, None]
+    return node, neck, centre, half, (bv, bn, bf, paint)
+
+
+def build(mpfb, out, preview=None):
+    kit.fresh()
+    body, neck, centre, half, dressed = figure(mpfb, {'universal-male-young-maxmuscle-averageweight': 0.5})
+    nodes = {'body': body}
     parts = sled()
     for name, shade in zip(parts, kit.occlusion(list(parts.values()), reach=0.2)):
         sv, sn, sf = parts[name]
@@ -302,13 +339,11 @@ def build(mpfb, out, preview=None):
     for name, (sv, sn, sf) in hat.items():
         nodes[name] = {'POSITION': sv, 'NORMAL': sn, 'index': sf}
     kit.write_glb(out, nodes)
-    print('joints', joints)
     print('head centre', centre.round(3), 'half', half.round(3))
     if preview:
         tint = lambda part, c: (*part, np.tile(c, (len(part[0]), 1)))
-        paint = np.select([part[:, None] == 2, part[:, None] == 3, cuff[:, None] > -0.02], [[0.8, 0.1, 0.1], [0.03, 0.03, 0.03], [0.03, 0.03, 0.03]], [0.1, 0.16, 0.45]) * ao[:, None]
         worn = [tint((hat[k][0] + neck, hat[k][1], hat[k][2]), c) for k, c in (('helmet', [0.7, 0.05, 0.05]), ('visor', [0.9, 0.5, 0.1]), ('trim', [0.03, 0.03, 0.03]))]
-        scene = [(bv, bn, bf, paint)] + worn
+        scene = [dressed] + worn
         kit.preview(f'{preview}/slider-front.png', scene, eye=(1.3, 1.3, 2.6))
         kit.preview(f'{preview}/slider-head.png', scene, eye=(0.5, 1.72, 0.8), look=(0, 1.62, 0), size=(700, 700))
         kit.preview(f'{preview}/slider-head-back.png', scene, eye=(-0.75, 1.45, -0.55), look=(0, 1.6, 0), size=(700, 700))
@@ -319,7 +354,20 @@ def build(mpfb, out, preview=None):
         kit.preview(f'{preview}/sled-under.png', shown, eye=(-0.8, 0.25, -1.2), look=(0, 0.06, 0), size=(900, 600))
 
 
+def build_jumper(mpfb, out, preview=None):
+    kit.fresh()
+    body, *_, dressed = figure(mpfb, {'universal-male-young-averagemuscle-minweight': 0.55}, curl={}, boot=0.22)
+    kit.write_glb(out, {'jumper': body})
+    if preview:
+        kit.preview(f'{preview}/jumper-front.png', [dressed], eye=(1.3, 1.3, 2.6))
+        kit.preview(f'{preview}/jumper-boots.png', [dressed], eye=(0.75, 0.5, 0.95), look=(0, 0.13, 0.03), size=(700, 500))
+        kit.preview(f'{preview}/jumper-boots-back.png', [dressed], eye=(-0.6, 0.55, -0.9), look=(0, 0.13, 0.0), size=(700, 500))
+        kit.preview(f'{preview}/jumper-hand.png', [dressed], eye=(0.9, 1.0, 0.7), look=(0.42, 0.92, 0.05), size=(700, 500))
+
+
 if __name__ == '__main__':
     args = sys.argv[1:]
     show = args[args.index('--preview') + 1] if '--preview' in args else None
-    build(args[0], Path(__file__).resolve().parent.parent.parent / 'data/rider.glb', show)
+    data = Path(__file__).resolve().parent.parent.parent / 'data'
+    build(args[0], data / 'rider.glb', show)
+    build_jumper(args[0], data / 'jumper.glb', show)

@@ -51,7 +51,7 @@ async function boot() {
   const rider = createRider(world.rider), rival = createRider(world.rider);
   const spray = createSpray(), snowfall = createSnowfall(), post = createPost(renderer), audio = createAudio();
   const cameras = createCameras(ice, camera, ground.height), hud = createHud(ice);
-  scene.add(rider.group, rival.group, spray.points, snowfall.points);
+  scene.add(rider.group, rival.group, spray.points, spray.powder, snowfall.points);
 
   // The best run slides along as a figure of pale light.
   const shade = new THREE.ShaderMaterial({
@@ -214,11 +214,13 @@ async function boot() {
 
   function dust(state, dt, toes) {
     const { sled } = state, v = sled.speed;
+    // Out of the run it is snow, and a body going through it leaves a cloud standing.
+    if (sled.plough > 1.5) spray.puff(sled.plough * 1.2, dt, sled.pos, sled.dir.map((d) => d * sled.plough * 0.3), 0.8, 0.55, 1.4, 0.45);
     if (v < 4 || sled.air > 0) return;
     const at = sled.pos, back = (k) => at.map((p, i) => p + sled.dir[i] * k + sled.up[i] * 0.04), way = sled.dir.map((d, i) => d * v * 0.45 + sled.up[i] * 1.1);
     spray.throw(v * (0.8 + Math.abs(sled.yaw) * 42), dt, back(-0.45), way, 0.7, 0.022, 0.4);
     if (sled.rub > 0.1) spray.throw(220 * sled.rub, dt, back(0.1), way, 1.6, 0.03, 0.45);
-    if (toes > 0.1) spray.throw(260 * toes, dt, back(-1.35), way, 1.1, 0.03, 0.5);
+    if (toes > 0.1) { spray.throw(260 * toes, dt, back(-1.35), way, 1.1, 0.03, 0.5); spray.puff(toes * Math.min(1, v / 20) * 14, dt, back(-1.5), way.map((w) => w * 0.5), 0.4, 0.35, 0.8, 0.3 * toes); }
     if (sled.slam) spray.throw(70, 1, back(0), way, 3, 0.05, 0.7);
   }
 
@@ -238,7 +240,7 @@ async function boot() {
         if (screen === 'title') continue;
         if (what === 'slam') {
           audio.thud(a); cameras.knock(a);
-          if (run.sled.off) spray.throw(900 * a, 0.1, run.sled.pos, [0, 2.5, 0], 3.5, 0.08, 1.1);
+          if (run.sled.off) { spray.throw(900 * a, 0.1, run.sled.pos, [0, 2.5, 0], 3.5, 0.08, 1.1); spray.puff(3 + 5 * a, 1, run.sled.pos, [0, 1.2, 0], 2, 0.75, 2, 0.7); }
         }
         else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device], best ? 2 : 4.5); }
         else if (what === 'split') { hud.split(best ? b - best.splits[a] : null); audio.beep(a === SPLITS.length - 1); }
@@ -297,7 +299,7 @@ async function boot() {
     sky.follow(middle.x + (camera.position.x - middle.x) * -0.6, middle.y, middle.z + (camera.position.z - middle.z) * -0.6);
     forest.update(camera.position);
     village.update(camera.position);
-    if (!still) spray.update(dt, camera.position, time);
+    if (!still) spray.update(dt, camera, time);
     const quickness = filmed ? 0 : Math.min(1, sled.speed / 42), press = filmed ? 0 : Math.max(0, Math.min(1, (sled.load - 3.2) / 3));
     post.render(scene, camera, dt, quickness, press * (state.on || 0));
 
@@ -331,6 +333,7 @@ async function boot() {
   const skip = createFramePacer(17.2);
   let last = 0;
   renderer.setAnimationLoop((now) => {
+    input.poll();
     // A paused run is not drawn twice, unless the window has changed under it.
     if (screen === 'pause' && !stale) { last = 0; return; }
     if (skip(now, last)) return;

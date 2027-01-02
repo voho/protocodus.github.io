@@ -1,12 +1,15 @@
 /* One January morning: the sky, the air, the sun and how things shade. */
 import * as THREE from 'three';
+import { createClouds } from '../../alpen/js/clouds.js';
+import { createSnowpack } from '../../alpen/js/snowpack.js';
 
 export const SUN_COLOR = new THREE.Color(1.0, 0.905, 0.77);
 const SUN_POWER = 5.2;
 
 export const sun = { value: new THREE.Vector3(0, 1, 0) };
 export const noiseMap = { value: null };
-export const snowMap = { value: null };       // data/snow.webp: the close-up relief of lying snow
+// Alpen's snow, lit as a whole for the sun of the moment: the close-up relief of lying snow (see ground.js).
+export const snowpack = createSnowpack(THREE);
 export const clock = { value: 0 };
 
 /* Tiling noise, four kinds to a texel: broad lumps, fine lumps, ridges, grain. */
@@ -104,7 +107,7 @@ export function dress(material, edit, key = '') {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSun = sun;
     shader.uniforms.uNoise = noiseMap;
-    shader.uniforms.uSnow = snowMap;
+    Object.assign(shader.uniforms, snowpack.uniforms);
     shader.uniforms.uClock = clock;
     edit?.(shader);
   };
@@ -181,11 +184,25 @@ export function createSky(renderer, scene, direction) {
   wide.target.position.set(10, 60, -10);
   scene.add(near, near.target, wide, wide.target);
 
+  /* Alpen's fair-weather cumulus, heaped over the ranges and lit from the sun's side. Alpen draws
+     them inside its own horizon; here the ground is the real one for thirty kilometres round, so
+     they stand out past its farthest ridge, and travel with whichever camera is looking. */
+  const clouds = createClouds(THREE, { sunDir: sun.value, fray: noiseMap.value });
+  clouds.mesh.scale.setScalar(18);
+  clouds.mesh.onBeforeRender = (_renderer, _scene, camera) => { clouds.mesh.position.copy(camera.position); clouds.mesh.updateMatrixWorld(); };
+  scene.add(clouds.mesh);
+  const air = {
+    key: { color: SUN_COLOR, intensity: 4.2 },
+    hemi: { color: new THREE.Color(0.58, 0.72, 1.0), groundColor: new THREE.Color(0.86, 0.9, 0.98), intensity: 1.55 },
+    haze: new THREE.Color(0.78, 0.9, 1.08), horizon: new THREE.Color(0.78, 0.9, 1.08), glow: SUN_COLOR.clone().multiplyScalar(4),
+  };
+
   const right = new THREE.Vector3(), up = new THREE.Vector3(), at = new THREE.Vector3();
   return {
     near, wide,
     /* Keep the sharp shadows round the sled, in whole texels so they do not crawl. */
     follow(x, y, z) {
+      clouds.update(clock.value, 0.62, air);
       right.crossVectors(new THREE.Vector3(0, 1, 0), sun.value).normalize();
       up.crossVectors(sun.value, right);
       const texel = 76 / near.shadow.mapSize.x;

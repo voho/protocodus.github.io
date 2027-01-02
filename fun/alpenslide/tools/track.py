@@ -1,7 +1,7 @@
 """The run: the mapped centreline of the Olympia Bob Run, fitted with smooth splines.
 
-Reads geo/land_use.json (Overture/OpenStreetMap) and geo/dem15.npz (Terrain
-Tiles) and writes ../data/track.json. See README.md for where both come from.
+Reads the files fetch.py leaves in geo/ (stm-land_use.json and dem15.npz) and
+writes ../data/track.json.
 """
 import json, math, sys
 from pathlib import Path
