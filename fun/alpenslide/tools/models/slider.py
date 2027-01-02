@@ -1,5 +1,4 @@
-"""The slider, the helmet and the sled: data/rider.glb. And data/jumper.glb: the
-same figure as a ski jumper, which Alpenjump wears.
+"""The slider, the helmet and the sled: data/rider.glb.
 
     python -I tools/models/slider.py <mpfb2 checkout> [--preview DIR]
 
@@ -11,10 +10,6 @@ are the base mesh's, gathered onto the thirteen bones the game moves.
 
 The helmet is one smooth shell found by casting rays out of the head; the
 sled is lofted sections and bent bars.
-
-The jumper is leaner, holds the fingers straight and stands in boots to the
-shin. It has the slider's bones, joints and attributes, in a file of its own
-so that nobody downloads a body their game does not draw.
 """
 import math, sys
 from pathlib import Path
@@ -354,20 +349,8 @@ def build(mpfb, out, preview=None):
         kit.preview(f'{preview}/sled-under.png', shown, eye=(-0.8, 0.25, -1.2), look=(0, 0.06, 0), size=(900, 600))
 
 
-def build_jumper(mpfb, out, preview=None):
-    kit.fresh()
-    body, *_, dressed = figure(mpfb, {'universal-male-young-averagemuscle-minweight': 0.55}, curl={}, boot=0.22)
-    kit.write_glb(out, {'jumper': body})
-    if preview:
-        kit.preview(f'{preview}/jumper-front.png', [dressed], eye=(1.3, 1.3, 2.6))
-        kit.preview(f'{preview}/jumper-boots.png', [dressed], eye=(0.75, 0.5, 0.95), look=(0, 0.13, 0.03), size=(700, 500))
-        kit.preview(f'{preview}/jumper-boots-back.png', [dressed], eye=(-0.6, 0.55, -0.9), look=(0, 0.13, 0.0), size=(700, 500))
-        kit.preview(f'{preview}/jumper-hand.png', [dressed], eye=(0.9, 1.0, 0.7), look=(0.42, 0.92, 0.05), size=(700, 500))
-
-
 if __name__ == '__main__':
     args = sys.argv[1:]
     show = args[args.index('--preview') + 1] if '--preview' in args else None
     data = Path(__file__).resolve().parent.parent.parent / 'data'
     build(args[0], data / 'rider.glb', show)
-    build_jumper(args[0], data / 'jumper.glb', show)

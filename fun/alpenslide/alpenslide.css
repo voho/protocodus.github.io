@@ -1,5 +1,5 @@
-/* Alpenslide's own: the loading screen, menu and HUD it shares with Alpen and
-   Alpenjump are ../shared/alpine-ui.css, which the page links first. */
+/* Alpenslide's own: the loading screen, menu and HUD it shares with Alpen
+   are ../shared/alpine-ui.css, which the page links first. */
 
 /* The loading screen's picture, by a path from the site root because the shared sheet is what uses it. */
 .curtain { --curtain-art: url('/fun/alpenslide/alpenslide-art.webp'); }
