@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { lipOf } from './track.js';
 import { dress, clock } from './light.js';
 import { snowMaterial } from './ground.js';
+import { layoutFor } from './layout.js';
+import { venue as place } from './weather.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -149,6 +151,7 @@ function buildHouses(houses, ground) {
 
 /* The Rhaetian Railway: rails, masts, two stone bridges, and a red train. */
 function buildRailway(rails, bridges, track) {
+  if (!rails.length) return { group: new THREE.Group(), move() {} };      // not every run has a railway beside it
   const group = new THREE.Group(), b = builder(), m = new THREE.Matrix4();
   const V = (p, dy = 0) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
   for (const line of rails) {
@@ -245,7 +248,7 @@ function sailMap() {
 
 /* What tools/models/venue.py builds, stood beside the run: the start house,
    the finish gantry, crowd barriers, television cameras and loudspeakers. */
-function buildVenue(track, ground, venue, crowdLines) {
+function buildVenue(track, ground, venue, crowdLines, lay) {
   const group = new THREE.Group();
   const material = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -292,18 +295,18 @@ function buildVenue(track, ground, venue, crowdLines) {
     sign.castShadow = true;
     group.add(sign);
   };
-  board(stand('start', at(0.85)), 0, 2.58, 2.4, 6.0, 0.86, 'ST. MORITZ', '#173a63');
-  board(stand('finish', at(track.finish)), 0, 4.68, 0, 3.0, 0.72, 'FINISH · CELERINA', '#b3152b');
+  board(stand('start', at(0.85)), 0, 2.58, 2.4, 6.0, 0.86, lay.start, '#173a63');
+  board(stand('finish', at(track.finish)), 0, 4.68, 0, 3.0, 0.72, lay.finish, '#b3152b');
 
   const outside = (s, side, out) => { const mid = track.centre(s); return side * (lipOf(side < 0 ? mid.left : mid.right) * 0.9 + out); };
-  for (const [s, side] of [[34, 1], [352, -1], [512, 1], [772, -1], [996, -1], [1200, 1], [1518, -1], [1690, 1]]) stand('camera', at(s, outside(s, side, 2.0), side * -1.9, 0.12));
-  for (const [s, side] of [[22, -1], [525, 1], [758, -1], [1508, -1], [1722, 1], [1722, -1]]) stand('speaker', at(s, outside(s, side, 2.4), 0));
+  for (const [s, side] of lay.cameras) stand('camera', at(s, outside(s, side, 2.0), side * -1.9, 0.12));
+  for (const [s, side] of lay.speakers) stand('speaker', at(s, outside(s, side, 2.4), 0));
 
   // Boards along the straights, where the walls are low and a slider sees over them: they are what goes by.
-  const BOARDS = [['ST. MORITZ', '#173a63', '#fff'], ['CELERINA', '#b3152b', '#fff'], ['OLYMPIA BOB RUN', '#f1efe9', '#173a63'], ['ENGADIN', '#173a63', '#fff'], ['SEIT 1904', '#f1efe9', '#b3152b']];
+  const BOARDS = lay.boards;
   const slab = new THREE.BoxGeometry(3.4, 0.82, 0.05), stood = BOARDS.map(() => []);
   let nth = 0;
-  for (const [from, to, side] of [[152, 184, -1], [422, 452, 1], [574, 640, -1], [650, 726, 1], [1052, 1104, 1], [1322, 1350, -1], [1402, 1456, 1], [1584, 1604, -1]]) {
+  for (const [from, to, side] of lay.boardRuns) {
     for (let s = from; s + 3.6 <= to; s += 3.62) {
       if (crowdLines.some(([a, b, where]) => where === side && s > a - 4 && s < b + 4)) continue;
       stood[nth++ % BOARDS.length].push(at(s + 1.8, outside(s + 1.8, side, 2.7), Math.PI / 2, -0.62));
@@ -338,7 +341,7 @@ function buildVenue(track, ground, venue, crowdLines) {
     for (let y = 0; y < 256; y += 4) pen.fillRect(0, y, 512, 1);
     lit.needsUpdate = true;
   };
-  group.userData.score('ST. MORITZ – CELERINA', '0:00.00', 'ALPENSLIDE');
+  group.userData.score(place.board, '0:00.00', 'ALPENSLIDE');
   const face = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.6, 0.18), [0, 1, 2, 3, 4, 5].map((k) => dress(new THREE.MeshStandardMaterial(k === 4
     ? { color: 0x000000, emissive: 0xffffff, emissiveMap: lit, emissiveIntensity: 2.6, roughness: 0.4 } : { color: 0x14161a, roughness: 0.6 }))));
   const past = track.finish + 26, stand0 = at(past, outside(past, 1, 5.5), -2.5, -3.4);
@@ -369,7 +372,7 @@ function buildVenue(track, ground, venue, crowdLines) {
    are drawn, and those across the run in their plainer "-far" form. */
 const CROWD_BAY = 16, CROWD_NEAR = 28;
 
-function buildCrowd(track, ground, people) {
+function buildCrowd(track, ground, people, lay) {
   const poses = Object.keys(people).filter((name) => !name.endsWith('-far'));
   const coats = ['#b3152b', '#1d3f73', '#e0a021', '#2c6e5a', '#22262b', '#c9542c', '#7c8fa6', '#5a2a5c', '#ece7dd', '#3f86b5'];
   const spots = [], places = [], lines = [];
@@ -385,11 +388,7 @@ function buildCrowd(track, ground, people) {
       place.push(spots.at(-1));
     }
   };
-  line(2, 40, 1, 1.5, 2); line(4, 40, -1, 2);
-  line(330, 372, -1, 2.6); line(500, 530, 1, 2.2);
-  line(742, 800, -1, 1.05, 3);                 // inside the Horse-Shoe, where the lodge is
-  line(980, 1012, -1, 2.4); line(1188, 1214, 1, 2.4); line(1496, 1540, -1, 1.7, 2); line(1625, 1660, -1, 1.7, 2);
-  line(1700, 1760, 1, 1.1, 3); line(1704, 1750, -1, 1.2, 2);
+  for (const [from, to, side, every, rows] of lay.crowd) line(from, to, side, every, rows);
   const cloth = dress(new THREE.MeshStandardMaterial({ roughness: 0.85 }), (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aPart; attribute vec4 aWho; varying vec3 vCloth; varying vec3 vWorn; uniform float uClock;')
@@ -460,16 +459,21 @@ function buildCrowd(track, ground, people) {
   return { group, spots, lines, look };
 }
 
-function buildFlags(track, ground) {
+function buildFlags(track, ground, lay) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const c = canvas.getContext('2d');
   c.fillStyle = '#d3131f'; c.fillRect(0, 0, 128, 128);
-  c.fillStyle = '#fff'; c.fillRect(52, 24, 24, 80); c.fillRect(24, 52, 80, 24);
+  if (lay.flag === 'at') { c.fillStyle = '#fff'; c.fillRect(0, 43, 128, 42); }
+  else if (lay.flag === 'us') {
+    c.fillStyle = '#fff'; for (let i = 1; i < 13; i += 2) c.fillRect(0, i * 128 / 13, 128, 128 / 13);
+    c.fillStyle = '#1f2f66'; c.fillRect(0, 0, 56, 128 * 7 / 13);
+    c.fillStyle = '#fff'; for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) c.fillRect(6 + x * 10, 6 + y * 13, 3, 3);
+  } else { c.fillStyle = '#fff'; c.fillRect(52, 24, 24, 80); c.fillRect(24, 52, 80, 24); }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const cloth = new THREE.PlaneGeometry(1.5, 1.5, 12, 6).translate(0.75, 0, 0);
-  const spots = [[6, 4.4], [6, -4.4], [30, -4.6], [520, 8], [764, -6.6], [786, -6.6], [1500, -6.5], [1716, 5.2], [1716, -5.2], [1735, 5.2], [1735, -5.2], [1754, 5.2], [1754, -5.2]];
+  const spots = lay.flags;
   const wood = builder(), I = new THREE.Matrix4();
   const mesh = new THREE.InstancedMesh(cloth, dress(new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 0.8 }), (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -496,12 +500,13 @@ export function buildVillage(data, track, ground, people, venue) {
   const railway = buildRailway(data.rails, data.bridges, track);
   group.add(railway.group);
 
-  const [flags, wood] = buildFlags(track, ground);
+  const lay = layoutFor(track);
+  const [flags, wood] = buildFlags(track, ground, lay);
   group.add(flags);
 
   // Canvas sails on poles keep the sun off the ice where it falls on a wall.
   const sails = builder();
-  for (const [from, to, k] of [[290, 400, 1], [1470, 1560, 1]]) {
+  for (const [from, to, k] of lay.sails) {
     for (let s = from; s < to; s += 7.5) {
       const corner = (at, out, high) => {
         const mid = track.centre(at), r = k * (lipOf(mid.right) * 0.82 + out);
@@ -524,6 +529,63 @@ export function buildVillage(data, track, ground, people, venue) {
       reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.86, 0.66) * max(dot(-sunView, normal), 0.0) * 0.55;`);
   }, 'sail'));
   group.add(canvas, wood.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))));
+
+  /* A built run: a roof on steel posts over each high wall, to keep the sun off
+     the ice, and masts of lamps along it, which are lit when the day is dark. */
+  const steel = builder(), lamps = [], spot = [0, 0, 0];
+  const lipAt = (s, k, out = 0, up = 0) => {
+    const mid = track.centre(s), q = k * track.lip(s, k);
+    track.point(s, q, spot);
+    return new THREE.Vector3(spot[0] - mid.fz * k * out, spot[1] + up, spot[2] + mid.fx * k * out);
+  };
+  for (const [from, to, k] of lay.roofs) {
+    const bays = Math.max(1, Math.round((to - from) / 6)), step = (to - from) / bays;
+    for (let i = 0; i <= bays; i++) {
+      const s = from + i * step, foot = lipAt(s, k, 1.1, 0), top = lipAt(s, k, 1.1, 2.3);
+      foot.y = Math.min(foot.y, ground(foot.x, foot.z)) - 0.4;
+      steel.beam(foot, top, 0.16, '#6f777c');
+      steel.beam(top, lipAt(s, k, -3.4, 2.75), 0.12, '#6f777c');
+      if (i === bays) break;
+      const a = lipAt(s, k, 1.5, 2.32), b = lipAt(s + step, k, 1.5, 2.32), c = lipAt(s + step, k, -3.5, 2.86), d = lipAt(s, k, -3.5, 2.86);
+      steel.quad(a, b, c, d, '#dfe3e6'); steel.quad(d, c, b, a, '#c9ced2');
+    }
+  }
+  for (const [s, k] of lay.masts) {
+    const mid = track.centre(s), out = k * (lipOf(k < 0 ? mid.left : mid.right) * 0.9 + 5.5);
+    const x = mid.x - mid.fz * out, z = mid.z + mid.fx * out, y = ground(x, z);
+    const foot = new THREE.Vector3(x, y - 0.5, z), head = new THREE.Vector3(x, Math.max(y, mid.y) + 11.5, z);
+    steel.beam(foot, head, 0.22, '#7b8388');
+    const arm = new THREE.Vector3(-mid.fz * -k, 0, mid.fx * -k);
+    steel.beam(head.clone().addScaledVector(arm, -0.3), head.clone().addScaledVector(arm, 2.2).setY(head.y + 0.25), 0.12, '#7b8388');
+    for (const r of [0.7, 1.4, 2.1]) {
+      const lamp = head.clone().addScaledVector(arm, r).setY(head.y - 0.05 + r * 0.11);
+      steel.box(new THREE.Matrix4().makeRotationY(Math.atan2(mid.fx, mid.fz)).setPosition(lamp), 0, 0, 0, 0.3, 0.1, 0.22, '#eef1f4');
+      lamps.push(lamp.x, lamp.y - 0.14, lamp.z);
+    }
+  }
+  if (lay.roofs.length || lay.masts.length) group.add(steel.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }))));
+  if (lamps.length && place.lit) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(lamps, 3));
+    const glow = new THREE.Points(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uScale: { value: 700 } },
+      vertexShader: `uniform float uScale; varying float vNear;
+        void main() {
+          vec4 seen = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * seen;
+          vNear = 1.0 / (1.0 + max(0.0, -seen.z) * 0.006);
+          gl_PointSize = clamp(2.6 * uScale / max(1.0, -seen.z), 3.0, 90.0);
+        }`,
+      fragmentShader: `varying float vNear;
+        void main() {
+          float d = length(gl_PointCoord - 0.5) * 2.0, core = max(0.0, 1.0 - d);
+          gl_FragColor = vec4(vec3(1.0, 0.93, 0.78) * (pow(core, 6.0) * 9.0 + pow(core, 2.0) * 0.55) * vNear, 1.0);
+        }`,
+    }));
+    glow.frustumCulled = false;
+    glow.renderOrder = 6;
+    group.add(glow);
+  }
 
   /* Cameras in the crowd: a flash here and there, and many as the slider goes by. */
   function buildFlashes(spots) {
@@ -558,7 +620,7 @@ export function buildVillage(data, track, ground, people, venue) {
     return { points, slider: slider.value };
   }
 
-  const crowd = buildCrowd(track, ground, people), venueGroup = buildVenue(track, ground, venue, crowd.lines);
+  const crowd = buildCrowd(track, ground, people, lay), venueGroup = buildVenue(track, ground, venue, crowd.lines, lay);
   const flashes = buildFlashes(crowd.spots);
   group.add(crowd.group, venueGroup, flashes.points);
   return { group, crowd: crowd.spots, lines: crowd.lines, score: venueGroup.userData.score, update: (eye, slider) => { railway.move(clock.value); crowd.look(eye); if (slider) flashes.slider.copy(slider); } };

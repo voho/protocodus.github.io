@@ -15,10 +15,12 @@ import { createGuide } from './guide.js';
 import { createInput } from './input.js';
 import { createHud, clockText, gapText } from './hud.js';
 import { clock } from './light.js';
+import { venue, weather, windAt, addressOf, RUNS, WEATHERS } from './weather.js';
 import { createFramePacer } from '../../alpen/js/frame-pacer.js';
 
 const $ = (name) => document.querySelector(`[data-${name}]`);
-const STORE = 'alpenslide-best-2';
+// Each run keeps its own best, in whatever weather it was slid.
+const STORE = venue.key === 'stmoritz' ? 'alpenslide-best-2' : `alpenslide-best-2-${venue.key}`;
 const body = document.body;
 
 function readBest() {
@@ -31,7 +33,7 @@ function saveBest(run) {
 }
 
 function track(event, parameters) {
-  window.protocodusAnalytics?.track(event, { game_name: 'alpenslide', game_mode: 'time_trial', level: 'st_moritz', ...parameters });
+  window.protocodusAnalytics?.track(event, { game_name: 'alpenslide', game_mode: 'time_trial', level: venue.key === 'stmoritz' ? 'st_moritz' : venue.key, weather: weather.key, ...parameters });
 }
 
 async function boot() {
@@ -92,7 +94,7 @@ async function boot() {
   let tape = null, tapeTime = 0, cardIn = 0, time = 0, shown = {};
 
   // One curtain is the menu, the pause and the result; off it, the ride and its HUD.
-  const curtain = document.querySelector('.curtain'), PLACE = 'Skeleton · St. Moritz to Celerina';
+  const curtain = document.querySelector('.curtain'), PLACE = `Skeleton · ${venue.place}`;
   const CURTAIN = { loading: 'start', title: 'start', pause: 'paused', result: 'result' };
   const show = (name) => {
     screen = name;
@@ -171,6 +173,14 @@ async function boot() {
     show('result');
   }
 
+  /* The menu's two choices, each a link: another run or another sky is another page of the game. */
+  const choice = (label, table, now, to) => `<p><span>${label}</span>${Object.entries(table).map(([key, { name, note }]) =>
+    `<a href="${to(key)}"${key === now ? ' aria-current="true"' : ''}${note ? ` title="${note}"` : ''} data-analytics-cta="curtain_${label.toLowerCase()}_${key}">${name}</a>`).join('')}</p>`;
+  $('choices').innerHTML = choice('Run', RUNS, venue.key, (key) => addressOf(key)) + choice('Weather', WEATHERS, weather.key, (key) => addressOf(undefined, key));
+  for (const label of document.querySelectorAll('[data-place]')) label.textContent = venue.name;
+  $('tagline').innerHTML = `Head first down the ice${venue.key === 'stmoritz' ? ' from St. Moritz to Celerina' : ` of ${venue.place}`}. <br>${ice.finish.toLocaleString('en')} metres, and only your shoulders to steer with.`;
+  ice.wind = windAt(0);
+
   const act = (name) => {
     if (name === 'mute') { sound(audio.toggle()); return; }
     if (screen === 'loading') return;
@@ -225,6 +235,8 @@ async function boot() {
   }
 
   const middle = new THREE.Vector3(), ahead = new THREE.Vector3();
+  let windShown = 0;
+  $('wind').textContent = weather.key === 'clear' ? '' : weather.name;
   let won = 0;
   const nearCrowd = (x, z) => {
     let d = 1e9;
@@ -289,7 +301,14 @@ async function boot() {
 
   function frame(raw) {
     const dt = Math.min(raw, 0.05), still = screen === 'pause';
-    if (!still) { time += dt; clock.value = time; }
+    if (!still) {
+      time += dt; clock.value = time;
+      // The wind of the moment: it carries the snow in the air, and the sled feels it in the face or the back.
+      ice.wind = windAt(time);
+      snowfall.blow(ice.wind, dt);
+      // A gale shakes the slider about, harder in the gusts.
+      if (weather.wind > 8 && screen === 'run') cameras.knock(dt * 0.6 * (ice.wind[0] ** 2 + ice.wind[1] ** 2) / 100);
+    }
     const state = pace(still ? 0 : dt), { sled } = state, control = state.control || idle;
     const filmed = screen === 'title' || (screen === 'result' && tape);
 
@@ -334,10 +353,15 @@ async function boot() {
     post.render(scene, camera, dt, quickness, press * (state.on || 0), !filmed && !sled.off && mode === 'helmet' ? Math.max(0, ((state.on || 0) - 0.8) * 5) : 0, filmed ? cameras.focus : 0);
 
     // The board past the finish shows the clock, whoever is sliding.
-    if (screen === 'run' || screen === 'title') village.score(screen === 'title' ? 'ST. MORITZ – CELERINA' : medalFor(run.time) && run.phase === 'done' ? `${medalFor(run.time).toUpperCase()} MEDAL` : 'ALPENSLIDE',
+    if (screen === 'run' || screen === 'title') village.score(screen === 'title' ? venue.board : medalFor(run.time) && run.phase === 'done' ? `${medalFor(run.time).toUpperCase()} MEDAL` : 'ALPENSLIDE',
       run.phase === 'done' || run.phase === 'stopped' ? clockText(run.time) : clockText(Math.floor(run.time * 10) / 10).slice(0, -1), `${Math.round((run.phase === 'done' || run.phase === 'stopped' ? run.top : sled.speed) * 3.6)} KM/H`);
     if (screen === 'run') {
       hud.update(run, lineAt(sled.s), dt);
+      if (weather.wind > 2 && (windShown -= dt) < 0) {
+        windShown = 0.5;
+        const on = ice.wind[0] * sled.dir[0] + ice.wind[1] * sled.dir[2], speed = Math.hypot(ice.wind[0], ice.wind[1]);
+        $('wind').textContent = `${Math.abs(on) < speed * 0.45 ? 'Crosswind' : on < 0 ? 'Headwind' : 'Tailwind'} ${Math.round(speed * 3.6)} km/h`;
+      }
       // The run through the pad: the hum of the runners, the weight of a bend, a wall rubbed along.
       if (state.on === 1 && !sled.off && sled.air === 0) {
         const fast = Math.min(1, sled.speed / 40);
@@ -384,7 +408,7 @@ async function boot() {
     watchPace(raw);
   });
   // For the checks, and for tools/stills.mjs: what a picture is taken with.
-  window.alpenslide = { run, rider, act, frame, renderer, scene, camera, post, line, get screen() { return screen; } };
+  window.alpenslide = { run, rider, act, frame, renderer, scene, camera, post, line, venue, weather, track: ice, get screen() { return screen; } };
 }
 
 boot().catch((error) => {

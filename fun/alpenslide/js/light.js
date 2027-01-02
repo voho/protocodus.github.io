@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { createClouds } from '../../alpen/js/clouds.js';
 import { createSnowpack } from '../../alpen/js/snowpack.js';
+import { weather } from './weather.js';
 
 export const SUN_COLOR = new THREE.Color(1.0, 0.905, 0.77);
 const SUN_POWER = 5.2;
@@ -59,20 +60,25 @@ export function makeNoise(size = 256) {
   return map;
 }
 
+// The weather is the page's from its first frame (see weather.js), so it is written into the shaders.
+const GLOOM = weather.gloom.toFixed(3), THICK = weather.thick.toFixed(2), CLEAR = ((1 - weather.gloom) ** 2).toFixed(3);
 const SKY = /* glsl */`
 vec3 skyAt(vec3 dir, vec3 toSun) {
   float up = max(dir.y, 0.0);
   float near = max(dot(dir, toSun), 0.0);
   vec3 c = mix(vec3(0.52, 0.69, 0.92), vec3(0.075, 0.185, 0.45), 1.0 - exp(-up * 3.4));
   c += vec3(0.34, 0.30, 0.24) * exp(-up * 13.0) * (0.5 + 0.5 * near);
-  c += vec3(1.0, 0.80, 0.55) * (pow(near, 6.0) * 0.14 + pow(near, 48.0) * 0.34 + pow(near, 700.0) * 2.2);
+  // Under cloud the sky is one pale grey, a little brighter where the sun stands behind it.
+  vec3 lid = vec3(0.60, 0.625, 0.665) * (0.82 + 0.26 * up + 0.22 * pow(near, 3.0));
+  c = mix(c, lid, ${GLOOM});
+  c += vec3(1.0, 0.80, 0.55) * (pow(near, 6.0) * 0.14 + pow(near, 48.0) * 0.34 + pow(near, 700.0) * 2.2) * ${CLEAR};
   return c * 1.12;
 }`;
 
 const HAZE = /* glsl */`
   vec3 hazeDir = normalize(vHaze);
   float hazeFar = length(vHaze);
-  vec3 hazeThrough = exp(-hazeFar * vec3(1.5e-5, 2.5e-5, 4.6e-5));
+  vec3 hazeThrough = exp(-hazeFar * mix(vec3(1.5e-5, 2.5e-5, 4.6e-5), vec3(3.0e-5), ${GLOOM}) * ${THICK});
   vec3 hazeLight = skyAt(normalize(vec3(hazeDir.x, max(hazeDir.y, 0.0) * 0.5 + 0.03, hazeDir.z)), uSun);
   gl_FragColor.rgb = gl_FragColor.rgb * hazeThrough + hazeLight * (1.0 - hazeThrough) * 0.82;
 `;
@@ -142,9 +148,9 @@ function skyMaterial(clouds) {
           float veil = texture2D(uNoise, q * 0.45 + 0.31).r;
           float a = smoothstep(0.56, 0.93, wisp) * smoothstep(0.44, 0.64, veil) * smoothstep(0.02, 0.16, d.y);
           vec3 lit = vec3(1.02, 1.0, 0.98) * (0.95 + 1.5 * pow(near, 10.0));
-          c = mix(c, lit, a * 0.72);
+          c = mix(c, lit, a * 0.72 * ${CLEAR});
         }
-        c += vec3(1.0, 0.92, 0.78) * smoothstep(0.99993, 0.99997, near) * 90.0;` : `
+        c += vec3(1.0, 0.92, 0.78) * smoothstep(0.99993, 0.99997, near) * 90.0 * ${CLEAR};` : `
         // Snow lies all round, so the light from below is the light of snow.
         vec3 snow = vec3(0.86, 0.86, 0.88);
         c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))), 0.28);
@@ -165,11 +171,11 @@ export function createSky(renderer, scene, direction) {
   bare.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMaterial(false)));
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(bare, 0, 0.1, 100).texture;
-  scene.environmentIntensity = 0.92;
+  scene.environmentIntensity = 0.92 * (1 + 0.75 * weather.gloom);
   pmrem.dispose();
   scene.fog = new THREE.Fog(0xffffff, 1, 2);   // switches the haze on; its numbers are unused
 
-  const near = new THREE.DirectionalLight(SUN_COLOR, SUN_POWER);
+  const near = new THREE.DirectionalLight(SUN_COLOR, SUN_POWER * weather.sun);
   near.castShadow = true;
   near.shadow.mapSize.set(2048, 2048);
   Object.assign(near.shadow.camera, { left: -38, right: 38, top: 38, bottom: -38, near: 1, far: 260 });
@@ -195,7 +201,7 @@ export function createSky(renderer, scene, direction) {
   const clouds = createClouds(THREE, { sunDir: sun.value, fray: noiseMap.value });
   clouds.mesh.scale.setScalar(18);
   clouds.mesh.onBeforeRender = (_renderer, _scene, camera) => { clouds.mesh.position.copy(camera.position); clouds.mesh.updateMatrixWorld(); };
-  scene.add(clouds.mesh);
+  if (weather.gloom < 0.5) scene.add(clouds.mesh);     // under a closed sky there are no heaps to see
   const air = {
     key: { color: SUN_COLOR, intensity: 4.2 },
     hemi: { color: new THREE.Color(0.58, 0.72, 1.0), groundColor: new THREE.Color(0.86, 0.9, 0.98), intensity: 1.55 },
@@ -207,7 +213,7 @@ export function createSky(renderer, scene, direction) {
     near, wide,
     /* Keep the sharp shadows round the sled, in whole texels so they do not crawl. */
     follow(x, y, z) {
-      clouds.update(clock.value, 0.62, air);
+      if (clouds.mesh.parent) clouds.update(clock.value, 0.62, air);
       right.crossVectors(new THREE.Vector3(0, 1, 0), sun.value).normalize();
       up.crossVectors(sun.value, right);
       const texel = 76 / near.shadow.mapSize.x;

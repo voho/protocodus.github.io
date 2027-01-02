@@ -96,7 +96,7 @@ export function createTrack(data) {
   }
 
   return {
-    length, finish: data.finish, low: data.low, bends: data.bends,
+    length, finish: data.finish, low: data.low, bends: data.bends, splits: data.splits,
     centre, point, across, lip, bend,
   };
 }

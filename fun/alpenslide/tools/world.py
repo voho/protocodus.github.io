@@ -11,12 +11,11 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter, gaussian_filter1d, distance_transform_edt, map_coordinates
 from scipy.spatial import cKDTree
 sys.path.insert(0, str(Path(__file__).parent))   # for python -I, which leaves it out
-from geo import project, sample
+from geo import project, sample, VENUE, OUT
 
-GEO, OUT = Path(sys.argv[1]), Path(__file__).parent / '../data'
-BASE = 1722                    # metres above the sea at the lowest point of the run
+GEO = Path(sys.argv[1])
 HALF, CELL = 640, 4            # the near ground: a square of +-HALF metres
-SUN = math.radians(148), math.radians(23)   # bearing and height: a January morning at eleven
+SUN = math.radians(VENUE['sun'][0]), math.radians(VENUE['sun'][1])   # bearing and height: a January morning at eleven
 rng = np.random.default_rng(1904)
 d15, d13 = np.load(GEO / 'dem15.npz'), np.load(GEO / 'dem13.npz')
 load = lambda n: json.load(open(GEO / n))
@@ -59,6 +58,7 @@ def look(mask, half, x, y):
 
 # ---- the run, evaluated every metre
 tr = json.load(open(OUT / 'track.json'))
+BASE = tr.get('base', 1722)      # metres above the sea at the lowest point of the run
 ctl = np.array([tr['x'], tr['y'], tr['z'], tr['wallLeft'], tr['wallRight']]).T / 1000
 t = np.arange(0, tr['length'], 1.0) / tr['step']
 i = t.astype(int); f = t - i
@@ -79,7 +79,7 @@ smooth_h = gaussian_filter1d(rh, 6)
 land = (smooth_h[at] + .55) * (1 - ease) + land * ease
 
 # ---- railway: the two lines that run past, raised on a bank, over the run on a bridge
-rail_rows = [r for r in load('stm-segment.json') if r['subtype'] == 'rail' and r['class'] == 'narrow_gauge']
+rail_rows = [r for r in load('stm-segment.json') if r['subtype'] == 'rail' and r['class'] == VENUE['rail']]
 rails, bridges = [], []
 for r in rail_rows:
     pts = np.array([project(*c[:2]) for c in r['g']['coordinates']])
@@ -172,7 +172,7 @@ def scatter(half, spacing):
 x, y = scatter(HALF - 2, 6.2)
 ok = (look(wood, HALF, x, y) > .5) & (look(free, HALF, x, y) > .9) & (rng.random(len(x)) < .82)
 plant(x[ok], y[ok], near_h)
-single = np.array([project(*r['g']['coordinates'][:2]) for r in load('stm-land.json') if r['subtype'] == 'tree'])
+single = np.array([project(*r['g']['coordinates'][:2]) for r in load('stm-land.json') if r['subtype'] == 'tree' and r['g']['type'] == 'Point']).reshape(-1, 2)
 single = single[np.abs(single).max(1) < HALF - 2]
 single = single[look(free, HALF, single[:, 0], single[:, 1]) > .9]
 plant(single[:, 0], single[:, 1], near_h)
@@ -182,6 +182,7 @@ x, y = scatter(2300, 13)
 r = np.hypot(x, y)
 slope = np.hypot(far_h(x + 8, y) - far_h(x - 8, y), far_h(x, y + 8) - far_h(x, y - 8)) / 16
 ok = (np.maximum(np.abs(x), np.abs(y)) > HALF + 4) & (r < 2300) & (look(wide, REACH, x, y) > .5) & (slope < 1) & (rng.random(len(x)) < np.clip(1.5 - r / 2100, .3, 1))
+ok &= tree.query(np.stack([x, y], 1))[0] > 24      # the run can leave the near tile: keep its corridor clear
 plant(x[ok], y[ok], far_h)
 T = np.vstack(trees)
 T = T[np.argsort(np.hypot(T[:, 0], T[:, 2]))]

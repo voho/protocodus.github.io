@@ -68,6 +68,10 @@ export function buildUndergrowth(track, ground, lipOf, shrubs, rocks, flora, bus
     [rockGeometry(rocks.boulder_granite_a), granite, 0.25, 0.8, 0.3], [rockGeometry(rocks.boulder_granite_b), granite, 0.2, 0.6, 0.3],
   ];
   const group = new THREE.Group(), m = new THREE.Matrix4(), turn = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
+  // A run that doubles back on itself passes its own banks: nothing grows where another stretch of ice lies.
+  const ice = [];
+  for (let s = 0; s < track.length; s += 4) { const c = track.centre(s); ice.push([c.x, c.z, s]); }
+  const onIce = (x, z, s) => ice.some(([cx, cz, at]) => Math.abs(at - s) > 50 && (cx - x) ** 2 + (cz - z) ** 2 < 81);
   let seed = 11;
   const dice = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let from = 0; from < track.length; from += STRETCH) {
@@ -77,6 +81,7 @@ export function buildUndergrowth(track, ground, lipOf, shrubs, rocks, flora, bus
       const out = side * (lipOf(side < 0 ? mid.left : mid.right) + (kind < 2 ? 9 : 5) + dice() ** 1.6 * 34), grow = dice(), spin = dice();
       if (busy.some(([a, b, where]) => where === side && s > a - 6 && s < b + 6)) continue;
       const x = mid.x - mid.fz * out, z = mid.z + mid.fx * out, [, , low, high, sunk] = kinds[kind], size = low + (high - low) * grow;
+      if (onIce(x, z, s)) continue;
       spots[kind].push(m.compose(new THREE.Vector3(x, ground(x, z) - sunk * size, z), turn.setFromAxisAngle(UP, spin * 6.283), new THREE.Vector3(size, size * (0.8 + 0.4 * spin), size)).clone());
     }
     spots.forEach((list, kind) => {
@@ -102,6 +107,7 @@ export function buildUndergrowth(track, ground, lipOf, shrubs, rocks, flora, bus
       // each kind grows in twos and threes
       for (let n = 1 + Math.floor(dice() * 3); n > 0; n--) {
         const x = mid.x - mid.fz * out + (dice() - 0.5) * 1.6, z = mid.z + mid.fx * out + (dice() - 0.5) * 1.6, size = 0.8 + 0.7 * dice();
+        if (onIce(x, z, s)) continue;
         spots[kind].push(m.compose(new THREE.Vector3(x, ground(x, z) - 0.02, z).sub(origin), turn.setFromAxisAngle(UP, dice() * 6.283), new THREE.Vector3(size, size, size)).clone());
       }
     }

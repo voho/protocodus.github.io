@@ -5,6 +5,7 @@
    travel with the camera, so they mark themselves (alpha 0) and stay sharp. */
 import * as THREE from 'three';
 import { mirror, sun } from './light.js';
+import { weather } from './weather.js';
 
 const VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
@@ -211,7 +212,7 @@ export function createPost(renderer) {
       const facing = camera.getWorldDirection(ahead).dot(sun.value);
       sunAt.copy(camera.position).addScaledVector(sun.value, 1000).project(camera);
       film.uniforms.uSunAt.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5,
-        facing > 0 ? Math.max(0, 1 - Math.max(0, Math.max(Math.abs(sunAt.x), Math.abs(sunAt.y)) - 0.9) / 0.5) : 0);
+        facing > 0 ? Math.max(0, 1 - Math.max(0, Math.max(Math.abs(sunAt.x), Math.abs(sunAt.y)) - 0.9) / 0.5) * (1 - weather.gloom) ** 2 : 0);
       film.uniforms.uHelmet.value = helmet;
       film.uniforms.uLens.value = 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
       film.uniforms.uFocus.value.set(focus, 0.006 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), camera.near, camera.far);
