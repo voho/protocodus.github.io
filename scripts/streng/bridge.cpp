@@ -7,6 +7,7 @@ constexpr int kFrames = 1024;
 static_assert(streng::kControlCount == 48);
 alignas(streng::StrengEngine) unsigned char storage[sizeof(streng::StrengEngine)];
 streng::StrengEngine *synth = nullptr;
+unsigned preferred = 0;
 alignas(16) float l[kFrames], r[kFrames];
 }
 #ifdef __wasm__
@@ -18,10 +19,16 @@ alignas(16) float l[kFrames], r[kFrames];
 ENTRY(prepare) void prepare(int rate) {
     if (synth != nullptr) synth->~StrengEngine();
     synth = new (storage) streng::StrengEngine();
+    preferred = 0;
     synth->Prepare(rate);
 }
 ENTRY(value) void value(int index, float x) {
-    if (index >= 0 && index < streng::kControlCount) synth->SetControl(index,x);
+    if (index == streng::kStringChoice || (index >= 54 && index <= 56)) {
+        const unsigned bit = index == streng::kStringChoice ? 1u : 2u << (index - 54);
+        preferred = x >= .5f ? preferred | bit : preferred & ~bit;
+        synth->SetPreferredStrings(preferred);
+    }
+    else if (index >= 0 && index < streng::kControlCount) synth->SetControl(index,x);
     else switch(index) {
       case streng::kControlCount + 0: synth->PitchBend(4.f * (x - 0.5f)); break;
       case streng::kControlCount + 1: synth->SetModWheel(x); break;

@@ -5,6 +5,18 @@ Use Z and X to change octaves and Esc to silence the instrument. Zoom brings
 either half of the panel closer on small screens. All development recordings,
 comparisons and example downloads stay in the local listening room.
 
+## Strings
+
+On Player leave all four string names unlit for automatic fingering. Pick
+one or several for a phrase. In Sound turn on Cue keys to hold MIDI 12–15
+for a temporary choice, ordered from lowest string to highest. Release
+the cue to use the panel again. The player chooses another string when
+the pitch is out of reach. The switches and cues affect new notes only.
+
+Patches save all four switches. Importing an older file with a single
+string choice lights its corresponding switch. CC19 chooses Auto or one
+of the four strings, replacing the current selection.
+
 ## Building the instrument
 
 Use WASI SDK 25.0 (Clang and LLD 19.1.5), a native C++17 compiler and Python 3.
@@ -21,10 +33,13 @@ node tests/player-sources.mjs "$products"
 node tests/streng/parity.mjs "$products"
 ```
 
-The two renderers compile the same product and bridge. Both expose the 48 model
-controls in their original order, followed by six performance inputs. The build
+The two renderers compile the same product and bridge. The bridge keeps slots
+0–47 in model order and uses slot 42 for string IV. Slots 48–53 carry the
+performance inputs. Slots 54–56 select strings III, II and I. The bridge
+passes the four choices to the engine as one set of preferred strings. The build
 exports the control scales and eight factory sounds from the product. Native
-parity tests cover all eight, microphone automation, a manual bow and lift,
+parity tests cover all eight, string preferences and held cues,
+microphone automation, a manual bow and lift,
 pedals and note overlap at 44.1, 48 and 96 kHz. The cello checks also cover
 a quick low descent, a quiet string catch and a change from separated
 strokes to Staccato. The Legato test crosses to the open D from both sides

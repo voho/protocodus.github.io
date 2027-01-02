@@ -16,7 +16,8 @@ const checkValues = (values) => {
   assert.equal(values.length, bank.keys.length);
   assert.ok(values.every(unit));
 };
-assert.equal(new Set(bank.keys).size, 54);
+assert.equal(new Set(bank.keys).size, 57);
+assert.deepEqual([bank.keys[42], ...bank.keys.slice(54)], ['prefer_iv', 'prefer_iii', 'prefer_ii', 'prefer_i']);
 assert.deepEqual(bank.keys.slice(44, 48), ['mic_close', 'mic_live', 'mic_xy', 'mic_distant']);
 assert.equal(bank.scales.length, bank.keys.length);
 for (const patch of bank.patches) checkValues(patch.values);

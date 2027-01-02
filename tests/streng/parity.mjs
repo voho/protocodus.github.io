@@ -35,6 +35,24 @@ function score(patch, rate, block, gesture) {
   commands.push(['reset', 0, 0]);
   for (let i = 48; i < bank.keys.length; i++)
     if (i !== 50 || patch.values[i]) set(bank.keys[i], patch.values[i]);
+  if (gesture === 'strings') {
+    set('instrument', 0);
+    set('players', 0);
+    set('articulation', 1 / 6);
+    set('keyswitches', 1);
+    set('prefer_iv', 1);
+    set('prefer_ii', 1);
+    for (const n of [null, 13, 15, 13, null]) {
+      if (n !== null) gate(n, 96);
+      gate(59, 94);
+      play(8400);
+      gate(59);
+      if (n !== null) gate(n);
+      play(1200);
+    }
+    play(12000);
+    return commands;
+  }
   if (gesture === 'reduce') {
     set('instrument', 0);
     set('space', 0);
@@ -228,6 +246,8 @@ try {
     [bank.patches[2], 48000, 113, 'crossing'],
     [bank.patches[2], 48000, 113, 'returning'],
     [bank.patches[2], 44100, 79, 'returning'],
+    [bank.patches[2], 44100, 64, 'strings'],
+    [bank.patches[2], 48000, 113, 'strings'],
     [bank.patches[2], 48000, 113, 'reduce']
   );
   for (const [patch, rate, block, gesture] of cases) {

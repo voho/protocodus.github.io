@@ -105,9 +105,10 @@
       'Bow position',
       'Move the grip along the hair. Your movement sets the speed and direction, with inertia.'
     ],
+    string_choice: ['String', 'Move the wheel to favour a playable string for the next note.'],
     keyswitches: [
       'Low keys',
-      'Use MIDI 24–32 for articulation, tremolo and a new stroke. Find them under Performance controls.'
+      'Hold MIDI 12–15 to choose a string. Use 24–32 for articulation, tremolo and a new stroke.'
     ],
     bow_texture: ['Texture', 'Bring out the grain of hair and rosin without changing pressure or tuning.'],
     bow_lift: ['Lift', 'Reduce contact gradually. Lift fully to return in silence while the string rings.'],
@@ -117,10 +118,6 @@
       'Adjust how quickly the finger rocks. Each player keeps an individual rate.'
     ],
     vibrato_onset: ['Vibrato onset', 'Control how long the player waits before leaning into vibrato.'],
-    string_choice: [
-      'String',
-      'Suggest a string, from the lowest IV to the highest I. The player chooses a reachable alternative.'
-    ],
     pitch_wheel: ['Bend', 'Drag up or down for two semitones of bend. Release to return to concert pitch.'],
     mod_wheel: [
       'Mod wheel',
@@ -139,7 +136,19 @@
     sustain_pedal: ['Pedal', 'Hold notes after releasing the keys.'],
     vibrato_cc: ['Additional vibrato', 'CC21 adds to the depth of vibrato.']
   };
+  const strings = ['prefer_iv', 'prefer_iii', 'prefer_ii', 'prefer_i'];
+  const tuning = () => family() === 2 ? 'GDAE' : 'CGDA';
   function explain(k) {
+    if (strings.includes(k)) {
+      const i = strings.indexOf(k);
+      return [
+        'Prefer ' + tuning()[i] + ' string',
+        'Select one or more strings. Clear all four for automatic fingering. With Cue keys on, hold MIDI ' +
+          (12 + i) + ' for a temporary choice.'
+      ];
+    }
+    if (k === 'mod_string_choice')
+      return ['String amount', 'A wheel cue takes priority over the panel switches. Hold MIDI 12–15 to override both.'];
     if (k.startsWith('mod_') && k !== 'mod_wheel') {
       const base = k.slice(4),
         cut = base === 'volume' || base === 'speed';
@@ -176,6 +185,7 @@
   }
   function pretty(k, v = val(k)) {
     if (k === 'player_page') return pages[page];
+    if (strings.includes(k)) return v >= 0.5 ? 'On' : 'Off';
     if (choices[k]) return choices[k][raw(k)];
     if (k === 'players') return raw(k) + 1 + (raw(k) ? ' players' : ' player');
     if (k === 'manual_bowing') return v >= 0.5 ? 'Manual' : 'Auto';
@@ -220,7 +230,7 @@
     let k = w.prop;
     if (w.kind === 'radio_button') return +(raw(k) === w.index);
     if (!k || w.frames === 1 || k[0] === '/') return 0;
-    if (k === 'note_on') return +(active.length > 0 || notes.size > 0);
+    if (k === 'note_on') return +(active.length > 0 || [...notes.values()].some(inRange));
     if (k === 'hand_layout') return hand();
     if (k === 'playing_articulation') return stroke();
     if (['instrument', 'players', 'player_page'].includes(k)) return raw(k);
@@ -339,7 +349,7 @@
       const loading = Promise.all(
         m.textures[key].paths.map(async (path) => {
           const image = new Image();
-          image.src = './art/' + path + '?v=0611d1';
+          image.src = './art/' + path + '?v=0620d1';
           await image.decode();
           return image;
         })
@@ -378,7 +388,7 @@
     return initial[by[k]];
   }
   const discrete = (k) =>
-    ['manual_bowing', 'keyswitches', 'dynamics_mode', 'rebow', 'sustain_pedal'].includes(k);
+    [...strings, 'manual_bowing', 'keyswitches', 'dynamics_mode', 'rebow', 'sustain_pedal'].includes(k);
   const normalize = (k, v) => {
     let r = clamp(Number(v)),
       s = scales[by[k]];
@@ -398,10 +408,12 @@
     v = normalize(k, v);
     if (k === 'articulation') artCue = null;
     if (k === 'instrument' && old !== v) releaseKeys(true);
+    if (k === 'keyswitches' && !v)
+      for (const [id, n] of notes) if (n >= 12 && n <= 15) release(id);
     values[i] = v;
     if (k === 'mod_wheel') values[by.wheel_fine] = 0;
     if (k !== 'pitch_wheel' && k !== 'rebow' && k !== 'sustain_pedal' && k !== 'vibrato_cc')
-      dirty = values.some((q, i) => q !== initial[i] && i !== 11 && i !== 48 && i < 52);
+      dirty = values.some((q, i) => q !== initial[i] && i !== 11 && i !== 48 && (i < 52 || i >= 54));
     post({ kind: 'parameter', i, value: v });
     if (k === 'instrument' && old !== v) {
       autoOct = true;
@@ -479,7 +491,7 @@
     b.onfocus = () => show(k);
   }
   function overlay() {
-    const stamp = [view(), page, hand(), raw('articulation'), raw('keyswitches')].join('/');
+    const stamp = [view(), page, family(), hand(), raw('articulation'), raw('keyswitches')].join('/');
     if (outline === stamp) return;
     outline = stamp;
     const focus = document.activeElement?.id;
@@ -542,7 +554,7 @@
       } else if (kind === 'toggle_button') {
         b.onclick = (e) => {
           const r = b.getBoundingClientRect();
-          update(k, e.detail ? (e.clientX - r.left > r.width / 2 ? 1 : 0) : 1 - raw(k));
+          update(k, e.detail && k === 'manual_bowing' ? (e.clientX - r.left > r.width / 2 ? 1 : 0) : 1 - raw(k));
         };
       } else if (kind === 'momentary_button') {
         b.onpointerdown = (e) => {
@@ -618,11 +630,11 @@
       '<?xml version="1.0"?>',
       '<JukeboxPatch version="1.0">',
       '    <DeviceNameInEnglish>Streng Bowed Strings</DeviceNameInEnglish>',
-      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.61.3d1">',
+      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.62.0d1">',
       '        <Object name="custom_properties">'
     ];
     keys.forEach((k, i) => {
-      if (i >= 48 && ![49, 50, 51].includes(i)) return;
+      if ([48, 52, 53].includes(i)) return;
       const n = k === 'rebow' ? 0 : scales[i] > 1 ? Math.round(values[i] * scales[i]) : +values[i].toFixed(9);
       lines.push('            <Value property="' + k + '" type="number">' + n + '</Value>');
     });
@@ -654,16 +666,26 @@
         'JukeboxPatch > Properties[deviceProductID="cz.protocodus.Streng"][deviceVersion] > Object[name="custom_properties"]'
       );
       const version = obj?.parentElement.getAttribute('deviceVersion');
-      if (!['0.56.0d1', '0.57.0d1', '0.57.0d2', '0.58.0d1', '0.59.0d1', '0.60.0d1', '0.61.0d1', '0.61.1d1', '0.61.3d1'].includes(version) || p.querySelector('parsererror'))
+      if (!['0.56.0d1', '0.57.0d1', '0.57.0d2', '0.58.0d1', '0.59.0d1', '0.60.0d1', '0.61.0d1', '0.61.1d1', '0.61.3d1', '0.62.0d1'].includes(version) || p.querySelector('parsererror'))
         throw Error('Wrong device or version');
       const vals = patches[0].values.slice(),
         seen = new Set();
+      const legacy = version !== '0.62.0d1';
       for (const n of obj.children) {
         const k = n.getAttribute('property'),
           v = Number(n.textContent);
         if (k === 'factory_patch') continue;
+        if (legacy && k === 'string_choice') {
+          if (n.tagName !== 'Value' || n.getAttribute('type') !== 'number' || !n.textContent.trim() ||
+              seen.has(k) || !Number.isInteger(v) || v < 0 || v > 4) throw Error('Invalid string');
+          seen.add(k);
+          strings.forEach((s, i) => { vals[by[s]] = +(v === i + 1); seen.add(s); });
+          continue;
+        }
         if (
           n.tagName !== 'Value' ||
+          (legacy && strings.includes(k)) ||
+          (strings.includes(k) && !Number.isInteger(v)) ||
           !(k in by) ||
           !n.textContent.trim() ||
           seen.has(k) ||
@@ -677,14 +699,14 @@
         seen.add(k);
         vals[by[k]] = normalize(k, v / scales[by[k]]);
       }
-      if (!keys.slice(0, 48).every((k) => seen.has(k))) throw Error('Incomplete file');
+      if (![...keys.slice(0, 48), ...strings.slice(1)].every((k) => seen.has(k))) throw Error('Incomplete file');
       vals[11] = 0;
       vals[48] = 0.5;
       vals[52] = 0;
       vals[53] = 0;
       recall(vals, file.name.replace(/\.(repatch|xml)$/i, ''), -1);
     } catch (e) {
-      notice('Choose a complete Streng 0.56 to 0.61.3 patch. ' + e.message + '.');
+      notice('Choose a complete Streng 0.56 to 0.62 patch. ' + e.message + '.');
     }
     $('localFile').value = '';
   }
@@ -715,7 +737,7 @@
     // Current browsers use SIMD. Some mobile builds expose scalar Wasm only.
     for (const name of ['simd', 'scalar']) {
       try {
-        const response = await fetch('./dsp/streng-' + name + '.wasm?v=0611d1');
+        const response = await fetch('./dsp/streng-' + name + '.wasm?v=0620d1');
         if (!response.ok) throw Error('Streng ' + response.status);
         const module = await WebAssembly.compile(await response.arrayBuffer());
         $('engine').dataset.renderer = name;
@@ -925,7 +947,7 @@
     const events = queue.map((q) => {
       frame = Math.max(frame, Math.round((q.at - first) * 48 * scale));
       if (q.vel) press.set(q.note, frame);
-      else if (press.has(q.note)) frame = Math.max(frame, press.get(q.note) + 960);
+      else if (q.note >= 24 && press.has(q.note)) frame = Math.max(frame, press.get(q.note) + 960);
       return [frame, q.vel ? 144 : 128, q.note, q.vel];
     });
     post({ kind: 'intro', events });
@@ -959,7 +981,8 @@
       sendGate(n, 0);
       return;
     }
-    if (!inRange(n)) return;
+    const preference = n >= 12 && n <= 15 && raw('keyswitches');
+    if (!inRange(n) && !preference) return;
     if (notes.get(id) === n) return;
     if (notes.has(id)) release(id);
     notes.set(id, n);
@@ -987,7 +1010,10 @@
     flip(toggle, raw('keyswitches'));
     toggle.onclick = () => update('keyswitches', 1 - raw('keyswitches'));
     b.append(toggle);
-    if (raw('keyswitches'))
+    if (raw('keyswitches')) {
+      const help = el('span');
+      help.textContent = 'Hold MIDI 12–15 for ' + [...tuning()].join(' · ');
+      b.append(help);
       [...titles, 'Tremolo', 'Re-bow'].forEach((t, i) => {
         const a = el('button');
         a.textContent = nameOf(i + 24) + ' ' + t;
@@ -995,7 +1021,7 @@
         if (i === 7) a.disabled = hand(stroke()) === 2 || hand(stroke()) === 3;
         b.append(a);
       });
-    else b.append('Enable the low keys to change strokes from MIDI 24–32.');
+    } else b.append('Enable MIDI 12–15 for strings and 24–32 for strokes.');
   }
   const cc = {
     1: 'mod_wheel',
@@ -1005,7 +1031,6 @@
     16: 'bow',
     17: 'bow_lift',
     18: 'bow_tilt',
-    19: 'string_choice',
     20: 'speed',
     21: 'vibrato_cc',
     22: 'pressure',
@@ -1042,7 +1067,10 @@
       if (extra) repeated.set(key, extra - 1);
       else release(key);
     } else if (kind === 176 && [120, 123].includes(k)) stop();
-    else if (kind === 176 && cc[k]) {
+    else if (kind === 176 && k === 19) {
+      const pick = Math.round(4 * y / 127);
+      strings.forEach((s, i) => update(s, +(i + 1 === pick), false));
+    } else if (kind === 176 && cc[k]) {
       update(cc[k], y / 127);
       if (k === 64) pedalOwner = y >= 64 ? e.currentTarget : null;
     } else if (kind === 224) update('pitch_wheel', (k + 128 * y) / 16384);

@@ -192,6 +192,34 @@ try {
   assert.equal(await page.locator('[data-ctrl=manual_bowing],[data-ctrl^=mic_]').count(), 0);
   await page.click('#midi');
   await page.waitForSelector('#midi[aria-pressed=true]');
+  await tab(page, 0).click();
+  const preferences = page.locator('[data-ctrl^=prefer_]');
+  const choices = () => preferences.evaluateAll(nodes => nodes
+    .filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.ctrl).sort());
+  assert.equal(await preferences.count(), 4);
+  assert.deepEqual(await choices(), []);
+  for (const [k, x] of [['iv', 5], ['ii', 22]]) {
+    await page.locator('[data-ctrl=prefer_' + k + ']').click({ position: { x, y: 7 } });
+  }
+  assert.deepEqual(await choices(), ['prefer_ii', 'prefer_iv']);
+  await tab(page, 1).click();
+  const cueButton = page.locator('[data-ctrl=keyswitches]');
+  const sendLowKey = async () => page.evaluate(() => {
+    const { midi, messages } = window.stringQA;
+    const before = messages.length;
+    for (let n = 12; n <= 15; n++) {
+      midi(144, n, 93);
+      midi(128, n, 0);
+    }
+    return messages.slice(before).filter(m => m.kind === 'gate').map(m => [m.note, m.vel]);
+  });
+  assert.equal(await cueButton.inputValue(), '0');
+  assert.deepEqual(await sendLowKey(), []);
+  await cueButton.selectOption('1');
+  assert.deepEqual(await sendLowKey(), [12, 13, 14, 15].flatMap(n => [[n, 93], [n, 0]]));
+  await cueButton.selectOption('0');
+  await tab(page, 0).click();
+  assert.deepEqual(await choices(), ['prefer_ii', 'prefer_iv']);
   await page.evaluate(() => {
     window.stringQA.midi(144, 67, 96);
     window.stringQA.midi(176, 16, 75);
@@ -259,8 +287,8 @@ try {
   const saved = page.waitForEvent('download');
   await page.click('#save');
   const bytes = await readFile(await (await saved).path());
-  assert.ok(bytes.toString().includes('deviceVersion="0.61.3d1"'));
-  assert.equal((bytes.toString().match(/<Value property=/g) || []).length, 52);
+  assert.ok(bytes.toString().includes('deviceVersion="0.62.0d1"'));
+  assert.equal((bytes.toString().match(/<Value property=/g) || []).length, 55);
   await page.setInputFiles('#localFile', {
     name: 'My local patch.repatch',
     mimeType: 'application/xml',
@@ -269,18 +297,26 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('#patch').selectedOptions[0].text.includes('My local patch')
   );
-  // Controls and ranges are unchanged across these Rack test versions.
-  for (const version of ['0.61.1d1', '0.61.0d1', '0.60.0d1', '0.59.0d1', '0.58.0d1', '0.57.0d2', '0.57.0d1', '0.56.0d1']) {
+  await tab(page, 0).click();
+  assert.deepEqual(await choices(), ['prefer_ii', 'prefer_iv']);
+  // Legacy files store a single step (Auto, IV..I). Step 2 must recall III alone.
+  const legacy = bytes.toString()
+    .replace(/<Value property="prefer_iv" type="number">[01]<\/Value>/, '<Value property="string_choice" type="number">2</Value>')
+    .replace(/<Value property="prefer_(?:iii|ii|i)" type="number">[01]<\/Value>/g, '');
+  assert.ok(!legacy.includes('property="prefer_'));
+  for (const version of ['0.61.3d1', '0.61.1d1', '0.61.0d1', '0.60.0d1', '0.59.0d1', '0.58.0d1', '0.57.0d2', '0.57.0d1', '0.56.0d1']) {
     const label = 'Patch ' + version;
     await page.setInputFiles('#localFile', {
       name: label + '.repatch',
       mimeType: 'application/xml',
-      buffer: Buffer.from(bytes.toString().replace('deviceVersion="0.61.3d1"', 'deviceVersion="' + version + '"'))
+      buffer: Buffer.from(legacy.replace('deviceVersion="0.62.0d1"', 'deviceVersion="' + version + '"'))
     });
     await page.waitForFunction(
       name => document.querySelector('#patch').selectedOptions[0].text.includes(name),
       label
     );
+    await tab(page, 0).click();
+    assert.deepEqual(await choices(), ['prefer_iii']);
   }
   await page.click('#attributions');
   await page.waitForSelector('#credits[open]');

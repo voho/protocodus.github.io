@@ -35,7 +35,7 @@ original_art = set("""
     Dial58 Dial60 Fader Hand Instrument0 Instrument1 Instrument2 Keys Lamp Mod ModChange ModChangeHand
     Page Portrait Reason_GUI_back_root_Panel Reason_GUI_folded_back_root_Panel
     Reason_GUI_folded_front_root_Panel Reason_GUI_front_root_Panel Section Signed36 Signed46 Signed48
-    Stroke0 Stroke1 Stroke2 Stroke3 Stroke4 Stroke5 Stroke6 Tab0 Tab1 Tab2 Tab3 Texture Wood
+    Stroke0 Stroke1 Stroke2 Stroke3 Stroke4 Stroke5 Stroke6 Tab0 Tab1 Tab2 Tab3 Texture Wood Preferred Strings
 """.split())
 for key in hardware:
     panel["textures"].pop(key, None)
