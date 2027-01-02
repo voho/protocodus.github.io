@@ -199,7 +199,17 @@ def dress(h, v, heads, tails, extras, fine=True):
     body = h.part('body')
     skin = kit.shade(v, tris(body))
     hv, hf, _ = cut(v, body, head > 0.5)
-    add(SKIN, kit.thin(hv, hf, few(560, 90)))          # the face is what a camera by the run looks at
+    centre, up, ahead, left, eyes = frame_of(v, h, heads, tails)
+    # Only the skin that shows is kept: what the hat covers is left out, and its triangles go to the face,
+    # which is what a camera by the run looks at.
+    off = hv - centre
+    polar = np.arccos(np.clip(off @ up / np.maximum(np.linalg.norm(off, axis=1), 1e-9), -1, 1))
+    around = np.arctan2(off @ left, off @ ahead)
+    rim = np.radians(90 - 24 * np.cos(around) + 6 * np.cos(2 * around))
+    shows = polar > rim - 0.30
+    fv, ff = hv, hf[shows[hf].any(1)]
+    used, ff = np.unique(ff, return_inverse=True)
+    add(SKIN, kit.thin(fv[used], ff.reshape(-1, 3), few(560, 90)))
     for side, x in (('l', 1), ('r', -1)):          # a hand in a pocket is not there to see
         if 'pocket-' + side not in extras:
             add(GLOVES, kit.thin(*shell(v, skin, body, (hand > 0.5) & (h.v[:, 0] * x > 0), 0.004, 0.004, 1), few(96, 20)))
@@ -209,7 +219,6 @@ def dress(h, v, heads, tails, extras, fine=True):
         if fine:
             add(BLACK, kit.thin(sole[0], sole[2], 28))
 
-    centre, up, ahead, left, eyes = frame_of(v, h, heads, tails)
     cast = kit.caster(hv, hf)
     way = lambda polar, around: math.cos(polar) * up + math.sin(polar) * (math.cos(around) * ahead + math.sin(around) * left)
     skull = lambda polar, around: cast(centre, way(polar, around)) or 0.09
@@ -245,7 +254,7 @@ def dress(h, v, heads, tails, extras, fine=True):
             add(part, kit.solid(np.r_[ring, [at]], V([[k, (k + 1) % 8, 8] for k in range(8)])))
 
     # sunglasses: one dark band across the eyes, bent round the face
-    band, mid = [], eyes.mean(0) + ahead * 0.027
+    band, mid = [], eyes.mean(0) + ahead * 0.038          # clear of the brow and the bridge of the nose
     for x in np.linspace(-0.070, 0.070, few(9, 3)):
         at = mid + left * x - ahead * (x / 0.070) ** 2 * 0.034
         tall = 0.020 - 0.006 * (x / 0.070) ** 2
