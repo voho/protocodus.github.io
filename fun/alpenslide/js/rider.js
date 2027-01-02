@@ -196,8 +196,8 @@ export function createRider(nodes) {
       group.position.fromArray(pos);
     },
     /* on: 0 running beside the sled, 1 lying on it. stride: phase of the run.
-       shake: how hard the ice rattles. */
-    pose({ on = 1, stride = 0, pace = 0, steer = 0, toes = 0, load = 1, shake = 0, time = 0, flail = 0 }) {
+       shake: how hard the ice rattles. cheer: a fist in the air for a medal. */
+    pose({ on = 1, stride = 0, pace = 0, steer = 0, toes = 0, load = 1, shake = 0, time = 0, flail = 0, cheer = 0 }) {
       const ease = on * on * (3 - 2 * on), hop = Math.sin(on * Math.PI);
       for (const [name] of BONES) {
         if (name === 'pelvis') continue;
@@ -228,6 +228,11 @@ export function createRider(nodes) {
       bones.thighL.rotation.z += ease * steer * 0.03;
       bones.thighR.rotation.z += ease * steer * 0.03;
 
+      if (cheer > 0) {
+        bones.armR.rotation.x += 2.5 * cheer; bones.foreR.rotation.x += (0.5 + Math.sin(time * 9) * 0.25) * cheer;
+        bones.head.rotation.x -= 0.45 * cheer;
+      }
+
       // Thrown off: nothing holds the limbs, and each swings to its own time.
       if (flail > 0) {
         const swing = (name, rate, x, z, phase) => {
@@ -248,7 +253,7 @@ export function createRider(nodes) {
         bones.pelvis.position.y -= low * up;
         group.updateMatrixWorld(true);
       }
-      hold('R', grip.lerpVectors(PUSH_GRIP, RIDE_GRIP, ease).setX(PUSH_GRIP.x + (-RIDE_GRIP.x - PUSH_GRIP.x) * ease), 1 - flail);
+      hold('R', grip.lerpVectors(PUSH_GRIP, RIDE_GRIP, ease).setX(PUSH_GRIP.x + (-RIDE_GRIP.x - PUSH_GRIP.x) * ease), (1 - flail) * (1 - cheer));
       hold('L', RIDE_GRIP, ease * (1 - flail));
     },
   };
