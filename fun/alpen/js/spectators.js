@@ -72,11 +72,16 @@ export function spectatorGeometry(THREE, node, k) {
 /* A few of them by an arch across the run, either side of its legs and a
    step up the hill from it, turned towards whoever is coming. They are the
    arch's children, so they go where it goes and show when it shows; call
-   what this returns after the arch has moved. Nothing stands there until
-   the file lands, or if it never does. Not solid, like the arch's crowd. */
+   `stand` after the arch has moved, and `cheer` each frame, with `now` set
+   on the frame there is something to jump about. Nothing stands there
+   until the file lands, or if it never does. Not solid, like the arch's
+   crowd. */
 export function bystanders(THREE, shading, arch, count = 6) {
   const people = [];
+  let joy = 0;
+  let beat = 0;
   const stand = () => {
+    joy = 0;
     people.forEach((mesh, i) => {
       const side = i % 2 ? 1 : -1;
       const row = i >> 1;
@@ -85,6 +90,16 @@ export function bystanders(THREE, shading, arch, count = 6) {
       mesh.position.set(dx,
         heightAt(arch.position.x + dx, arch.position.z + dz) - arch.position.y - 0.03, dz);
       mesh.rotation.y = -side * 0.5;
+      mesh.userData.feet = mesh.position.y;
+    });
+  };
+  const cheer = (dt, now) => {
+    if (now) joy = 1;
+    if (joy <= 0) return;
+    joy = Math.max(0, joy - dt / 2.5);
+    beat += dt;
+    people.forEach((mesh, i) => {
+      mesh.position.y = mesh.userData.feet + Math.abs(Math.sin(beat * 8 + i * 1.7)) * 0.22 * joy;
     });
   };
   spectators().then((poses) => {
@@ -100,5 +115,5 @@ export function bystanders(THREE, shading, arch, count = 6) {
     }
     stand();
   });
-  return stand;
+  return { stand, cheer };
 }

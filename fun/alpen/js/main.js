@@ -2696,7 +2696,7 @@ function frame(now) {
         rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
         showRival();
       }
-      traps.update(rider, playing);
+      traps.update(rider, playing, dt);
       showTrapCue(playing);
       // After everything this frame paid, so the result is the score shown
       if (session) {
