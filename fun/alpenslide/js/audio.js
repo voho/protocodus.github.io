@@ -10,7 +10,7 @@
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const rand = (a, b) => a + Math.random() * (b - a);
 const LEVEL = 0.75;
-const BODY = [[88, 7, 1], [163, 8, 0.8], [247, 7, 0.6], [410, 6, 0.4]];   // what a steel frame under a person hums at: Hz, Q, level
+const BODY = [[96, 5, 0.55], [163, 7, 0.8], [247, 7, 0.7], [410, 6, 0.5]];   // what a steel frame under a person hums at: Hz, Q, level
 
 export function createAudio({ context = null } = {}) {
   let ctx = null, out, far, muffle, boom, sled, ear, parts, buffers;
@@ -176,6 +176,8 @@ export function createAudio({ context = null } = {}) {
         return voice;
       }),
     };
+    // No two metres of ice ring the frame alike, so its notes never quite hold still.
+    hum.forEach((band, i) => waver(band.detune, 0.23 + i * 0.17, 90));
     parts.buffet = waver(parts.windLow.gain.gain, 1);
     parts.rasp = waver(parts.scrape.gain.gain, 14);
     parts.rake = waver(parts.toes.gain.gain, 19);
