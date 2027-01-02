@@ -12,6 +12,7 @@ import { archGeometry, bannerTexture, builtIn } from './bigair.js';
 import { RIVAL, rivalAt } from './rivals.js';
 import { guideAt, heightAt } from './terrain.js';
 import { hash2 } from './noise.js';
+import { bystanders } from './spectators.js';
 
 export const TRAP = {
   first: 500,            // metres down the hill to the first, above where the first rival waits
@@ -122,6 +123,8 @@ export function createSpeedTraps(THREE, shading, storage, on) {
   const banner = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.3), printed);
   banner.position.set(0, 6.3, 0.72);
   arch.add(banner);
+  // Somebody always stops to watch the number come up
+  const stand = bystanders(THREE, shading, arch);
   let placed = -1;
 
   function place() {
@@ -131,6 +134,7 @@ export function createSpeedTraps(THREE, shading, storage, on) {
     const { z } = run.slot;
     const x = guideAt(z);
     arch.position.set(x, heightAt(x, z), z);
+    stand();
   }
 
   function reset(z) {

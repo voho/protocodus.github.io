@@ -212,6 +212,7 @@ export function createRace(THREE, shading, storage, day) {
   const banner = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.3), printed);
   banner.position.set(0, 6.3, 0.72);
   arch.add(banner);
+  bystanders(THREE, shading, arch, 8);
   group.add(arch);
 
   /* The line itself, dyed into the snow from edge to edge, chequered. */
