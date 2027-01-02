@@ -302,6 +302,21 @@ function buildVenue(track, ground, venue, crowdLines, lay) {
   for (const [s, side] of lay.cameras) stand('camera', at(s, outside(s, side, 2.0), side * -1.9, 0.12));
   for (const [s, side] of lay.speakers) stand('speaker', at(s, outside(s, side, 2.4), 0));
 
+  // A built run numbers its curves: a small white sign on a post at the way into each, on the low side, facing the slider.
+  if (!place.natural) {
+    const post = new THREE.BoxGeometry(0.07, 1.5, 0.07), plate = new THREE.BoxGeometry(1.5, 0.62, 0.04);
+    const steel = dress(new THREE.MeshStandardMaterial({ color: 0x8a9098, roughness: 0.5, metalness: 0.6 }));
+    for (const bend of track.bends) {
+      const s = Math.max(6, bend.from - 4), mid = track.centre(s), side = lipOf(mid.left) < lipOf(mid.right) ? -1 : 1;
+      if (crowdLines.some(([a, b, where]) => where === side && s > a - 4 && s < b + 4)) continue;
+      const off = outside(s, side, 1.6), number = bend.name.match(/\d+$/);
+      const leg = new THREE.Mesh(post, steel), sign = new THREE.Mesh(plate, dress(new THREE.MeshStandardMaterial({ map: words(number ? number[0] : bend.name.toUpperCase(), { paper: '#f4f2ec', ink: '#14233a', width: 256, font: number ? '800 112px' : '700 64px' }), roughness: 0.6 })));
+      leg.applyMatrix4(at(s, off, 0, -0.75)); sign.applyMatrix4(at(s, off, 0, -1.75));
+      leg.castShadow = sign.castShadow = true;
+      group.add(leg, sign);
+    }
+  }
+
   // Boards along the straights, where the walls are low and a slider sees over them: they are what goes by.
   const BOARDS = lay.boards;
   const slab = new THREE.BoxGeometry(3.4, 0.82, 0.05), stood = BOARDS.map(() => []);
