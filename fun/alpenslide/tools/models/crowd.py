@@ -40,6 +40,11 @@ ARMS = {
     'film': ((0.06, -0.50, 0.85), (-0.40, 0.70, 0.52)),
     'clap': ((0.10, -0.86, 0.42), (-0.60, 0.32, 0.72)),
     'point': ((0.25, -0.08, 0.95), (0.20, 0.0, 0.98)),
+    'cross-a': ((0.14, -0.94, 0.30), (-0.93, 0.20, 0.30)),          # arms folded, one forearm over the other
+    'cross-b': ((0.14, -0.94, 0.34), (-0.94, 0.04, 0.34)),
+    'rail': ((0.16, -0.82, 0.52), (-0.06, -0.10, 1.0)),             # both hands on the barrier
+    'shade': ((0.50, 0.10, 0.62), (-0.62, 0.72, -0.06)),            # a hand over the eyes, against the sun
+    'hips': ((0.50, -0.82, -0.22), (-0.50, -0.55, 0.50)),           # hands on the hips
 }
 # How somebody stands. Nobody waiting by a bob run stands to attention: the weight is on one leg, a foot is
 # out in front or to the side, the knees are soft, the back leans into what the arms are doing.
@@ -72,6 +77,10 @@ PEOPLE = [
     ('big', 'clap', 'clap', 'clap', 0.1, (0.1, 0.0), (), 'square'),
     ('slim', 'cheer', 'up', 'up', 1.0, (0.0, -0.15), ('hair',), 'square'),
     ('slim', 'point', 'down', 'point', 0.5, (-0.35, 0.0), ('hair',), 'step-r'),
+    ('man', 'folded', 'cross-a', 'cross-b', 0.3, (0.15, 0.0), (), 'side-l'),
+    ('woman', 'rail', 'rail', 'rail', 0.15, (-0.12, 0.05), ('hair',), 'lean-in'),
+    ('big', 'shade', 'shade', 'pocket', 0.1, (0.2, -0.06), ('pocket-r',), 'easy-r'),
+    ('slim', 'hips', 'hips', 'hips', 0.5, (0.25, 0.0), (), 'side-r'),
 ]
 NARROW = 0.064          # metres each foot comes in from where the base mesh stands them
 
@@ -318,6 +327,7 @@ def build(mpfb, out, preview=None):
     kit.write_glb(out, nodes)
     if preview:
         kit.preview(f'{preview}/crowd.png', shown, eye=(0.3, 1.9, 6.2), look=(0, 0.95, -0.6), size=(1500, 900), lens=40)
+        kit.preview(f'{preview}/crowd-new.png', [(pv + [0, 0, 3.2], pn, pf, c) for pv, pn, pf, c in shown[12:]], eye=(-1.2, 1.5, 4.4), look=(-1.2, 0.95, 0), size=(1500, 800), lens=45)
         kit.preview(f'{preview}/crowd-near.png', shown[:3], eye=(-1.6, 1.65, 2.0), look=(-1.45, 1.3, 0), size=(1100, 800), lens=50)
 
 
