@@ -1,6 +1,7 @@
 /* One winter afternoon: the sky, the air, the sun and how things shade.
    (Eiskanal's, with the standing shadows centred where the caller says.) */
 import * as THREE from 'three';
+import { createClouds } from '../../alpen/js/clouds.js';
 
 export const sun = { value: new THREE.Vector3(0, 1, 0) };
 
@@ -12,16 +13,17 @@ export const sun = { value: new THREE.Vector3(0, 1, 0) };
    it snows; gusts: how restless the wind is; track: how much the inrun holds
    the skis back (fresh snow in the tracks is slow); indoors: how brightly
    lit windows show against the hour; clouds: how dark the shadows of the
-   clouds are as they cross the ground. */
+   clouds are as they cross the ground; heaps: how much of the sky Alpen's
+   cumulus takes, out over the ranges. */
 export const SKIES = {
   day: { sun: [-0.40, 0.66, 0.64], light: [1.0, 0.905, 0.77], power: 5.2, top: [0.075, 0.185, 0.45], low: [0.52, 0.69, 0.92], glow: [0.34, 0.30, 0.24], halo: [1.0, 0.80, 0.55], cloud: [1.02, 1.0, 0.98],
-    ground: [0.86, 0.86, 0.88], haze: 1, stars: 0, flood: 0, env: 0.92, exposure: 1.12, flakes: 0, gusts: 1, track: 0.028, indoors: 0.03, clouds: 0.5 },
+    ground: [0.86, 0.86, 0.88], haze: 1, stars: 0, flood: 0, env: 0.92, exposure: 1.12, flakes: 0, gusts: 1, track: 0.028, indoors: 0.03, clouds: 0.5, heaps: 0.6 },
   evening: { sun: [0.50, 0.30, 0.80], light: [1.0, 0.55, 0.27], power: 5.6, top: [0.085, 0.13, 0.36], low: [0.95, 0.60, 0.40], glow: [0.60, 0.26, 0.10], halo: [1.0, 0.52, 0.22], cloud: [1.5, 0.80, 0.55],
-    ground: [0.50, 0.46, 0.52], haze: 1.5, stars: 0, flood: 0, env: 0.85, exposure: 1.3, flakes: 0, gusts: 0.8, track: 0.028, indoors: 1.4, clouds: 0.35 },
+    ground: [0.50, 0.46, 0.52], haze: 1.5, stars: 0, flood: 0, env: 0.85, exposure: 1.3, flakes: 0, gusts: 0.8, track: 0.028, indoors: 1.4, clouds: 0.35, heaps: 0.75 },
   snow: { sun: [-0.40, 0.66, 0.64], light: [0.86, 0.92, 1.0], power: 0.55, top: [0.42, 0.45, 0.50], low: [0.62, 0.65, 0.70], glow: [0, 0, 0], halo: [0, 0, 0], cloud: [0.62, 0.65, 0.70],
-    ground: [0.66, 0.68, 0.72], haze: 26, stars: 0, flood: 0, env: 1.45, exposure: 1.18, flakes: 1, gusts: 1.5, track: 0.034, indoors: 0.9, clouds: 0 },
+    ground: [0.66, 0.68, 0.72], haze: 26, stars: 0, flood: 0, env: 1.45, exposure: 1.18, flakes: 1, gusts: 1.5, track: 0.034, indoors: 0.9, clouds: 0, heaps: 0 },
   night: { sun: [-0.22, 0.86, 0.45], light: [1.0, 0.95, 0.86], power: 4.4, top: [0.003, 0.006, 0.016], low: [0.012, 0.020, 0.045], glow: [0.006, 0.008, 0.016], halo: [0, 0, 0], cloud: [0.03, 0.04, 0.07],
-    ground: [0.016, 0.02, 0.034], haze: 2.2, stars: 1, flood: 1, env: 1.0, exposure: 1.3, flakes: 0.3, gusts: 1, track: 0.028, indoors: 2.6, clouds: 0 },
+    ground: [0.016, 0.02, 0.034], haze: 2.2, stars: 1, flood: 1, env: 1.0, exposure: 1.3, flakes: 0.3, gusts: 1, track: 0.028, indoors: 2.6, clouds: 0, heaps: 0.35 },
 };
 const vec = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) });
 /* What every shader is told about the hour: see SKIES. uAir is haze, stars,
@@ -226,6 +228,13 @@ export function createSky(renderer, scene, middle = [10, 60, -10]) {
   wide.shadow.needsUpdate = true;
   scene.add(near, near.target, wide, wide.target);
 
+  // Alpen's fair-weather cloud, standing beyond the furthest peaks.
+  const heaps = createClouds(THREE, { sunDir: sun.value, fray: noiseMap.value });
+  heaps.mesh.material.uniforms.uTime = clock;
+  heaps.mesh.scale.setScalar(9.5);
+  scene.add(heaps.mesh);
+  const tone = (rgb, k = 1) => new THREE.Color().fromArray(rgb).multiplyScalar(k);
+
   const right = new THREE.Vector3(), up = new THREE.Vector3(), at = new THREE.Vector3();
   return {
     near, wide,
@@ -243,6 +252,11 @@ export function createSky(renderer, scene, middle = [10, 60, -10]) {
       scene.environment?.dispose();
       scene.environment = pmrem.fromScene(bare, 0, 0.1, 100).texture;
       scene.environmentIntensity = k.env;
+      // Lamps do not reach the clouds: at night they have only the sky's own light.
+      heaps.update(clock.value, k.heaps, {
+        key: { color: tone(k.light), intensity: k.flood ? 0 : k.power * 0.6 }, hemi: { color: tone(k.top, 1.6).add(tone(k.low, 0.8)), groundColor: tone(k.ground, 0.8), intensity: 1 },
+        haze: tone(k.low), horizon: tone(k.low).add(tone(k.glow, 0.5)), glow: tone(k.halo),
+      });
       return k;
     },
     /* Where the standing shadows are centred, and how far round. */
@@ -258,6 +272,7 @@ export function createSky(renderer, scene, middle = [10, 60, -10]) {
       up.crossVectors(sun.value, right);
       const texel = 76 / near.shadow.mapSize.x;
       at.set(x, y, z);
+      heaps.mesh.position.copy(at);
       const a = Math.round(at.dot(right) / texel) * texel, b = Math.round(at.dot(up) / texel) * texel, c = at.dot(sun.value);
       at.set(0, 0, 0).addScaledVector(right, a).addScaledVector(up, b).addScaledVector(sun.value, c);
       near.target.position.copy(at);

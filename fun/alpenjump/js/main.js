@@ -13,6 +13,7 @@ import { clock, cheer as stands, SKIES } from './light.js';
 import { createSnowfall } from './snowfall.js';
 import { createTracks } from './tracks.js';
 import { toBeat } from './hill.js';
+import { createFireworks } from './fireworks.js';
 
 const $ = (name) => document.querySelector(`[data-${name}]`);
 const body = document.body;
@@ -53,8 +54,8 @@ async function boot() {
   const weather = () => { post.expose(world.hour.exposure); snowfall.fall(world.hour.flakes); };
   weather();
   let cameras = createCameras(camera);   // their posts stand along the hill, so each size has its own
-  const tracks = createTracks();
-  scene.add(jumper.group, spray.points, snowfall.points, tracks.mesh);
+  const tracks = createTracks(), fireworks = createFireworks(() => audio.thud(0.22));
+  scene.add(jumper.group, spray.points, snowfall.points, tracks.mesh, fireworks.points);
 
   const jump = createJump();
   let screen = 'loading', mode = 'head', busy = true, thinned = false;
@@ -100,7 +101,7 @@ async function boot() {
     $('hill').innerHTML = `HS ${HILL.hs} <span>${NAMES[size]}</span>`;
     $('longest').textContent = bests[size] ? `Your longest ${bests[size].metres.toFixed(1)} m` : '';
     tape = []; cardIn = 0; waited = 0; cheer = 0;
-    tracks.clear();
+    tracks.clear(); fireworks.stop();
     toBeat.value = bests[size]?.metres || 0;
     $('call').classList.remove('on');
     jumper.cut(); cameras.cut(); post.cut();
@@ -112,7 +113,7 @@ async function boot() {
   function toTitle() {
     jump.reset(1);
     tape = [];
-    tracks.clear();
+    tracks.clear(); fireworks.stop();
     jumper.cut(); cameras.cut(); post.cut();
     audio.rest();
     paintTitle();
@@ -159,6 +160,8 @@ async function boot() {
       bests[size] = { metres: Math.max(r.metres, old?.metres || 0), points: Math.max(r.points, old?.points || 0) };
       save('alpenjump-best', bests);
     }
+    // A new longest jump is answered from behind the end stand, once the light is low enough to see it.
+    if (!r.fell && old && r.metres > old.metres && world.hour.indoors > 1) fireworks.show(9, [HILL.end + 45, hillY(HILL.end), 0]);
     $('call').classList.remove('on');
     if (tape.length > 60) { tapeAt = 0; tapeTime = tape[0].time; jumper.cut(); cameras.cut(); post.cut(); }
     show('result');
@@ -204,7 +207,7 @@ async function boot() {
     camera.aspect = innerWidth / innerHeight;
     frameUp();
     spray.material.uniforms.uScale.value = h;
-    snowfall.size(h);
+    snowfall.size(h); fireworks.size(h);
     post.cut();
   }
 // On a wide screen a card covers the left, so the picture moves over.
@@ -315,6 +318,7 @@ async function boot() {
     if (shown.phase === 'ride' && shown.brake > 0.3 && shown.speed > 1.5) spray.throw(500 * shown.brake, dt, [shown.pos[0] + 0.5, shown.pos[1] + 0.1, shown.pos[2]], [shown.vel[0] * 0.9 + 2, 2.2, -1.5], 2.4, 0.09, 0.9);
     tracks.reach(on || shown.phase === 'done' ? shown.pos[0] : -1e9);
     spray.update(dt, camera.position, time);
+    fireworks.update(dt);
     if (world.hour.flakes) snowfall.blow(dt, ...(screen === 'title' ? [1, 0] : jump.windNow()));
     sky.follow(shown.pos[0], shown.pos[1], shown.pos[2]);
     if (screen === 'run') world.hill.wind.value = jump.windNow()[0];
@@ -439,7 +443,7 @@ async function boot() {
     frame(raw);
     watchPace(raw);
   });
-  window.alpenjump = { jump, act, frame, renderer, camera, jumper, spy, choose, relight, get busy() { return busy; }, get screen() { return screen; }, get mode() { return mode; } };   // for the checks
+  window.alpenjump = { jump, act, frame, renderer, camera, jumper, spy, choose, relight, fireworks, get busy() { return busy; }, get screen() { return screen; }, get mode() { return mode; } };   // for the checks
 }
 
 boot().catch((error) => {
