@@ -125,7 +125,9 @@ export function createRun(track, line, level = 'medium') {
       const turn = 3.5 + fast * 0.12;
       spin = [dir[0] * out * -turn - right[0] * 1.5, dir[1] * out * -turn - right[1] * 1.5, dir[2] * out * -turn - right[2] * 1.5];
     }
-    doll.spawn({ at: sled.pos, dir, up, bodyVel: vBody, sledVel: vSled, spin, s: sled.s, q: sled.q, limp: sled.spilled ? 0.5 : 1 });
+    doll.spawn({ at: sled.pos, dir, up, bodyVel: vBody, sledVel: vSled, spin, s: sled.s, q: sled.q, limp: sled.spilled ? 0.5 : 1,
+      // Knocked off sideways a slider still has the rails in their hands, and is dragged beside the sled for a moment.
+      cling: sled.spilled && sled.why === 'wall' ? 0.45 : 0 });
     fall = { from: Math.ceil(run.tape.length / TAPE_FIELDS), frames: [] };
     run.falls.push(fall);
   }

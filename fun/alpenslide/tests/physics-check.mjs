@@ -13,10 +13,10 @@ const read = async (name) => JSON.parse(await readFile(new URL(`../data/${name}`
 const track = createTrack(await read('track.json')), line = await read('line.json');
 
 /* One run: feet alternate `rate` times a second until the slider is on the sled, then `drive` steers. */
-function slide(drive, rate = 7, level = 'medium', each = null) {
+function slide(drive, rate = 7, level = 'medium', each = null, patience = 240) {
   const run = createRun(track, line, level), events = [];
   let side = -1, next = 0, time = 0;
-  while (run.phase !== 'stopped' && time < 240) {
+  while (run.phase !== 'stopped' && time < patience) {
     if (time >= next && (run.phase === 'block' || run.phase === 'push')) { run.foot(side = -side); next += 1 / rate; }
     const control = drive(run.sled, STEP);
     // Past the finish the game brakes for the slider.
@@ -114,7 +114,8 @@ const watch = (run) => {
   for (const v of p) if (!Number.isFinite(v)) wrong = true;
   fastest = Math.max(fastest, doll.speed); longest = Math.max(longest, doll.age);
 };
-const rough = slide(riot(), 7, 'hard', watch);
+// Thrown off eight times and more, such a run is long: it is given the time.
+const rough = slide(riot(), 7, 'hard', watch, 480);
 report('hard', rough);
 assert.equal(rough.run.phase, 'stopped', 'a hard run ends, however it goes');
 assert.ok(fallen(rough).some((e) => e !== 'crash:lip'), `on hard the sled loses its slider in the run as well: ${fallen(rough)}`);

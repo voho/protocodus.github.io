@@ -89,6 +89,7 @@ export function createRagdoll(track) {
     quiet: 0,                             // seconds the body has lain nearly still
     age: 0,
     limp: 1,                              // 0 braced .. 1 slack
+    cling: 0,                             // seconds the hands keep hold of the sled's rails after the body has left it
   };
   const mid = {}, cut = {}, edge = {};
 
@@ -139,8 +140,20 @@ export function createRagdoll(track) {
   }
   let surface = 0;
 
+  // A hand on its rail: the back corner of the sled on that side, at arm's reach of it.
+  const RAILS = [[HANDL, BODY + 2], [HANDR, BODY + 3]], REACH = 0.22;
   function hold(rounds) {
+    const gripped = doll.age < doll.cling;
     for (let r = 0; r < rounds; r++) {
+      if (gripped) for (const [a, b] of RAILS) {
+        const i = a * 3, j = b * 3, dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d = Math.hypot(dx, dy, dz) || 1e-9;
+        if (d <= REACH) continue;
+        // Pulled further than a hand can hold, it lets go, and the other follows.
+        if (d > REACH + 0.5) { doll.cling = 0; break; }
+        const wa = inv[a] * 0.25, wb = inv[b], pull = (d - REACH) / d / (wa + wb) * 0.6;
+        x[i] += dx * pull * wa; x[i + 1] += dy * pull * wa; x[i + 2] += dz * pull * wa;
+        x[j] -= dx * pull * wb; x[j + 1] -= dy * pull * wb; x[j + 2] -= dz * pull * wb;
+      }
       for (const [a, b, least, most, soft] of links) {
         const i = a * 3, j = b * 3;
         const dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2];
@@ -159,7 +172,7 @@ export function createRagdoll(track) {
   /* Put the slider and the sled where a sled is, lying on it, and send them off.
      at, dir, up: the sled. bodyVel, sledVel: m/s. spin: rad/s the body turns with, about its own middle.
      s, q: where on the run that is. */
-  function spawn({ at, dir, up, bodyVel, sledVel, spin = [0, 0, 0], s = 0, q = 0, limp = 0.6 }) {
+  function spawn({ at, dir, up, bodyVel, sledVel, spin = [0, 0, 0], s = 0, q = 0, limp = 0.6, cling = 0 }) {
     const rx = up[1] * dir[2] - up[2] * dir[1], ry = up[2] * dir[0] - up[0] * dir[2], rz = up[0] * dir[1] - up[1] * dir[0];
     const lay = (p, k) => {
       x[k] = at[0] + rx * p[0] + up[0] * p[1] + dir[0] * p[2];
@@ -169,7 +182,7 @@ export function createRagdoll(track) {
     PRONE.forEach((p, i) => lay(p, i * 3));
     SLED.forEach((p, i) => lay(p, (BODY + i) * 3));
     seedS.fill(s); seedQ.fill(Math.abs(q));
-    doll.limp = 1;
+    doll.limp = 1; doll.cling = 0; doll.age = 0;
     hold(30);                             // the lying pose is only near enough; the bones make it exact
     doll.limp = limp;
     let cx = 0, cy = 0, cz = 0, m = 0;
@@ -183,7 +196,7 @@ export function createRagdoll(track) {
       v[k + 2] = from[2] + (body ? spin[0] * ay - spin[1] * ax : 0);
     }
     was.set(x);
-    Object.assign(doll, { live: true, age: 0, quiet: 0, hit: 0, plough: 0 });
+    Object.assign(doll, { live: true, age: 0, quiet: 0, hit: 0, plough: 0, cling });
     measure();
   }
 
