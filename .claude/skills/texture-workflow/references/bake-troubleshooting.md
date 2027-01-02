@@ -22,7 +22,7 @@
 
 ```
 1. Duplicate low-poly → name SM_Asset_Cage
-2. Solidify or shrinkwrap expand 0.02m outward
+2. Move the vertices 0.02m out along their normals (Shrink/Fatten); no Solidify, the cage needs the same faces as the low-poly
 3. Select as cage object in bake settings
 4. Delete cage after successful bake
 ```

@@ -17,7 +17,7 @@ Direct toon shading with size parameter for light band width.
 ```
 Solidify: -0.02m
 Flip Normals
-Material: Emission black, backface culling off
+Material: Emission black, backface culling on
 ```
 
 Render as separate pass; composite over beauty.

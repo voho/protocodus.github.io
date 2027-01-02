@@ -26,8 +26,11 @@ source, license and credit of every third-party asset next to the game.
 
 `.claude/skills/` holds the 95 skills of
 [blender-skills](https://github.com/arjun988/blender-skills) 2.2.0, MIT, copied
-unchanged from commit `7867ac6`. Start with `blender-director`, which picks the
-others. To update, copy the upstream `.claude/skills/` over it.
+from commit `7867ac6`. Start with `blender-director`, which picks the others.
+To update, copy the upstream `.claude/skills/` over it, and keep our three fixes
+unless upstream has them: the transform snippet in `references/mcp-tools.md`, the
+outline in `stylized-style/references/npr-shaders.md` and the cage in
+`texture-workflow/references/bake-troubleshooting.md`.
 
 - The skills expect a running Blender with the
   [BlenderMCP add-on](https://github.com/ahujasid/blender-mcp). A cloud thread has
