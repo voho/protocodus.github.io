@@ -2,6 +2,7 @@
    clock and the tape. Nothing here draws or listens, so the checks run it too. */
 import { createSled, STEP, G, OUT_FOR, LEVELS } from './physics.js';
 import { createRagdoll, COUNT } from './ragdoll.js';
+import { cadence } from './gait.js';
 
 export const CLOCK_FROM = 15;            // metres from the block to the first timing eye
 export const SPLITS = [250, 640, 1050, 1420, 1722];
@@ -72,6 +73,7 @@ export function createRun(track, line, level = 'medium') {
     doll, falls: [], level,
     sled, phase: 'block', time: 0, since: 0, on: 0, stride: 0, splits: [], top: 0, peak: 0, slams: 0,
     tape: [], start: 0, bend: null, pushed: 0, crashes: 0,
+    lie: null,                          // the slider's joints on the sled as last drawn (js/rider.js `joints`), or null
   };
   let speed = 0, lastFoot = 0, rest = 0, spare = 0, taped = 0, fell = -1e9, again = 0, paddling = false, held = 1, fall = null, lag = 0;
   const trail = [];                      // how fast the sled was, every 5 m
@@ -92,7 +94,7 @@ export function createRun(track, line, level = 'medium') {
     lastFoot = side; rest = 0;
     speed += (good ? 1.0 : 0.3) * Math.max(0, 1 - speed / 12.4);
     // The foot that was tapped is the one that strikes the ice: the stride is pulled to where that foot lands.
-    lag = (((side < 0 ? 0 : Math.PI) - run.stride) % TAU + TAU + Math.PI) % TAU - Math.PI;
+    lag = (((side < 0 ? -0.2 : 0.8) * Math.PI - run.stride) % TAU + TAU + Math.PI) % TAU - Math.PI;
   }
 
   function dive() {
@@ -119,7 +121,7 @@ export function createRun(track, line, level = 'medium') {
 
   /* The slider comes off: from here the body is its own joints, and the sled goes where it will. */
   function thrown() {
-    sled.pose();
+    sled.pose(true);
     sled.velocity(vBody);
     const { dir, up } = sled, right = [up[1] * dir[2] - up[2] * dir[1], up[2] * dir[0] - up[0] * dir[2], up[0] * dir[1] - up[1] * dir[0]];
     const fast = Math.hypot(vBody[0], vBody[1], vBody[2]), out = Math.sign(sled.q) || 1;
@@ -141,7 +143,7 @@ export function createRun(track, line, level = 'medium') {
       const turn = 3.5 + fast * 0.12;
       spin = [dir[0] * out * -turn - right[0] * 1.5, dir[1] * out * -turn - right[1] * 1.5, dir[2] * out * -turn - right[2] * 1.5];
     }
-    doll.spawn({ at: sled.pos, dir, up, bodyVel: vBody, sledVel: vSled, spin, s: sled.s, q: sled.q, limp: sled.spilled ? 0.5 : 1,
+    doll.spawn({ at: sled.pos, dir, up, bodyVel: vBody, sledVel: vSled, spin, s: sled.s, q: sled.q, limp: sled.spilled ? 0.5 : 1, lie: run.lie,
       // Knocked off sideways a slider still has the rails in their hands, and is dragged beside the sled for a moment.
       cling: sled.spilled && sled.why === 'wall' ? 0.45 : 0 });
     fall = { from: Math.ceil(run.tape.length / TAPE_FIELDS), frames: [] };
@@ -155,10 +157,11 @@ export function createRun(track, line, level = 'medium') {
       rest += STEP;
       speed += (G * slope * 0.9 - (run.phase === 'push' && rest > 0.3 ? 1.4 : 0.15)) * STEP;
       speed = Math.max(0, speed);
-      // Short quick steps off the block, longer and quicker ones at full sprint.
+      // Steps come quickly from the first and lengthen with the run (js/gait.js); nobody steps on the spot.
+      // The foot that was tapped is the one that strikes: the stride is pulled to where that foot lands.
       const pull = lag * Math.min(1, STEP / 0.07);
       lag -= pull;
-      run.stride += Math.max(0, TAU * Math.min(speed * 0.9, 1.5 + 0.12 * speed) * STEP + pull);
+      run.stride += Math.max(0, TAU * cadence(speed) * Math.min(1, speed / 1.2) * STEP + pull);
       sled.place(sled.s + speed * STEP, 0, speed);
       if (run.phase === 'push' && sled.s >= LOAD_AT) run.phase = 'load';
       if (run.phase === 'load') {

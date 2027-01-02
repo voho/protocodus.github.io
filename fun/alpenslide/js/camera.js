@@ -9,6 +9,8 @@ export function createCameras(track, camera, ground) {
   const pos = new THREE.Vector3(), dir = new THREE.Vector3(), up = new THREE.Vector3();
   const softDir = new THREE.Vector3(0, 0, 1), softUp = new THREE.Vector3(0, 1, 0), look = new THREE.Vector3(), side = new THREE.Vector3();
   let fov = 60, shake = 0, fresh = true, shot = -1, focus = 0;
+  const arm = new THREE.Vector3();
+  let watching = false;
 
   // A camera every forty metres, hung over the inside lip of the bend it is in: the slider is
   // never far from one, and no bank or stand comes between.
@@ -31,6 +33,8 @@ export function createCameras(track, camera, ground) {
   posts.push({ s: 1742, at: new THREE.Vector3(over.x, over.y + 2.3, over.z) });
   posts.sort((a, b) => a.s - b.s);
 
+  const neck = { nod: 0, swing: 0, tip: 0, lift: 0 };
+
   return {
     get shot() { return shot; },
     /* Metres to what a television camera is focused on: the slider. */
@@ -38,7 +42,15 @@ export function createCameras(track, camera, ground) {
     cut() { fresh = true; shot = -1; },
     knock(size) { shake = Math.min(1.4, shake + size); },
 
-    follow(sled, mode, dt, { on = 1, time = 0 } = {}) {
+    follow(sled, mode, dt, { on = 1, time = 0, head = null } = {}) {
+      watching = false;
+      /* In the helmet the view goes where the head goes (js/loose.js): it nods, swings and tips with the
+         neck. Only the slow part, and a fraction of it: the chatter stays in the picture's rattle. */
+      const slow = fresh ? 1 : 1 - Math.exp(-dt * 5), held = head && mode === 'helmet' ? on * on : 0;
+      neck.nod += ((head ? head.headDown : 0) * 0.2 * held - neck.nod) * slow;
+      neck.swing += ((head ? head.headSide : 0) * 0.12 * held - neck.swing) * slow;
+      neck.tip += ((head ? Math.max(-0.1, Math.min(0.1, head.headTurn * 0.2 + head.headSide * 0.18)) : 0) * held - neck.tip) * slow;
+      neck.lift += ((head ? head.lift : 0) * 0.6 * held - neck.lift) * slow;
       pos.fromArray(sled.pos); dir.fromArray(sled.dir); up.fromArray(sled.up);
       const quick = fresh ? 1 : 1 - Math.exp(-dt * (mode === 'helmet' ? 26 : 9));
       softDir.lerp(dir, quick).normalize();
@@ -50,16 +62,20 @@ export function createCameras(track, camera, ground) {
       const jx = (Math.sin(time * 71) + Math.sin(time * 113.3)) * rattle, jy = (Math.sin(time * 89) + Math.sin(time * 131.7)) * rattle;
       side.crossVectors(softDir, softUp).normalize();
       if (mode === 'helmet') {
-        camera.position.copy(pos).addScaledVector(dir, 0.72).addScaledVector(up, 0.245)
+        camera.position.copy(pos).addScaledVector(dir, 0.72).addScaledVector(up, 0.245 + neck.lift)
           .addScaledVector(side, jx * 0.5).addScaledVector(up, jy * 0.5);
-        look.copy(camera.position).addScaledVector(softDir, 6).addScaledVector(softUp, -0.24);
+        look.copy(camera.position).addScaledVector(softDir, 6).addScaledVector(softUp, -0.24 - neck.nod * 6).addScaledVector(side, neck.swing * 6);
       } else {
-        const back = 3.9 - 0.75 * on + sled.speed * 0.006, high = 1.55 - 0.55 * on;
+        // The start is filmed from close behind the runner's shoulder, low, with the sled beside them;
+        // as they get on the camera swings in behind the sled.
+        const off = 1 - on * on * (3 - 2 * on);
+        const back = 2.55 + sled.speed * 0.006 - 0.15 * off, high = 0.86 + 0.24 * off;
         camera.position.copy(pos).addScaledVector(softDir, -back).addScaledVector(softUp, high)
-          .addScaledVector(side, jx + (1 - on) * -0.9).addScaledVector(softUp, jy);
-        look.copy(pos).addScaledVector(softDir, 5).addScaledVector(softUp, 0.52);
+          .addScaledVector(side, jx - 1.25 * off).addScaledVector(softUp, jy);
+        look.copy(pos).addScaledVector(softDir, 6 - 4.6 * off).addScaledVector(softUp, 0.5 + 0.12 * off).addScaledVector(side, -0.1 * off);
       }
       camera.up.copy(softUp);
+      if (mode === 'helmet') camera.up.addScaledVector(side, neck.tip);
       camera.lookAt(look);
       const wide = (mode === 'helmet' ? 74 : 56) + Math.min(1, sled.speed / 42) * 20;
       fov += (wide - fov) * (fresh ? 1 : 1 - Math.exp(-dt * 3));
@@ -70,6 +86,7 @@ export function createCameras(track, camera, ground) {
 
     /* From whichever post the sled is nearest to. Returns true on a cut. */
     televise(sled, dt) {
+      watching = false;
       pos.fromArray(sled.pos);
       let best = 0;
       posts.forEach((p, i) => { if (Math.abs(p.s - sled.s - 6) < Math.abs(posts[best].s - sled.s - 6)) best = i; });
@@ -91,15 +108,21 @@ export function createCameras(track, camera, ground) {
       return cut;
     },
 
-    /* A slider thrown off the run: stay a few metres behind, and keep looking. */
+    /* A slider off the sled: go with the body, close enough to see every limb, and keep looking. */
     watch(at, dt) {
       pos.fromArray(at);
-      side.subVectors(camera.position, pos);
-      side.y = 0;
-      side.setLength(Math.min(Math.max(side.length(), 5.5), 9));
-      look.lerp(pos, 1 - Math.exp(-dt * 9));
-      camera.position.lerp(side.add(pos).setY(Math.max(pos.y + 2.2, ground(side.x, side.z) + 1.4)), 1 - Math.exp(-dt * 8));
-      fov += (46 - fov) * (1 - Math.exp(-dt * 5));
+      if (!watching) { arm.subVectors(camera.position, pos); watching = true; }
+      // The camera keeps its place beside the body and closes in; it does not fall behind and catch up.
+      const high = arm.y;
+      arm.y = 0;
+      const far = arm.length() || 1;
+      arm.multiplyScalar((far + (Math.min(Math.max(far, 2.8), 4.0) - far) * (1 - Math.exp(-dt * 6))) / far);
+      side.copy(pos).add(arm);
+      const floor = Math.max(pos.y + 1.25, ground(side.x, side.z) + 1.1);
+      arm.y = high + (floor - pos.y - high) * (1 - Math.exp(-dt * 5));
+      camera.position.copy(pos).add(arm);
+      look.lerp(pos, 1 - Math.exp(-dt * 16));
+      fov += (52 - fov) * (1 - Math.exp(-dt * 5));
       camera.fov = fov;
       camera.updateProjectionMatrix();
       camera.up.lerp(UP, 1 - Math.exp(-dt * 4)).normalize();

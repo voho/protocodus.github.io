@@ -320,16 +320,15 @@ async function boot() {
   }
   const lineAt = (s) => line.q[Math.min(line.q.length - 1, Math.round(s / line.step))];
 
-  const swing = [0, 0], bounce = [0, 0];      // the trailing legs, sideways and up: where and how fast
-  let stepped = 0, landed = 9;      // the last stride that chipped the ice, and how long the slider has lain on the sled
+  let stepped = 0;                  // the last step that chipped the ice
   function dust(state, dt, toes) {
     const { sled } = state, v = sled.speed;
     // Out of the run it is snow, and a body going through it leaves a cloud standing.
     if (sled.plough > 1.5) spray.puff(sled.plough * 1.2, dt, sled.pos, sled.dir.map((d) => d * sled.plough * 0.3), 0.8, 0.55, 1.4, 0.45);
     // In the run a body on its suit scrapes up a little of what the runners do.
     if (state === run && run.doll.live && !sled.plough && sled.speed > 5 && run.doll.age > 0.3) spray.puff(sled.speed * 0.5, dt, sled.pos, sled.dir.map((d) => d * sled.speed * 0.2), 0.5, 0.3, 0.9, 0.25);
-    // Sprinting, the spikes chip the ice as each foot lands: the left as the stride comes round, the right half way.
-    const step = Math.floor(state.stride / Math.PI);
+    // Sprinting, the spikes chip the ice as each foot lands (js/gait.js: the left a tenth of a stride before it comes round).
+    const step = Math.floor(state.stride / Math.PI + 0.2);
     if (step !== stepped && state.on === 0 && v > 1) {
       const { dir, up } = sled, out = step % 2 ? 0.33 : 0.55, right = [up[1] * dir[2] - up[2] * dir[1], up[2] * dir[0] - up[0] * dir[2], up[0] * dir[1] - up[1] * dir[0]];
       spray.throw(24 + v * 3, 1, sled.pos.map((p, i) => p + right[i] * out - dir[i] * 0.3 + up[i] * 0.03), dir.map((d, i) => d * (v - 2) + up[i] * 1.3), 1.1, 0.025, 0.4);
@@ -393,6 +392,7 @@ async function boot() {
     return state;
   }
 
+  const lying = new Float32Array(39);
   function frame(raw) {
     const dt = Math.min(raw, 0.05), still = screen === 'pause';
     if (!still) {
@@ -403,7 +403,10 @@ async function boot() {
       // A gale shakes the slider about, harder in the gusts.
       if (weather.wind > 8 && screen === 'run') cameras.knock(dt * 0.6 * (ice.wind[0] ** 2 + ice.wind[1] ** 2) / 100);
     }
-    const state = pace(still ? 0 : dt), { sled } = state, control = state.control || idle;
+    // A fall is seen slowly at first: the moment the body leaves the sled is the one worth watching.
+    const age = screen === 'run' && run.phase === 'off' && run.doll.live ? run.doll.age : 9;
+    const slow = 0.3 + 0.7 * Math.min(1, Math.max(0, (age - 0.3) / 0.55)) ** 2;
+    const state = pace(still ? 0 : dt * slow), { sled } = state, control = state.control || idle;
     const filmed = screen === 'title' || (screen === 'result' && tape);
 
     // Past the finish with a medal: the result card comes up four seconds later, long before the sled is slow.
@@ -418,24 +421,16 @@ async function boot() {
       if (!sled.off) { rider.figure.position.x = -(sled.shift || 0) * (state.on || 0); rider.figure.rotation.z = (sled.shift || 0) * 1.1 * (state.on || 0); }
     }
     if (fall) { /* the joints are the pose */ } else if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time, flail: sled.rest ? 0 : Math.min(1, 0.25 + sled.speed / 14) });
-    else {
-      landed = state.on < 1 ? 0 : landed + dt;
-      // The legs hang loose behind the saddle: they swing out when the sled turns under them or a wall knocks it,
-      // and bounce as the ice presses and lets go. Two springs, stepped no coarser than they can take.
-      for (let left = Math.min(dt, 0.1); left > 0; left -= 1 / 120) {
-        const h = Math.min(left, 1 / 120);
-        swing[1] += ((-(sled.yaw || 0) * 2.2 - (sled.shift || 0) * 1.5 - swing[0]) * 150 - swing[1] * 9) * h; swing[0] += swing[1] * h;
-        bounce[1] += (((1 - sled.load) * 0.05 - bounce[0]) * 260 - bounce[1] * 11) * h; bounce[0] += bounce[1] * h;
-      }
-      rider.pose({ on: state.on, stride: state.stride, pace: Math.min(1, sled.speed / 12), steer: control.steer, toes: control.toes, load: sled.load, shake: Math.min(1, sled.speed / 30), time, cheer: won, landed, swing: Math.max(-0.5, Math.min(0.5, swing[0])), bounce: Math.max(-0.25, Math.min(0.25, bounce[0])) });
-    }
+    else rider.pose({ on: state.on, stride: state.stride, speed: sled.speed, steer: control.steer, toes: control.toes, load: sled.load, time, dt: still ? 0 : dt, cheer: won, sled, look: Math.max(-1, Math.min(1, ice.bend(sled.s + 14) * 22)) });
+    // Should the slider come off in the next moment, the body leaves the sled from the pose it is seen in now.
+    if (state === run && !sled.off && run.on >= 1) run.lie = rider.joints(lying); else if (state === run && !sled.off) run.lie = null;
     if (!still) dust(state, dt, control.toes);
     confetti.update(still ? 0 : dt);
 
     let cut = false;
     if (filmed) cut = cameras.televise(sled, dt);
     else if (sled.off) { if (!still) cameras.watch(sled.pos, dt); }
-    else if (!still) cameras.follow(sled, mode, dt, { on: state.on, time });
+    else if (!still) cameras.follow(sled, mode, dt, { on: state.on, time, head: rider.soft.out });
     if (cut) post.cut();
     rider.helmet.visible = filmed || sled.off || mode === 'chase' || state.on < 0.9;
 
@@ -450,7 +445,7 @@ async function boot() {
       else {
         rival.place(film.pos, film.dir, film.up);
         thrown(rival, film.tumble);
-        rival.pose({ on: ghost.on, stride: ghost.stride, pace: Math.min(1, film.speed / 12), steer: ghost.steer, load: 1, time });
+        rival.pose({ on: ghost.on, stride: ghost.stride, speed: ghost.speed || 0, steer: ghost.steer, load: ghost.load, time, dt: still ? 0 : dt, sled: film });
       }
       shade.uniforms.uSeen.value = Math.min(1, Math.max(0, (Math.abs(ghost.s - sled.s) - 1.5) / 4));
     }
