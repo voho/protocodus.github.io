@@ -10,6 +10,7 @@ import { createSpray } from './spray.js';
 import { createPost } from './post.js';
 import { createSnowfall } from './snowfall.js';
 import { createAudio } from './audio.js';
+import { createGuide } from './guide.js';
 import { createInput } from './input.js';
 import { createHud, clockText, gapText } from './hud.js';
 import { clock } from './light.js';
@@ -51,7 +52,8 @@ async function boot() {
   const rider = createRider(world.rider), rival = createRider(world.rider);
   const spray = createSpray(), snowfall = createSnowfall(), post = createPost(renderer), audio = createAudio();
   const cameras = createCameras(ice, camera, ground.height), hud = createHud(ice);
-  scene.add(rider.group, rival.group, spray.points, spray.powder, snowfall.points);
+  const guide = createGuide(ice, line);
+  scene.add(rider.group, rival.group, spray.points, spray.powder, snowfall.points, guide.mesh);
 
   // The best run slides along as a figure of pale light.
   const shade = new THREE.ShaderMaterial({
@@ -290,6 +292,7 @@ async function boot() {
 
     const ghost = screen === 'run' && best && run.phase !== 'block' && readTape(best.tape, run.since - run.pushed, shown);
     rival.group.visible = !!ghost;
+    guide.update(sled.s, screen === 'run' && !filmed && !sled.off && !(best && medalFor(best.time)), dt);
     if (ghost) {
       showTape(film, ghost);
       rival.place(film.pos, film.dir, film.up);
