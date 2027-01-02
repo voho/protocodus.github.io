@@ -18,11 +18,13 @@ export function createCameras(track, camera, ground) {
     at.y = Math.max(ground(at.x, at.z), mid.y) + high;
     posts.push({ s, at });
   };
-  add(24, 1, 2.0, 1.5);
-  add(140, -1, 1.8, 1.7);
+  // The start is filmed from over the run, clear of the fences: the sprint comes at the lens.
+  const down = track.centre(52);
+  posts.push({ s: 20, at: new THREE.Vector3(down.x, down.y + 2.4, down.z) });
+  add(140, -1, 1.8, 2.7);
   // High enough to look over the fences and the heads along them.
   for (const b of track.bends.slice(2)) add(b.from + (b.to - b.from) * 0.55, b.turn < 0 ? 1 : -1, 2.2, 2.7);
-  add(648, 1, 1.6, 1.6); add(1420, -1, 1.7, 1.5);
+  add(648, 1, 1.6, 2.7); add(1420, -1, 1.7, 2.7);
   // The finish is filmed head on, from over the run-out: the slider comes through the gantry at the lens.
   const over = track.centre(1772);
   posts.push({ s: 1742, at: new THREE.Vector3(over.x, over.y + 2.3, over.z) });
@@ -76,7 +78,7 @@ export function createCameras(track, camera, ground) {
       camera.position.copy(post.at);
       const far = camera.position.distanceTo(pos);
       focus = far;
-      const quick = cut ? 1 : 1 - Math.exp(-dt * 16);
+      const quick = cut ? 1 : 1 - Math.exp(-dt * 40);
       look.lerp(pos, quick);
       camera.up.copy(UP);
       camera.lookAt(look);
