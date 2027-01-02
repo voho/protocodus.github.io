@@ -2,19 +2,19 @@
   "product": "Fluxor",
   "availability": "in_development",
   "development_panels": {
-    "reviewed": "2026-12-29",
-    "build_version": "1.6.3f1",
-    "version_on_panel": "1.6.3f1",
+    "reviewed": "2027-01-02",
+    "build_version": "1.6.6f1",
+    "version_on_panel": "1.6.6f1",
     "source_repository": "protocodus/reason-rack-extensions",
     "source_branch": "main",
-    "source_commit": "b5525d5a344e12e889892531d176c6e84d9f4562",
-    "note": "Full-size Rack panels from the verified 1.6.3f1 candidate. The front shows Init Rattle Orbit. Converted with cwebp 1.6.0 at quality 92, method 6.",
+    "source_commit": "0dbb81efcb54570e7b4560a02b0720ad6e343ea7",
+    "note": "Full-size Rack panels of the 1.6.6f1 release candidate in dist/. The front shows Init Rattle Orbit. Converted to WebP quality 92 with Pillow 13.0.0 (method 6).",
     "assets": [
       {
         "file": "fluxor-rack-front.webp",
-        "sha256": "ccd1c49f7d5e28830fc15f4fb3bd945a6171d7140c9cb833a45bf1b41a322c82",
+        "sha256": "fab2fed38d9e2d1dff72d743e33afe55cb021a515fbfdc57143565ed78bee43e",
         "source": "dist/Fluxor_Front.png",
-        "source_sha256": "31b731811ac04f1317c7ab591a28dfba08b9cfa533bb71410ca698009b04460e",
+        "source_sha256": "f15be359c8ddce54430b6bf4b7775b5601008fc95558e3f9e276bafc8d327806",
         "pixels": [
           1508,
           690
@@ -22,9 +22,9 @@
       },
       {
         "file": "fluxor-rack-rear.webp",
-        "sha256": "19fb80d960d7ac4e88f04332dafece0a65884e99067f8bef3a0c31cec1857cad",
+        "sha256": "a9eb24cef371f899959048792d1d0b1b64593d8d00c2922feb7b5a35c5605b16",
         "source": "dist/Fluxor_Back.png",
-        "source_sha256": "e970ae4336a6055db4e64114ae50be683459e975f43f9eb3b9d0c1f54d305957",
+        "source_sha256": "d0f1f44bf0b49f61cd9fe21b25e39230d0744841a95aabc5e52ae79d0b4e57ab",
         "pixels": [
           1508,
           690
@@ -32,21 +32,26 @@
       }
     ],
     "earlier": {
-      "build_version": "1.6.2f1",
-      "version_on_panel": "1.6.2f1",
-      "source_commit": "8a1ef43bd17111077feec810d17342fed5b045c8",
+      "build_version": "1.6.3f1",
+      "version_on_panel": "1.6.3f1",
+      "source_commit": "b5525d5a344e12e889892531d176c6e84d9f4562",
       "earlier": {
-        "build_version": "1.6.1f1",
-        "version_on_panel": "1.6.1f1",
-        "source_commit": "bb3a896dce7ffe6ec2dd83dddeab040c2813c9c7",
+        "build_version": "1.6.2f1",
+        "version_on_panel": "1.6.2f1",
+        "source_commit": "8a1ef43bd17111077feec810d17342fed5b045c8",
         "earlier": {
-          "build_version": "1.5.3f2",
-          "version_on_panel": "1.5.3f2",
-          "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+          "build_version": "1.6.1f1",
+          "version_on_panel": "1.6.1f1",
+          "source_commit": "bb3a896dce7ffe6ec2dd83dddeab040c2813c9c7",
           "earlier": {
-            "build_version": "1.5.3f1",
-            "version_on_panel": "1.5.3f1",
-            "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617"
+            "build_version": "1.5.3f2",
+            "version_on_panel": "1.5.3f2",
+            "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+            "earlier": {
+              "build_version": "1.5.3f1",
+              "version_on_panel": "1.5.3f1",
+              "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617"
+            }
           }
         }
       }

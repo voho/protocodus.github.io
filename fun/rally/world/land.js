@@ -1,4 +1,4 @@
-import { reliefHeight, reliefLocal, reliefLocation, reliefSurveyUV, reliefUV } from './relief.js';
+import { reliefHeight, reliefSpur, reliefLocal, reliefLocation, reliefSurveyUV, reliefUV } from './relief.js';
 import { cropAt } from './geology/surface.js';
 import { woodlandHabitat } from './flora/habitat.js';
 import { openWoodland } from './flora/woodland.js';
@@ -15,6 +15,7 @@ const bohemia = {
   photo: 'relief-ortho',
   reach: 2350,
   height: reliefHeight,
+  spur: reliefSpur,
   uv: reliefUV,
   surveyUV: reliefSurveyUV,
   local: reliefLocal,

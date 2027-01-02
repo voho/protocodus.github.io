@@ -202,6 +202,23 @@ try {
       window.stringQA.messages.some((m) => m.kind === 'gate' && m.note === 67 && m.vel === 96)
     )
   );
+  // Two overlapping MIDI notes at one pitch should both strike. A lift on
+  // either channel only releases the sound once the last note has ended.
+  const repeated = await page.evaluate(() => {
+    const { midi, messages } = window.stringQA;
+    const before = messages.length;
+    const gates = () => messages.slice(before).filter((m) => m.kind === 'gate').map((m) => m.vel);
+    midi(144, 67, 87);
+    midi(144, 67, 105);
+    midi(128, 67, 64);
+    const firstLift = gates();
+    midi(145, 67, 78);
+    midi(144, 67, 0);
+    const otherChannel = gates();
+    midi(129, 67, 64);
+    return [firstLift, otherChannel, gates()];
+  });
+  assert.deepEqual(repeated, [[87, 105], [87, 105, 78], [87, 105, 78, 0]]);
   await page.evaluate(() => {
     for (let i = 0; i < 4; i++) window.stringQA.midi(176, 24 + i, 19 + 21 * i);
   });
@@ -224,12 +241,14 @@ try {
     const { midi, connect, messages } = window.stringQA;
     const before = messages.length;
     midi(144, 67, 86);
+    midi(144, 67, 92);
     midi(176, 64, 127);
     connect('disconnected');
     return messages.slice(before).map((m) => [m.kind, m.note ?? m.i, m.vel ?? m.value]);
   });
   assert.deepEqual(unplug, [
     ['gate', 67, 86],
+    ['gate', 67, 92],
     ['parameter', 52, 1],
     ['gate', 67, 0],
     ['parameter', 52, 0]
@@ -240,7 +259,7 @@ try {
   const saved = page.waitForEvent('download');
   await page.click('#save');
   const bytes = await readFile(await (await saved).path());
-  assert.ok(bytes.toString().includes('deviceVersion="0.58.0d1"'));
+  assert.ok(bytes.toString().includes('deviceVersion="0.61.1d1"'));
   assert.equal((bytes.toString().match(/<Value property=/g) || []).length, 52);
   await page.setInputFiles('#localFile', {
     name: 'My local patch.repatch',
@@ -251,12 +270,12 @@ try {
     document.querySelector('#patch').selectedOptions[0].text.includes('My local patch')
   );
   // Controls and ranges are unchanged across these Rack test versions.
-  for (const version of ['0.57.0d2', '0.57.0d1', '0.56.0d1']) {
+  for (const version of ['0.61.0d1', '0.60.0d1', '0.59.0d1', '0.58.0d1', '0.57.0d2', '0.57.0d1', '0.56.0d1']) {
     const label = 'Patch ' + version;
     await page.setInputFiles('#localFile', {
       name: label + '.repatch',
       mimeType: 'application/xml',
-      buffer: Buffer.from(bytes.toString().replace('deviceVersion="0.58.0d1"', 'deviceVersion="' + version + '"'))
+      buffer: Buffer.from(bytes.toString().replace('deviceVersion="0.61.1d1"', 'deviceVersion="' + version + '"'))
     });
     await page.waitForFunction(
       name => document.querySelector('#patch').selectedOptions[0].text.includes(name),

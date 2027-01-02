@@ -25,7 +25,12 @@ The two renderers compile the same product and bridge. Both expose the 48 model
 controls in their original order, followed by six performance inputs. The build
 exports the control scales and eight factory sounds from the product. Native
 parity tests cover all eight, microphone automation, a manual bow and lift,
-pedals and note overlap at 44.1, 48 and 96 kHz. A stereo safety ceiling
+pedals and note overlap at 44.1, 48 and 96 kHz. The cello checks also cover
+a quick low descent, a quiet string catch and a change from separated
+strokes to Staccato. The Legato test crosses to the open D from both sides
+with a short gap to exercise the stopping finger. The section test reduces
+eight cellos to two during F2 and follows two seconds of release.
+A stereo safety ceiling
 of 0.98 applies after the mix. The worklet runs one engine per player page.
 
 ## Panel assets

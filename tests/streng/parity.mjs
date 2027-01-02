@@ -15,7 +15,8 @@ const bank = JSON.parse(
   file('fun/streng/metadata.js').toString().trim().slice('window.StrengBank='.length, -1)
 );
 
-function score(patch, rate, block, manual = false) {
+function score(patch, rate, block, gesture) {
+  const manual = gesture === 'manual';
   const commands = [['prepare', rate, 0]];
   const set = (key, value) => {
     const index = bank.keys.indexOf(key);
@@ -34,6 +35,72 @@ function score(patch, rate, block, manual = false) {
   commands.push(['reset', 0, 0]);
   for (let i = 48; i < bank.keys.length; i++)
     if (i !== 50 || patch.values[i]) set(bank.keys[i], patch.values[i]);
+  if (gesture === 'reduce') {
+    set('instrument', 0);
+    set('space', 0);
+    set('articulation', 0);
+    set('players', 7 / 15);
+    gate(41, 96);
+    play(16800);
+    set('players', 1 / 15);
+    play(2400);
+    gate(41);
+    play(96000);
+    return commands;
+  }
+  if (gesture === 'crossing') {
+    set('instrument', 0);
+    set('players', 0);
+    set('space', 0);
+    set('articulation', 1 / 6);
+    set('dynamics', 0.66);
+    set('speed', 0.54);
+    set('attack', 0.53);
+    set('vibrato', 0);
+    set('legato_time', 0.35);
+    // Move to open D from B2 and B3 with a 14 ms gap.
+    for (const key of [47, 50, 59, 50]) {
+      gate(key, 89);
+      play(9600);
+      gate(key);
+      play(672);
+    }
+    play(12000);
+    return commands;
+  }
+  if (gesture === 'descent' || gesture === 'soft' || gesture === 'separate') {
+    set('instrument', 0);
+    set('players', 0);
+    set('space', 0);
+    set('articulation', gesture === 'soft' ? 2 / 6 : 0);
+    set('dynamics', gesture === 'soft' ? 0.3200992 : 0.6);
+    set('attack', gesture === 'soft' ? 0.8899373 : gesture === 'descent' ? 1 : 0.5);
+    if (gesture === 'soft') {
+      set('speed', 0.55);
+      set('pressure', 0.39);
+      set('position', 0.39);
+      set('vibrato', 0.18);
+    }
+    play(Math.round(rate * 0.055));
+    const note = (key, velocity, frames, gap) => {
+      gate(key, velocity);
+      play(frames);
+      gate(key);
+      play(gap);
+    };
+    if (gesture === 'soft') {
+      note(50, 91, 18219, 1056);
+      note(55, 91, 61440, 23040);
+    } else if (gesture === 'descent') {
+      for (const key of [36, 38, 39, 41, 43, 41, 39, 38, 36]) note(key, 100, 5904, 336);
+    } else {
+      for (const key of [50, 50, 53, 53]) note(key, 89, 15876, 6615);
+      set('articulation', 5 / 6);
+      set('legato_time', 0.17);
+      for (const key of [48, 47, 45]) note(key, 88, 8820, 6615);
+    }
+    return commands;
+  }
   gate(62, 100);
   if (manual) {
     for (let i = 0; i <= 48; i++) {
@@ -123,15 +190,26 @@ try {
     '-o',
     exe
   ]);
-  const cases = bank.patches.map((p) => [p, 48000, 128, false]);
-  cases.push([bank.patches[2], 44100, 79, true], [bank.patches[1], 96000, 237, false]);
-  for (const [patch, rate, block, manual] of cases) {
-    const commands = score(patch, rate, block, manual);
+  // Solo cello gestures exercise the return from a low finger change,
+  // the catch on D, the detached lift and a change of string in Legato.
+  // Check the release after reducing an eight-player cello section to two.
+  const cases = bank.patches.map((p) => [p, 48000, 128, 'auto']);
+  cases.push(
+    [bank.patches[2], 44100, 79, 'manual'],
+    [bank.patches[1], 96000, 237, 'auto'],
+    [bank.patches[0], 48000, 128, 'descent'],
+    [bank.patches[0], 96000, 237, 'soft'],
+    [bank.patches[0], 44100, 79, 'separate'],
+    [bank.patches[2], 48000, 113, 'crossing'],
+    [bank.patches[2], 48000, 113, 'reduce']
+  );
+  for (const [patch, rate, block, gesture] of cases) {
+    const commands = score(patch, rate, block, gesture);
     const input = commands.map((row) => row.join(' ')).join('\n') + '\n';
     const raw = execFileSync(exe, [], { input, maxBuffer: 8 << 20 });
     const native = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
     for (const [name, module] of renderers) {
-      compare(module, [patch.name, manual ? 'manual' : 'auto', rate, block, name].join(' '), commands, native);
+      compare(module, [gesture === 'auto' || gesture === 'manual' ? patch.name : 'Solo Cello', gesture, rate, block, name].join(' '), commands, native);
     }
   }
 } finally {

@@ -5,20 +5,30 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 2 January 2027
+
+Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery, cover, video or playlist change since 1 January. The site now follows Rack main at `82aac22e`; none of the builds newer than the Shop's is public yet.
+
+- Version histories: built are Fluxor 1.6.6f1, Furry 1.0.3f1 and Lamer 2.0.8f1. Basstra 3.14.9f1 and Electry 3.14.18f1 are source only, so their panels stay those of 3.14.4f1 and 3.14.8f1.
+- Furry: the page now has the Sidechain inputs, and says that only expansion is matched in level. Its recordings are from before compression kept its gain.
+- Panels: Fluxor's front and rear, and the rears of Furry and Lamer, replaced from `dist/`, with Furry's user guide. The fronts of Furry and Lamer are unchanged.
+- Recordings: eight of Basstra's (engine 3.14.12) and Electry's T British Crunch (3.14.19) imported again.
+- Maremba: dsp-product-lib replaced the Ambient Cathedral Bloom recording with one of a vibraphone, which no Rack version has yet. The page keeps the old recording until one does.
+
 ## Recordings and layout — 1 January 2027
 
 The SoundCloud players are gone (owner, 2027-01-01): all 31 device pages play their own recordings from `product/DEMOS.json`, 225 in all. The instruments' come from dsp-product-lib's committed demos and the effects' from Rack main (`Examples/<Name>/Docs/audio/`). Churech, Fluxor, Reform, Remit and Retra had none and got new ones, dry and then through the device. Furry plays the three drum clips of its 0.2.2d4 update and four new ones (owner, 2027-01-01). Each page names the engine version it plays and says when that is newer than the Shop's. The pages share one grid, one type scale and a bar with the Shop buttons, in `assets/css/device.css`.
 
 ## New page layout — 1 January 2027
 
-All 31 device pages now follow [docs/product-pages.md](product-pages.md) (owner, 2027-01-01): availability and a claim, panels and demos, five answers, and a version history for players. Everything newer than the Shop's version is one Next update entry. The notes below on "source only" versions and introductions to the histories describe the pages before this. The original device references were Rack main `2af587fb` and `16c0f912` for Furry, Streng and Perec.
+All 31 device pages now follow [docs/product-pages.md](product-pages.md) (owner, 2027-01-02): availability and a claim, panels and demos, five answers, and a version history for players. Everything newer than the Shop's version is one Next update entry. The notes below on "source only" versions and introductions to the histories describe the pages before this. The original device references were Rack main `2af587fb` and `16c0f912` for Furry, Streng and Perec.
 
 ## New pages — 1 January 2027
 
-Furry, Streng and Perec have pages (owner, 2027-01-01), so every device on Rack main (`16c0f912`) now has one. All three are in development. Streng has a browser player. None has a Reason Shop offer.
+Furry, Streng and Perec have pages (owner, 2027-01-02), so every device on Rack main (`16c0f912`) now has one. All three are in development. Streng has a browser player. None has a Reason Shop offer.
 
 - Furry 1.0.0f1 is a locally verified release candidate. Its panels and cover come from Rack `35cb827df` in `dist/`. The page includes matched dry, expansion and compression examples and explains automatic level matching and Color CV.
-- Streng 0.58.0d1 has a locally verified U45 and no Shop release. Its panel and three-instrument cover come from Rack `778024618`. The [browser player](/fun/streng/) includes the keyboard and microphone mixer. Its DSP revision is recorded in `fun/streng/dsp/SOURCE.txt`.
+- Streng 0.61.1d1 has a locally verified U45 and no Shop release. Its panel and three-instrument cover come from Rack `89a49a9d6`. The [browser player](/fun/streng/) includes the keyboard and microphone mixer. Its DSP revision is recorded in `fun/streng/dsp/SOURCE.txt`.
 - Perec 0.7.8d1 is source only; there is no build yet.
 - Perec's cover uses its front panel. Replace it when the device has a cover in `dist/`.
 

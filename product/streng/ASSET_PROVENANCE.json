@@ -2,16 +2,16 @@
  "product": "Streng",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2027-01-01",
-  "build_version": "0.58.0d1",
+  "reviewed": "2027-01-02",
+  "build_version": "0.61.1d1",
   "build_scope": "local",
   "tracked_package_version": "0.46.0d1",
-  "source_version": "0.58.0d1",
-  "version_on_panel": "0.58.0d1",
+  "source_version": "0.61.1d1",
+  "version_on_panel": "0.61.1d1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "7780246181983b23000012796aac1c24b2883ab5",
-  "note": "Preview renders from the Streng device on main (778024618), converted at full size with cwebp at quality 94 and method 6. The development package 0.58.0d1 was built and verified locally. The Rack repository retains 0.46.0d1 in dist. Streng is in development.",
+  "source_commit": "89a49a9d6f52c18bf117c78e44d3979e31cc9772",
+  "note": "Preview renders from the Streng device on main (89a49a9d6), converted at full size with cwebp at quality 94 and method 6. The development package 0.61.1d1 was built and verified locally. The Rack repository retains 0.46.0d1 in dist. Streng is in development.",
   "assets": [
    {
     "file": "streng-rack-front.webp",
@@ -25,9 +25,9 @@
    },
    {
     "file": "streng-rack-rear.webp",
-    "sha256": "e627aaf76378baf402a543be1ea85ba49965b3b0d06ad866793457d4cdf737bc",
+    "sha256": "192a7b1ecf33579dd44fb70f2183231297ab0208127d2fc1d632903361a97228",
     "source": "Examples/Streng/Design/previews/back_2x.png",
-    "source_sha256": "83dd5e7016930412ad17f8b107d59e1f67644430c0256a04bda4a810755a093e",
+    "source_sha256": "44a97c1c354cb881780e6079b8ea201b163c9724687bd35086efc3026b4f062a",
     "pixels": [
      1508,
      966
@@ -41,7 +41,7 @@
   "source": "Examples/Streng/Design/Shop/cover.png",
   "source_sha256": "b7dc9b5444e7f7ba870a476d6894374f670074dea283d10f774df3b4ad11c449",
   "note": "The three-instrument Streng cover from the Rack repository, at its original size.",
-  "source_commit": "7780246181983b23000012796aac1c24b2883ab5",
+  "source_commit": "89a49a9d6f52c18bf117c78e44d3979e31cc9772",
   "pixels": [
    800,
    800

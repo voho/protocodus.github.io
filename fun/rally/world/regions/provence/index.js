@@ -40,7 +40,7 @@ const terraces = [
   [HEATH, 129, 6, -388, 3108, -396, 3150, -358, 3209, -355, 3263, -373, 3334, -418, 3344,
     -408, 3287, -438, 3197, -452, 3133, -438, 3093],
 ];
-const valley = openSurvey(survey, { headland: [2.6, 4], yards: [...yards, ...terraces] });
+const valley = openSurvey(survey, { headland: [2.6, 4], gullies: { strength: 1.2 }, yards: [...yards, ...terraces] });
 // Run the rows in the abbey field downhill to the cloister wall.
 const cloisterField = valley.crop(-639, -2090, 20).parcel;
 if (cloisterField?.kind === LAVENDER) cloisterField.along = { x: Math.sin(0.24), z: Math.cos(0.24) };
@@ -74,6 +74,8 @@ export const land = {
     centreLine: '0.', sideLine: '0.', tint: 'vec3(1.32,1.28,1.2)',
     edgeWear: .65, shoulder: 'vec3(1.39,1.32,1.18)',
   },
+  // Pale limestone under a thin skin of soil.
+  strata: 'vec3(.41,.38,.32)',
   wild: 0.55,
   sward: 0.6,
   clarity: 0.8,

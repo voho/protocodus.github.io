@@ -5,7 +5,7 @@ import { meadowPalette } from '../../meadow.js';
 import { landmarks } from './landmarks.js';
 import { planting } from './planting.js';
 
-const terrain = openSurvey(survey, { headland: [5.5, 7] });
+const terrain = openSurvey(survey, { headland: [5.5, 7], gullies: { swell: 2.6 } });
 // Lawns in front of the homes and the little church. Leave the working
 // side of each yard as hard-packed earth and the surveyed headlands intact.
 const lawns = [

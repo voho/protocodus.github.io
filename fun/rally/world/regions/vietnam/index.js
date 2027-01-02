@@ -9,7 +9,7 @@ import { people as faces } from './faces.js';
 
 const STEP = 2.2; // metres from one terrace to the next
 
-const hills = openSurvey(survey);
+const hills = openSurvey(survey, { gullies: { swell: 1.2 } });
 // The slope of the hill over 48 m, kept for each square of 16 m.
 const slopes = new Map();
 function slope(x, z) {

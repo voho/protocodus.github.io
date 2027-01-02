@@ -21,7 +21,7 @@ const yards = [
   [YARD, 73, 6, 2497, 2903, 2497, 2918, 2498, 2934, 2502, 2949, 2506, 2963, 2510, 2975, 2514, 2989, 2518, 3002, 2530, 2998, 2526, 2985, 2523, 2972, 2519, 2959, 2514, 2945, 2511, 2932, 2510, 2918, 2510, 2904],
 ];
 
-const hills = openSurvey(survey, { headland: [1.8, 3.2], yards });
+const hills = openSurvey(survey, { headland: [1.8, 3.2], yards, gullies: { strength: 1.5, swell: 2.6 } });
 // Whole fields turn at different times in the harvest. Each point identifies
 // one existing parcel, so the stubble and fallow follow its exact headlands.
 for (const [kind, fields] of [
