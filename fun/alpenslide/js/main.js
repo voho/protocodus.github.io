@@ -254,7 +254,8 @@ async function boot() {
     // The day's weather, where there is any: the wind along the run (east and south, m/s) and the snow in the air.
     const blown = ice.wind, sky = window.alpenslide?.weather;
     const gale = blown ? Math.hypot(blown[0], blown[1]) : 1.2, headwind = blown && !sled.off ? -(blown[0] * sled.dir[0] + blown[1] * sled.dir[2]) : 0;
-    const airborne = sled.off && !sled.rest && !(sled.plough > 0) && !(sled.spilled && !(sled.air > 0));
+    // Thrown over the wall a slider flies; knocked off the sled in the run (`spilled`, where the physics has it) they slide on down the ice.
+    const airborne = sled.off && !sled.rest && !(sled.plough > 0) && !sled.spilled;
     audio.update(dt, {
       riding: sled.air > 0 || sled.off ? 0 : 0.3 + 0.7 * state.on, speed: sled.speed, load: sled.load, rub: sled.off ? 0 : sled.rub, side: sled.q, yaw: sled.yaw,
       toes: control.toes, plough: sled.off ? sled.plough || 0 : 0, fall: airborne ? sled.speed : 0, tumble: sled.tumble || 0, slide: sled.off && !sled.rest && !airborne && !(sled.plough > 0) ? sled.speed : 0,
