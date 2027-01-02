@@ -17,7 +17,7 @@ VENUES = {
                  bend='Kurve', sun=(165, 19), rail=None),
     # Mount Van Hoevenberg's old run, as the map has it: the heights come from the tiles alone.
     'lakeplacid': dict(lat=44.2159, lon=-73.9276, way='Olympic Bobsled Run', first=[-73.923707, 44.2130337], top=None, low=None,
-                       climb=18, outrun=225, extend=240, tightest=36.0, hairpin='Shady',
+                       climb=18, outrun=225, extend=240, tightest=44.0, hairpin='Shady',
                        bend='Curve', sun=(160, 22), rail=None),
 }
 

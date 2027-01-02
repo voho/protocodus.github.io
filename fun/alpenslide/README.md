@@ -21,7 +21,7 @@ Igls and Lake Placid are laid on the same map and height data as St. Moritz (`to
 | Ice fog | The next bend comes out of nothing |
 | Gale | Gusts along the valley that drive the snow flat, shake the camera, and push or hold the sled |
 
-The weather is written into the shaders as they are built (`js/light.js`: the sky, the air and the sun), so it costs nothing while sliding. The wind (`windAt` in `js/weather.js`) gusts; `js/physics.js` meets the air at the sled's speed through it, so a wind in the face is slower and one behind is quicker, and the HUD says which it is. The medal times do not move with the weather.
+The weather is written into the shaders as they are built (`js/light.js`: the sky, the air and the sun), so it costs nothing while sliding. The wind (`windAt` in `js/weather.js`) gusts; `js/physics.js` meets the air at the sled's speed through it, so a wind in the face is slower and one behind is quicker, and the HUD says which it is. The medal times allow for it: as the page loads, the pilot slides the run once in still air and once in the day's steady wind, and the difference, to the half second, is added to each medal (`track.handicap`, read by `courseOf` in `js/run.js`).
 
 Serve the repository root with any static HTTP server and open `/fun/alpenslide/`. The game is static ES modules on the site's own three.js, with no build step. The best run and its ghost are kept in the browser's local storage.
 

@@ -1,7 +1,7 @@
 /* Alpenslide: the screens, the loop, and what is drawn in each. */
 import * as THREE from 'three';
 import { loadWorld } from './world.js';
-import { createRun, readTape, showTape, medalFor, SPLITS, MEDALS } from './run.js';
+import { createRun, courseOf, readTape, showTape, medalFor, SPLITS, MEDALS } from './run.js';
 import { createSled, STEP } from './physics.js';
 import { createPilot } from './pilot.js';
 import { createRider } from './rider.js';
@@ -79,13 +79,24 @@ async function boot() {
   const pilot = createPilot(ice), idle = { steer: 0, toes: 0 };
 
   /* A slider with no run of their own yet chases the pilot's, slowed to the bronze time. */
-  function pacer() {
+  function slide(wind) {
     const trial = createRun(ice, line), drive = createPilot(ice);
     let side = -1, next = 0;
+    ice.wind = wind;
     for (let time = 0; trial.phase !== 'done' && time < 120; time += STEP) {
       if (time >= next && (trial.phase === 'block' || trial.phase === 'push')) { trial.foot(side = -side); next += 1 / 8; }
       trial.advance(STEP, drive(trial.sled, STEP));
     }
+    return trial;
+  }
+  /* The medals allow for the day's wind: what its steady part costs the pilot, to the half second. */
+  if (weather.wind > 2) {
+    const a = weather.towards * Math.PI / 180, still = slide(null).time;
+    ice.handicap = Math.round((slide([Math.sin(a) * weather.wind, -Math.cos(a) * weather.wind]).time - still) * 2) / 2;
+    courseOf(ice, line);
+  }
+  function pacer() {
+    const trial = slide(null);
     const quick = trial.time / MEDALS.at(-1)[1];
     return { tape: trial.tape, quick, splits: trial.splits.map((t) => t / quick) };
   }

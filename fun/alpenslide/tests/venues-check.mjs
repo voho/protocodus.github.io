@@ -35,6 +35,7 @@ for (const venue of ['igls', 'lakeplacid']) {
   assert.ok(pilot.time < MEDALS[0][1], `${venue}: the pilot is inside gold`);
   assert.ok(pilot.top * 3.6 > 95 && pilot.top * 3.6 < 160, `${venue}: a believable top speed, ${(pilot.top * 3.6).toFixed(0)} km/h`);
   assert.equal(nobody.splits.length, SPLITS.length, `${venue}: a slider who never steers still finishes`);
+  assert.equal(nobody.crashes, 0, `${venue}: a slider who never steers is knocked about but stays on the ice`);
   assert.ok(against.time > pilot.time + 0.5 && behind.time < pilot.time - 0.5, `${venue}: wind in the face is slower, wind behind is quicker`);
 }
 console.log('Alpenslide venue checks passed.');
