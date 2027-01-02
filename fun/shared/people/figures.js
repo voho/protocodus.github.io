@@ -415,6 +415,57 @@ const deform = `
     p += transpose(mat3(instanceMatrix)) * retreat;
   }`;
 
+// A person moved by a game's own skeleton instead of standing and cheering:
+// eleven bones, each a matrix from where the model stands at rest to where
+// the game has that part of the body now. crowd.js's actor() fills them.
+export const RIG = {
+  bones: ['pelvis', 'chest', 'head', 'armR', 'foreR', 'armL', 'foreL', 'thighR', 'shinR', 'thighL', 'shinL'],
+  // Where each bone turns in the model at rest. The figure faces +z, its left is +x.
+  joints: {
+    pelvis: [0, 0.93, 0], chest: [0, 1.0, 0], head: [0, 1.53, 0.005],
+    armR: [-shoulder[0], shoulder[1], shoulder[2]], foreR: [-shoulder[0], elbow, shoulder[2]],
+    armL: [shoulder[0], shoulder[1], shoulder[2]], foreL: [shoulder[0], elbow, shoulder[2]],
+    thighR: [-0.098, 0.93, -0.012], shinR: [-0.098, 0.5, -0.012], thighL: [0.098, 0.93, -0.012], shinL: [0.098, 0.5, -0.012],
+  },
+  wrist, ankle: 0.085,
+};
+const rigged = `
+  uniform mat4 uBone[11];
+  uniform vec4 uRigHide;      // what the game draws itself: hands, shoes, the head, all that is worn on it
+  void rig(inout vec3 p, inout vec3 n) {
+    int part = int(role.x + .5), dye = int(role.y + .5);
+    mat4 m = uBone[1];
+    if (part == 1 || part == 2) {
+      float side = part == 1 ? -1. : 1.;
+      mat4 upper = part == 1 ? uBone[3] : uBone[5], fore = part == 1 ? uBone[4] : uBone[6];
+      float w = min(role.z, 1.);
+      m = upper * (1. - w) + fore * w;
+      if (dye == 2 && uRigHide.x > .5) { p = vec3(side * ${shoulder[0]}, ${(wrist + 0.03).toFixed(3)}, ${shoulder[2]}); m = fore; }
+    } else if (part == 0) {
+      if (role.y > .5) {
+        mat4 thigh = p.x < 0. ? uBone[7] : uBone[9], shin = p.x < 0. ? uBone[8] : uBone[10];
+        // The seat and the seam between the legs stay with the hips.
+        float t = smoothstep(.99, .80, p.y) * mix(smoothstep(.0, .05, abs(p.x)), 1., smoothstep(.84, .72, p.y)), s = smoothstep(.57, .43, p.y);
+        m = (uBone[0] * (1. - t) + thigh * t) * (1. - s) + shin * s;
+        if (dye == 4 && uRigHide.y > .5) { p = vec3(sign(p.x) * .098, .12, 0.); m = shin; }
+      } else {
+        float c = smoothstep(.92, 1.14, p.y);
+        m = uBone[0] * (1. - c) + uBone[1] * c;
+      }
+    } else if (part == 3) {
+      float free = smoothstep(1.47, 1.56, p.y);
+      m = uBone[1] * (1. - free) + uBone[2] * free;
+      if (uRigHide.z > .5) { p = vec3(0., 1.45, 0.); m = uBone[1]; }
+    } else if (part == 7) {
+      // A hood and a rucksack lie on the shoulders; a hat sits on the head.
+      bool onBack = role.z > 1.5 && role.z < 4.5;
+      m = onBack ? uBone[1] : uBone[2];
+      if (uRigHide.w > .5 || onBack || uRigHide.z > .5) { p = vec3(0., 1.3, 0.); m = uBone[1]; }
+    } else { p = vec3(0., 1.3, 0.); }
+    p = (m * vec4(p, 1.)).xyz;
+    n = normalize(mat3(m) * n);
+  }`;
+
 // Faces, seams and prints are painted on by where a point sits on the body.
 const dress = `
   vec3 at = vSpot;
@@ -606,12 +657,12 @@ export function crowdMaterial(THREE, caps, uniforms, folds) {
   if (caps.advanced) material.roughness = 0.88;
   material.name = 'Spectators';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uCold: { value: 0 } }, uniforms);
+    Object.assign(shader.uniforms, { uCold: { value: 0 }, uSnowed: { value: 0 } }, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\n' + deform)
+      .replace('#include <common>', '#include <common>\n' + deform + (caps.rig ? rigged : ''))
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         vec3 posed = position;
-        pose(posed, objectNormal);
+        ${caps.rig ? 'rig' : 'pose'}(posed, objectNormal);
         int dye = int(role.y + .5), part = int(role.x + .5);
         vDress = dye == 0 ? jacket : dye == 1 ? trousers : dye == 2 ? mix(vec3(.47, .285, .205), vec3(.20, .10, .062), look.x)
           : dye == 3 ? hair : dye == 4 ? vec3(.035) : dye == 5 ? vec3(.72) : dye == 6 ? vec3(.55, .03, .03) : dye == 7 ? vec3(.03, .09, .32) : dye == 8 ? vec3(.02, .22, .06) : dye == 9 ? vec3(.72, .42, .02) : dye == 11 ? vec3(.5) : vec3(.80, .20, .02);
@@ -631,7 +682,7 @@ export function crowdMaterial(THREE, caps, uniforms, folds) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         #define STAGE_PEOPLE
-        uniform float uCold;
+        uniform float uCold, uSnowed;
         varying vec3 vDress, vSpot;
         varying vec4 vWho, vBuild;
         varying float vShout, vShade;
@@ -645,7 +696,12 @@ export function crowdMaterial(THREE, caps, uniforms, folds) {
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb = vDress;
-        vec3 vFold = texture2D(normalMap, vNormalMapUv).xyz;` + dress)
+        vec3 vFold = texture2D(normalMap, vNormalMapUv).xyz;` + dress + (caps.rig ? `
+        // Snow that stays on the cloth after a fall, in patches.
+        if (dye < 2 && uSnowed > .001) {
+          float packed = lump(vSpot * 17.) * .6 + lump(vSpot * 61.) * .4;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.78, .8, .84) * lit, smoothstep(1. - uSnowed * 1.1, 1.06 - uSnowed * .8, packed));
+        }` : ''))
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .3, shine);')
       .replace('#include <normal_fragment_maps>', `
         // Skin is modelled in full. Its texture position means something else.
@@ -662,19 +718,19 @@ export function crowdMaterial(THREE, caps, uniforms, folds) {
           normal = normalize(normal - slope * smoothstep(34., 12., vViewPosition.z));
         }`)
   };
-  material.customProgramCacheKey = () => 'people-crowd-v7';
+  material.customProgramCacheKey = () => (caps.rig ? 'people-rig-v1' : 'people-crowd-v7');
   return material;
 }
 
-export function crowdDepth(THREE, uniforms) {
+export function crowdDepth(THREE, uniforms, rig = false) {
   const material = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uCold: { value: 0 } }, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\n' + deform)
-      .replace('#include <begin_vertex>', 'vec3 transformed = position, unused = vec3(0.);\npose(transformed, unused);\nvDress = vSpot = vec3(0.);\nvWho = vBuild = vec4(0.);\nvShout = vShade = 0.;');
+      .replace('#include <common>', '#include <common>\n' + deform + (rig ? rigged : ''))
+      .replace('#include <begin_vertex>', `vec3 transformed = position, unused = vec3(0.);\n${rig ? 'rig' : 'pose'}(transformed, unused);\nvDress = vSpot = vec3(0.);\nvWho = vBuild = vec4(0.);\nvShout = vShade = 0.;`);
   };
-  material.customProgramCacheKey = () => 'people-crowd-depth-v7';
+  material.customProgramCacheKey = () => (rig ? 'people-rig-depth-v1' : 'people-crowd-depth-v7');
   return material;
 }
 

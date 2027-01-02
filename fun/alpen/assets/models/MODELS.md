@@ -505,7 +505,20 @@ game's own three.js coordinates and the skeleton constants are copied from
 - `npcs.glb` holds each figure's two halves for a skier and a boarder (the
   `deck` that stays on the snow and the `body` hinged at the hip, whose
   height is the node's `extras.hip`), plus helmet, beanie and pack nodes the
-  game mixes per figure.
+  game mixes per figure. Only what is hard is in it: skis or a board, boots,
+  gloves, poles and the head.
+
+**What they wear is not in these files.** The jacket, the sleeves and the
+trousers of the player and of everybody else on the piste are one of the
+people all the games share (`fun/shared/people`: a MakeHuman body in clothes
+draped in Blender), moved by the same joints: `bodyRest` in
+`js/riderModel.js` says how that figure sits on this skeleton, `dressBody`
+there puts it on the player and `dressFigure` in `js/mountainLife.js` on the
+others. Cloth therefore runs unbroken over a shoulder, a hip and a knee. The
+player's rigid cloth pieces are still loaded: the pose and the fall's bounds
+are written on them and they cast his shadow; they are only left out of the
+picture. Helmet, goggles, gloves, boots, bindings and pack are drawn from
+the files as before.
 
 Materials carry only a role name (`shell`, `trim`, `npcJacket`…); colour,
 the cloth masks and the per-figure dress are assigned in `riderModel.js`
@@ -515,5 +528,5 @@ procedural riders stay.
 
 | file | nodes | triangles |
 |---|---|---|
-| `rider.glb` | 11 segments | ~13.8k as drawn (arms, legs, boots, bindings twice), plus the deck |
-| `npcs.glb` | 2 × (deck, body, helmet, beanie, pack) | ≤ ~4k per dressed figure |
+| `rider.glb` | 11 segments | the kit that is drawn, plus the deck and ~11.5k for the shared body |
+| `npcs.glb` | 2 × (deck, body, helmet, beanie, pack) | ≤ ~4k of kit per figure, plus ~2k for the shared body |

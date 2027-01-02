@@ -28,6 +28,22 @@ each one is, what they wear and how they cheer is decided here.
     scene.add(crowd.group);
     crowd.detail(camera.position);                    // every frame: full figures close by, plain ones beyond
 
+## People who move
+
+`actor` (crowd.js) is one person moved by a game's own skeleton: Alpen's
+rider and the other skiers on its piste are these, under their helmets,
+gloves and boots.
+
+    const body = actor(THREE, { who: 7, hide: { hands: true, shoes: true, head: true, hats: true }, folds });
+    parent.add(body.mesh);
+    // every frame, for each bone of RIG.bones:
+    body.bones[i].copy(whereThatPartIsNow).multiply(fromTheModelAtRest);
+
+`RIG.joints` says where each of the eleven bones turns in the model at rest
+(pelvis, chest, head, two bones to an arm and to a leg). `hide` leaves out
+what the game draws itself. `body.wear({ jacket, trousers })` changes the
+colours; a `uSnowed` uniform packs snow onto the cloth.
+
 Every function takes the game's own three.js first, so a page with an import
 map and a test in Node can both use them. People face +z and stand on y = 0,
 1.79 m tall before their own size is applied.
@@ -46,6 +62,7 @@ It takes about a minute. It hangs each garment around a body, lets Blender's
 cloth solver drape it and bakes the folds. The Vietnamese faces and the palm
 leaf hat go to `fun/rally/world/regions/vietnam/faces.js`.
 
-Alpenslide's slider (`fun/alpenslide/data/rider.glb`) is built from the same
-MakeHuman base mesh with its skeleton and skin weights, by
-`fun/alpenslide/tools/models/slider.py`.
+Alpenslide's slider (`fun/alpenslide/data/rider.glb`) is the same MakeHuman
+base mesh with MakeHuman's own skeleton and skin weights, in a speed suit,
+built by `fun/alpenslide/tools/models/slider.py`. Its ragdoll needs those
+joints, so it stays its own model.

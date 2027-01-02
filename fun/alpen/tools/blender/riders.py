@@ -990,6 +990,18 @@ BOARDER_HIP = 0.86
 BOARDER_OPEN = 0.45   # radians the boarder's hips and chest open towards the nose
 
 
+# What a figure's jacket, sleeves and trousers were sewn from. The game now
+# dresses every figure on the piste in one of the people it shares with the
+# other games (`fun/shared/people`, moved by these same joints: see
+# `figureBody` in `js/mountainLife.js`), so the figures keep only what is not
+# cloth: the glove of a forearm, the head, the boots and what they stand on.
+CLOTH = {'shell', 'shellDark', 'gold', 'trouser', 'pocket'}
+
+
+def hard(parts):
+    return [p for p in parts if not (set(p.mats) & CLOTH)]
+
+
 def recolour(parts, roles=NPC_ROLES):
     for p in parts:
         p.mats = [roles.get(m, m) for m in p.mats]
@@ -1139,15 +1151,9 @@ def npc_skier():
         deck.append(slab_loft(SKI, 'npcAccent', 'npcBase', n=12, sub=1).xf(pos=(x, 0, 0)))
         deck += placed(ski_binding(), T(x, 0, 0))
         deck += placed(ski_boot(side > 0), T(x, 0.052, ankle_z) @ Ry(math.pi / 2))
-        thigh, shin = two_bone((side * 0.105, SKIER_HIP, 0.02), (x, 0.162, ankle_z),
-                               THIGH, SHIN, (side * 0.12, 0.0, -1.0))
-        deck += placed(recolour(player_thigh(side < 0)), thigh)
-        deck += placed(recolour(player_shin()), shin)
 
     waist = T(0, SKIER_HIP + WAIST, 0) @ Ry(math.pi / 2)
     torso = waist @ Rz(-0.42)
-    body += placed(recolour(player_pelvis()), waist @ Rz(-0.18))
-    body += placed(recolour(jacket_parts(pocket=False)), torso)
     neck = torso @ Vector((0, NECK_Y, 0))
     head = T(*neck) @ Ry(math.pi / 2) @ Rz(0.08)
     body += placed(recolour(head_parts()), head)
@@ -1155,8 +1161,7 @@ def npc_skier():
         shoulder = torso @ Vector((0, SHOULDER_Y, side * SHOULDER_Z))
         hand = Vector((side * 0.265, 0.905, -0.40))
         upper, fore = two_bone(shoulder, hand, UPPER, FORE, (side * 0.55, -0.35, 0.75))
-        body += placed(recolour(player_upper_arm()), upper)
-        body += placed(recolour(player_fore_arm(side < 0)), fore)
+        body += placed(recolour(hard(player_fore_arm(side < 0))), fore)
         basket = Vector((side * 0.38, 0.10, 0.30))
         frame = align_y(hand, basket)
         body += placed([
@@ -1182,16 +1187,8 @@ def npc_boarder():
         deck += placed(recolour(player_binding()), m)
         deck += placed(recolour(player_boot()), m)
     hips = T(0, BOARDER_HIP, 0) @ Ry(BOARDER_OPEN)
-    for z, lead in ((-FOOT_Z, True), (FOOT_Z, False)):
-        sock = hips @ Vector((0, 0, (-1 if lead else 1) * HIP_Z))
-        thigh, shin = two_bone(sock, (FOOT_X, ANKLE_Y, z), THIGH, SHIN, (1.0, 0.1, (-0.5 if lead else 0.5)))
-        deck += placed(recolour(player_thigh(lead)), thigh)
-        deck += placed(recolour(player_shin()), shin)
-
     waist = hips @ T(0, WAIST, 0)
     torso = waist @ Rz(-0.20)
-    body += placed(recolour(player_pelvis()), waist)
-    body += placed(recolour(jacket_parts(pocket=False)), torso)
     neck = torso @ Vector((0, NECK_Y, 0))
     head = T(*neck) @ Ry(math.pi / 2) @ Rz(-0.06)
     body += placed(recolour(head_parts()), head)
@@ -1199,8 +1196,7 @@ def npc_boarder():
                              (False, (0.08, 0.96, 0.30), (-0.7, -0.3, 0.45))):
         shoulder = torso @ Vector((0, SHOULDER_Y, (-1 if lead else 1) * SHOULDER_Z))
         upper, fore = two_bone(shoulder, hand, UPPER, FORE, pole)
-        body += placed(recolour(player_upper_arm()), upper)
-        body += placed(recolour(player_fore_arm(lead)), fore)
+        body += placed(recolour(hard(player_fore_arm(lead))), fore)
     gear = {
         'helmet': placed(recolour(helmet_parts()), head),
         'beanie': placed(recolour(beanie_parts()), head),

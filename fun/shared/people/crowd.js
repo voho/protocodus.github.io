@@ -4,7 +4,9 @@
 // here from one number per person, so a crowd is the same on every visit.
 //
 // Every function takes the game's own three.js first.
-import { carried, crowdDepth, crowdMaterial, dark, dressPerson, flags, greys, hairs, hats, jackets, lowers, models, person } from './figures.js';
+import { RIG, carried, crowdDepth, crowdMaterial, dark, dressPerson, flags, greys, hairs, hats, jackets, lowers, models, person } from './figures.js';
+
+export { RIG };
 
 // What people wear in the snow.
 const skiJackets = [0x8f2230, 0x1f3f66, 0xb98420, 0x2a5f50, 0x22262b, 0xa8502c, 0x6f8196, 0x4b3552, 0xcfcabd, 0x3a6c8f, 0x8f2f2a, 0x3c5c45, 0x35373d, 0x93a5b2, 0x5b6f3a, 0x23272e];
@@ -207,5 +209,51 @@ export function peoplePool(THREE, { capacity = 48, shadows = true, children, che
       for (const mesh of kinds.values()) { mesh.userData.near.dispose(); mesh.userData.far.dispose(); mesh.dispose(); }
       closet.dispose();
     },
+  };
+}
+
+/* One person moved by the game's own skeleton: a rider, a skier, anybody who
+   does more than stand. The game owns the pose. Each frame it writes, for
+   every bone of RIG.bones, the matrix that takes a point of the model at rest
+   (RIG.joints says where each bone turns there) to where that part of the
+   body is now, in the space of `mesh`: `bones[i]` are those matrices.
+
+   `who` is a person as whoIs() gives one, or a number to draw one from.
+   `uniforms` may carry uSnowed: how much snow is packed on the clothes, 0 to 1.
+   `hide`: what the game draws itself, { hands, shoes, head, hats }. */
+export function actor(THREE, { who = 1, cold = true, hide = {}, uniforms = {}, folds = null, advanced = true, wrap = null, far = false, shadows = false }) {
+  const person_ = typeof who === 'number' ? whoIs(who, { cold, children: 0 }) : who;
+  const bones = RIG.bones.map(() => new THREE.Matrix4());
+  const all = {
+    uRain: { value: 0 }, uTime: { value: 0 }, uCar: { value: new THREE.Vector4() }, ...uniforms, uCold: { value: cold ? 1 : 0 },
+    uBone: { value: bones },
+    uRigHide: { value: new THREE.Vector4(hide.hands ? 1 : 0, hide.shoes ? 1 : 0, hide.head ? 1 : 0, hide.hats ? 1 : 0) },
+  };
+  const material = crowdMaterial(THREE, { advanced, rig: true }, all, folds);
+  wrap?.(material);
+  const held = carried(THREE, true, flags.bohemia);
+  const geometry = person(THREE, person_.cut, person_.face, models, far, held);
+  const mesh = new THREE.InstancedMesh(geometry, material, 1);
+  for (const [name, wide] of [...FIELDS, ['daylight', 1]]) {
+    geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(wide).fill(name === 'daylight' ? 1 : 0), wide));
+  }
+  mesh.setMatrixAt(0, new THREE.Matrix4());
+  mesh.frustumCulled = false;
+  mesh.name = 'Person';
+  const depth = shadows ? crowdDepth(THREE, all, true) : null;
+  if (depth) {
+    mesh.customDepthMaterial = depth;
+    mesh.castShadow = true;
+  }
+  mesh.receiveShadow = true;
+  const wear = (next) => {
+    Object.assign(person_, next);
+    write(mesh, 0, person_);
+    for (const [name] of FIELDS) geometry.attributes[name].needsUpdate = true;
+  };
+  wear({});
+  return {
+    mesh, material, bones, who: person_, wear,
+    dispose() { geometry.dispose(); material.dispose(); depth?.dispose(); mesh.dispose(); },
   };
 }

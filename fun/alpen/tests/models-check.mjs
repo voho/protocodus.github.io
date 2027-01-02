@@ -1808,7 +1808,8 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
   let drawn = 0;
   for (const [key, geo] of Object.entries(g)) {
     const t = valid('modelled.' + key, geo);
-    drawn += drawnTwice.has(key) ? 2 * t : t;
+    // the pack is the torso's own, drawn alone once the shared body wears the jacket
+    if (key !== 'pack') drawn += drawnTwice.has(key) ? 2 * t : t;
     if (key !== 'board') {
       assert.ok(geo.attributes.aCloth && geo.attributes.aFlap, 'modelled.' + key + ': cloth attributes');
     }
@@ -2054,7 +2055,8 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
       }, canStall: () => false });
       physical.vel.set(0, 0, -1).projectOnPlane(physical.normal).setLength(speed);
       const rig = makeFreshRig(adopted), meshes = [];
-      rig.root.traverse(mesh => { if (visibleMesh(mesh)) meshes.push(mesh); });
+      // the shared body is posed in its shader; the rigid pieces under it say where it is
+      rig.root.traverse(mesh => { if (visibleMesh(mesh) && mesh.name !== 'rider-body') meshes.push(mesh); });
       const chest = rig.root.getObjectByName('rider-torso');
       const head = chest.parent.children.find(part => part.isGroup).children.find(part => part.isMesh);
       const label = `${adopted ? 'adopted' : 'fallback'} / ${speed} m/s`;

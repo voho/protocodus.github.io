@@ -113,6 +113,8 @@ import { GRAB_NOSE, GRAB_METHOD, SKETCHY, BAIL } from './rider.js';
 import { createHeadlamp } from './headlamp.js';
 import { sharedTexture } from './textures.js';
 import { riderGeometry } from './riderAssets.js';
+import { actor, RIG } from '../../shared/people/crowd.js';
+import { FOLDS } from '../../shared/people/figures.js';
 
 /* The rider is the only saturated thing in the frame, and that is the job.
 
@@ -1511,6 +1513,7 @@ const GLOVE_ROLES = {
 };
 // …and on the forearm, those three roles are the glove and nothing else.
 const HAND_ROLES = new Set(['ink', 'charcoal', 'trim']);
+const PACK_ROLES = new Set(['pack', 'packDark', 'packLight']);
 
 /* The modelled jacket is longer than the procedural one — its hem drops to
    seventeen centimetres under the waist pivot at the back — so the loose
@@ -1570,6 +1573,8 @@ export function adoptRiderModels(THREE, nodes, deck) {
     rearBoot,
     pelvis: clothed(['rider_pelvis']),
     torso: clothed(['rider_torso'], RIDER_ROLES, flapModelTorso),
+    // what stays on his back when the shared body wears the jacket (see `dressBody`)
+    pack: clothed([{ ...need('rider_torso'), prims: need('rider_torso').prims.filter((p) => PACK_ROLES.has(p.role)) }]),
     head: clothed(['rider_head']),
     upperArm: clothed(['rider_upperArm'], RIDER_ROLES, flapModelSleeve),
     foreArmLead: clothed([half('rider_foreArm_lead', false)], GLOVE_ROLES),
@@ -1579,6 +1584,39 @@ export function adoptRiderModels(THREE, nodes, deck) {
     thighLead: clothed(['rider_thigh_lead']),
     thighRear: clothed(['rider_thigh_rear']),
     shin: clothed(['rider_shin']),
+  };
+}
+
+/* One of the shared people (`fun/shared/people`) on this skeleton: for each
+   of the figure's bones, the matrix that takes a point of the figure as it
+   stands at rest — facing +z, its left at +x — into the frame of the segment
+   that carries it. The chest of this rig faces +x and the lead arm and leg
+   are the left ones; a limb hangs down -y with +x where its joint bends to
+   (the kneecap, the point of the elbow). The scales fit the figure to this
+   skeleton and fill the clothes out to the cut of snow wear. The other
+   people on the piste stand on the same skeleton (`mountainLife.js`). */
+export function bodyRest(THREE) {
+  const turn = new THREE.Matrix4();
+  const restOf = (joint, arm, depth, length, width) => new THREE.Matrix4()
+    .makeScale(depth, length, width)
+    .multiply(arm ? turn.set(0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1) : turn.set(0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1))
+    .multiply(new THREE.Matrix4().makeTranslation(-joint[0], -joint[1], -joint[2]));
+  const J = RIG.joints;
+  const sleeve = WRIST / (J.foreL[1] - RIG.wrist) * 1.08;     // the cuff runs a little way into the glove
+  const upper = UPPER / (J.armL[1] - J.foreL[1]);
+  const thigh = THIGH / (J.thighL[1] - J.shinL[1]);
+  return {
+    pelvis: restOf(J.pelvis, false, 1.10, 1, 1.12),
+    chest: restOf(J.chest, false, 1.10, SHOULDER_Y / (J.armL[1] - J.chest[1]), 1.14),
+    head: restOf(J.head, false, 1, 1, 1),
+    armL: restOf(J.armL, true, 1.16, upper, 1.16),
+    foreL: restOf(J.foreL, true, 1.16, sleeve, 1.16),
+    armR: restOf(J.armR, true, 1.16, upper, 1.16),
+    foreR: restOf(J.foreR, true, 1.16, sleeve, 1.16),
+    thighL: restOf(J.thighL, false, 1.18, thigh, 1.18),
+    shinL: restOf(J.shinL, false, 1.18, 1, 1.18),
+    thighR: restOf(J.thighR, false, 1.18, thigh, 1.18),
+    shinR: restOf(J.shinR, false, 1.18, 1, 1.18),
   };
 }
 
@@ -2115,6 +2153,11 @@ export function createRiderModel(THREE, shading) {
   const torsoMesh = new THREE.Mesh(geo.torso, cloth);
   torsoMesh.name = 'rider-torso';
   torso.add(torsoMesh);
+  // The pack alone, drawn once the shared body wears the jacket (see `dressBody`).
+  const packMesh = new THREE.Mesh(new THREE.BufferGeometry(), cloth);
+  packMesh.name = 'rider-pack';
+  packMesh.visible = false;
+  torso.add(packMesh);
   hips.add(torso);
   /* The seat of the trousers, at the waist pivot but on the hips' side of
      it — see `pelvis` in `buildGeometries`. It is a mesh on the shared
@@ -3985,6 +4028,8 @@ export function createRiderModel(THREE, shading) {
     shadow.material.opacity = 0.30 * k * k * (1 - sunned * 0.7);
     shadow.visible = k > 0.02;
 
+    poseBody();
+
     // The lamp asks for world-space head transforms, so it comes after every
     // part of the pose has been written. Weather remains the single owner of
     // whether it is night; this rig only adapts that state into light.
@@ -4027,9 +4072,72 @@ export function createRiderModel(THREE, shading) {
     for (const old of retired) old.dispose();
     geo.kit.deck.dispose();
     modelled = true;
+    dressBody(g.pack);
     if (kit) wear(kit);
   }
   let modelled = false;
+
+  /* THE BODY UNDER THE KIT. The jacket, the sleeves and the trousers are no
+     longer eleven rigid pieces: they are one of the people every game here
+     shares (`fun/shared/people`: a MakeHuman body in clothes draped in
+     Blender), moved by this rig. Each of the figure's bones follows one of
+     the groups above, so not a pose changes; what changes is that cloth now
+     runs unbroken over a shoulder, an elbow, a hip and a knee. The helmet,
+     the goggles, the gloves, the boots, the bindings and the pack stay the
+     modelled kit, on the same groups as before. `bodyRest` says how the figure sits on this skeleton. */
+  const _unroot = new THREE.Matrix4();
+  const REST = bodyRest(THREE);
+  const BODY = {
+    pelvis: hips, chest: torso, head,
+    armL: armLead.upper, foreL: armLead.fore, armR: armRear.upper, foreR: armRear.fore,
+    thighL: legLead.upper, shinL: legLead.fore, thighR: legRear.upper, shinR: legRear.fore,
+  };
+  let body = null;
+  let bodyFolds = null;
+  const inkOf = (hex) => {
+    const c = new THREE.Color(hex);
+    return [c.r, c.g, c.b];
+  };
+  function dressBody(pack) {
+    if (body) return;
+    // Without a page (a test) there is no picture to load; he is dressed all the same.
+    if (!bodyFolds && typeof document !== 'undefined' && typeof Image !== 'undefined') {
+      bodyFolds = new THREE.TextureLoader().load(FOLDS);
+      bodyFolds.colorSpace = THREE.NoColorSpace;
+    }
+    body = actor(THREE, {
+      who: {
+        cut: 'm_jacket', face: 'm0',
+        build: [1, 0, 1, 0],                       // a shell jacket: the zip, the hem and the pockets
+        jacket: inkOf(SHELL), trousers: inkOf(DENIM), hair: inkOf(INK),
+        look: [0.2, 0, 0.37, 0],
+      },
+      hide: { hands: true, shoes: true, head: true, hats: true },
+      folds: bodyFolds, advanced: false,
+      uniforms: { uSnowed: cakedUniform },
+      wrap: (material) => shading.apply(material, { hutLight: true }),
+    });
+    body.mesh.name = 'rider-body';
+    root.add(body.mesh);
+    /* The pieces the body replaces stay in the rig: the pose and the fall's
+       bounds are written on them, and they still cast his shadow, which is
+       drawn from its own layer (`riderShadow.js`) with one plain material
+       that could not pose the body. They only leave the picture itself. */
+    for (const mesh of [pelvisMesh, torsoMesh, armLead.upperMesh, armRear.upperMesh, armLead.foreMesh, armRear.foreMesh,
+      legLead.upperMesh, legRear.upperMesh, legLead.foreMesh, legRear.foreMesh]) mesh.layers.disable(0);
+    packMesh.geometry = pack;
+    packMesh.visible = true;
+    poseBody();
+  }
+  function poseBody() {
+    if (!body) return;
+    root.updateWorldMatrix(true, true);
+    _unroot.copy(root.matrixWorld).invert();
+    for (let i = 0; i < RIG.bones.length; i++) {
+      const bone = RIG.bones[i];
+      body.bones[i].multiplyMatrices(_unroot, BODY[bone].matrixWorld).multiply(REST[bone]);
+    }
+  }
 
   /* Another kit: the palette's own colours, exchanged in the vertex colours
      of every garment. `base` keeps what the geometry was built in. */
@@ -4038,6 +4146,7 @@ export function createRiderModel(THREE, shading) {
   let kit = null;
   function wear(next) {
     kit = next;
+    body?.wear({ jacket: inkOf(kit.shell || SHELL), trousers: inkOf(kit.trouser || DENIM) });
     const from = inks.map(([, c]) => new THREE.Color(c));
     const to = inks.map(([role, c]) => new THREE.Color(kit[role] || c));
     const seen = new Set();
