@@ -8,6 +8,7 @@
 import { heightAt, guideAt, corridorHalfAt } from './terrain.js';
 import { compose } from './geom.js';
 import { archGeometry, bannerTexture, builtIn } from './bigair.js';
+import { bystanders } from './spectators.js';
 
 export const RACE = {
   metres: 3000,
