@@ -101,6 +101,7 @@ async function boot() {
     cameras.cut(); post.cut();
     input.calm();
     audio.start();
+    audio.bell();
     show('run');
     hud.say('On the block', { keyboard: 'Tap ← → ← → to sprint', touch: 'Tap left, right, left, right to sprint', gamepad: 'LB, RB, LB, RB to sprint' }[input.device]);
     track('game_start', { action });
@@ -247,9 +248,9 @@ async function boot() {
         }
         else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device], best ? 2 : 4.5); }
         else if (what === 'split') { hud.split(best ? b - best.splits[a] : null); audio.beep(a === SPLITS.length - 1); }
-        else if (what === 'finish') { audio.fanfare(medalFor(a)); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
+        else if (what === 'finish') { audio.fanfare(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
         else if (what === 'paddle') hud.say('Out of speed', 'Paddling along by hand', 3, 'warn');
-        else if (what === 'crash') { audio.thud(1); hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
+        else if (what === 'crash') { audio.thud(1); audio.gasp(); hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
         else if (what === 'back') { cameras.cut(); post.cut(); hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
       }
       if (before === 'block' && run.phase === 'push') hud.say('Sprint', 'Faster! Left, right, left, right', 3.5);
