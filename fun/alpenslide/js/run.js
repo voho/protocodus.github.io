@@ -113,6 +113,7 @@ export function createRun(track, line, level = 'medium') {
     sled.place(s, line.q[Math.round(s / line.step)], Math.max(9, pace * sled.level.back ** (again + 1)));
     doll.stop(); fall = null;
     run.phase = 'ride';
+    run.on = 0.15;                       // beside the moving sled again, and about to dive on
     events.push(['back', s]);
   }
 
@@ -167,6 +168,8 @@ export function createRun(track, line, level = 'medium') {
     } else if (run.phase === 'ride' || run.phase === 'done' || run.phase === 'off') {
       const before = sled.slam;
       sled.step(input, STEP);
+      // Put back on the ice, the slider takes the last strides beside the sled and dives on as at the start.
+      if (run.phase === 'ride' && run.on < 1) { run.on = Math.min(1, run.on + STEP / DIVE); run.stride += TAU * 2.9 * STEP; }
       // A sled with no speed left would never get over the rise to the finish: the slider paddles it along by hand.
       if (run.phase === 'ride' && sled.air === 0 && sled.ds < PADDLE) {
         sled.ds = Math.min(PADDLE, sled.ds + 3 * STEP);

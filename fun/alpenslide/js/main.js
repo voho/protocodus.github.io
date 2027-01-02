@@ -373,7 +373,7 @@ async function boot() {
           rider.caked.value = b === 'lip' ? 0.8 : 0.25;
           hud.say('Thrown off', { lip: 'Off the run!', wall: 'The wall knocked you off the sled', askew: 'The sled went sideways and rolled', drop: 'Too hard a landing' }[b], 2.5, 'bad');
         }
-        else if (what === 'back') { cameras.cut(); post.cut(); landed = 0; hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
+        else if (what === 'back') { cameras.cut(); post.cut(); hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
       }
       if (before === 'block' && run.phase === 'push') hud.say('Sprint', 'Faster! Left, right, left, right', 3.5);
       if (screen === 'run' && cardIn > 0 && (cardIn -= dt) <= 0) { result(); return { sled: run.sled, phase: 'cut', on: 1, stride: 0 }; }
