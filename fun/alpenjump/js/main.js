@@ -375,6 +375,7 @@ async function boot() {
 
     const fear = !inHelmet || screen !== 'run' ? 0 : jump.phase === 'gate' ? 0.16 + 0.12 * pulse : jump.phase === 'inrun' ? 0.1 + 0.08 * pulse
       : jump.phase === 'flight' ? 0.08 + 0.06 * pulse + 0.7 * Math.max(0, Math.abs(jump.tilt) - 0.45, jump.lean - 0.5) : 0;
+    post.focus(filmed && !spy.at ? camera.position.distanceTo(jumper.group.position) : 0);
     post.render(scene, camera, dt, screen === 'title' ? 0 : Math.min(1, shown.speed / 34), Math.min(1, fear));
   }
 

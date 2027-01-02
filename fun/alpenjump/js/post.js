@@ -52,6 +52,7 @@ varying vec2 vUv;
 uniform sampler2D tScene, tGlow, tDepth;
 uniform float uSpeed, uPress, uGrain, uAspect, uExposure;
 uniform vec3 uSunAt, uSunTint;   // where the sun is on the screen and how much of it is in the picture; its colour
+uniform vec4 uFocus;             // a long lens: the distance held sharp, how fast the rest softens (0: all sharp), the camera's near and far
 // AgX (Troy Sobotka), in the polynomial fit by Benjamin Wrensch, MIT.
 vec3 agx(vec3 v) {
   v = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104) * v;
@@ -68,6 +69,19 @@ void main() {
   float r2 = dot(d * vec2(uAspect, 1.0), d * vec2(uAspect, 1.0)) / (0.25 + 0.25 * uAspect * uAspect);
   vec2 split = d * r2 * 0.0035 * uSpeed;
   vec3 c = vec3(texture2D(tScene, vUv + split).r, texture2D(tScene, vUv).g, texture2D(tScene, vUv - split).b);
+  if (uFocus.y > 0.0) {
+    // Television's long lenses hold the jumper and let the mountain behind go soft.
+    float far = uFocus.z * uFocus.w / (uFocus.w - texture2D(tDepth, vUv).r * (uFocus.w - uFocus.z));
+    float soft = min(1.0, abs(far - uFocus.x) / far * uFocus.y) * 0.011;
+    if (soft > 0.0008) {
+      float turn = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
+      for (int i = 0; i < 10; i++) {
+        float a = turn + float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 10.0) * soft;
+        c += min(texture2D(tScene, vUv + vec2(cos(a) / uAspect, sin(a)) * r).rgb, vec3(12.0));
+      }
+      c /= 11.0;
+    }
+  }
   c += texture2D(tGlow, vUv).rgb * 0.11;
   if (uSunAt.z > 0.0) {
     // The sun in the lens: a veil round it, a streak across it, and its ghosts on the far side of the middle.
@@ -106,7 +120,7 @@ export function createPost(renderer) {
   const up = pass(UP, { tIn: null, uTexel: new THREE.Vector2(), uGain: 1 });
   up.blending = THREE.CustomBlending; up.blendSrc = up.blendDst = THREE.OneFactor;
   const film = pass(FILM, { tScene: smeared.texture, tGlow: steps[0].texture, uSpeed: 0, uPress: 0, uGrain: 0, uAspect: 1, uExposure: 1.12,
-    tDepth: scene.depthTexture, uSunAt: new THREE.Vector3(), uSunTint: air.uSunGlow.value });
+    tDepth: scene.depthTexture, uSunAt: new THREE.Vector3(), uSunTint: air.uSunGlow.value, uFocus: new THREE.Vector4() });
   const sunAt = new THREE.Vector3(), ahead = new THREE.Vector3();
   const draw = (material, target) => { quad.material = material; renderer.setRenderTarget(target); renderer.render(stage, eye); };
   const now = new THREE.Matrix4(), last = new THREE.Matrix4();
@@ -121,6 +135,8 @@ export function createPost(renderer) {
     /* After a cut there is no last frame to smear from. */
     cut() { fresh = true; },
     expose(value) { film.uniforms.uExposure.value = value; },
+    /* Hold what is `distance` metres away sharp and soften the rest, as a long lens does; 0 for everything sharp. */
+    focus(distance) { film.uniforms.uFocus.value.x = distance; },
     render(world, camera, dt, speed, press) {
       renderer.setRenderTarget(scene);
       renderer.clear();
@@ -153,6 +169,8 @@ export function createPost(renderer) {
       sunAt.copy(camera.position).addScaledVector(sun.value, 1e4).project(camera);
       const inFront = camera.getWorldDirection(ahead).dot(sun.value) > 0.05, edge = Math.max(Math.abs(sunAt.x), Math.abs(sunAt.y));
       film.uniforms.uSunAt.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5, inFront ? Math.min(1, Math.max(0, (1.25 - edge) / 0.4)) : 0);
+      // The longer the lens, the shallower what it holds.
+      film.uniforms.uFocus.value.set(film.uniforms.uFocus.value.x, film.uniforms.uFocus.value.x > 0 ? 0.55 / Math.tan(camera.fov * Math.PI / 360) : 0, camera.near, camera.far);
       film.uniforms.uSpeed.value = speed;
       film.uniforms.uPress.value = press;
       draw(film, null);

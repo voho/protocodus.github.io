@@ -383,7 +383,7 @@ export function buildHill(models) {
   const seat = (x, y, z, facing, row) => {
     const n = seats++;
     if ((n * 37) % 100 < 14) return;
-    (row < 2 && n % 3 === 0 ? whole : boxes).push([x, y, z, facing]);
+    (row < 2 ? whole : boxes).push([x, y, z, facing]);
   };
   for (const k of [-1, 1]) for (let r = 0; r < ROWS; r++) {
     const from = 424 * S, to = Math.min(from + 128 * Math.max(1, S), HILL.end - 8);
@@ -403,7 +403,7 @@ export function buildHill(models) {
   for (let x = 150 * S; x < 420 * S; x += 1.7) for (const k of [-1, 1]) {
     if ((x * 7 + k) % 5 < 1.6) continue;
     const z = k * (hillHalf(x) + 2.4 + ((x * 13) % 7) * 0.22);
-    (((x * 10) | 0) % 4 === 0 ? whole : boxes).push([x, natural(x, z), z, k > 0 ? Math.PI : 0]);
+    whole.push([x, natural(x, z), z, k > 0 ? Math.PI : 0]);
   }
   for (let i = 0; i < 9; i++) whole.push([20 * S - 3.6 + i * 0.9, natural(20 * S, hillHalf(20 * S) + 6) + 2.72, hillHalf(20 * S) + 5.6, Math.PI]);
   const crowd = people(models, whole, boxes);

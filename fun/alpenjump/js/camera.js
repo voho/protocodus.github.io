@@ -83,8 +83,9 @@ export function createCameras(camera) {
       const cutNow = next !== shot || fresh;
       shot = next;
       const post = posts[shot];
-      at.set(jump.pos[0], jump.pos[1] + 0.8, jump.pos[2]);
-      soft.lerp(at, cutNow ? 1 : 1 - Math.exp(-dt * 7));
+      // Aimed a little ahead of the jumper, as an operator who knows the hill does.
+      at.set(jump.pos[0] + jump.vel[0] * 0.07, jump.pos[1] + 0.8 + jump.vel[1] * 0.07, jump.pos[2]);
+      soft.lerp(at, cutNow ? 1 : 1 - Math.exp(-dt * 9));
       camera.position.copy(post.at);
       camera.up.copy(UP);
       camera.lookAt(soft);
