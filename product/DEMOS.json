@@ -2680,7 +2680,7 @@
     ]
   },
   "streng": {
-    "engine": "0.61.1",
+    "engine": "0.62.0",
     "intro": "All eight factory patches, from a solo violin to a symphonic section.",
     "tracks": [
       {
@@ -2708,10 +2708,10 @@
         "source": "dsp-product-lib/Products/Streng/Docs/audio/03-solo-cello.wav",
         "file": "03-solo-cello.mp3",
         "seconds": 10.9,
-        "peaks": "jrtvxxvtrrqqrsqrzzwvvvutssuzvqoprrponookllnmnnlljkljjjjmpopqnooponlkrvtrqoonmlmnomlllnoonnnjkd76544322211111100000000000",
+        "peaks": "jrtvwwutqrqqrsqqyywuvvtsrstzvqopqrponoojllmlnnlljkljjjjmxqppnooponlkttusrnpnlllnomlllnoonomjkd76544322211111100000000000",
         "gain_db": -2.3,
-        "source_sha256": "a14212701467847cfa30c975199ba77ecdff9f0271fad82c751553dd04941e51",
-        "sha256": "755fc210bf7ecdd2ec01d41e54dcd58fb1aab7b0a3de7b835c348223bd94d195"
+        "source_sha256": "8e0fb7d016234ea4b8f75703cc39c36648f875ae75f64c08462ea0ab758bd701",
+        "sha256": "26b238a9f6fa73cb4940a76be16c4654b59e3beb9e6b189aa79567943a282350"
       },
       {
         "title": "Chamber Quartet",
@@ -2738,10 +2738,10 @@
         "source": "dsp-product-lib/Products/Streng/Docs/audio/06-symphonic-violins.wav",
         "file": "06-symphonic-violins.mp3",
         "seconds": 10.4,
-        "peaks": "fijlnmptvqpuqvyywwttuvzrpmnplkljjmnliinhhhijnmllolrmtpooqnonnromsqtrhhgjjjjjiknjklkoijkgljmgea96555433322111111100000000",
+        "peaks": "fijmnmpsvqpuqvyywwttuvzrqlmmklkkgmohhhnjiiikolklomrmtpoopnonnsonsrsqiihijijjjloilmlnjjjgllkfea87555433322111111110000000",
         "gain_db": 4.9,
-        "source_sha256": "8d36ad3c1c8657321e8f52e2dcdc06d430606299bfac640f75971e1dcc84d881",
-        "sha256": "69815c6760bb2ab849c6af539a6a96ea4dca2ec87b91ed45abad68667b42ac75"
+        "source_sha256": "62638df17353c5597ac755d8c4579a930f43f3ed4562edcd4f4e03d2937ba29a",
+        "sha256": "31bedc16c459bb895a885e14916fd4647b190a9964a25e299cbf84f7be9d3bec"
       },
       {
         "title": "Marcato Cellos",

@@ -3,21 +3,21 @@
  "availability": "in_development",
  "development_panels": {
   "reviewed": "2027-01-02",
-  "build_version": "0.61.1d1",
+  "build_version": "0.62.0d1",
   "build_scope": "local",
   "tracked_package_version": "0.46.0d1",
-  "source_version": "0.61.1d1",
-  "version_on_panel": "0.61.1d1",
+  "source_version": "0.62.0d1",
+  "version_on_panel": "0.62.0d1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "89a49a9d6f52c18bf117c78e44d3979e31cc9772",
-  "note": "Preview renders from the Streng device on main (89a49a9d6), converted at full size with cwebp at quality 94 and method 6. The development package 0.61.1d1 was built and verified locally. The Rack repository retains 0.46.0d1 in dist. Streng is in development.",
+  "source_commit": "adaa0ded55555427b511c93bb7b8b329acb12e2d",
+  "note": "Preview renders from the Streng device on main (adaa0ded5), converted at full size with cwebp at quality 94 and method 6. The development package 0.62.0d1 was built and verified locally. The Rack repository retains 0.46.0d1 in dist. Streng is in development.",
   "assets": [
    {
     "file": "streng-rack-front.webp",
-    "sha256": "1737e63901ce16940f41ae5a50bab14bbdd6069339c38b1841718bbca1c70f06",
+    "sha256": "c5e8aedb38bb0251701e74ae8f94032d03fbdc8511fe14997aa8ca5afe2e6502",
     "source": "Examples/Streng/Design/previews/front_2x.png",
-    "source_sha256": "c5345c98a00750e7421774c9349db6d1bf872a96b1f59711f44361b57080c62b",
+    "source_sha256": "a18ea88998fdd9fa97b542e3970d9187e88b6dc151de9af7b1dc5460b7301423",
     "pixels": [
      1508,
      966
@@ -25,9 +25,9 @@
    },
    {
     "file": "streng-rack-rear.webp",
-    "sha256": "192a7b1ecf33579dd44fb70f2183231297ab0208127d2fc1d632903361a97228",
+    "sha256": "82ab54c4f82332f6630c273d7466132600ca77357ead17ecf56999203f45f6ca",
     "source": "Examples/Streng/Design/previews/back_2x.png",
-    "source_sha256": "44a97c1c354cb881780e6079b8ea201b163c9724687bd35086efc3026b4f062a",
+    "source_sha256": "bccbff300696f0674265588b312655da6d4d74b13f02244c7c46c2f3e32eb48e",
     "pixels": [
      1508,
      966
@@ -41,7 +41,7 @@
   "source": "Examples/Streng/Design/Shop/cover.png",
   "source_sha256": "b7dc9b5444e7f7ba870a476d6894374f670074dea283d10f774df3b4ad11c449",
   "note": "The three-instrument Streng cover from the Rack repository, at its original size.",
-  "source_commit": "89a49a9d6f52c18bf117c78e44d3979e31cc9772",
+  "source_commit": "adaa0ded55555427b511c93bb7b8b329acb12e2d",
   "pixels": [
    800,
    800
