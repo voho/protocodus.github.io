@@ -27,6 +27,7 @@ function slide(drive, rate = 7, level = 'medium', each = null, patience = 240) {
   return { run, events, took: time };
 }
 const told = process.argv.includes('--log');
+const fallen = (result) => result.events.filter((e) => e.startsWith('crash:'));
 const report = (name, { run, events }) => {
   if (told) console.log(name.padEnd(10), run.phase, run.time.toFixed(2), 's, top', (run.top * 3.6).toFixed(0), 'km/h,', run.peak.toFixed(1), 'g,', run.slams, 'hits,', run.crashes, 'crashes, splits', run.splits.map((t) => t.toFixed(1)).join(' '), events.filter((e) => e === 'crash' || e === 'back').join(' '));
 };
@@ -43,15 +44,16 @@ assert.ok(clean.run.top * 3.6 > 125 && clean.run.top * 3.6 < 160, `top speed is 
 assert.ok(clean.run.peak > 3 && clean.run.peak < 8, `the hardest bend presses like a real one: ${clean.run.peak.toFixed(1)} g`);
 assert.ok(clean.run.start * 3.6 > 30 && clean.run.start * 3.6 < 50, `the push is a sprinter's: ${(clean.run.start * 3.6).toFixed(0)} km/h`);
 
-// Nobody steering: slower, and rougher, but the run still ends.
+// Nobody steering: slower, and rougher, but the run still ends. On Medium the walls have them off the sled at least once.
 const idle = { steer: 0, toes: 0 };
 const loose = slide(() => idle, 6);
 report('hands off', loose);
 assert.equal(loose.run.phase, 'stopped', 'a run nobody steers still ends');
 assert.equal(loose.run.splits.length, SPLITS.length, 'and crosses the finish');
-assert.equal(loose.run.crashes, 0, 'and stays on the ice: the walls and the slider\'s own balance see to that');
+assert.ok(loose.run.crashes >= 1, 'and does not stay on the sled all the way');
+assert.ok(fallen(loose).every((e) => e !== 'crash:lip'), `though it stays in the run: ${fallen(loose)}`);
 assert.ok(loose.run.time > MEDALS.at(-1)[1], `but wins nothing: ${loose.run.time.toFixed(2)} s`);
-assert.ok(loose.run.time < clean.run.time + 12, 'and is not hopeless either');
+assert.ok(loose.run.time < clean.run.time + 40, 'and is not hopeless either');
 
 // Pressed up the wall in every bend: the walls throw the slider off, they are put back each time,
 // and no place keeps them for ever.
@@ -78,21 +80,20 @@ assert.equal(late.run.phase, 'stopped', 'a fall in the run-out ends the run');
 assert.equal(late.run.time, late.run.splits.at(-1), 'and leaves the finish time as it was');
 
 // A slider who presses away from every wall, a quarter of a second late: the worst of hands. Slow, and
-// often on the boards, but the run ends, over the rise to the finish as well.
+// often on the boards and off the sled, but the run ends, over the rise to the finish as well.
 const seen = [];
 const panic = slide((sled) => {
   seen.push([sled.s, sled.q]);
   const [s, q] = seen[Math.max(0, seen.length - 61)];
   return { steer: Math.abs(q) > track.lip(s, q) * 0.25 ? -Math.sign(q) : 0, toes: 0 };
-}, 6);
+}, 6, 'medium', null, 480);
 report('panic', panic);
 assert.equal(panic.run.phase, 'stopped', 'the worst of hands still reaches the finish');
-assert.ok(panic.took < 240, `in a time someone would wait for: ${panic.took.toFixed(0)} s`);
+assert.ok(panic.took < 300, `in a time someone would wait for: ${panic.took.toFixed(0)} s`);
 
 // The three levels. Easy: only a wall's lip throws a slider, and hands off stays on. Hard: a run nobody
-// steers loses its slider in the run itself. On every level the run ends.
+// steers loses its slider in the run itself, twice at least. On every level the run ends.
 const riot = () => { let t = 0; return () => ({ steer: Math.sin((t += STEP) * 2.2) > 0 ? 1 : -1, toes: 0 }); };
-const fallen = (result) => result.events.filter((e) => e.startsWith('crash:'));
 const soft = slide(riot(), 7, 'easy');
 report('easy', soft);
 assert.equal(soft.run.phase, 'stopped', 'an easy run ends');
@@ -119,7 +120,7 @@ const rough = slide(riot(), 7, 'hard', watch, 480);
 report('hard', rough);
 assert.equal(rough.run.phase, 'stopped', 'a hard run ends, however it goes');
 assert.ok(fallen(rough).some((e) => e !== 'crash:lip'), `on hard the sled loses its slider in the run as well: ${fallen(rough)}`);
-assert.ok(slide(() => idle, 6, 'hard').run.crashes > 0, 'and a run nobody steers does not stay on the sled');
+assert.ok(slide(() => idle, 6, 'hard', null, 480).run.crashes >= 2, 'and a run nobody steers loses its slider more than once');
 assert.ok(!wrong, 'a fallen slider is always somewhere');
 assert.ok(bent < 0.06, `and keeps the length of their bones: ${bent.toFixed(3)} m`);
 assert.ok(fastest < 45, `and is never faster than a sled: ${fastest.toFixed(0)} m/s`);

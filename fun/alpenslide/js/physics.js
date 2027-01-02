@@ -52,6 +52,7 @@ export const OUT_FOR = 3.4;   // seconds a slider who has left the run is follow
 // The slider lies on the saddle and is held there by their own weight and grip. A knock from a wall
 // throws the body across it, and it swings back like a mass on a spring.
 const SEAT = 330, SEAT_DAMP = 13;   // 1/s2 and 1/s: about three swings a second, soon over
+const BRACE = 2.5;                  // seconds a press keeps the slider braced for
 const SEAT_KICK = 0.62;             // how much of what a wall takes from the sled the body keeps for a moment
 
 /* How forgiving the ice is.
@@ -61,11 +62,16 @@ const SEAT_KICK = 0.62;             // how much of what a wall takes from the sl
    lip: m/s added to what the boards on a wall's lip turn back.
    balance: how much of the leaning against a slide the slider does without thinking.
    wobble: how far a body out of place steers the sled, as a press per metre.
-   back: the share of their pace a slider put back on the ice keeps. */
+   slack: how much further a wall throws a body that is not braced: a slider who is pressing the sled one way or the
+     other, or was a moment ago, holds on; one lying loose is thrown this much further.
+   back: the share of their pace a slider put back on the ice keeps.
+
+   The three are set by a slider who never steers, on every run: Easy keeps them on the sled to the
+   finish, Medium loses them at least once, Hard at least twice. The pilot comes down clean on all three. */
 export const LEVELS = {
-  easy: { seat: Infinity, askew: Infinity, drop: Infinity, lip: 3, balance: 1.5, wobble: 0, back: 0.9 },
-  medium: { seat: 0.235, askew: 0.55, drop: 9, lip: 0, balance: 1, wobble: 1.6, back: 0.8 },
-  hard: { seat: 0.17, askew: 0.44, drop: 6.5, lip: -1.5, balance: 0.55, wobble: 3.2, back: 0.7 },
+  easy: { seat: Infinity, askew: Infinity, drop: Infinity, lip: 3, balance: 1.5, wobble: 0, slack: 0, back: 0.9 },
+  medium: { seat: 0.235, askew: 0.55, drop: 9, lip: 0, balance: 1, wobble: 1.6, slack: 0.3, back: 0.8 },
+  hard: { seat: 0.17, askew: 0.44, drop: 6.5, lip: -1.5, balance: 0.55, wobble: 3.2, slack: 0.6, back: 0.7 },
 };
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -94,6 +100,7 @@ export function createSled(track, level = LEVELS.medium) {
     plough: 0,                  // m/s through the snow out there; 0 in the air and on the ice
     crashed: false,             // the same as off; what the pilot and the checks ask
     spilled: false,             // off the sled, but in the run: thrown by a wall, a landing or a sled gone sideways
+    brace: 0,                   // 1 while the slider is pressing the sled, fading after
     shift: 0, shiftRate: 0,     // metres the body lies off the middle of the saddle, right positive
     level,
     lossless: false,
@@ -294,6 +301,8 @@ export function createSled(track, level = LEVELS.medium) {
     // A body thrown across the saddle leans on that runner until it is back in the middle.
     sled.shiftRate += (-SEAT * sled.shift - SEAT_DAMP * sled.shiftRate) * dt;
     sled.shift += sled.shiftRate * dt;
+    // Whoever has pressed the sled lately has a grip on it still.
+    sled.brace = Math.max(Math.min(1, Math.abs(input.steer)), sled.brace - dt / BRACE);
     const steer = Math.max(-1.3, Math.min(1.3, input.steer + (1 - Math.abs(input.steer)) * lean + sled.shift * sled.level.wobble));
     sled.yawRate += (steer * STEER * (1 + 0.5 * input.toes) * bite * Math.min(1, speed / STEER_FULL) - ALIGN * bite * sled.yaw - YAW_DAMP * sled.yawRate) * dt;
     sled.yaw += (sled.yawRate - turn) * dt;
@@ -321,7 +330,7 @@ export function createSled(track, level = LEVELS.medium) {
         sled.dq = -out * Math.max(0.8, hit * 0.35);
         sled.yaw -= (Math.atan2(sled.dq, sled.ds) - was) * SKEW;
         // The body was going the sled's way and the sled no longer is.
-        sled.shiftRate += out * (hit + Math.abs(sled.dq)) * SEAT_KICK * Math.min(1, speed / 12);
+        sled.shiftRate += out * (hit + Math.abs(sled.dq)) * SEAT_KICK * Math.min(1, speed / 12) * (1 + sled.level.slack * (1 - sled.brace));
       } else sled.dq = out * Math.max(sink, -12);       // held against the boards, grinding along them
       board = 0.12;
     }
@@ -361,7 +370,7 @@ export function createSled(track, level = LEVELS.medium) {
   function place(s, q = 0, speed = 0) {
     Object.assign(sled, {
       s, q, ds: speed, dq: 0, yaw: 0, yawRate: 0, speed, load: 1, side: 0, rub: 0, slam: 0,
-      air: 0, lift: 0, off: false, tumble: 0, rest: false, plough: 0, crashed: false, spilled: false, shift: 0, shiftRate: 0,
+      air: 0, lift: 0, off: false, tumble: 0, rest: false, plough: 0, crashed: false, spilled: false, shift: 0, shiftRate: 0, brace: 0,
     });
     hurt = 0; board = 0;
     pose();
@@ -369,7 +378,7 @@ export function createSled(track, level = LEVELS.medium) {
 
   /* Take over another sled's state, to imagine its next second. */
   function set(other) {
-    for (const k of ['s', 'q', 'ds', 'dq', 'yaw', 'yawRate', 'speed', 'load', 'crashed', 'off', 'shift', 'shiftRate', 'level']) sled[k] = other[k];
+    for (const k of ['s', 'q', 'ds', 'dq', 'yaw', 'yawRate', 'speed', 'load', 'crashed', 'off', 'shift', 'shiftRate', 'brace', 'level']) sled[k] = other[k];
     sled.air = 0; sled.lift = 0;
     hurt = 0;
   }
