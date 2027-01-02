@@ -12,6 +12,7 @@ import { archGeometry, bannerTexture, builtIn } from './bigair.js';
 import { RIVAL, rivalAt } from './rivals.js';
 import { guideAt, heightAt } from './terrain.js';
 import { hash2 } from './noise.js';
+import { bystanders } from './spectators.js';
 
 export const TRAP = {
   first: 500,            // metres down the hill to the first, above where the first rival waits
@@ -122,6 +123,8 @@ export function createSpeedTraps(THREE, shading, storage, on) {
   const banner = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.3), printed);
   banner.position.set(0, 6.3, 0.72);
   arch.add(banner);
+  // Somebody always stops to watch the number come up
+  const watching = bystanders(THREE, shading, arch);
   let placed = -1;
 
   function place() {
@@ -131,6 +134,7 @@ export function createSpeedTraps(THREE, shading, storage, on) {
     const { z } = run.slot;
     const x = guideAt(z);
     arch.position.set(x, heightAt(x, z), z);
+    watching.stand();
   }
 
   function reset(z) {
@@ -138,7 +142,7 @@ export function createSpeedTraps(THREE, shading, storage, on) {
     place();
   }
 
-  function update(rider, playing) {
+  function update(rider, playing, dt) {
     // Read only through the opening: round the outside of the arch is not a reading
     const through = Math.abs(rider.pos.x - guideAt(run.slot.z)) < TRAP.opening;
     const event = playing ? run.update(rider.pos.z, rider.speed, through && rider.state !== 'fall') : null;
@@ -146,6 +150,7 @@ export function createSpeedTraps(THREE, shading, storage, on) {
     // Said for going round it: a rider sliding through on their back knows why
     else if (event === 'missed') { if (!through) on.missed(); }
     else if (event) on.through(event);
+    watching.cheer(dt, event && event !== 'ahead' && event !== 'missed');
     // A demo rider, or a paused one, that is past it: the next one
     if (!playing && rider.pos.z < run.slot.z - 60) run.reset(rider.pos.z);
     // Left standing behind until it is out of sight

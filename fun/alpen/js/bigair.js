@@ -321,6 +321,8 @@ export function createBigAir(THREE, shading) {
   const at = new THREE.Vector3();
   const scale = new THREE.Vector3(1, 1, 1);
   const Y = new THREE.Vector3(0, 1, 0);
+  const along = new THREE.Vector3();
+  const across = new THREE.Vector3(1, 0, 0);
   const lampWhite = new THREE.Color('#fff1d6');
   let builtAt = Infinity;
   let builtSeed = NaN;
@@ -543,7 +545,13 @@ export function createBigAir(THREE, shading) {
     for (let i = 0; i < 12; i++) {
       const z = hit.z + 6 - i * 2;
       const x = hit.x + out * edge;
-      put(fence, x, heightAt(x, z), z, Math.PI / 2);
+      // Each panel runs from the snow at one end to the snow at the other,
+      // sheared rather than turned so its post stays upright: level panels
+      // stepped down a steep run-in like a row of separate boards
+      const up = heightAt(x, z + 1);
+      const down = heightAt(x, z - 1);
+      m.makeBasis(along.set(0, (down - up) / 2, -1), Y, across).setPosition(x, (up + down) / 2, z);
+      fence.setMatrixAt(fence.count++, m);
     }
     for (let i = 0; i < PEOPLE; i++) {
       const h = (n) => hash2(hit.k * 64 + i, 8317, n);

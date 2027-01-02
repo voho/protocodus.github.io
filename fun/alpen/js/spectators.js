@@ -1,7 +1,8 @@
 /* People who stand and watch: the dressed spectators Alpenslide built
    (`fun/alpenslide/data/crowd.glb`; its CREDITS.md: MakeHuman bodies, CC0).
    One file for both games rather than a megabyte copied. The crowd at a
-   kicker (bigair.js) and the guests on a hut's terrace (huts.js) are these.
+   kicker (bigair.js), the guests on a hut's terrace (huts.js) and whoever
+   stands by a speed trap or a finish arch (`bystanders`) are these.
 
    The file says what each vertex is (`_PART`: jacket, trousers, boots, skin,
    hat, gloves, scarf, hair, glasses, bobble, brass, black, white) and how
@@ -11,6 +12,7 @@
 
 import { parseGlb } from './glb.js';
 import { track } from './loading.js';
+import { heightAt } from './terrain.js';
 
 const CROWD_GLB = new URL('../../alpenslide/data/crowd.glb', import.meta.url).href;
 
@@ -65,4 +67,53 @@ export function spectatorGeometry(THREE, node, k) {
   g.setAttribute('color', new THREE.BufferAttribute(color, 3));
   g.setIndex(new THREE.BufferAttribute(index, 1));
   return g;
+}
+
+/* A few of them by an arch across the run, either side of its legs and a
+   step up the hill from it, turned towards whoever is coming. They are the
+   arch's children, so they go where it goes and show when it shows; call
+   `stand` after the arch has moved, and `cheer` each frame, with `now` set
+   on the frame there is something to jump about. Nothing stands there
+   until the file lands, or if it never does. Not solid, like the arch's
+   crowd. */
+export function bystanders(THREE, shading, arch, count = 6) {
+  const people = [];
+  let joy = 0;
+  let beat = 0;
+  const stand = () => {
+    joy = 0;
+    people.forEach((mesh, i) => {
+      const side = i % 2 ? 1 : -1;
+      const row = i >> 1;
+      const dx = side * (8.6 + row * 1.1);
+      const dz = 1.2 + row * 0.8;
+      mesh.position.set(dx,
+        heightAt(arch.position.x + dx, arch.position.z + dz) - arch.position.y - 0.03, dz);
+      mesh.rotation.y = -side * 0.5;
+      mesh.userData.feet = mesh.position.y;
+    });
+  };
+  const cheer = (dt, now) => {
+    if (now) joy = 1;
+    if (joy <= 0) return;
+    joy = Math.max(0, joy - dt / 2.5);
+    beat += dt;
+    people.forEach((mesh, i) => {
+      mesh.position.y = mesh.userData.feet + Math.abs(Math.sin(beat * 8 + i * 1.7)) * 0.22 * joy;
+    });
+  };
+  spectators().then((poses) => {
+    if (!poses) return;
+    const names = Object.keys(poses);
+    const cloth = shading.apply(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    for (let i = 0; i < count; i++) {
+      const k = i * 5 + 1;
+      const mesh = new THREE.Mesh(spectatorGeometry(THREE, poses[names[k % names.length]], k), cloth);
+      mesh.castShadow = mesh.receiveShadow = true;
+      arch.add(mesh);
+      people.push(mesh);
+    }
+    stand();
+  });
+  return { stand, cheer };
 }

@@ -25,6 +25,7 @@ node tests/rivals-check.mjs
 node tests/session-check.mjs
 node tests/days-check.mjs
 node tests/speedtrap-check.mjs
+node tests/arches-check.mjs
 node tests/ways-check.mjs
 node tests/music-check.mjs
 node tests/terrain-shadow-check.mjs
