@@ -113,13 +113,15 @@ export function createJump() {
     push: null,               // how well the take-off was timed, 0 to 1
     pushed: false, early: 0, called: false,
     height: 0, shake: 0, wobble: 0, wobbleTime: 0,
+    tumble: 0,                // how far a fall has turned the body over, radians
+    brake: 0,                 // how far the skis are turned across the hill to stop, 0 to 1
     result: null,
   };
 
   jump.reset = (wind = 1, seed = Math.random() * 100, { cross = 0, gusts = 1, track = 0.028 } = {}) => {
     Object.assign(jump, {
       phase: 'gate', d: INRUN.gate, speed: 0, lean: -1, leanRate: 0, tilt: 0, tiltRate: 0, open: 0,
-      wind, cross, gusts, track, load: 1, blown: 0, blownTime: 0, seed, time: 0, air: 0, push: null, pushed: false, early: 0, called: false, height: 0, shake: 0, wobble: 0, wobbleTime: 0, result: null,
+      wind, cross, gusts, track, load: 1, blown: 0, blownTime: 0, tumble: 0, brake: 0, seed, time: 0, air: 0, push: null, pushed: false, early: 0, called: false, height: 0, shake: 0, wobble: 0, wobbleTime: 0, result: null,
     });
     const at = inrunAt(jump.d);
     jump.pos = [at.x, at.y, 0]; jump.vel = [0, 0, 0];
@@ -274,7 +276,12 @@ export function createJump() {
 
     // On the snow again: sliding out on the skis, or on a hip.
     const x = jump.pos[0], slope = hillSlope(x);
-    const far = 400 * HILL.scale, rub = jump.phase === 'fall' ? 0.42 : x > far ? 0.16 + 0.1 * Math.min(1, (x - far) / 60) : 0.035;
+    // Out on the flat the skis are swung across the hill, and it is their edges that stop the jumper.
+    const far = 400 * HILL.scale;
+    if (jump.phase === 'ride') jump.brake += ((x > far ? 1 : 0) - jump.brake) * Math.min(1, dt * 2.2);
+    const rub = jump.phase === 'fall' ? 0.42 : 0.035 + 0.24 * jump.brake;
+    // A fall goes over and over while there is speed to turn it, then slides.
+    if (jump.phase === 'fall') jump.tumble += Math.max(0, jump.speed - 6) * 0.22 * Math.exp(-(jump.time - jump.landed) * 0.9) * dt;
     jump.speed += (G * (Math.sin(slope) - rub * Math.cos(slope)) - 0.0034 / HILL.scale * jump.speed * jump.speed) * dt;
     if (jump.phase === 'ride') {
       jump.lean += (-0.8 - jump.lean) * Math.min(1, dt * 5); jump.tilt += -jump.tilt * Math.min(1, dt * 5);

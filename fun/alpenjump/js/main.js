@@ -11,6 +11,8 @@ import { createCameras } from './camera.js';
 import { createInput } from './input.js';
 import { clock, cheer as stands, SKIES } from './light.js';
 import { createSnowfall } from './snowfall.js';
+import { createTracks } from './tracks.js';
+import { toBeat } from './hill.js';
 
 const $ = (name) => document.querySelector(`[data-${name}]`);
 const body = document.body;
@@ -51,7 +53,8 @@ async function boot() {
   const weather = () => { post.expose(world.hour.exposure); snowfall.fall(world.hour.flakes); };
   weather();
   let cameras = createCameras(camera);   // their posts stand along the hill, so each size has its own
-  scene.add(jumper.group, spray.points, snowfall.points);
+  const tracks = createTracks();
+  scene.add(jumper.group, spray.points, snowfall.points, tracks.mesh);
 
   const jump = createJump();
   let screen = 'loading', mode = 'head', busy = true, thinned = false;
@@ -97,6 +100,8 @@ async function boot() {
     $('hill').innerHTML = `HS ${HILL.hs} <span>${NAMES[size]}</span>`;
     $('longest').textContent = bests[size] ? `Your longest ${bests[size].metres.toFixed(1)} m` : '';
     tape = []; cardIn = 0; waited = 0; cheer = 0;
+    tracks.clear();
+    toBeat.value = bests[size]?.metres || 0;
     $('call').classList.remove('on');
     jumper.cut(); cameras.cut(); post.cut();
     input.calm();
@@ -107,6 +112,7 @@ async function boot() {
   function toTitle() {
     jump.reset(1);
     tape = [];
+    tracks.clear();
     jumper.cut(); cameras.cut(); post.cut();
     audio.rest();
     paintTitle();
@@ -115,6 +121,8 @@ async function boot() {
 
   function landed() {
     const r = jump.result;
+    // A telemark lands one ski ahead of the other; a fall ploughs its own width.
+    tracks.lay(jump.pos[0], jump.pos[2], r.fell ? [[0, 0.55]] : [[-0.14, 0.06], [0.14, 0.06]]);
     audio.thud(Math.min(1.2, 0.5 + r.hit / 6));
     cameras.knock(Math.min(1.4, r.hit / 4));
     cheer = r.fell ? 0.35 : Math.min(1, 0.35 + Math.max(0, r.metres / HILL.hs - 0.5) / 0.46);
@@ -225,16 +233,18 @@ async function boot() {
     } else {
       const a = hillSlope(j.pos[0]);
       jumper.place(j.pos, [Math.cos(a), -Math.sin(a), 0], [Math.sin(a), Math.cos(a), 0]);
-      if (j.result?.fell) jumper.group.rotateY(0.9);
+      if (j.result?.fell) { jumper.group.rotateY(0.9); jumper.group.rotateX(j.tumble || 0); }
+      else jumper.group.rotateY((j.brake || 0) * 1.25);
     }
   }
   const snap = () => ({
     phase: jump.phase, d: jump.d, pos: jump.pos.slice(), vel: jump.vel.slice(), speed: jump.speed, lean: jump.lean, leanRate: jump.leanRate, tilt: jump.tilt, tiltRate: jump.tiltRate,
-    open: jump.open, air: jump.air, time: jump.time, load: jump.load, pushed: jump.pushed, result: jump.result,
+    open: jump.open, air: jump.air, time: jump.time, load: jump.load, tumble: jump.tumble, brake: jump.brake, pushed: jump.pushed, result: jump.result,
   });
 
   const gustOf = (j) => Math.sin(j.time * 1.13 + 2) * 0.5 + Math.sin(j.time * 2.71) * 0.32 + Math.sin(j.time * 5.3) * 0.18;
   let owed = 0;
+  const gaze = new THREE.Vector3();
   const spy = {};   // the checks put a camera where they like: { at, to, lens }
 
   function frame(raw) {
@@ -286,6 +296,9 @@ async function boot() {
     const on = shown.phase === 'ride' || shown.phase === 'fall';
     if (on && shown.time - (shown.result?.at ?? -9) < 0.25) spray.throw(3000, dt, [shown.pos[0] + shown.vel[0] * 0.1, shown.pos[1] + shown.vel[1] * 0.1 + 0.2, shown.pos[2]], [shown.vel[0] * 1.05, shown.vel[1] * 1.05 + 3, 0], 4.5, 0.1, 1.1);
     if (on && shown.speed > 2) spray.throw(90 + shown.speed * (shown.phase === 'fall' ? 60 : 14), dt, [shown.pos[0] - 0.6, shown.pos[1] + 0.05, shown.pos[2]], [shown.vel[0] * 0.55, shown.vel[1] * 0.55 + 1.6, 0], shown.phase === 'fall' ? 3 : 1.5, 0.06, 0.8);
+    // Stopping throws snow off the edges, down the hill.
+    if (shown.phase === 'ride' && shown.brake > 0.3 && shown.speed > 1.5) spray.throw(500 * shown.brake, dt, [shown.pos[0] + 0.5, shown.pos[1] + 0.1, shown.pos[2]], [shown.vel[0] * 0.9 + 2, 2.2, -1.5], 2.4, 0.09, 0.9);
+    tracks.reach(on || shown.phase === 'done' ? shown.pos[0] : -1e9);
     spray.update(dt, camera.position, time);
     if (world.hour.flakes) snowfall.blow(dt, ...(screen === 'title' ? [1, 0] : jump.windNow()));
     sky.follow(shown.pos[0], shown.pos[1], shown.pos[2]);
@@ -298,7 +311,15 @@ async function boot() {
       const rate = jump.phase === 'gate' ? 84 + Math.min(40, waited * 3) : jump.phase === 'inrun' ? 138 : jump.phase === 'flight' ? 152 : 120;
       beat -= dt * rate / 60;
       if (beat <= 0) { beat += 1; pulse = 1; audio.heart(jump.phase === 'gate' ? 0.55 + Math.min(0.4, waited * 0.03) : jump.phase === 'flight' ? 0.8 : jump.phase === 'inrun' ? 0.7 : 0.4); }
-      if (jump.phase === 'gate') { breath -= dt; if (breath <= 0) { breath = 3.4; audio.breath(false); setTimeout(() => audio.breath(true), 1500); } }
+      if (jump.phase === 'gate') {
+        breath -= dt;
+        if (breath <= 0) { breath = 3.4; audio.breath(false); setTimeout(() => audio.breath(true), 1500); }
+        // Breathed out, it hangs in the cold in front of the visor.
+        if (breath < 1.9 && breath > 1.3) {
+          camera.getWorldDirection(gaze);
+          spray.throw(70, dt, [camera.position.x + gaze.x * 0.45, camera.position.y + gaze.y * 0.45 - 0.12, camera.position.z + gaze.z * 0.45], [gaze.x * 0.9, gaze.y * 0.9 + 0.2, gaze.z * 0.9], 0.18, 0.16, 1.3);
+        }
+      }
     }
     pulse *= Math.exp(-dt * 7);
     cheer *= Math.exp(-dt * 0.22);

@@ -9,6 +9,8 @@ import { dress } from './light.js';
 import { builder, words } from './kit.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+/* The mark to beat, in metres: a green line thrown across the hill, as television draws it. 0 for none. */
+export const toBeat = { value: 0 };
 const UP = V(0, 1, 0);
 
 function landingHill() {
@@ -38,8 +40,8 @@ function landingHill() {
   g.setIndex(index);
   const S = HILL.scale, f = (v) => (v * S).toFixed(1);
   const material = snowMaterial({
-    key: `hill${HILL.hs}`,
-    pars: 'varying vec2 vMark;', vertex: 'vMark = uv;', head: 'varying vec2 vMark;',
+    key: `hill${HILL.hs}`, uniforms: { uBeat: toBeat },
+    pars: 'varying vec2 vMark;', vertex: 'vMark = uv;', head: 'varying vec2 vMark; uniform float uBeat;',
     colour: `
       float m = vMark.x, side = abs(vMark.y), wm = fwidth(m) * 1.2 + 0.02;
       // Groomed flat, then marked by every pair of skis that has come down it.
@@ -57,7 +59,10 @@ function landingHill() {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.11, 0.055), cross * 0.9);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.12, 0.42), border * 0.92);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.02, 0.03), red * 0.92);
-      snowy = 1.0 - 0.7 * max(max(cross, border), red);`,
+      float beat = (1.0 - smoothstep(0.11, 0.11 + wm, abs(m - uBeat))) * step(side, 0.955) * step(1.0, uBeat);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02, 0.30, 0.08), beat * 0.85);
+      totalEmissiveRadiance += vec3(0.04, 1.3, 0.22) * beat;
+      snowy = 1.0 - 0.7 * max(max(cross, border), max(red, beat));`,
     relief: 'slope.y += sin(vWorld.z * 31.0) * 0.10 * exp(-far / 22.0) * step(abs(vMark.y), 1.0) * snowy;',
   });
   const mesh = new THREE.Mesh(g, material);
@@ -85,7 +90,8 @@ function inrun(steel, concrete) {
     for (const k of [-1, 1]) {
       const q = (a, b, c, e, tint) => (k > 0 ? steel.quad(a, b, c, e, tint) : steel.quad(e, c, b, a, tint));
       // wall: inside, top, outside; then half the belly of the girder
-      q(spot(g, k * H, 0), spot(f, k * H, 0), spot(f, k * H, 0.62), spot(g, k * H, 0.62), '#cfd6dc');
+      // The inside of the walls in panels of two greys, which go by faster and faster.
+      q(spot(g, k * H, 0), spot(f, k * H, 0), spot(f, k * H, 0.62), spot(g, k * H, 0.62), Math.floor(d / 2) % 2 ? '#dfe5ea' : '#c3cbd3');
       q(spot(g, k * H, 0.62), spot(f, k * H, 0.62), spot(f, k * (H + 0.22), 0.62), spot(g, k * (H + 0.22), 0.62), '#e8ecef');
       q(spot(g, k * (H + 0.22), 0.62), spot(f, k * (H + 0.22), 0.62), spot(f, k * (H + 0.22), -1.1), spot(g, k * (H + 0.22), -1.1), grey);
       q(spot(f, 0, -1.1), spot(g, 0, -1.1), spot(g, k * (H + 0.22), -1.1), spot(f, k * (H + 0.22), -1.1), '#6d757c');
@@ -119,6 +125,10 @@ function inrun(steel, concrete) {
         c = mix(c, vec3(0.97), lip * 0.6);
         float stripe = 1.0 - smoothstep(0.035, 0.035 + w, abs(ax - 1.18));
         c = mix(c, vec3(0.62, 0.03, 0.04), stripe * 0.9);
+        // a mark across the floor every five metres, and the cuts the ice is laid in
+        float wy = fwidth(vAt.y);
+        c = mix(c, vec3(0.30, 0.36, 0.44), (1.0 - smoothstep(0.04, 0.04 + wy, abs(fract(vAt.y / 5.0 + 0.5) - 0.5) * 5.0)) * (1.0 - track) * step(ax, 1.14) * 0.55);
+        c *= 1.0 - 0.10 * (1.0 - smoothstep(0.012, 0.012 + wy, abs(fract(vAt.y + 0.5) - 0.5))) * (1.0 - track);
         // the edge of the table, in fir green
         c = mix(c, vec3(0.03, 0.14, 0.06), (1.0 - smoothstep(0.28, 0.32, vAt.y)) * (1.0 - track));
         c = mix(c, vec3(0.03, 0.12, 0.42), (1.0 - smoothstep(0.1, 0.13, abs(vAt.y - ${INRUN.table.toFixed(1)}))) * (1.0 - track) * 0.8);
