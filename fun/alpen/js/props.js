@@ -4629,6 +4629,60 @@ export function createProps(THREE, shading) {
       * chapterTreesAt(z0 + band * 0.5);
     const lineScale = lerp(FOREST.lineScale[0], FOREST.lineScale[1], down);
 
+    /* --- room for everything ----------------------------------------------
+
+       Every draw below used to be independent of every other, and that is
+       what a crowd is: two spruces grown through one another, a shrub inside
+       a trunk, a boulder under a crown, three trees in four metres and then
+       nothing for twenty. Now each thing that stands on the ground claims
+       its own room as it is placed, and a later one that would stand in it is
+       moved to the nearest free ground (or, with none, not planted).
+
+       A claim has two radii. `core` is the body itself — a trunk, a stone, a
+       shrub's hull — and nothing may stand inside it, whatever it is. `r` is
+       the room it wants from its own kind (`layer`): crowns of a stand touch
+       but do not swallow each other, and a shrub may still grow under a
+       spruce's skirts, as it does.
+
+       The list is the band's own, so a band places the same whether or not
+       its neighbours exist yet; what keeps two bands' things apart is that
+       each stands in from the band's edge by half its own room. */
+    const claims = [];
+    const roomAt = (x, z, r, core, layer) => {
+      for (let k = 0; k < claims.length; k++) {
+        const c = claims[k];
+        const need = c.layer === layer ? c.r + r : c.core + core + 0.35;
+        const dx = x - c.x;
+        const dz = z - c.z;
+        if (dx * dx + dz * dz < need * need) return false;
+      }
+      return true;
+    };
+    const claim = (x, z, r, core, layer) => { claims.push({ x, z, r, core, layer }); };
+    /* The nearest free ground to (x, z): itself, or a point on one of a few
+       widening rings round it. Only ever further from the piste than it was
+       (`out` is the sign of that direction) or along the hill, so a thing
+       moved keeps the clearance it was drawn with. Returns `spot`, or null. */
+    const spot = { x: 0, z: 0 };
+    const findRoom = (x, z, r, core, layer, out, salt) => {
+      const inset = Math.min(2.5, r * 0.5);
+      const zLo = z0 + inset;
+      const zHi = z0 + band - inset;
+      const zc = Math.min(zHi, Math.max(zLo, z));
+      if (roomAt(x, zc, r, core, layer)) { spot.x = x; spot.z = zc; return spot; }
+      const turn = hash2(b, salt, 613) * TAU;
+      for (let ring = 1; ring <= 3; ring++) {
+        const reach = (r + 0.6) * ring * 1.15;
+        for (let k = 0; k < 6; k++) {
+          const a = turn + k * (TAU / 6) + ring * 0.5;
+          const nx = x + out * Math.abs(Math.cos(a)) * reach;
+          const nz = Math.min(zHi, Math.max(zLo, zc + Math.sin(a) * reach));
+          if (roomAt(nx, nz, r, core, layer)) { spot.x = nx; spot.z = nz; return spot; }
+        }
+      }
+      return null;
+    };
+
     /* --- readable rock hazard -------------------------------------------
 
        At most one band in any adjacent pair may own a boulder, its silhouette
@@ -4700,14 +4754,264 @@ export function createProps(THREE, shading) {
               cameraPad: 0.55, volume: true,
             }, shape.top - groundY);
             bandHazards.push({ x, z, r: shape.r });
+            claim(x, z, shape.r, shape.r, 'hard');
           }
+        }
+      }
+    }
+
+    /* THE ORDER IS BIGGEST FIRST. The stones, the crags and the built things
+       are placed before anything that grows, each on hash channels of its own,
+       so that the forest and the scrub can be kept clear of them (`claim`
+       below): a spruce does not stand in a barn, nor a shrub in a boulder. */
+    const eco = {};
+    /* Occasional natural glacial erratics along the mountain verge */
+    for (let i = 0; i < BIOMES.sideRockCandidates; i++) {
+      const z = z0 + hash2(b, 3500 + i, 229) * band;
+      const side = hash2(b, 3520 + i, 229) < 0.5 ? -1 : 1;
+      const grade = hash2(b, 3600 + i, 229);
+      const s = lerp(BIOMES.stoneSize[0], BIOMES.stoneSize[1], grade);
+      const distance = lerp(12.0, 60, Math.pow(hash2(b, 3540 + i, 229), 1.3))
+        + s * 1.5;
+      const x = outerEdgeAt(z, side) + side * distance;
+      if (occupied(x, z)) continue;
+      ecologyAt(x, z, eco);
+      const rockCover = clamp01(0.12 + 0.50 * Math.max(eco.talus, eco.exposure));
+      if (hash2(b, 3560 + i, 229) > rockCover) continue;
+      /* Two in five draw one of the granite scans; the rest keep the old
+         split, slate where the ground is exposed and iron where it is not. */
+      const family = hash2(b, 3580 + i, 229);
+      const v = family < 0.40
+        ? 2 + Math.min(2, Math.floor((family / 0.40) * 3))
+        : (hash2(b, 3585 + i, 229) < eco.exposure ? 0 : 1);
+      const sx = s * lerp(0.85, 1.15, hash2(b, 3620 + i, 229));
+      const sy = s * lerp(0.75, 1.08, hash2(b, 3640 + i, 229));
+      const sz = s * lerp(0.85, 1.15, hash2(b, 3660 + i, 229));
+      const rough = boulderTransform(v, 0, sx, sy, sz);
+      const groundY = beddedGroundY(x, z, rough.r, 0.05 + rough.r * 0.16);
+      const shape = boulderTransform(v, groundY, sx, sy, sz);
+      if (hash2(b, 3690 + i, 229) > density) continue;
+      if (!clearOfBandHazards(x, z, shape.r, bandHazards, 1.0)) continue;
+      const yaw = hash2(b, 3680 + i, 229) * TAU;
+      // Stones keep a stone's width between them: a boulder field, not a pile.
+      if (!roomAt(x, z, shape.r * 1.5, shape.r, 'hard')) continue;
+      if (!rockPools[v].add(x, shape.y, z, yaw, Math.sqrt(sx * sz), sy, Math.sqrt(sx * sz))) continue;
+      pushStone(v, x, z, yaw, Math.sqrt(sx * sz), {
+        type: 'rock', kind: JUMPABLE, top: shape.top, cameraPad: 0.55, volume: true,
+      }, shape.top - groundY);
+      claim(x, z, shape.r * 1.5, shape.r, 'hard');
+    }
+
+    /* Natural rock buttresses along the mountain flanks */
+    if (travelled >= BIOMES.cragFrom
+      && hash2(b, 3700, 233) < BIOMES.cragChance * density) {
+      const z = z0 + 5 + hash2(b, 3701, 233) * (band - 10);
+      const side = hash2(b, 3702, 233) < 0.5 ? -1 : 1;
+      const distance = lerp(BIOMES.cragOut[0], BIOMES.cragOut[1], hash2(b, 3703, 233));
+      const x = outerEdgeAt(z, side) + side * distance;
+      ecologyAt(x, z, eco);
+      const v = Math.floor(hash2(b, 3705, 233) * cragPools.length);
+      const s = lerp(BIOMES.cragSize[0], BIOMES.cragSize[1], hash2(b, 3706, 233));
+      const sx = s * lerp(0.88, 1.22, hash2(b, 3707, 233));
+      const sy = s * lerp(0.90, 1.35, hash2(b, 3708, 233));
+      const sz = s * lerp(0.88, 1.22, hash2(b, 3709, 233));
+      const grown = cragVariants[v];
+      const rough = stoneTransform(grown, 0, sx, sy, sz);
+      const groundY = beddedGroundY(x, z, rough.r, 0.4 + rough.r * 0.22);
+      const shape = stoneTransform(grown, groundY, sx, sy, sz);
+      const yaw = (side < 0 ? Math.PI / 2 : -Math.PI / 2)
+        + (hash2(b, 3710, 233) - 0.5) * 0.9;
+      if (!occupied(x, z) && roomAt(x, z, shape.r, shape.r, 'hard')
+        && cragPools[v].add(x, shape.y, z, yaw, sx, sy, sz)) {
+        claim(x, z, shape.r, shape.r, 'hard');
+        solids.push({
+          type: 'rock', x, z, r: shape.r,
+          kind: HARD, top: shape.top, cameraPad: 0.55, volume: true,
+          ao: shape.top - groundY,
+        });
+      }
+    }
+
+    // --- alpine infrastructure --------------------------------------------
+
+    /* Avalanche fences live high on the OUTER bank, never between forked
+       branches. A cluster is two or three adjacent six-metre sections along
+       the contour, each planted and tilted from its own terrain sample. All
+       choices come from hash channels reserved for this feature, so this does
+       not consume `rnd` and cannot move gameplay-bearing props downstream. */
+    let fenceSide = 0;
+    if (travelled >= ALPINE.fence.from
+      && hash2(b, 2001, 141) < ALPINE.fence.chance * density) {
+      fenceSide = hash2(b, 2002, 141) < 0.5 ? -1 : 1;
+      const sections = ALPINE.fence.sections[0]
+        + (hash2(b, 2003, 141) < 0.38 ? 1 : 0);
+      // Keep even a three-section cluster inside the band that owns it, so
+      // recycling a far band cannot pop the near end of a contour line.
+      const padding = 10;
+      const centreZ = z0 + padding + hash2(b, 2004, 141) * (band - padding * 2);
+      const margin = lerp(ALPINE.fence.margin[0], ALPINE.fence.margin[1],
+        hash2(b, 2005, 141));
+      const scale = lerp(ALPINE.fence.scale[0], ALPINE.fence.scale[1],
+        hash2(b, 2006, 141));
+
+      for (let i = 0; i < sections; i++) {
+        const z = centreZ + (i - (sections - 1) * 0.5) * ALPINE.fence.step;
+        const stagger = (hash2(b, 2010 + i, 141) - 0.5) * 1.4;
+        const x = outerEdgeAt(z, fenceSide) + fenceSide * (margin + stagger);
+        if (occupied(x, z)) continue;
+        const y = heightAt(x, z) + 0.06;
+        normalFrom(heightAt, x, z, bankNormal);
+        /* A quarter turn puts the section's long axis along the course; which
+           way the turn goes decides which face looks up the bank. The bank
+           rises outward on both sides, and a snow bridge holds its snowpack
+           on its uphill (+Z) face with its struts behind, so the turn is
+           mirrored with the side: from the piste, every one shows its struts. */
+        const yaw = courseYawAt(z, fenceSide) + fenceSide * Math.PI / 2
+          + (hash2(b, 2020 + i, 141) - 0.5) * 0.10;
+        const sy = scale * (0.94 + hash2(b, 2030 + i, 141) * 0.12);
+        if (avalancheFences.addOnSlope(
+          x, y, z, yaw, scale, sy, scale, bankNormal,
+        )) {
+          const contact = { hit: false };
+          const rotation = hullRotation(yaw, bankNormal);
+          for (let cell = 0; cell < fenceCells; cell++) {
+            const localX = fenceBox.min.x + fenceCellWidth * (cell + 0.5);
+            hullOffset.set(localX * scale, fenceCenterY * sy, fenceCenterZ * scale)
+              .applyQuaternion(rotation);
+            let radius = 0;
+            let top = -Infinity;
+            for (const edgeX of [localX - fenceCellWidth * 0.5,
+              localX + fenceCellWidth * 0.5]) {
+              for (const edgeY of [fenceBox.min.y, fenceBox.max.y]) {
+                for (const edgeZ of [fenceBox.min.z, fenceBox.max.z]) {
+                  hullCorner.set(edgeX * scale, edgeY * sy, edgeZ * scale)
+                    .applyQuaternion(rotation);
+                  radius = Math.max(radius, Math.hypot(
+                    hullCorner.x - hullOffset.x,
+                    hullCorner.z - hullOffset.z,
+                  ));
+                  top = Math.max(top, y + hullCorner.y);
+                }
+              }
+            }
+            claim(x + hullOffset.x, z + hullOffset.z, radius + 0.6, radius + 0.6, 'hard');
+            solids.push({
+              x: x + hullOffset.x, z: z + hullOffset.z,
+              r: radius + 0.03, type: 'fence', kind: HARD, top,
+              cameraPad: 0.55, volume: true, contact,
+            });
+          }
+        }
+      }
+    }
+
+    /* A piste marker sits just beyond the outer groomed edge. At a fork this
+       means left of the left branch or right of the right one — never on the
+       island and never over either line. If a fence happens to occupy the
+       same band, the marker normally takes the opposite side so the two rare
+       accents do not collapse into one clump. */
+    if (travelled >= ALPINE.waymark.from
+      && hash2(b, 2101, 151) < ALPINE.waymark.chance) {
+      let side = hash2(b, 2102, 151) < 0.5 ? -1 : 1;
+      if (fenceSide && hash2(b, 2103, 151) < 0.75) side = -fenceSide;
+      const padding = 6;
+      const z = z0 + padding + hash2(b, 2104, 151) * (band - padding * 2);
+      const margin = lerp(ALPINE.waymark.margin[0], ALPINE.waymark.margin[1],
+        hash2(b, 2105, 151));
+      const x = outerEdgeAt(z, side) + side * margin;
+      const y = heightAt(x, z) + 0.03;
+      const yaw = courseYawAt(z, side)
+        + (hash2(b, 2106, 151) - 0.5) * 0.08;
+      const scale = lerp(ALPINE.waymark.scale[0], ALPINE.waymark.scale[1],
+        hash2(b, 2107, 151));
+      waymarks.add(x, y, z, yaw, scale, scale, scale);
+    }
+
+    // --- the marked run and its meadows ------------------------------------
+    /* Hashed on channels of their own, like the fences, so none of this moves
+       a tree or a gate. */
+    const midZ = z0 + band * 0.5;
+    if (travelled >= ALPINE.marker.from) {
+      const grade = gradeAt(midZ);
+      const colour = grade < ALPINE.marker.blue ? markerBlue : grade < ALPINE.marker.black ? markerRed : markerBlack;
+      for (const side of [-1, 1]) {
+        const x = outerEdgeAt(midZ, side) + side * ALPINE.marker.off;
+        pisteMarkers.add(x, heightAt(x, midZ) - 0.05, midZ, courseYawAt(midZ, side), 1, 1, 1, colour);
+      }
+    }
+
+    /* A net stands where a rider who missed the bend would leave the run: on
+       the side the run is turning away from. */
+    const bend = (wanderAt(z0) - wanderAt(z0 + band)) / band;
+    if (Math.abs(bend) > ALPINE.net.bend) {
+      const side = bend > 0 ? -1 : 1;
+      for (let i = 0; i < ALPINE.net.sections; i++) {
+        const z = z0 + 1.5 + (i + 0.5) * ALPINE.net.step;
+        const x = outerEdgeAt(z, side) + side * ALPINE.net.off;
+        safetyNets.add(x, heightAt(x, z) - 0.04, z, courseYawAt(z, side) + side * Math.PI / 2, 1, 1, 1);
+      }
+    }
+
+    if (travelled >= ALPINE.snag.from) {
+      for (const side of [-1, 1]) {
+        const i = side < 0 ? 0 : 1;
+        const z = z0 + hash2(b, 2210 + i, 161) * band;
+        const x = outerEdgeAt(z, side)
+          + side * lerp(ALPINE.snag.off[0], ALPINE.snag.off[1], hash2(b, 2220 + i, 161));
+        ecologyAt(x, z, eco);
+        if (hash2(b, 2230 + i, 161) > ALPINE.snag.chance * eco.stand) continue;
+        const scale = lerp(ALPINE.snag.scale[0], ALPINE.snag.scale[1], hash2(b, 2240 + i, 161));
+        const y = heightAt(x, z) - 0.15;
+        if (!roomAt(x, z, 1.6 * scale, 0.5 * scale, 'canopy')) continue;
+        if (!snags.add(x, y, z, hash2(b, 2250 + i, 161) * TAU, scale, scale, scale)) continue;
+        claim(x, z, 1.6 * scale, 0.5 * scale, 'canopy');
+        solids.push({
+          x, z, r: 0.26 * scale, type: 'tree', kind: HARD, top: y + 7.4 * scale, cameraPad: 0.4, volume: true,
+        });
+      }
+    }
+
+    // On the far side from a fence, so the two never stand in one another
+    if (travelled >= ALPINE.barn.from && hash2(b, 2301, 171) < ALPINE.barn.chance) {
+      const side = fenceSide ? -fenceSide : hash2(b, 2302, 171) < 0.5 ? -1 : 1;
+      const x = outerEdgeAt(midZ, side)
+        + side * lerp(ALPINE.barn.margin[0], ALPINE.barn.margin[1], hash2(b, 2303, 171));
+      const scale = lerp(ALPINE.barn.scale[0], ALPINE.barn.scale[1], hash2(b, 2304, 171));
+      const y = heightAt(x, midZ) + 0.25;
+      // Its door looks down at the run
+      const yaw = courseYawAt(midZ, side) - side * (1.1 + 0.5 * hash2(b, 2305, 171));
+      if (roomAt(x, midZ, 4.2 * scale, 4.2 * scale, 'hard') && hayBarns.add(x, y, midZ, yaw, scale, scale, scale)) {
+        // with room to walk round it
+        claim(x, midZ, 4.2 * scale, 4.2 * scale, 'hard');
+        solids.push({
+          x, z: midZ, r: 2.7 * scale, type: 'rock', kind: HARD, top: y + 4.2 * scale, cameraPad: 0.8, volume: true,
+        });
+      }
+    }
+
+    /* A cairn on the crest of an island, between two ways of a fork that
+       have parted far enough to leave one. */
+    if (hash2(b, 2401, 181) < ALPINE.cairn.chance) {
+      islandAt(midZ);
+      if (isle[1] - isle[0] > 2 * (corridorHalfAt(midZ) + 9)) {
+        const x = (isle[0] + isle[1]) * 0.5;
+        const scale = lerp(ALPINE.cairn.scale[0], ALPINE.cairn.scale[1], hash2(b, 2402, 181));
+        const y = heightAt(x, midZ) - 0.06;
+        if (cairns.add(x, y, midZ, hash2(b, 2403, 181) * TAU, scale, scale, scale)) {
+          claim(x, midZ, 1.2 * scale, 1.2 * scale, 'hard');
+          solids.push({
+            x, z: midZ, r: 0.55 * scale, type: 'rock', kind: HARD, top: y + 1.45 * scale, cameraPad: 0.4, volume: true,
+          });
         }
       }
     }
 
     // --- forest, strictly on lower verges beside the corridor --------------
     for (let i = 0; i < PROPS.treesPerBand; i++) {
-      const z = z0 + rnd() * band;
+      /* One slot of the band each, and anywhere inside it: thirty-two draws
+         over the whole forty metres left three trunks abreast and then a gap
+         the length of a bus, which no stand field asked for. */
+      let z = z0 + ((i + rnd()) / PROPS.treesPerBand) * band;
       const half = corridorHalfAt(z);
       centersAt(z, centres);
       // Outside whichever branch is on that side, and — when the run has
@@ -4742,7 +5046,9 @@ export function createProps(THREE, shading) {
            ordinary thing to ride past rather than a coincidence. */
         const depth = 9 + 34 * smoothstep(0.32, 0.74,
           noise2(z * 0.0026, side * 37.3, 421));
-        x = c + side * (half + PROPS.verge + Math.pow(rnd(), 1.35) * depth);
+        // nearly even through the wood's depth: the old 1.35 put half of them
+        // in its first third, a hedge along the piste with a thin wood behind
+        x = c + side * (half + PROPS.verge + Math.pow(rnd(), 1.12) * depth);
       }
       const c = side < 0 ? centres[0] : centres[1];
       // Raised in step with the deepest the band above can reach; the old
@@ -4801,6 +5107,18 @@ export function createProps(THREE, shading) {
           x = near + (Math.sign(x - near) || side) * clear;
         }
       }
+      /* Its room among the other trees is most of its crown: a stand's crowns
+         meet, they do not grow through each other. On an island it stays
+         where it was drawn or does not grow (either way is a piste). */
+      const crownRoom = Math.min(6, Math.max(0.8, treeHeights[v] * s * 0.24)) * 0.66;
+      {
+        const nearC = Math.abs(x - centres[0]) < Math.abs(x - centres[1]) ? centres[0] : centres[1];
+        const free = island
+          ? (roomAt(x, z, crownRoom, radius, 'canopy') ? spot : null)
+          : findRoom(x, z, crownRoom, radius, 'canopy', Math.sign(x - nearC) || side, 3900 + i);
+        if (!free) { for (let k = 0; k < 5; k++) rnd(); continue; }
+        if (!island) { x = free.x; z = free.z; }
+      }
       const y = heightAt(x, z);
       const yaw = rnd() * TAU;
       const sy = s * (0.85 + rnd() * 0.35);
@@ -4833,6 +5151,7 @@ export function createProps(THREE, shading) {
       };
       fitTrunk(trunk);
       solids.push(trunk);
+      claim(x, z, crownRoom, radius, 'canopy');
     }
 
     /* --- continuous vegetation biomes -----------------------------------
@@ -4841,12 +5160,11 @@ export function createProps(THREE, shading) {
        gates. A fixed candidate budget is filtered by smooth ecology
        weights, so density changes continuously even though instances are
        rewritten only at an invisible streamed boundary. */
-    const eco = {};
     for (let i = 0; i < BIOMES.plantCandidates; i++) {
-      const z = z0 + hash2(b, 3200 + i, 211) * band;
+      let z = z0 + hash2(b, 3200 + i, 211) * band;
       const side = hash2(b, 3220 + i, 211) < 0.5 ? -1 : 1;
       const distance = lerp(1.2, 75, Math.pow(hash2(b, 3240 + i, 211), 1.25));
-      const x = vergeXAt(
+      let x = vergeXAt(
         z, side, distance,
         hash2(b, 3260 + i, 211), hash2(b, 3280 + i, 211),
       );
@@ -4866,21 +5184,27 @@ export function createProps(THREE, shading) {
       ));
       if (hash2(b, 3300 + i, 211) > cover * dynamicDensity) continue;
       const pv = Math.floor(hash2(b, 3210 + i, 211) * plantPools.length);
-      const y = heightAt(x, z) - 0.02;
       const s = lerp(0.60, 1.65, hash2(b, 3320 + i, 211)) * (0.85 + 0.35 * clumpNoise);
+      // a patch's own width from the next patch, and out of every trunk and stone
+      const free = findRoom(x, z, 0.8 * s, 0.45 * s, 'low', side, 3380 + i);
+      if (!free || occupied(free.x, free.z)) continue;
+      x = free.x;
+      z = free.z;
+      const y = heightAt(x, z) - 0.02;
       const sy = s * lerp(0.78, 1.22, hash2(b, 3360 + i, 211));
       const yaw = hash2(b, 3340 + i, 211) * TAU;
       const normal = setFloraNormal(x, z);
       if (!plantPools[pv].addOnSlope(x, y, z, yaw, s, sy, s, normal)) continue;
       solids.push(softSolid(plantHulls, pv, x, y, z, yaw, s, sy, normal,
         'plant', PROPS.shrubDrag * 0.5));
+      claim(x, z, 0.8 * s, 0.45 * s, 'low');
     }
 
     for (let i = 0; i < BIOMES.shrubCandidates; i++) {
-      const z = z0 + hash2(b, 3000 + i, 223) * band;
+      let z = z0 + hash2(b, 3000 + i, 223) * band;
       const side = hash2(b, 3020 + i, 223) < 0.5 ? -1 : 1;
       const distance = lerp(1.8, 85, Math.pow(hash2(b, 3040 + i, 223), 1.2));
-      const x = vergeXAt(
+      let x = vergeXAt(
         z, side, distance,
         hash2(b, 3060 + i, 223), hash2(b, 3080 + i, 223),
       );
@@ -4902,13 +5226,18 @@ export function createProps(THREE, shading) {
       const pick = hash2(b, 3120 + i, 223);
       let v = pick < SHRUB_PICK[0] ? 0 : pick < SHRUB_PICK[1] ? 1 : 2;
       if (v === 2 && eco.stand * down < 0.25) v = 0;
-      const y = heightAt(x, z) - 0.05;
       const s = lerp(0.70, 1.85, hash2(b, 3140 + i, 223)) * (0.85 + 0.35 * thicketNoise);
+      const free = findRoom(x, z, 1.0 * s, 0.6 * s, 'low', side, 3190 + i);
+      if (!free || occupied(free.x, free.z)) continue;
+      x = free.x;
+      z = free.z;
+      const y = heightAt(x, z) - 0.05;
       const sy = s * lerp(0.80, 1.30, hash2(b, 3180 + i, 223));
       const yaw = hash2(b, 3160 + i, 223) * TAU;
       const normal = setFloraNormal(x, z);
       if (!shrubPools[v].addOnSlope(x, y, z, yaw, s, sy, s, normal)) continue;
       solids.push(softSolid(shrubHulls, v, x, y, z, yaw, s, sy, normal, 'shrub'));
+      claim(x, z, 1.0 * s, 0.6 * s, 'low');
     }
 
     /* THE TRACKSIDE FLORA. Small plants and stones along the run, in clumps
@@ -5012,71 +5341,9 @@ export function createProps(THREE, shading) {
       }
     }
 
-    /* Occasional natural glacial erratics along the mountain verge */
-    for (let i = 0; i < BIOMES.sideRockCandidates; i++) {
-      const z = z0 + hash2(b, 3500 + i, 229) * band;
-      const side = hash2(b, 3520 + i, 229) < 0.5 ? -1 : 1;
-      const grade = hash2(b, 3600 + i, 229);
-      const s = lerp(BIOMES.stoneSize[0], BIOMES.stoneSize[1], grade);
-      const distance = lerp(12.0, 60, Math.pow(hash2(b, 3540 + i, 229), 1.3))
-        + s * 1.5;
-      const x = outerEdgeAt(z, side) + side * distance;
-      if (occupied(x, z)) continue;
-      ecologyAt(x, z, eco);
-      const rockCover = clamp01(0.12 + 0.50 * Math.max(eco.talus, eco.exposure));
-      if (hash2(b, 3560 + i, 229) > rockCover) continue;
-      /* Two in five draw one of the granite scans; the rest keep the old
-         split, slate where the ground is exposed and iron where it is not. */
-      const family = hash2(b, 3580 + i, 229);
-      const v = family < 0.40
-        ? 2 + Math.min(2, Math.floor((family / 0.40) * 3))
-        : (hash2(b, 3585 + i, 229) < eco.exposure ? 0 : 1);
-      const sx = s * lerp(0.85, 1.15, hash2(b, 3620 + i, 229));
-      const sy = s * lerp(0.75, 1.08, hash2(b, 3640 + i, 229));
-      const sz = s * lerp(0.85, 1.15, hash2(b, 3660 + i, 229));
-      const rough = boulderTransform(v, 0, sx, sy, sz);
-      const groundY = beddedGroundY(x, z, rough.r, 0.05 + rough.r * 0.16);
-      const shape = boulderTransform(v, groundY, sx, sy, sz);
-      if (hash2(b, 3690 + i, 229) > density) continue;
-      if (!clearOfBandHazards(x, z, shape.r, bandHazards, 1.0)) continue;
-      const yaw = hash2(b, 3680 + i, 229) * TAU;
-      if (!rockPools[v].add(x, shape.y, z, yaw, Math.sqrt(sx * sz), sy, Math.sqrt(sx * sz))) continue;
-      pushStone(v, x, z, yaw, Math.sqrt(sx * sz), {
-        type: 'rock', kind: JUMPABLE, top: shape.top, cameraPad: 0.55, volume: true,
-      }, shape.top - groundY);
-    }
-
-    /* Natural rock buttresses along the mountain flanks */
-    if (travelled >= BIOMES.cragFrom
-      && hash2(b, 3700, 233) < BIOMES.cragChance * density) {
-      const z = z0 + 5 + hash2(b, 3701, 233) * (band - 10);
-      const side = hash2(b, 3702, 233) < 0.5 ? -1 : 1;
-      const distance = lerp(BIOMES.cragOut[0], BIOMES.cragOut[1], hash2(b, 3703, 233));
-      const x = outerEdgeAt(z, side) + side * distance;
-      ecologyAt(x, z, eco);
-      const v = Math.floor(hash2(b, 3705, 233) * cragPools.length);
-      const s = lerp(BIOMES.cragSize[0], BIOMES.cragSize[1], hash2(b, 3706, 233));
-      const sx = s * lerp(0.88, 1.22, hash2(b, 3707, 233));
-      const sy = s * lerp(0.90, 1.35, hash2(b, 3708, 233));
-      const sz = s * lerp(0.88, 1.22, hash2(b, 3709, 233));
-      const grown = cragVariants[v];
-      const rough = stoneTransform(grown, 0, sx, sy, sz);
-      const groundY = beddedGroundY(x, z, rough.r, 0.4 + rough.r * 0.22);
-      const shape = stoneTransform(grown, groundY, sx, sy, sz);
-      const yaw = (side < 0 ? Math.PI / 2 : -Math.PI / 2)
-        + (hash2(b, 3710, 233) - 0.5) * 0.9;
-      if (!occupied(x, z) && cragPools[v].add(x, shape.y, z, yaw, sx, sy, sz)) {
-        solids.push({
-          type: 'rock', x, z, r: shape.r,
-          kind: HARD, top: shape.top, cameraPad: 0.55, volume: true,
-          ao: shape.top - groundY,
-        });
-      }
-    }
-
     // --- the young forest -------------------------------------------------
     for (let i = 0; i < YOUNG.candidates; i++) {
-      const z = z0 + hash2(b, 4100 + i, 241) * band;
+      let z = z0 + hash2(b, 4100 + i, 241) * band;
       const side = hash2(b, 4120 + i, 241) < 0.5 ? -1 : 1;
       const draw = hash2(b, 4140 + i, 241);
       const tall = lerp(YOUNG.height[0], YOUNG.height[1],
@@ -5097,11 +5364,18 @@ export function createProps(THREE, shading) {
       const crown = spec.R * sxz;
       // Clear of the corduroy by the crown's own reach, like the trees.
       const distance = YOUNG.near + crown + (YOUNG.far - YOUNG.near) * Math.pow(draw, 1.6);
-      const x = vergeXAt(z, side, distance,
+      let x = vergeXAt(z, side, distance,
         hash2(b, 4240 + i, 241), hash2(b, 4260 + i, 241));
       const cover = clamp01(0.08 + 0.50 * edge * (0.4 + 0.6 * down)
         + 0.30 * eco.understory + 0.32 * eco.alpine + 0.12 * eco.avalanche);
       if (hash2(b, 4280 + i, 241) > cover * density) continue;
+      {
+        // A young tree keeps its crown clear of the other crowns, old and young.
+        const free = findRoom(x, z, Math.max(0.5, crown * 0.8), 0.3, 'canopy', side, 4360 + i);
+        if (!free) continue;
+        x = free.x;
+        z = free.z;
+      }
       if (!clearOfBandHazards(x, z, crown, bandHazards, 1.0) || occupied(x, z)) continue;
       const ground = heightAt(x, z);
       normalFrom(heightAt, x, z, floraNormal);
@@ -5119,6 +5393,7 @@ export function createProps(THREE, shading) {
         // A young tree's crown shades the snow under it too (canopy.js).
         canopy: crown, canopyDensity: 0.7,
       });
+      claim(x, z, Math.max(0.5, crown * 0.8), 0.3, 'canopy');
     }
 
     // --- deadwood ---------------------------------------------------------
@@ -5150,10 +5425,19 @@ export function createProps(THREE, shading) {
       const across = courseYawAt(z, side) + Math.PI / 2;
       const yaw = across + (hash2(b, 4460 + i, 251) - 0.5) * 1.0;
       const y = heightAt(x, z) - spec.height * spec.bury * scale;
-      if (!logPools[v].addOnSlope(x, y, z, yaw, scale, scale, scale, bankNormal)) continue;
       const ax = Math.cos(yaw);
       const az = -Math.sin(yaw);
       const r = Math.max(0.42, spec.radius * scale * 1.35);
+      // A fallen trunk lies between the standing ones, not through them.
+      let lies = true;
+      for (let k = -1; k <= 1 && lies; k++) {
+        lies = roomAt(x + ax * half * 0.62 * k, z + az * half * 0.62 * k, r + 0.3, r + 0.3, 'hard');
+      }
+      if (!lies) continue;
+      if (!logPools[v].addOnSlope(x, y, z, yaw, scale, scale, scale, bankNormal)) continue;
+      for (let k = -1; k <= 1; k++) {
+        claim(x + ax * half * 0.62 * k, z + az * half * 0.62 * k, r + 0.3, r + 0.3, 'hard');
+      }
       const top = y + spec.height * scale;
       const contact = { hit: false };
       for (let k = -1; k <= 1; k++) {
@@ -5181,174 +5465,6 @@ export function createProps(THREE, shading) {
       normalFrom(heightAt, x, z, floraNormal);
       branchPools[v].addOnSlope(x, heightAt(x, z) - 0.02, z,
         hash2(b, 4660 + i, 257) * TAU, scale, scale, scale, floraNormal);
-    }
-
-    // --- alpine infrastructure --------------------------------------------
-
-    /* Avalanche fences live high on the OUTER bank, never between forked
-       branches. A cluster is two or three adjacent six-metre sections along
-       the contour, each planted and tilted from its own terrain sample. All
-       choices come from hash channels reserved for this feature, so this does
-       not consume `rnd` and cannot move gameplay-bearing props downstream. */
-    let fenceSide = 0;
-    if (travelled >= ALPINE.fence.from
-      && hash2(b, 2001, 141) < ALPINE.fence.chance * density) {
-      fenceSide = hash2(b, 2002, 141) < 0.5 ? -1 : 1;
-      const sections = ALPINE.fence.sections[0]
-        + (hash2(b, 2003, 141) < 0.38 ? 1 : 0);
-      // Keep even a three-section cluster inside the band that owns it, so
-      // recycling a far band cannot pop the near end of a contour line.
-      const padding = 10;
-      const centreZ = z0 + padding + hash2(b, 2004, 141) * (band - padding * 2);
-      const margin = lerp(ALPINE.fence.margin[0], ALPINE.fence.margin[1],
-        hash2(b, 2005, 141));
-      const scale = lerp(ALPINE.fence.scale[0], ALPINE.fence.scale[1],
-        hash2(b, 2006, 141));
-
-      for (let i = 0; i < sections; i++) {
-        const z = centreZ + (i - (sections - 1) * 0.5) * ALPINE.fence.step;
-        const stagger = (hash2(b, 2010 + i, 141) - 0.5) * 1.4;
-        const x = outerEdgeAt(z, fenceSide) + fenceSide * (margin + stagger);
-        if (occupied(x, z)) continue;
-        const y = heightAt(x, z) + 0.06;
-        normalFrom(heightAt, x, z, bankNormal);
-        /* A quarter turn puts the section's long axis along the course; which
-           way the turn goes decides which face looks up the bank. The bank
-           rises outward on both sides, and a snow bridge holds its snowpack
-           on its uphill (+Z) face with its struts behind, so the turn is
-           mirrored with the side: from the piste, every one shows its struts. */
-        const yaw = courseYawAt(z, fenceSide) + fenceSide * Math.PI / 2
-          + (hash2(b, 2020 + i, 141) - 0.5) * 0.10;
-        const sy = scale * (0.94 + hash2(b, 2030 + i, 141) * 0.12);
-        if (avalancheFences.addOnSlope(
-          x, y, z, yaw, scale, sy, scale, bankNormal,
-        )) {
-          const contact = { hit: false };
-          const rotation = hullRotation(yaw, bankNormal);
-          for (let cell = 0; cell < fenceCells; cell++) {
-            const localX = fenceBox.min.x + fenceCellWidth * (cell + 0.5);
-            hullOffset.set(localX * scale, fenceCenterY * sy, fenceCenterZ * scale)
-              .applyQuaternion(rotation);
-            let radius = 0;
-            let top = -Infinity;
-            for (const edgeX of [localX - fenceCellWidth * 0.5,
-              localX + fenceCellWidth * 0.5]) {
-              for (const edgeY of [fenceBox.min.y, fenceBox.max.y]) {
-                for (const edgeZ of [fenceBox.min.z, fenceBox.max.z]) {
-                  hullCorner.set(edgeX * scale, edgeY * sy, edgeZ * scale)
-                    .applyQuaternion(rotation);
-                  radius = Math.max(radius, Math.hypot(
-                    hullCorner.x - hullOffset.x,
-                    hullCorner.z - hullOffset.z,
-                  ));
-                  top = Math.max(top, y + hullCorner.y);
-                }
-              }
-            }
-            solids.push({
-              x: x + hullOffset.x, z: z + hullOffset.z,
-              r: radius + 0.03, type: 'fence', kind: HARD, top,
-              cameraPad: 0.55, volume: true, contact,
-            });
-          }
-        }
-      }
-    }
-
-    /* A piste marker sits just beyond the outer groomed edge. At a fork this
-       means left of the left branch or right of the right one — never on the
-       island and never over either line. If a fence happens to occupy the
-       same band, the marker normally takes the opposite side so the two rare
-       accents do not collapse into one clump. */
-    if (travelled >= ALPINE.waymark.from
-      && hash2(b, 2101, 151) < ALPINE.waymark.chance) {
-      let side = hash2(b, 2102, 151) < 0.5 ? -1 : 1;
-      if (fenceSide && hash2(b, 2103, 151) < 0.75) side = -fenceSide;
-      const padding = 6;
-      const z = z0 + padding + hash2(b, 2104, 151) * (band - padding * 2);
-      const margin = lerp(ALPINE.waymark.margin[0], ALPINE.waymark.margin[1],
-        hash2(b, 2105, 151));
-      const x = outerEdgeAt(z, side) + side * margin;
-      const y = heightAt(x, z) + 0.03;
-      const yaw = courseYawAt(z, side)
-        + (hash2(b, 2106, 151) - 0.5) * 0.08;
-      const scale = lerp(ALPINE.waymark.scale[0], ALPINE.waymark.scale[1],
-        hash2(b, 2107, 151));
-      waymarks.add(x, y, z, yaw, scale, scale, scale);
-    }
-
-    // --- the marked run and its meadows ------------------------------------
-    /* Hashed on channels of their own, like the fences, so none of this moves
-       a tree or a gate. */
-    const midZ = z0 + band * 0.5;
-    if (travelled >= ALPINE.marker.from) {
-      const grade = gradeAt(midZ);
-      const colour = grade < ALPINE.marker.blue ? markerBlue : grade < ALPINE.marker.black ? markerRed : markerBlack;
-      for (const side of [-1, 1]) {
-        const x = outerEdgeAt(midZ, side) + side * ALPINE.marker.off;
-        pisteMarkers.add(x, heightAt(x, midZ) - 0.05, midZ, courseYawAt(midZ, side), 1, 1, 1, colour);
-      }
-    }
-
-    /* A net stands where a rider who missed the bend would leave the run: on
-       the side the run is turning away from. */
-    const bend = (wanderAt(z0) - wanderAt(z0 + band)) / band;
-    if (Math.abs(bend) > ALPINE.net.bend) {
-      const side = bend > 0 ? -1 : 1;
-      for (let i = 0; i < ALPINE.net.sections; i++) {
-        const z = z0 + 1.5 + (i + 0.5) * ALPINE.net.step;
-        const x = outerEdgeAt(z, side) + side * ALPINE.net.off;
-        safetyNets.add(x, heightAt(x, z) - 0.04, z, courseYawAt(z, side) + side * Math.PI / 2, 1, 1, 1);
-      }
-    }
-
-    if (travelled >= ALPINE.snag.from) {
-      for (const side of [-1, 1]) {
-        const i = side < 0 ? 0 : 1;
-        const z = z0 + hash2(b, 2210 + i, 161) * band;
-        const x = outerEdgeAt(z, side)
-          + side * lerp(ALPINE.snag.off[0], ALPINE.snag.off[1], hash2(b, 2220 + i, 161));
-        ecologyAt(x, z, eco);
-        if (hash2(b, 2230 + i, 161) > ALPINE.snag.chance * eco.stand) continue;
-        const scale = lerp(ALPINE.snag.scale[0], ALPINE.snag.scale[1], hash2(b, 2240 + i, 161));
-        const y = heightAt(x, z) - 0.15;
-        if (!snags.add(x, y, z, hash2(b, 2250 + i, 161) * TAU, scale, scale, scale)) continue;
-        solids.push({
-          x, z, r: 0.26 * scale, type: 'tree', kind: HARD, top: y + 7.4 * scale, cameraPad: 0.4, volume: true,
-        });
-      }
-    }
-
-    // On the far side from a fence, so the two never stand in one another
-    if (travelled >= ALPINE.barn.from && hash2(b, 2301, 171) < ALPINE.barn.chance) {
-      const side = fenceSide ? -fenceSide : hash2(b, 2302, 171) < 0.5 ? -1 : 1;
-      const x = outerEdgeAt(midZ, side)
-        + side * lerp(ALPINE.barn.margin[0], ALPINE.barn.margin[1], hash2(b, 2303, 171));
-      const scale = lerp(ALPINE.barn.scale[0], ALPINE.barn.scale[1], hash2(b, 2304, 171));
-      const y = heightAt(x, midZ) + 0.25;
-      // Its door looks down at the run
-      const yaw = courseYawAt(midZ, side) - side * (1.1 + 0.5 * hash2(b, 2305, 171));
-      if (hayBarns.add(x, y, midZ, yaw, scale, scale, scale)) {
-        solids.push({
-          x, z: midZ, r: 2.7 * scale, type: 'rock', kind: HARD, top: y + 4.2 * scale, cameraPad: 0.8, volume: true,
-        });
-      }
-    }
-
-    /* A cairn on the crest of an island, between two ways of a fork that
-       have parted far enough to leave one. */
-    if (hash2(b, 2401, 181) < ALPINE.cairn.chance) {
-      islandAt(midZ);
-      if (isle[1] - isle[0] > 2 * (corridorHalfAt(midZ) + 9)) {
-        const x = (isle[0] + isle[1]) * 0.5;
-        const scale = lerp(ALPINE.cairn.scale[0], ALPINE.cairn.scale[1], hash2(b, 2402, 181));
-        const y = heightAt(x, midZ) - 0.06;
-        if (cairns.add(x, y, midZ, hash2(b, 2403, 181) * TAU, scale, scale, scale)) {
-          solids.push({
-            x, z: midZ, r: 0.55 * scale, type: 'rock', kind: HARD, top: y + 1.45 * scale, cameraPad: 0.4, volume: true,
-          });
-        }
-      }
     }
 
     // --- race gates ---------------------------------------------------------
