@@ -1,2 +1,2 @@
-Built by scripts/youknow/build-dsp.sh from protocodus/dsp-product-lib 60c7f91a6d168daea22264f376e30584f6d8d4df (Products/YouKnow)
+Built by scripts/youknow/build-dsp.sh from protocodus/dsp-product-lib ef4c773fdc30fcb58970706f02e08fcad9807cdc (Products/YouKnow)
 with protocodus/dsp-shared-lib e11ba1fd7fc1321dc5062b080348de16bb4cbfce (the product library's External/ProtocodusDSP gitlink).
