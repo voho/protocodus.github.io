@@ -35,6 +35,19 @@ function score(patch, rate, block, gesture) {
   commands.push(['reset', 0, 0]);
   for (let i = 48; i < bank.keys.length; i++)
     if (i !== 50 || patch.values[i]) set(bank.keys[i], patch.values[i]);
+  if (gesture === 'reduce') {
+    set('instrument', 0);
+    set('space', 0);
+    set('articulation', 0);
+    set('players', 7 / 15);
+    gate(41, 96);
+    play(16800);
+    set('players', 1 / 15);
+    play(2400);
+    gate(41);
+    play(96000);
+    return commands;
+  }
   if (gesture === 'crossing') {
     set('instrument', 0);
     set('players', 0);
@@ -179,6 +192,7 @@ try {
   ]);
   // Solo cello gestures exercise the return from a low finger change,
   // the catch on D, the detached lift and a change of string in Legato.
+  // Check the release after reducing an eight-player cello section to two.
   const cases = bank.patches.map((p) => [p, 48000, 128, 'auto']);
   cases.push(
     [bank.patches[2], 44100, 79, 'manual'],
@@ -186,7 +200,8 @@ try {
     [bank.patches[0], 48000, 128, 'descent'],
     [bank.patches[0], 96000, 237, 'soft'],
     [bank.patches[0], 44100, 79, 'separate'],
-    [bank.patches[2], 48000, 113, 'crossing']
+    [bank.patches[2], 48000, 113, 'crossing'],
+    [bank.patches[2], 48000, 113, 'reduce']
   );
   for (const [patch, rate, block, gesture] of cases) {
     const commands = score(patch, rate, block, gesture);
