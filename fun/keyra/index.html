@@ -25,6 +25,7 @@
   <meta name="twitter:image:alt" content="Keyra’s browser player with the piano keyboard, microphone mixer and three pedals.">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./keys.css">
+  <link rel="stylesheet" href="/fun/shared/instrument-header.css">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -42,17 +43,18 @@
 <body>
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
   <a class="skip-link" href="#piano">Skip to piano</a>
-  <header class="masthead">
-    <div class="wrap topbar">
-      <img class="cover" src="/fun/keyra/keyra-card.webp" width="800" height="800" alt="">
-      <div class="identity"><h1>Keyra</h1><p>Physically modelled acoustic piano</p></div>
-      <nav aria-label="Site navigation">
-        <a class="brand" href="/"><img src="/assets/images/logo.svg" width="24" height="24" alt="">Protocodus</a>
-        <a href="/fun/">Fun</a>
-        <a href="/product/keyra/">About Keyra</a>
-      </nav>
-    </div>
+  <!-- instrument-header:start -->
+  <header class="player-header">
+    <a class="player-brand" href="/" data-analytics-cta="player_header_brand" data-analytics-action="navigate_home"><img src="/assets/images/logo.svg" width="26" height="26" alt="">Protocodus</a>
+    <div class="player-title"><h1>Keyra</h1><p>Physically modelled acoustic piano</p></div>
+    <nav class="player-links" aria-label="Site navigation">
+      <a href="/#instruments" data-analytics-cta="player_header_instruments" data-analytics-action="browse_instruments">All instruments</a>
+      <a href="/product/keyra/" data-analytics-cta="player_header_product" data-analytics-action="select_product">About Keyra</a>
+      <a href="https://buymeacoffee.com/protocodus" data-analytics-cta="player_header_buy_me_a_coffee" data-analytics-action="open_support"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg>Buy me a coffee</a>
+    </nav>
+    <a class="player-buy" href="https://www.reasonstudios.com/shop/rack-extension/keyra-modelled-grand-piano/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=player_header_shop_buy" data-analytics-cta="player_header_shop_buy" data-analytics-action="open_shop">Buy Keyra<span class="player-wide">for Reason</span><span class="player-arrow" aria-hidden="true">↗</span></a>
   </header>
+  <!-- instrument-header:end -->
   <main id="piano" class="wrap">
     <noscript><p>Enable JavaScript to play Keyra.</p></noscript>
     <section class="instrument" aria-label="Piano console">

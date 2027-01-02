@@ -23,6 +23,9 @@ The [browser instruments](/fun/) play the native models for [Keyra](scripts/keyr
 [YouKnow](scripts/youknow/README.md). To check them against the product library,
 fetch its main branch and run `node tests/player-sources.mjs /path/to/dsp-product-lib`.
 Each player records both DSP revisions in its own `dsp/SOURCE.txt`.
+They share one header: its markup is in `scripts/instrument-header.mjs`, its look in
+`fun/shared/instrument-header.css`. Run `node scripts/instrument-header.mjs` after changing it,
+adding a player or syncing the Shop; a player gets its Buy button once its device is in the Shop.
 
 The [6 November release audit](docs/reason-shop-status.md) records accepted
 device versions, public Shop pages and the remaining publication blockers.

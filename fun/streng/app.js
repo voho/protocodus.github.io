@@ -1168,10 +1168,6 @@
     $('restart').onclick = () => recall(initial, name, program);
     $('how').onclick = () => $('guide').showModal();
     $('close').onclick = () => $('guide').close();
-    $('word').onclick = (e) => {
-      e.preventDefault();
-      scrollTo(0, 0);
-    };
     let p = $('piano');
     p.onpointerdown = (e) => {
       if (e.button !== 0) return;
