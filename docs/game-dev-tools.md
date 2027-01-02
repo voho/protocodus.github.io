@@ -22,6 +22,22 @@ source, license and credit of every third-party asset next to the game.
 | [StableGen](https://github.com/sakalond/StableGen) | Blender add-on: textures meshes and scenes with diffusion models, generates meshes from a prompt or image (TRELLIS.2), rigs them, and rebuilds them as low poly. | Blender 4.2 to 4.5 or 5.1+, a ComfyUI server with a GPU | GPL-3.0 (the add-on; check each model's license for the outputs) | A game needs custom textured or rigged models that no library has. Runs on the person's machine, not in a cloud thread. |
 | [IDOL](https://huggingface.co/speridlabs/idol) | Turns one image into a 3D Gaussian splat. | NVIDIA GPU with about 7 GB VRAM; gated FLUX.2 and DINOv3 weights | Apache-2.0 | Rarely. It outputs `.ply` splats, not meshes, so three.js needs a splat renderer. Only for a splat backdrop. |
 
+## Blender skills
+
+`.claude/skills/` holds the 95 skills of
+[blender-skills](https://github.com/arjun988/blender-skills) 2.2.0, MIT, copied
+unchanged from commit `7867ac6`. Start with `blender-director`, which picks the
+others. To update, copy the upstream `.claude/skills/` over it.
+
+- The skills expect a running Blender with the
+  [BlenderMCP add-on](https://github.com/ahujasid/blender-mcp). A cloud thread has
+  none: follow their modelling advice in a `bpy` script instead (`pip install bpy`),
+  as `scripts/rally/models/` does.
+- Their triangle and texture budgets are for engine games on PC, console and mobile. Keep to the
+  game's own budget, and export plain GLB, since our loaders have no decoders.
+- `meshy-3d` sends the prompt or images to Meshy and spends paid credits. Ask the
+  owner first.
+
 ## Building and testing games
 
 | Tool | What it does | License | Use it when |
