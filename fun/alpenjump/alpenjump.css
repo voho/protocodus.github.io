@@ -15,8 +15,8 @@ body:not(.loaded) .choice-pills, body:not(.loaded) [data-best] { display: none; 
 .curtain[data-screen='paused'] .run-stats strong { font-size: calc(var(--ui-label) * 1.5); }
 
 /* The hill's size: a row of pills, one pressed. */
-.choice-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 26px; }
-.choice-pills button { min-height: 30px; padding: 4px 12px; border: 1px solid rgba(247, 245, 239, 0.35); border-radius: 15px; color: var(--paper); background: transparent; cursor: pointer; }
+.choice-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 26px; }
+.choice-pills button { min-height: 30px; padding: 4px 9px; border: 1px solid rgba(247, 245, 239, 0.35); border-radius: 15px; color: var(--paper); background: transparent; cursor: pointer; }
 .choice-pills button span { margin-left: 4px; color: var(--muted); font-size: 0.86em; }
 .choice-pills button[aria-pressed='true'] { color: #0d1b28; border-color: var(--paper); background: var(--paper); }
 .choice-pills button[aria-pressed='true'] span { color: rgba(13, 27, 40, 0.7); }
