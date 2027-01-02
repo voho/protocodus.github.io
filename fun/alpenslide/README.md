@@ -6,7 +6,7 @@ Serve the repository root with any static HTTP server and open `/fun/alpenslide/
 
 ## Playing
 
-Sprint from the block by pressing left and right in turn, then steer with small touches. Dragging the toes turns the sled harder and costs speed. A bend taken too high or too fast throws the slider out of the run, and the run goes on from a little further up, slower.
+Sprint from the block by pressing left and right in turn, then steer with small touches. Dragging the toes turns the sled harder and costs speed. A bend taken too high or too fast throws the slider out of the run, and the run goes on from a little further up, slower. The title screen has three levels, Easy, Medium and Hard (keys 1, 2, 3): on Medium and Hard a hard knock from a wall, a hard landing or a sled gone sideways at speed puts the slider off the sled in the run as well, and on Hard the slider no longer keeps their own balance. Each level keeps its own best time.
 
 | | Keyboard | Gamepad | Touch |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ Sprint from the block by pressing left and right in turn, then steer with small 
 
 ## How it is put together
 
-`js/run.js` and `js/physics.js` are the game itself and draw nothing, which is how `tests/physics-check.mjs` slides whole runs through them. The sled is a point on the ice surface of `js/track.js`, stepped 240 times a second: it can leave the ice over the lip, fly, land in the snow and tumble. The slider leans against a slide across the ice without being told, so a run nobody steers stays on the ice and wins nothing; a sled with no speed left is paddled along by hand, because the run climbs to its finish.
+`js/run.js` and `js/physics.js` are the game itself and draw nothing, which is how `tests/physics-check.mjs` slides whole runs through them. The sled is a point on the ice surface of `js/track.js`, stepped 240 times a second: it can leave the ice over the lip, fly, land in the snow and tumble. The slider lies on the saddle as a mass on a spring: a wall that turns the sled throws the body across it, a body off the middle leans on that runner and steers, and thrown far enough it is off (`LEVELS` in `js/physics.js` says how far on each level). A slider who has come off is `js/ragdoll.js`: thirteen joints and the sled's four corners as masses held at their distances, with the limits a body's joints have, meeting the ice, the walls, the bank and the land each with its own friction. `js/rider.js` lays the figure over the joints, and the run keeps them on its tape for the replay. The slider leans against a slide across the ice without being told, so a run nobody steers stays on the ice and wins nothing; a sled with no speed left is paddled along by hand, because the run climbs to its finish.
 
 The ice is a mirror at a low angle: `js/ice.js` looks up the reflected ray in the last frame, which `js/post.js` keeps. `js/pilot.js` drives the title screen and sets the time the medals are measured against, and `tools/line.mjs` writes its line to `data/line.json`. `js/guide.js` paints that line on the ice ahead of a slider who has no medal yet. A slider with no run of their own chases the pilot's, slowed to the bronze time. A medal run is met with paper in the air over the run-out (`js/confetti.js`).
 
@@ -35,7 +35,7 @@ The menu and the HUD are the Alpen games' shared sheet, `fun/shared/alpine-ui.cs
 npm run test:alpenslide
 ```
 
-slides five whole runs (the pilot, nobody steering, someone pressed up every wall, a fall after the finish, and the worst of hands, who fights every wall a quarter of a second late) and checks the times, speeds, loads, crashes and that every run ends.
+slides whole runs (the pilot, nobody steering, someone pressed up every wall, a fall after the finish, the worst of hands, who fights every wall a quarter of a second late, and a slider who throws the sled from side to side on Easy and on Hard) and checks the times, speeds, loads, crashes, what each level lets throw a slider, that a fallen slider's body holds together and comes to rest, and that every run ends.
 
 ## Rebuilding the data
 

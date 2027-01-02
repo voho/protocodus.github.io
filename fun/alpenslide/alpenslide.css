@@ -25,6 +25,16 @@
 .curtain-footer span a { color: inherit; text-underline-offset: 4px; }
 .curtain-footer span a:hover { color: var(--accent); }
 
+/* Easy, medium, hard: three of the menu's small buttons in a row, the chosen one filled. */
+.levels { margin-top: 22px; }
+.level-buttons { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.level-buttons button { appearance: none; border: 0; background: transparent; color: var(--paper); font: inherit; font-size: var(--ui-copy); letter-spacing: 0.04em; padding: 0.55em 1.25em; cursor: pointer; }
+.level-buttons button + button { border-left: 1px solid var(--line); }
+.level-buttons button[aria-pressed='true'] { background: var(--paper); color: var(--ink); }
+.level-buttons button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.level-note { margin: 0.7em 0 0; color: var(--muted); font-size: var(--ui-copy); max-width: 34em; }
+body:not(.loaded) .levels { display: none; }
+
 /* The clock's split: green ahead of your best, amber behind, plain with no best yet. */
 .combo { font-variant-numeric: tabular-nums; }
 .combo[data-ahead='true'] { color: #8fd0a8; }
