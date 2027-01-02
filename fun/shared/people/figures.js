@@ -5,8 +5,8 @@
 //
 // What they watch is `uCar`: where it is, and in w how fast it goes (0 to 1).
 // A car, a sled or a skier all do. `uRain` opens the umbrellas, and `uCold`
-// puts gloves on the hands for a winter's day.
-import * as THREE from 'three';
+// puts gloves on the hands for a winter's day. Whoever builds something here
+// hands in the game's own three.js, so a page and a test can both import this.
 import { people as models } from './models.js';
 
 export { models };
@@ -72,7 +72,7 @@ export function openPart({ v, i }) {
 
 // One kind of person, with everything that somebody in these clothes may wear.
 const garments = ['hood', 'rucksack', 'cap', 'beanie', 'shoes'];
-export function person(cut, face, faces, far, hand) {
+export function person(THREE, cut, face, faces, far, hand) {
   const woman = cut[0] === 'w', level = far ? 'far' : 'near';
   const parts = [cut, woman ? 'w_jeans' : 'm_jeans', ...garments, 'hair_' + face].map((name) => openPart((faces[name] ?? models[name])[level]));
   parts.push(openPart(faces['face_' + face][level]), hand);
@@ -92,7 +92,7 @@ export function person(cut, face, faces, far, hand) {
 }
 
 // What people hold: a telephone or a camera, a flag and an umbrella.
-export function carried(far, flag) {
+export function carried(THREE, far, flag) {
   const positions = [], roles = [], indices = [];
   function vertex(x, y, z, part, tint, bend = 0) {
     positions.push(x, y, z);
@@ -601,7 +601,7 @@ const dress = `
     }
   }`;
 
-export function crowdMaterial(caps, uniforms, folds) {
+export function crowdMaterial(THREE, caps, uniforms, folds) {
   const material = new THREE[caps.advanced ? 'MeshStandardMaterial' : 'MeshLambertMaterial']({ side: THREE.DoubleSide, normalMap: folds });
   if (caps.advanced) material.roughness = 0.88;
   material.name = 'Spectators';
@@ -666,7 +666,7 @@ export function crowdMaterial(caps, uniforms, folds) {
   return material;
 }
 
-export function crowdDepth(uniforms) {
+export function crowdDepth(THREE, uniforms) {
   const material = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uCold: { value: 0 } }, uniforms);

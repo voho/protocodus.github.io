@@ -29,13 +29,13 @@ export function* gatherCrowd(c) {
   const uniforms = { uTime: c.windTime, uRain: weather.rain, uCar: c.carWake };
   const folds = c.texture('../../shared/people/folds');
   folds.colorSpace = THREE.NoColorSpace;
-  const material = crowdMaterial(caps, uniforms, folds), depth = crowdDepth(uniforms);
-  const flag = flags[route.site.region ?? 'bohemia'], held = [carried(false, flag), carried(true, flag)];
+  const material = crowdMaterial(THREE, caps, uniforms, folds), depth = crowdDepth(THREE, uniforms);
+  const flag = flags[route.site.region ?? 'bohemia'], held = [carried(THREE, false, flag), carried(THREE, true, flag)];
   // The people of the region bring their own faces.
   const { faces } = route.land, shapes = new Map();
   function shapeOf(cut, face) {
     const key = cut + face;
-    if (!shapes.has(key)) shapes.set(key, [false, true].map((far) => person(cut, face, faces ?? models, far, held[Number(far)])));
+    if (!shapes.has(key)) shapes.set(key, [false, true].map((far) => person(THREE, cut, face, faces ?? models, far, held[Number(far)])));
     return shapes.get(key);
   }
   const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);

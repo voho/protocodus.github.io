@@ -43,6 +43,7 @@ import { createSnowmaking } from './snowmaking.js';
 import { bankAt, createGroomer } from './groomer.js';
 import { createFireworks } from './fireworks.js';
 import { createBigAir } from './bigair.js';
+import { watchRider } from './spectators.js';
 import { clockText, createRace, createRaceClock, dayName, gapText, medalFor, raceDay, today } from './race.js';
 import { createRivals } from './rivals.js';
 import { createDays } from './days.js';
@@ -2680,6 +2681,7 @@ function frame(now) {
       }
     }
 
+    watchRider(dt, rider);
     huts.update(dt, rider, w, onCocoa);
     rails.update(rider.pos.z, w.night);
     pisteLights.update(rider.pos.z, w);

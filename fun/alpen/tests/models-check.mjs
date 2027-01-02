@@ -2846,26 +2846,32 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
   assert.deepEqual(webpSize(await readFile(new URL('assets/textures/clouds/cumulus.webp', base))),
     [1024, 1024], 'the heaped clouds');
 }
-/* The crowd at a kicker or a halfpipe is Alpenslide's modelled spectators
-   (`fun/alpenslide/data/crowd.glb`, drawn by `js/bigair.js`). That file is
-   another game's, so what bigair.js reads from it is pinned here: standing
-   people of a person's height with their feet on the ground, each saying
-   what every vertex is and how open it is, inside a stand-in's budget. */
+/* The crowd at a kicker, the guests at a hut and the people by an arch are
+   the ones every game shares (`fun/shared/people`, stood by
+   `js/spectators.js`). What Alpen relies on is pinned here: people of a
+   person's height with their feet on the ground, and a plain form cheap
+   enough for a crowd seen from a board at speed. */
 {
-  const { parseGlb } = await import(new URL('js/glb.js', base).href);
-  const bytes = await readFile(new URL('../alpenslide/data/crowd.glb', base));
-  const nodes = parseGlb(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-  const poses = Object.keys(nodes).filter((name) => !name.endsWith('-far'));
-  assert.ok(poses.length >= 6, 'enough different spectators for a crowd: ' + poses.length);
-  for (const name of poses) {
-    const { attributes: a, index } = nodes[name].prims[0];
-    assert.ok(index.length / 3 <= 3000, name + ': triangle budget ' + index.length / 3);
-    assert.equal(a._PART.length * 3, a.POSITION.length, name + ': every vertex says what it is');
-    assert.equal(a._AO.length * 3, a.POSITION.length, name + ': and how open to the sky');
-    let low = Infinity, high = -Infinity;
-    for (let i = 1; i < a.POSITION.length; i += 3) { low = Math.min(low, a.POSITION[i]); high = Math.max(high, a.POSITION[i]); }
-    assert.ok(Math.abs(low) < 0.05 && high > 1.5 && high < 2.5, `${name}: stands on the ground, ${high.toFixed(2)} m to the top`);
-    for (const part of a._PART) assert.ok(part >= 0 && part <= 12, name + ': a part bigair.js has a colour for');
+  const THREE = await import(new URL('../../assets/vendor/three/three.module.min.js', base).href);
+  const { peoplePool } = await import(new URL('../shared/people/crowd.js', base).href);
+  const pool = peoplePool(THREE, { uniforms: {}, folds: null, cold: true, advanced: false });
+  pool.begin();
+  for (let i = 0; i < 60; i++) pool.put(i, i, 0, 0, 0);
+  pool.end();
+  assert.ok(pool.group.children.length >= 4, 'enough different spectators for a crowd: ' + pool.group.children.length);
+  for (const mesh of pool.group.children) {
+    const { near, far } = mesh.userData;
+    assert.ok(far.index.count / 3 <= 3000, 'the plain form is inside a crowd\'s triangle budget: ' + far.index.count / 3);
+    assert.ok(near.index.count / 3 <= 14000, 'the full form: ' + near.index.count / 3);
+    for (const g of [near, far]) {
+      g.computeBoundingBox();
+      const { min, max } = g.boundingBox;
+      assert.ok(Math.abs(min.y) < 0.05 && max.y > 1.5 && max.y < 3.2 /* a flag or an umbrella held up is part of the mesh */, `stands on the ground, ${max.y.toFixed(2)} m to the top`);
+    }
+  }
+  for (let i = 0; i < 60; i++) {
+    const who = pool.whoOf(i);
+    assert.ok(who.build[3] !== 4, 'nobody in short sleeves in the snow');
   }
 }
 console.log('All model geometry checks passed.');

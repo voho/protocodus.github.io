@@ -429,15 +429,15 @@ second atlas drawn at boot (`createTwigAtlas`): two fractal twig sprigs
 as luminance values, with their snow drawn a shade bluer than grey so the
 card material can turn it back into the prop snow colour per texel.
 
-## The crowd at a kicker or a halfpipe — Alpenslide's spectators
+## The crowd, the hut guests and the people by an arch — the shared people
 
-`js/bigair.js` fetches `fun/alpenslide/data/crowd.glb` (sixteen dressed
-spectators on MakeHuman bodies, CC0; see `fun/alpenslide/CREDITS.md` and
-`fun/alpenslide/tools/models/crowd.py`) rather than keep a copy. It draws the
-near-detail nodes, one instanced draw per pose, and colours them from the
-file's `_PART` and `_AO` attributes. Until the file lands, and if it never
-does, the procedural stand-ins in `personGeometry` are drawn. The last
-block of `tests/models-check.mjs` pins what is read from the file.
+Nothing of theirs is in this folder. `js/spectators.js` stands the people all
+the games share (`fun/shared/people`: MakeHuman bodies and faces, CC0, in
+clothes simulated in Blender; see its README and `CREDITS.txt`), dressed for
+the snow. `js/bigair.js`, `js/huts.js` and the arches of `js/race.js` and
+`js/speedtrap.js` each keep a pool of them. They watch the rider and cheer in
+their own shader. The last block of `tests/models-check.mjs` pins what Alpen
+relies on.
 
 ## resort/lift.glb — the gondola line and the snow guns (built in Blender)
 

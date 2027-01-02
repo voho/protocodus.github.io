@@ -160,5 +160,5 @@ export function createSpeedTraps(THREE, shading, storage, on) {
   }
 
   place();
-  return { group: arch, run, reset, update };
+  return { group: arch, run, reset, update, watching };
 }

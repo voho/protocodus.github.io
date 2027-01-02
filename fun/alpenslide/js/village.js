@@ -388,7 +388,7 @@ function buildVenue(track, ground, venue, crowdLines, lay) {
    for the snow. They watch the slider and cheer as they come by. The crowd is
    drawn a few metres of it at a time, so only the people in view are drawn,
    and those across the run in their plainer form. */
-const CROWD_BAY = 16, CROWD_NEAR = 30;
+const CROWD_BAY = 16, CROWD_NEAR = 16;
 
 function buildCrowd(track, ground, lay) {
   const spots = [], places = [], lines = [];
@@ -408,7 +408,7 @@ function buildCrowd(track, ground, lay) {
   const folds = new THREE.TextureLoader().load(FOLDS);
   folds.colorSpace = THREE.NoColorSpace;
   const watched = { value: new THREE.Vector4(0, -1e4, 0, 0) };
-  const crowd = standCrowd({
+  const crowd = standCrowd(THREE, {
     groups: places.map((place) => place.map(([x, y, z, facing, seed]) => ({ x, y, z, facing, seed }))),
     uniforms: { uTime: clock, uCar: watched }, folds, cold: true, flag: { ch: 'furka', us: 'iowa' }[lay.flag] ?? null,
     // The game's own sun, snow and air, around what the people do to their own shader.
