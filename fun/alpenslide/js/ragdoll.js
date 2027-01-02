@@ -68,8 +68,8 @@ const TOP = 55;                         // m/s: nothing of a slider goes faster 
 
 export function createRagdoll(track) {
   const n = COUNT;
-  const x = new Float64Array(n * 3), was = new Float64Array(n * 3), v = new Float64Array(n * 3);
-  const seedS = new Float64Array(n), seedQ = new Float64Array(n), touch = new Uint8Array(n), normal = new Float64Array(n * 3);
+  const x = new Float64Array(n * 3), was = new Float64Array(n * 3), v = new Float64Array(n * 3), start = new Float64Array(n * 3);
+  const seedS = new Float64Array(n), seedQ = new Float64Array(n), touch = new Uint8Array(n), normal = new Float64Array(n * 3), trunk = new Float64Array(n * 2);
   const inv = MASS.map((m) => 1 / m);
   const far = (a, b) => Math.hypot(STAND_ALL[a][0] - STAND_ALL[b][0], STAND_ALL[a][1] - STAND_ALL[b][1], STAND_ALL[a][2] - STAND_ALL[b][2]);
   const STAND_ALL = [...STAND, ...SLED];
@@ -235,6 +235,7 @@ export function createRagdoll(track) {
     if (track.trunks) {
       for (let i = 0; i < n; i++) {
         const k = i * 3, px = x[k], pz = x[k + 2];
+        trunk[i * 2] = trunk[i * 2 + 1] = 0;
         for (let c = 0; c < 4; c++) {
           const list = track.trunks(px + (c & 1 ? 0.6 : -0.6), pz + (c & 2 ? 0.6 : -0.6));
           for (let t = 0; t < list.length; t++) {
@@ -242,8 +243,7 @@ export function createRagdoll(track) {
             if (d2 >= reach * reach || d2 === 0) continue;
             const d = Math.sqrt(d2), out = Math.min(reach - d, 0.06);
             x[k] += dx / d * out; x[k + 2] += dz / d * out;
-            normal[k] = dx / d; normal[k + 1] = 0; normal[k + 2] = dz / d;
-            touch[i] = 3;
+            trunk[i * 2] = dx / d; trunk[i * 2 + 1] = dz / d;
           }
         }
       }
@@ -253,27 +253,47 @@ export function createRagdoll(track) {
       const k = i * 3, body = i < BODY;
       // What the mass was doing before the ground stopped it says how hard it struck.
       const into = touch[i] ? -(v[k] * normal[k] + v[k + 1] * normal[k + 1] + v[k + 2] * normal[k + 2]) : 0;
+      start[k] = v[k]; start[k + 1] = v[k + 1]; start[k + 2] = v[k + 2];
       v[k] = (x[k] - was[k]) / dt; v[k + 1] = (x[k + 1] - was[k + 1]) / dt; v[k + 2] = (x[k + 2] - was[k + 2]) / dt;
       const quick = Math.hypot(v[k], v[k + 1], v[k + 2]);
       if (quick > TOP) { v[k] *= TOP / quick; v[k + 1] *= TOP / quick; v[k + 2] *= TOP / quick; }
+      const tx0 = trunk[i * 2], tz0 = trunk[i * 2 + 1];
+      if (tx0 || tz0) {
+        // Against a trunk: what the mass came at it with is gone but for a little, and the bark holds what slides along it.
+        const came = -(start[k] * tx0 + start[k + 2] * tz0), now = v[k] * tx0 + v[k + 2] * tz0;
+        const away = came > 0 ? came * 0.12 : Math.max(0, Math.min(now, -came));
+        v[k] += tx0 * (away - now); v[k + 2] += tz0 * (away - now);
+        const keep = Math.max(0, 1 - BARK * Math.max(0, came) / (Math.hypot(v[k], v[k + 1], v[k + 2]) || 1));
+        v[k] *= keep; v[k + 1] *= keep; v[k + 2] *= keep;
+        if (came > 1.2 && body) hit = Math.max(hit, Math.min(1, came / 9) * (MASS[i] > 5 ? 1 : 0.45));
+      }
       if (!touch[i]) continue;
       const nx = normal[k], ny = normal[k + 1], nz = normal[k + 2];
       let vn = v[k] * nx + v[k + 1] * ny + v[k + 2] * nz;
-      const ice = touch[i] === 1, bark = touch[i] === 3;
+      const ice = touch[i] === 1;
       // Ice gives a little back. Snow takes it all. What only lifted the mass out of the ground is not speed.
-      const off = into > 1.2 ? into * (ice ? 0.22 : bark ? 0.12 : 0.05) : Math.max(0, Math.min(vn, -into));
+      const off = into > 1.2 ? into * (ice ? 0.22 : 0.05) : Math.max(0, Math.min(vn, -into));
       v[k] += nx * (off - vn); v[k + 1] += ny * (off - vn); v[k + 2] += nz * (off - vn);
       vn = off;
       if (into > 1.2 && body) hit = Math.max(hit, Math.min(1, into / 9) * (MASS[i] > 5 ? 1 : 0.45));
       const tx = v[k] - nx * vn, ty = v[k + 1] - ny * vn, tz = v[k + 2] - nz * vn, slide = Math.hypot(tx, ty, tz);
       if (slide > 1e-6) {
-        const mu = ice ? (body ? ICE_SUIT : ICE_STEEL) : bark ? BARK : body ? SNOW : SNOW_SLED;
+        const mu = ice ? (body ? ICE_SUIT : ICE_STEEL) : body ? SNOW : SNOW_SLED;
         // Snow also has to be pushed out of the way, the more the faster.
-        const lose = Math.min(slide, mu * (Math.max(0, into) + G * dt * Math.max(bark ? 0 : 0.2, ny)) + (ice || bark ? 0 : slide * 2.2 * dt)) / slide;
+        const lose = Math.min(slide, mu * (Math.max(0, into) + G * dt * Math.max(0.2, ny)) + (ice ? 0 : slide * 2.2 * dt)) / slide;
         v[k] -= tx * lose; v[k + 1] -= ty * lose; v[k + 2] -= tz * lose;
-        if (!ice && !bark && body) { snow += slide; snowed++; }
+        if (!ice && body) { snow += slide; snowed++; }
       }
     }
+    // Gravity is the only thing that gives a falling body speed, and it has had its turn above: whatever the ground,
+    // a trunk or a joint did in this step, the body and the sled do not come out of it with more than they went in with.
+    let before = 0, after = 0;
+    for (let i = 0; i < n; i++) {
+      const k = i * 3;
+      before += MASS[i] * (start[k] * start[k] + start[k + 1] * start[k + 1] + start[k + 2] * start[k + 2]);
+      after += MASS[i] * (v[k] * v[k] + v[k + 1] * v[k + 1] + v[k + 2] * v[k + 2]);
+    }
+    if (after > before && after > 0) { const less = Math.sqrt(before / after); for (let k = 0; k < n * 3; k++) v[k] *= less; }
     doll.hit = hit;
     doll.plough = snowed ? snow / snowed : 0;
     doll.age += dt;
