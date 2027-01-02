@@ -499,7 +499,9 @@ game's own three.js coordinates and the skeleton constants are copied from
 - `rider.glb` holds one node per rigid segment of the rig — pelvis, torso
   (jacket, hood, pack), head (gaiter, goggles, helmet), upper arm,
   forearm and thigh as lead/rear mirror pairs, shin, boot and binding —
-  each at the origin of its segment's frame. The board's deck stays
+  each at the origin of its segment's frame. `rider_pack` is the pack and
+  its straps once more, alone in the torso's frame, for the shared body
+  (below). The board's deck stays
   procedural (its flex shader and top-sheet mapping are built on it); the
   bindings and boots are bolted onto it at load.
 - `npcs.glb` holds each figure's two halves for a skier and a boarder (the
@@ -518,7 +520,10 @@ others. Cloth therefore runs unbroken over a shoulder, a hip and a knee. The
 player's rigid cloth pieces are still loaded: the pose and the fall's bounds
 are written on them and they cast his shadow; they are only left out of the
 picture. Helmet, goggles, gloves, boots, bindings and pack are drawn from
-the files as before.
+the files as before; the gold cuffs, the piping and the darker yoke of the
+old jacket are drawn on the new one by its shader, and the headlamp spills
+onto it. The others are drawn in full within 28 m of the player, plainly
+beyond.
 
 Materials carry only a role name (`shell`, `trim`, `npcJacket`…); colour,
 the cloth masks and the per-figure dress are assigned in `riderModel.js`

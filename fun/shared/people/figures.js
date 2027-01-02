@@ -682,7 +682,9 @@ export function crowdMaterial(THREE, caps, uniforms, folds) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         #define STAGE_PEOPLE
-        uniform float uCold, uSnowed;
+        uniform float uCold, uSnowed, uYoke;
+        uniform vec4 uCuff, uPiping;
+        uniform vec3 uGlow;
         varying vec3 vDress, vSpot;
         varying vec4 vWho, vBuild;
         varying float vShout, vShade;
@@ -697,6 +699,18 @@ export function crowdMaterial(THREE, caps, uniforms, folds) {
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb = vDress;
         vec3 vFold = texture2D(normalMap, vNormalMapUv).xyz;` + dress + (caps.rig ? `
+        // What a game sews on: cuffs, piping across the chest, a darker yoke.
+        if (dye == 0 && part != 7) {
+          float soft = clamp(length(fwidth(at)) * 1.2, .0012, .05);
+          float yoke = sleeve ? smoothstep(1.33, 1.36, at.y) : smoothstep(1.352, 1.362, at.y);
+          diffuseColor.rgb *= 1. - uYoke * yoke;
+          float cuff = sleeve ? 1. - smoothstep(.914 - soft, .914 + soft, at.y) : 0.;
+          diffuseColor.rgb = mix(diffuseColor.rgb, uCuff.rgb * lit, cuff * uCuff.a);
+          float line = sleeve ? 0. : 1. - smoothstep(.0035, .0035 + soft, abs(at.y - 1.352));
+          diffuseColor.rgb = mix(diffuseColor.rgb, uPiping.rgb * lit, line * uPiping.a);
+        }
+        // A lamp the figure carries spills onto its own clothes.
+        totalEmissiveRadiance += diffuseColor.rgb * uGlow;
         // Snow that stays on the cloth after a fall, in patches.
         if (dye < 2 && uSnowed > .001) {
           float packed = lump(vSpot * 17.) * .6 + lump(vSpot * 61.) * .4;
@@ -718,7 +732,7 @@ export function crowdMaterial(THREE, caps, uniforms, folds) {
           normal = normalize(normal - slope * smoothstep(34., 12., vViewPosition.z));
         }`)
   };
-  material.customProgramCacheKey = () => (caps.rig ? 'people-rig-v1' : 'people-crowd-v7');
+  material.customProgramCacheKey = () => (caps.rig ? 'people-rig-v2' : 'people-crowd-v7');
   return material;
 }
 

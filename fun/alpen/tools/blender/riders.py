@@ -1254,7 +1254,7 @@ def clear_collection(col):
 # the rider costs about 13.8k of these plus the board's deck.
 PLAYER_BUDGET = {
     'pelvis': 400, 'torso': 3000, 'head': 1600, 'upperArm': 600, 'foreArm': 900,
-    'thigh': 600, 'shin': 600, 'boot': 800, 'binding': 900,
+    'thigh': 600, 'shin': 600, 'boot': 800, 'binding': 900, 'pack': 700,
 }
 
 
@@ -1265,6 +1265,9 @@ def build_player():
     for name, parts, budget in (
         ('rider_pelvis', player_pelvis(), PLAYER_BUDGET['pelvis']),
         ('rider_torso', player_torso(), PLAYER_BUDGET['torso']),
+        # the pack and its straps again, alone: what stays on his back when the
+        # shared body wears the jacket (`dressBody` in js/riderModel.js)
+        ('rider_pack', pack_parts(), PLAYER_BUDGET['pack']),
         ('rider_head', player_head(), PLAYER_BUDGET['head']),
         ('rider_upperArm', player_upper_arm(), PLAYER_BUDGET['upperArm']),
         ('rider_foreArm_lead', player_fore_arm(True), PLAYER_BUDGET['foreArm']),

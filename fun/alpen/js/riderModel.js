@@ -1574,7 +1574,7 @@ export function adoptRiderModels(THREE, nodes, deck) {
     pelvis: clothed(['rider_pelvis']),
     torso: clothed(['rider_torso'], RIDER_ROLES, flapModelTorso),
     // what stays on his back when the shared body wears the jacket (see `dressBody`)
-    pack: clothed([{ ...need('rider_torso'), prims: need('rider_torso').prims.filter((p) => PACK_ROLES.has(p.role)) }]),
+    pack: clothed([nodes.rider_pack || { ...need('rider_torso'), prims: need('rider_torso').prims.filter((p) => PACK_ROLES.has(p.role)) }]),
     head: clothed(['rider_head']),
     upperArm: clothed(['rider_upperArm'], RIDER_ROLES, flapModelSleeve),
     foreArmLead: clothed([half('rider_foreArm_lead', false)], GLOVE_ROLES),
@@ -4037,6 +4037,8 @@ export function createRiderModel(THREE, shading) {
     // …and the rig's materials read the lamp back, so the spill above tracks
     // the same fade the beam does rather than a second opinion about night.
     lampUniform.value = headlamp.level;
+    // the same spill the modelled kit takes (see `uLampGlow`), on the shared cloth
+    bodyGlow.value.set(0.45, 0.62, 0.85).multiplyScalar(headlamp.level * 0.1);
   }
 
   /* The modelled rider, swapped in once `rider.glb` has arrived (see
@@ -4094,6 +4096,10 @@ export function createRiderModel(THREE, shading) {
   };
   let body = null;
   let bodyFolds = null;
+  // What was sewn on the modelled jacket, drawn on this one: gold cuffs, the kit's piping, a darker yoke.
+  const bodyCuff = { value: new THREE.Vector4(...new THREE.Color(YELLOW).toArray(), 1) };
+  const bodyPiping = { value: new THREE.Vector4(...new THREE.Color(MINT).toArray(), 1) };
+  const bodyGlow = { value: new THREE.Vector3() };
   const inkOf = (hex) => {
     const c = new THREE.Color(hex);
     return [c.r, c.g, c.b];
@@ -4114,7 +4120,7 @@ export function createRiderModel(THREE, shading) {
       },
       hide: { hands: true, shoes: true, head: true, hats: true },
       folds: bodyFolds, advanced: false,
-      uniforms: { uSnowed: cakedUniform },
+      uniforms: { uSnowed: cakedUniform, uCuff: bodyCuff, uPiping: bodyPiping, uYoke: { value: 0.2 }, uGlow: bodyGlow },
       wrap: (material) => shading.apply(material, { hutLight: true }),
     });
     body.mesh.name = 'rider-body';
@@ -4126,6 +4132,8 @@ export function createRiderModel(THREE, shading) {
     for (const mesh of [pelvisMesh, torsoMesh, armLead.upperMesh, armRear.upperMesh, armLead.foreMesh, armRear.foreMesh,
       legLead.upperMesh, legRear.upperMesh, legLead.foreMesh, legRear.foreMesh]) mesh.layers.disable(0);
     packMesh.geometry = pack;
+    // let out to go round the fuller jacket
+    packMesh.scale.set(1.18, 1.05, 1.1);
     packMesh.visible = true;
     poseBody();
   }
@@ -4147,6 +4155,7 @@ export function createRiderModel(THREE, shading) {
   function wear(next) {
     kit = next;
     body?.wear({ jacket: inkOf(kit.shell || SHELL), trousers: inkOf(kit.trouser || DENIM) });
+    bodyPiping.value.set(...new THREE.Color(kit.trim || MINT).toArray(), 1);
     const from = inks.map(([, c]) => new THREE.Color(c));
     const to = inks.map(([role, c]) => new THREE.Color(kit[role] || c));
     const seen = new Set();

@@ -219,24 +219,30 @@ export function peoplePool(THREE, { capacity = 48, shadows = true, children, che
    body is now, in the space of `mesh`: `bones[i]` are those matrices.
 
    `who` is a person as whoIs() gives one, or a number to draw one from.
-   `uniforms` may carry uSnowed: how much snow is packed on the clothes, 0 to 1.
+   `uniforms` may carry uSnowed (how much snow is packed on the clothes, 0 to
+   1), uCuff and uPiping (a colour, and in w whether it is sewn on), uYoke
+   (how much darker the shoulders are) and uGlow (light from a lamp he carries).
    `hide`: what the game draws itself, { hands, shoes, head, hats }. */
 export function actor(THREE, { who = 1, cold = true, hide = {}, uniforms = {}, folds = null, advanced = true, wrap = null, far = false, shadows = false }) {
   const person_ = typeof who === 'number' ? whoIs(who, { cold, children: 0 }) : who;
   const bones = RIG.bones.map(() => new THREE.Matrix4());
   const all = {
-    uRain: { value: 0 }, uTime: { value: 0 }, uCar: { value: new THREE.Vector4() }, ...uniforms, uCold: { value: cold ? 1 : 0 },
+    uRain: { value: 0 }, uTime: { value: 0 }, uCar: { value: new THREE.Vector4() },
+    uCuff: { value: new THREE.Vector4() }, uPiping: { value: new THREE.Vector4() }, uYoke: { value: 0 }, uGlow: { value: new THREE.Vector3() },
+    ...uniforms, uCold: { value: cold ? 1 : 0 },
     uBone: { value: bones },
     uRigHide: { value: new THREE.Vector4(hide.hands ? 1 : 0, hide.shoes ? 1 : 0, hide.head ? 1 : 0, hide.hats ? 1 : 0) },
   };
   const material = crowdMaterial(THREE, { advanced, rig: true }, all, folds);
   wrap?.(material);
-  const held = carried(THREE, true, flags.bohemia);
-  const geometry = person(THREE, person_.cut, person_.face, models, far, held);
-  const mesh = new THREE.InstancedMesh(geometry, material, 1);
+  // Both forms share what is said about the person; `far` is the one drawn until detail() says otherwise.
+  const forms = [false, true].map((plain) => person(THREE, person_.cut, person_.face, models, plain, carried(THREE, plain, flags.bohemia)));
   for (const [name, wide] of [...FIELDS, ['daylight', 1]]) {
-    geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(wide).fill(name === 'daylight' ? 1 : 0), wide));
+    const attribute = new THREE.InstancedBufferAttribute(new Float32Array(wide).fill(name === 'daylight' ? 1 : 0), wide);
+    for (const form of forms) form.setAttribute(name, attribute);
   }
+  const geometry = forms[far ? 1 : 0];
+  const mesh = new THREE.InstancedMesh(geometry, material, 1);
   mesh.setMatrixAt(0, new THREE.Matrix4());
   mesh.frustumCulled = false;
   mesh.name = 'Person';
@@ -253,7 +259,9 @@ export function actor(THREE, { who = 1, cold = true, hide = {}, uniforms = {}, f
   };
   wear({});
   return {
-    mesh, material, bones, who: person_, wear,
-    dispose() { geometry.dispose(); material.dispose(); depth?.dispose(); mesh.dispose(); },
+    mesh, material, bones, who: person_, wear, uniforms: all,
+    // Drawn in full when somebody is close enough to see it, plainly otherwise.
+    detail(close) { mesh.geometry = forms[close ? 0 : 1]; },
+    dispose() { for (const form of forms) form.dispose(); material.dispose(); depth?.dispose(); mesh.dispose(); },
   };
 }

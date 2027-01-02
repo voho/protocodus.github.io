@@ -2083,7 +2083,11 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
           }
         }
       }
-      for (const npc of npcs) poseWorn(npc);
+      for (const npc of npcs) {
+        poseWorn(npc);
+        // in full for as long as the rider is near enough to see the cloth
+        npc.worn?.detail(Math.hypot(npc.x - rx, npc.z - rz) < 28);
+      }
     },
     /* Swap every figure for its modelled self. The meshes, their material
        and their shadows stay; the hip the body hangs from moves to the one
