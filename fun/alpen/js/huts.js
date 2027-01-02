@@ -63,7 +63,7 @@
 import { compose } from './geom.js';
 import { parseGlb } from './glb.js';
 import { track } from './loading.js';
-import { spectators, spectatorGeometry } from './spectators.js';
+import { crowd as spectatorPool } from './spectators.js';
 import {
   heightAt, nearestCenter, corridorHalfAt, gradeAt, pisteCenter,
 } from './terrain.js';
@@ -1140,30 +1140,12 @@ export function createHuts(THREE, shading) {
     .catch((err) => console.warn('Alpen: keeping the procedural hut —', err)));
 
   /* Somebody is in. Three guests stand on the terrace of every hut, at the
-     rail and away from the bench, looking out over the run: the modelled
-     spectators (spectators.js), merged into one more instanced draw that
-     rides the shell's own matrices. A hut without them is what it was. */
-  let guests = null;
-  spectators().then((poses) => {
-    if (!poses) return;
-    const parts = [
-      ['man-pockets', 2, -1.75, -3.9, Math.PI + 0.15],
-      ['woman-stand', 4, -0.85, -3.75, Math.PI - 0.5],
-      ['big-pockets', 7, -1.5, -2.85, 2.5],
-    ].filter(([name]) => poses[name]).map(([name, k, x, z, yaw]) => ({
-      geo: spectatorGeometry(THREE, poses[name], k), pos: [x, TERRACE_DECK, z], rot: [0, yaw, 0],
-    }));
-    if (!parts.length) return;
-    guests = new THREE.InstancedMesh(compose(THREE, parts),
-      shading.apply(new THREE.MeshLambertMaterial({ vertexColors: true }), { hutLight: true }), HUTS.live);
-    for (const part of parts) part.geo.dispose();
-    guests.name = 'hut-guests';
-    guests.frustumCulled = false;
-    guests.castShadow = guests.receiveShadow = true;
-    guests.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    group.add(guests);
-    writeInstances();
-  });
+     rail and away from the bench, looking out over the run: the shared
+     spectators (spectators.js), stood again whenever the huts move. */
+  const GUESTS = [[-1.75, -3.9, Math.PI + 0.15], [-0.85, -3.75, Math.PI - 0.5], [-1.5, -2.85, 2.5]];
+  const guests = spectatorPool(THREE, shading, { capacity: HUTS.live * GUESTS.length, light: { hutLight: true }, cheering: 0.6 });
+  guests.group.name = 'hut-guests';
+  group.add(guests.group);
 
   // --- smoke ---------------------------------------------------------------
   const smokeGeo = new THREE.BufferGeometry();
@@ -1286,8 +1268,13 @@ export function createHuts(THREE, shading) {
       m.compose(v, q, s3);
       shell.setMatrixAt(i, m);
       panes.setMatrixAt(i, m);
-      guests?.setMatrixAt(i, m);
     }
+    guests.begin();
+    huts.forEach((h, i) => GUESTS.forEach(([x, z, yaw], k) => {
+      const c = Math.cos(h.yaw), s = Math.sin(h.yaw);
+      guests.put((Math.round(Math.abs(h.z)) % 4096) * 8 + k, h.x + x * c + z * s, h.y + TERRACE_DECK, h.z - x * s + z * c, h.yaw + yaw);
+    }));
+    guests.end();
     // The lamps go where the buildings went, and an empty slot is dark
     for (let i = 0; i < lampAt.length; i++) {
       const h = huts[i];
@@ -1302,10 +1289,6 @@ export function createHuts(THREE, shading) {
     panes.count = huts.length;
     shell.instanceMatrix.needsUpdate = true;
     panes.instanceMatrix.needsUpdate = true;
-    if (guests) {
-      guests.count = huts.length;
-      guests.instanceMatrix.needsUpdate = true;
-    }
   }
 
   function rebuild(riderZ) {

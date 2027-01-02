@@ -618,7 +618,7 @@
       '<?xml version="1.0"?>',
       '<JukeboxPatch version="1.0">',
       '    <DeviceNameInEnglish>Streng Bowed Strings</DeviceNameInEnglish>',
-      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.61.1d1">',
+      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.61.3d1">',
       '        <Object name="custom_properties">'
     ];
     keys.forEach((k, i) => {
@@ -654,7 +654,7 @@
         'JukeboxPatch > Properties[deviceProductID="cz.protocodus.Streng"][deviceVersion] > Object[name="custom_properties"]'
       );
       const version = obj?.parentElement.getAttribute('deviceVersion');
-      if (!['0.56.0d1', '0.57.0d1', '0.57.0d2', '0.58.0d1', '0.59.0d1', '0.60.0d1', '0.61.0d1', '0.61.1d1'].includes(version) || p.querySelector('parsererror'))
+      if (!['0.56.0d1', '0.57.0d1', '0.57.0d2', '0.58.0d1', '0.59.0d1', '0.60.0d1', '0.61.0d1', '0.61.1d1', '0.61.3d1'].includes(version) || p.querySelector('parsererror'))
         throw Error('Wrong device or version');
       const vals = patches[0].values.slice(),
         seen = new Set();
@@ -684,7 +684,7 @@
       vals[53] = 0;
       recall(vals, file.name.replace(/\.(repatch|xml)$/i, ''), -1);
     } catch (e) {
-      notice('Choose a complete Streng 0.56 to 0.61.1 patch. ' + e.message + '.');
+      notice('Choose a complete Streng 0.56 to 0.61.3 patch. ' + e.message + '.');
     }
     $('localFile').value = '';
   }
@@ -1168,10 +1168,6 @@
     $('restart').onclick = () => recall(initial, name, program);
     $('how').onclick = () => $('guide').showModal();
     $('close').onclick = () => $('guide').close();
-    $('word').onclick = (e) => {
-      e.preventDefault();
-      scrollTo(0, 0);
-    };
     let p = $('piano');
     p.onpointerdown = (e) => {
       if (e.button !== 0) return;

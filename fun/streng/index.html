@@ -23,7 +23,8 @@
   <meta name="twitter:description" content="Play a cello, viola or violin with a mouse, keyboard or MIDI. Draw your own bow strokes and blend four stereo microphone pairs.">
   <meta name="twitter:image" content="https://protocodus.cz/fun/streng/streng-card.webp?v=674e996f92f5">
   <meta name="twitter:image:alt" content="Streng’s violin, bow controls, four stereo microphone faders and keyboard.">
-  <link rel="stylesheet" href="./style.css?v=0611d1">
+  <link rel="stylesheet" href="./style.css?v=0611d1h">
+  <link rel="stylesheet" href="/fun/shared/instrument-header.css">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -38,15 +39,21 @@
   <script defer src="/assets/js/analytics.js"></script>
   <script defer src="./metadata.js?v=0611d1"></script>
   <script defer src="./panel.js?v=0611d1"></script>
-  <script defer src="./app.js?v=0611d1"></script>
+  <script defer src="./app.js?v=0611d1h"></script>
 </head>
 <body>
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
-<header><a class="word" href="#top" id="word">ST<span>RE</span>NG</a><h1>Bowed String Engine</h1>
-<nav aria-label="Site navigation">
-<a href="/product/streng/" data-analytics-cta="instrument_product" data-analytics-action="select_product">About Streng</a>
-<a href="/fun/" data-analytics-cta="instrument_fun" data-analytics-action="browse_fun">Fun</a>
-<button id="how">How to play</button></nav></header>
+  <!-- instrument-header:start -->
+  <header class="player-header">
+    <a class="player-brand" href="/" data-analytics-cta="player_header_brand" data-analytics-action="navigate_home"><img src="/assets/images/logo.svg" width="26" height="26" alt="">Protocodus</a>
+    <div class="player-title"><h1>Streng</h1><p>Bowed string engine</p></div>
+    <nav class="player-links" aria-label="Site navigation">
+      <a href="/#instruments" data-analytics-cta="player_header_instruments" data-analytics-action="browse_instruments">All instruments</a>
+      <a href="/product/streng/" data-analytics-cta="player_header_product" data-analytics-action="select_product">About Streng</a>
+      <a href="https://buymeacoffee.com/protocodus" data-analytics-cta="player_header_buy_me_a_coffee" data-analytics-action="open_support"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg>Buy me a coffee</a>
+    </nav>
+  </header>
+  <!-- instrument-header:end -->
 <main id="top">
 <section class="instrument" aria-label="Playable instrument">
   <div class="rail">
@@ -56,8 +63,9 @@
       <button id="zoom" aria-pressed="false" aria-controls="panelWindow">Zoom</button>
       <button id="panelRight" aria-label="Show right side" hidden>›</button>
     </div>
+    <button id="how">How to play</button>
     <div class="spacer"></div><button id="restart" title="Recall the current sound and discard edits">Reset</button>
-    <button id="open" title="Load a Streng 0.56 to 0.61.1 patch">Open</button>
+    <button id="open" title="Load a Streng 0.56 to 0.61.3 patch">Open</button>
     <button id="save" title="Download a patch for Reason">Save patch</button>
     <span class="sep"></span>
     <button id="side" aria-pressed="false">Back</button>
@@ -84,7 +92,7 @@
   </details>
 </section>
 </main>
-<footer><span><a href="/">Protocodus</a> · 0.61.1d1 · <button id="attributions">Credits</button></span><span id="engine">Browser preview · 48 kHz</span>
+<footer><span><a href="/">Protocodus</a> · 0.61.3 · <button id="attributions">Credits</button></span><span id="engine">Browser preview · 48 kHz</span>
 <span><kbd>Z</kbd> <kbd>X</kbd> Octave &nbsp; <kbd>Esc</kbd> Silence</span></footer>
 <div id="msg" role="status" hidden></div>
 <dialog id="credits" aria-labelledby="credits-title">

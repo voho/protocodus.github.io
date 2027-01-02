@@ -14,8 +14,7 @@
   --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
 }
 body {
-  margin: 0 auto;
-  width: min(94vw, clamp(710px, calc(143svh - 444px), 968px));
+  margin: 0;
   background: radial-gradient(ellipse at 29% 0%, #271b14, transparent 58%), #120f0d;
   background-attachment: fixed;
   color: var(--text);
@@ -96,58 +95,25 @@ select {
 input {
   accent-color: var(--gold);
 }
-h1,
 h2,
 h3,
 p {
   margin: 0;
 }
-header,
+main,
+footer {
+  width: min(94vw, clamp(710px, calc(143svh - 444px), 968px));
+  margin-inline: auto;
+}
 footer,
 .rail,
 .foot,
 .info,
 .shift,
-.power,
-nav {
+.power {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-header {
-  height: clamp(64px, 8vh, 92px);
-  border-bottom: 1px solid var(--stroke);
-  gap: 22px;
-}
-.word {
-  font: 700 29px/1 var(--serif);
-  letter-spacing: 0.065em;
-  text-decoration: none;
-  color: var(--text);
-}
-.word span {
-  color: var(--gold);
-}
-h1 {
-  font-size: 14px;
-  font-weight: 430;
-  color: var(--faint);
-  border-left: 1px solid var(--stroke);
-  padding-left: 22px;
-}
-nav {
-  margin-left: auto;
-  gap: 23px;
-}
-nav a,
-nav button {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--faint);
-  text-decoration: none;
-}
-nav button {
-  color: var(--gold);
 }
 main {
   padding: 26px 0 32px;
@@ -506,7 +472,8 @@ dialog p {
   }
 }
 @media (max-width: 940px) {
-  body {
+  main,
+  footer {
     max-width: 780px;
   }
   main {
@@ -527,27 +494,9 @@ dialog p {
   }
 }
 @media (max-width: 620px) {
-  body {
+  main,
+  footer {
     width: 94vw;
-  }
-  header {
-    height: 58px;
-  }
-  .word {
-    font-size: 22px;
-  }
-  h1 {
-    display: none;
-  }
-  nav {
-    gap: 13px;
-  }
-  nav button,
-  nav a {
-    font-size: 12px;
-  }
-  nav button {
-    padding: 5px 8px;
   }
   main {
     gap: 4px;
@@ -557,7 +506,6 @@ dialog p {
     display: flex;
     align-items: center;
     gap: 3px;
-    grid-column: 4/-1;
   }
   #magnify button {
     flex: 1;
@@ -581,17 +529,20 @@ dialog p {
     width: min(187%, 838px);
     box-shadow: none;
   }
-  .rail #patch {
-    width: 100%;
-    min-width: 0;
-    grid-column: 1/4;
-  }
   .rail {
-    display: grid;
-    grid-template-columns: repeat(5, auto);
+    flex-wrap: wrap;
   }
+  .rail #patch {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+  }
+  .rail > button:not(#how) {
+    flex: auto;
+  }
+  /* Starts the second row. */
   .rail .spacer {
-    display: none;
+    flex: 0 0 100%;
   }
   .info {
     align-items: flex-start;
@@ -643,9 +594,6 @@ dialog p {
   }
 }
 @media (max-width: 430px) {
-  nav a:nth-child(2) {
-    display: none;
-  }
   .foot {
     display: grid;
     grid-template-columns: auto 1fr 1fr;
@@ -676,21 +624,6 @@ dialog p {
 
 #engine:empty {
   display: none;
-}
-@media (max-width: 365px) {
-  header {
-    gap: 7px;
-  }
-  .word {
-    font-size: 19px;
-  }
-  nav {
-    gap: 6px;
-  }
-  nav a,
-  nav button {
-    font-size: 11px;
-  }
 }
 
 #credits li {

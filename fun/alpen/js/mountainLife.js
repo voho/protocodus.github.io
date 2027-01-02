@@ -45,6 +45,9 @@ import { parseGlb } from './glb.js';
 import { track } from './loading.js';
 import { onHutGround } from './huts.js';
 import { sweptRiderContact } from './rider-contact.js';
+import { actor, RIG } from '../../shared/people/crowd.js';
+import { FOLDS } from '../../shared/people/figures.js';
+import { bodyRest } from './riderModel.js';
 
 // Seconds a figure spends in the snow after a collision, and then takes to
 // come back round to its riding pose.
@@ -1293,6 +1296,129 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
     return { deck, body, hip, arms: joints.arms };
   }
 
+  /* WHAT THE FIGURES WEAR. The modelled file holds only what is hard — skis
+     or a board, boots, gloves, poles, a head in a helmet. The jacket and the
+     trousers are one of the people every game here shares (`fun/shared/
+     people`), standing on the same joints `riders.py` put the hard parts on:
+     `stance` is those joints again, as a frame for every bone of the shared
+     figure, in the file's frame. The legs stay with the deck, the hips, the
+     chest and the head hinge with the body, and each arm swings with its
+     shoulder's bone, so cloth runs from the boots to the collar without a
+     seam while the figure works its turns. */
+  const LEGS = { thigh: 0.42, shin: 0.40, hipZ: 0.115, footX: 0.015, footZ: 0.245, ankleY: 0.297 };
+  const frameOf = (origin, x, y) => {
+    const ex = x.clone().normalize();
+    const ey = y.clone().addScaledVector(ex, -y.dot(ex)).normalize();
+    return new THREE.Matrix4().makeBasis(ex, ey, ex.clone().cross(ey)).setPosition(origin);
+  };
+  // The rig's two-bone solve with its roll (`riders.py#two_bone`): a frame for each bone, +x to the bend.
+  const twoBone = (root, target, a, b, pole) => {
+    const d = target.clone().sub(root);
+    const f = d.clone().normalize();
+    const reach = Math.min(Math.max(d.length(), Math.abs(a - b) + 0.05), (a + b) * 0.999);
+    const u = pole.clone().addScaledVector(f, -pole.dot(f)).normalize();
+    const c = Math.max(-1, Math.min(1, (a * a + reach * reach - b * b) / (2 * a * reach)));
+    const e = root.clone().addScaledVector(f, a * c).addScaledVector(u, a * Math.sqrt(1 - c * c));
+    const hand = root.clone().addScaledVector(f, reach);
+    return [[root, e], [e, hand]].map(([p0, p1]) => {
+      const y = p0.clone().sub(p1).normalize();
+      return frameOf(p0, u.clone().addScaledVector(y, -u.dot(y)), y);
+    });
+  };
+  function stance(kind, hip) {
+    const R = NPC_RIG;
+    const V = THREE.Vector3;
+    const M = () => new THREE.Matrix4();
+    const at = (m, x, y, z) => new V(x, y, z).applyMatrix4(m);
+    const out = {};
+    let torso;
+    let arms;
+    if (kind === 'skier') {
+      const waist = M().makeTranslation(0, hip + R.waist, 0).multiply(M().makeRotationY(Math.PI / 2));
+      torso = waist.clone().multiply(M().makeRotationZ(R.skierLean));
+      out.pelvis = waist.clone().multiply(M().makeRotationZ(-0.18)).multiply(M().makeTranslation(0, -R.waist, 0));
+      out.head = M().makeTranslation(...at(torso, 0, R.neckY, 0).toArray()).multiply(M().makeRotationY(Math.PI / 2)).multiply(M().makeRotationZ(0.08));
+      for (const [side, name] of [[-1, 'L'], [1, 'R']]) {
+        [out['thigh' + name], out['shin' + name]] = twoBone(new V(side * 0.105, hip, 0.02), new V(side * 0.125, 0.162, -0.06),
+          LEGS.thigh, LEGS.shin, new V(side * 0.12, 0, -1));
+      }
+      arms = [[-1, 'L', new V(-0.265, 0.905, -0.40), new V(-0.55, -0.35, 0.75)], [1, 'R', new V(0.265, 0.905, -0.40), new V(0.55, -0.35, 0.75)]];
+    } else {
+      const hips = M().makeTranslation(0, hip, 0).multiply(M().makeRotationY(R.boarderOpen));
+      const waist = hips.clone().multiply(M().makeTranslation(0, R.waist, 0));
+      torso = waist.clone().multiply(M().makeRotationZ(R.boarderLean));
+      out.pelvis = hips;
+      out.head = M().makeTranslation(...at(torso, 0, R.neckY, 0).toArray()).multiply(M().makeRotationY(Math.PI / 2)).multiply(M().makeRotationZ(-0.06));
+      for (const [side, name] of [[-1, 'L'], [1, 'R']]) {
+        [out['thigh' + name], out['shin' + name]] = twoBone(at(hips, 0, 0, side * LEGS.hipZ), new V(LEGS.footX, LEGS.ankleY, side * LEGS.footZ),
+          LEGS.thigh, LEGS.shin, new V(1, 0.1, side * 0.5));
+      }
+      arms = [[-1, 'L', new V(0.20, 0.98, -0.34), new V(-0.7, -0.3, -0.45)], [1, 'R', new V(0.08, 0.96, 0.30), new V(-0.7, -0.3, 0.45)]];
+    }
+    out.chest = torso;
+    const shoulders = {};
+    for (const [side, name, hand, pole] of arms) {
+      const shoulder = at(torso, 0, R.shoulderY, side * R.shoulderZ);
+      shoulders[name] = shoulder;
+      [out['arm' + name], out['fore' + name]] = twoBone(shoulder, hand, R.upper, R.fore, pole);
+    }
+    return { frames: out, shoulders };
+  }
+  const figureRest = bodyRest(THREE);
+  let figureFolds = null;
+  const inkOf = (hex) => {
+    const c = new THREE.Color(hex);
+    return [c.r, c.g, c.b];
+  };
+  function dressFigure(npc, i) {
+    // Without a page (a test) there is no picture to load; they are dressed all the same.
+    if (!figureFolds && typeof document !== 'undefined' && typeof Image !== 'undefined') {
+      figureFolds = new THREE.TextureLoader().load(FOLDS);
+      figureFolds.colorSpace = THREE.NoColorSpace;
+    }
+    if (!npc.worn) {
+      const woman = i % 3 === 2;
+      npc.worn = actor(THREE, {
+        who: {
+          cut: woman ? 'w_jacket' : 'm_jacket', face: woman ? 'w0' : 'm0',
+          build: [1, woman ? 1 : 0, 1, i % 2 ? 1 : 0],        // a shell, or a down jacket
+          jacket: inkOf(npc.dress.jacket), trousers: inkOf(npc.dress.trouser), hair: inkOf(npc.dress.helmet),
+          look: [0.2, 0, (i * 0.137 + 0.21) % 1, 0],
+        },
+        hide: { hands: true, shoes: true, head: true, hats: true },
+        folds: figureFolds, advanced: false, far: true, shadows: true,
+        wrap: (material) => shading.apply(material, {}),
+      });
+      npc.worn.mesh.name = 'npc-body';
+      npc.mesh.add(npc.worn.mesh);
+    }
+    // For each bone: what carries it (nothing, the body, or an arm's bone), and the rest of the way from the figure at rest.
+    const { frames, shoulders } = stance(npc.kind, npc.hip);
+    const drop = new THREE.Matrix4().makeTranslation(0, -npc.hip, 0);
+    npc.wornBones = RIG.bones.map((bone) => {
+      const arm = /^(arm|fore)/.test(bone) ? npc.arms[bone.endsWith('L') ? 0 : 1].arm : null;
+      const carried = arm || bone === 'pelvis' || bone === 'chest' || bone === 'head';
+      const s = arm && shoulders[bone.slice(-1)];
+      const lead = arm ? new THREE.Matrix4().makeTranslation(-s.x, -s.y, -s.z) : carried ? drop : new THREE.Matrix4();
+      return { arm, carried, fixed: lead.clone().multiply(frames[bone]).multiply(figureRest[bone]) };
+    });
+    poseWorn(npc);
+  }
+  const _carry = new THREE.Matrix4();
+  function poseWorn(npc) {
+    if (!npc.worn) return;
+    npc.body.updateMatrix();
+    for (let i = 0; i < npc.wornBones.length; i++) {
+      const { arm, carried, fixed } = npc.wornBones[i];
+      const m = npc.worn.bones[i];
+      if (arm) {
+        arm.updateMatrix();
+        m.multiplyMatrices(_carry.multiplyMatrices(npc.body.matrix, arm.matrix), fixed);
+      } else if (carried) m.multiplyMatrices(npc.body.matrix, fixed);
+      else m.copy(fixed);
+    }
+  }
+
   /* Eight riders where there used to be five. The count went up because the
      cost per rider went down by an order of magnitude, and a resort with
      five people on it reads as an empty one. */
@@ -1957,6 +2083,11 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
           }
         }
       }
+      for (const npc of npcs) {
+        poseWorn(npc);
+        // in full for as long as the rider is near enough to see the cloth
+        npc.worn?.detail(Math.hypot(npc.x - rx, npc.z - rz) < 28);
+      }
     },
     /* Swap every figure for its modelled self. The meshes, their material
        and their shadows stay; the hip the body hangs from moves to the one
@@ -1973,6 +2104,7 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
         npc.body.position.y += hip - npc.hip;
         npc.hip = hip;
         npc.arms = rigBody(npc.body, arms, hip);
+        dressFigure(npc, i);
       });
     },
     /* The lift and the guns as modelled: `liftReady` settles true once

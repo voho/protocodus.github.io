@@ -6,6 +6,8 @@ import { dress, clock } from './light.js';
 import { snowMaterial } from './ground.js';
 import { layoutFor } from './layout.js';
 import { venue as place } from './weather.js';
+import { FOLDS } from '../../shared/people/figures.js';
+import { standCrowd } from '../../shared/people/crowd.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -150,7 +152,7 @@ function buildHouses(houses, ground) {
 }
 
 /* The Rhaetian Railway: rails, masts, two stone bridges, and a red train. */
-function buildRailway(rails, bridges, track) {
+function buildRailway(rails, bridges, track, ground) {
   if (!rails.length) return { group: new THREE.Group(), move() {} };      // not every run has a railway beside it
   const group = new THREE.Group(), b = builder(), m = new THREE.Matrix4();
   const V = (p, dy = 0) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
@@ -181,7 +183,30 @@ function buildRailway(rails, bridges, track) {
     b.box(m, 0, -0.75, 0, 2.3, 0.5, gap + 3, '#8d877d');
     b.box(m, -2.3, 0.05, 0, 0.18, 0.5, gap + 3, '#979187');
     b.box(m, 2.3, 0.05, 0, 0.18, 0.5, gap + 3, '#979187');
-    for (const k of [-1, 1]) b.box(m, 0, -5, k * (gap + 1.6), 2.2, 4, 1.6, '#857e73');
+    // The abutments stand on the ground, however deep the run lies in its cutting.
+    for (const k of [-1, 1]) {
+      const foot = new THREE.Vector3(0, 0, k * (gap + 1.6)).applyMatrix4(m);
+      const drop = Math.max(9, y - ground(foot.x, foot.z) + 3);
+      b.box(m, 0, -1 - (drop - 1) / 2, k * (gap + 1.6), 2.2, (drop - 1) / 2, 1.6, '#857e73');
+    }
+  }
+  // Where the line runs above the ground beside the run it is carried on a stone viaduct, not on air.
+  for (const line of rails) {
+    for (let i = 0; i + 2 < line.length; i += 2) {
+      const a = V(line[i]), c = V(line[i + 2]);
+      if (Math.max(Math.abs(a.x), Math.abs(a.z)) > 640) continue;
+      const lift = Math.max(a.y - ground(a.x, a.z), c.y - ground(c.x, c.z));
+      if (lift < 0.9) continue;
+      const mid = a.clone().add(c).multiplyScalar(0.5), span = a.distanceTo(c) / 2 + 0.15;
+      const crossing = bridges.some(([x, , z]) => Math.hypot(a.x - x, a.z - z) < 9);
+      m.makeRotationY(Math.atan2(c.x - a.x, c.z - a.z)).setPosition(mid.x, mid.y, mid.z);
+      b.box(m, 0, -0.75, 0, 2.3, 0.5, span, '#8d877d');
+      for (const k of [-2.3, 2.3]) b.box(m, k, 0.05, 0, 0.18, 0.5, span, '#979187');
+      if (crossing) continue;                                  // the bridge has its own abutments, clear of the ice
+      const drop = a.y - ground(a.x, a.z) + 3;
+      m.makeRotationY(Math.atan2(c.x - a.x, c.z - a.z)).setPosition(a.x, a.y, a.z);
+      b.box(m, 0, -1.25 - drop / 2, 0, 2.1, drop / 2, 1.3, '#857e73');
+    }
   }
   const stone = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   group.add(b.mesh(stone));
@@ -382,14 +407,13 @@ function buildVenue(track, ground, venue, crowdLines, lay) {
   return group;
 }
 
-/* The spectators: sixteen people from tools/models/crowd.py, each in a pose.
-   The crowd is drawn a few metres of it at a time, so only the people in view
-   are drawn, and those across the run in their plainer "-far" form. */
-const CROWD_BAY = 16, CROWD_NEAR = 28;
+/* The spectators: the people every game here shares (fun/shared/people), dressed
+   for the snow. They watch the slider and cheer as they come by. The crowd is
+   drawn a few metres of it at a time, so only the people in view are drawn,
+   and those across the run in their plainer form. */
+const CROWD_BAY = 16, CROWD_NEAR = 16;
 
-function buildCrowd(track, ground, people, lay) {
-  const poses = Object.keys(people).filter((name) => !name.endsWith('-far'));
-  const coats = ['#b3152b', '#1d3f73', '#e0a021', '#2c6e5a', '#22262b', '#c9542c', '#7c8fa6', '#5a2a5c', '#ece7dd', '#3f86b5'];
+function buildCrowd(track, ground, lay) {
   const spots = [], places = [], lines = [];
   const line = (from, to, side, every, rows = 1) => {
     let place;
@@ -404,74 +428,25 @@ function buildCrowd(track, ground, people, lay) {
     }
   };
   for (const [from, to, side, every, rows] of lay.crowd) line(from, to, side, every, rows);
-  const cloth = dress(new THREE.MeshStandardMaterial({ roughness: 0.85 }), (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aPart; attribute vec4 aWho; varying vec3 vCloth; varying vec3 vWorn; uniform float uClock;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        // aPart.x: 0 jacket, 1 trousers, 2 boots, 3 skin, 4 hat, 5 gloves, 6 scarf, 7 hair, 8 sunglasses, 9 bobble, 10 brass, 11 black, 12 white
-        float part = aPart.x, id = aWho.w;
-        vec4 dice = fract(id * vec4(0.137, 0.53, 0.29, 0.71));
-        vec3 hat = mix(vec3(0.03), fract(aWho.zxy * 2.7 + dice.x) * 0.45, step(0.4, dice.y));
-        vec3 legs = dice.z > 0.72 ? vec3(0.045, 0.085, 0.16) : vec3(0.022, 0.026, 0.036) + 0.05 * fract(id * 0.37) * vec3(1.0, 0.9, 0.8);
-        vec3 face = mix(vec3(0.60, 0.36, 0.26), vec3(0.24, 0.12, 0.075), step(0.8, dice.z));
-        vec3 hair = dice.x < 0.35 ? vec3(0.50, 0.33, 0.13) : dice.x < 0.8 ? vec3(0.10, 0.05, 0.025) : vec3(0.015);
-        vec3 scarf = 0.06 + 0.5 * fract(aWho.yzx * 3.1 + dice.w);
-        vCloth = part < 0.5 ? aWho.rgb : part < 1.5 ? legs : part < 2.5 ? vec3(0.05, 0.035, 0.025) : part < 3.5 ? face : part < 4.5 ? hat
-          : part < 5.5 ? vec3(0.02) : part < 6.5 ? scarf : part < 7.5 ? hair : part < 8.5 ? vec3(0.008) : part < 9.5 ? mix(hat, vec3(0.8), step(0.5, dice.x))
-          : part < 10.5 ? vec3(0.55, 0.38, 0.12) : part < 11.5 ? vec3(0.012) : vec3(0.8);
-        // x: open to the sky; y: a quilted jacket's seams, for some
-        vWorn = vec3(aPart.y, part < 0.5 && dice.w > 0.45 ? 1.0 : 0.0, position.y);
-        // not everyone has a scarf, sunglasses or a bobble: theirs shrink to nothing
-        if ((abs(part - 6.0) < 0.5 && dice.y < 0.45) || (abs(part - 8.0) < 0.5 && dice.z < 0.55) || (abs(part - 9.0) < 0.5 && dice.w < 0.6)) transformed = vec3(0.0, 1.3, 0.0);
-        float beat = uClock * (4.5 + dice.w * 3.0) + id, high = smoothstep(1.0, 1.9, position.y);
-        transformed.y += max(0.0, sin(beat)) * 0.05 * step(0.6, fract(id * 0.618));
-        transformed.x += sin(uClock * 1.3 + id) * 0.02 * position.y + sin(beat * 1.3) * 0.07 * high * high;`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCloth; varying vec3 vWorn;')
-      .replace('#include <map_fragment>', 'diffuseColor.rgb = vCloth * (1.0 - 0.3 * vWorn.y * smoothstep(0.80, 0.98, abs(sin(vWorn.z * 36.0))));')
-      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        reflectedLight.indirectDiffuse *= vWorn.x; reflectedLight.indirectSpecular *= vWorn.x; reflectedLight.directDiffuse *= 0.55 + 0.45 * vWorn.x;`);
-  }, 'people');
-  const group = new THREE.Group(), tint = new THREE.Color(), m = new THREE.Matrix4(), turn = new THREE.Quaternion();
-  const shapes = {};
-  for (const pose of Object.keys(people)) {
-    const { attributes: from, index } = people[pose].prims[0], g = shapes[pose] = new THREE.BufferGeometry();
-    const part = new Float32Array(from._PART.length * 2);
-    for (let i = 0; i < from._PART.length; i++) part.set([from._PART[i], from._AO[i]], i * 2);
-    g.setAttribute('position', new THREE.BufferAttribute(from.POSITION, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(from.NORMAL, 3));
-    g.setAttribute('aPart', new THREE.BufferAttribute(part, 2));
-    g.setIndex(new THREE.BufferAttribute(index, 1));
-  }
-  const bays = [];
-  for (const place of places) for (const pose of poses) {
-    const here = place.filter((spot) => poses[(spot[4] * 7 + (spot[4] >> 2)) % poses.length] === pose);
-    if (!here.length) continue;
-    const who = new THREE.InstancedBufferAttribute(new Float32Array(here.length * 4), 4);
-    const [near, far] = [pose, `${pose}-far`].map((shape) => {
-      const g = new THREE.BufferGeometry();          // the same buffers for every bay; only who stands there differs
-      for (const name of ['position', 'normal', 'aPart']) g.setAttribute(name, shapes[shape].getAttribute(name));
-      g.setIndex(shapes[shape].getIndex());
-      g.setAttribute('aWho', who);
-      const mesh = new THREE.InstancedMesh(g, cloth, here.length);
-      mesh.castShadow = mesh.receiveShadow = true;
-      group.add(mesh);
-      return mesh;
-    });
-    here.forEach(([x, y, z, facing, i], n) => {
-      turn.setFromAxisAngle(UP, facing + (((i * 17) % 9) - 4) * 0.09);
-      m.compose(new THREE.Vector3(x, y, z), turn, new THREE.Vector3().setScalar(0.95 + ((i * 29) % 10) * 0.011));
-      near.setMatrixAt(n, m); far.setMatrixAt(n, m);
-      tint.set(coats[(i * 7 + (i >> 3)) % coats.length]).toArray(who.array, n * 4);
-      who.array[n * 4 + 3] = i;
-    });
-    near.computeBoundingSphere(); far.computeBoundingSphere();
-    bays.push({ near, far, mid: near.boundingSphere.center });
-  }
-  const look = (eye) => {
-    for (const { near, far, mid } of bays) far.visible = !(near.visible = mid.distanceToSquared(eye) < CROWD_NEAR * CROWD_NEAR);
+  const folds = new THREE.TextureLoader().load(FOLDS);
+  folds.colorSpace = THREE.NoColorSpace;
+  const watched = { value: new THREE.Vector4(0, -1e4, 0, 0) };
+  const crowd = standCrowd(THREE, {
+    groups: places.map((place) => place.map(([x, y, z, facing, seed]) => ({ x, y, z, facing, seed }))),
+    uniforms: { uTime: clock, uCar: watched }, folds, cold: true, flag: { ch: 'furka', us: 'iowa' }[lay.flag] ?? null,
+    // The game's own sun, snow and air, around what the people do to their own shader.
+    wrap: (...materials) => materials.forEach((material, i) => { const own = material.onBeforeCompile; dress(material, (shader) => own(shader), i ? 'people-depth' : 'people'); }),
+  });
+  let last = null;
+  const look = (eye, slider, dt) => {
+    crowd.detail(eye, CROWD_NEAR);
+    if (!slider) return;
+    // How fast what they watch is going, from 0 standing to 1 at a sprint or more.
+    const speed = last && dt > 0 ? Math.hypot(slider.x - last.x, slider.y - last.y, slider.z - last.z) / dt : 0;
+    last = (last ?? new THREE.Vector3()).copy(slider);
+    watched.value.set(slider.x, slider.y, slider.z, Math.min(1, speed / 8));
   };
-  return { group, spots, lines, look };
+  return { group: crowd.group, spots, lines, look };
 }
 
 function buildFlags(track, ground, lay) {
@@ -509,10 +484,10 @@ function buildFlags(track, ground, lay) {
   return [mesh, wood];
 }
 
-export function buildVillage(data, track, ground, people, venue) {
+export function buildVillage(data, track, ground, venue) {
   const group = new THREE.Group();
   group.add(buildHouses(data.houses, ground));
-  const railway = buildRailway(data.rails, data.bridges, track);
+  const railway = buildRailway(data.rails, data.bridges, track, ground);
   group.add(railway.group);
 
   const lay = layoutFor(track);
@@ -635,8 +610,8 @@ export function buildVillage(data, track, ground, people, venue) {
     return { points, slider: slider.value };
   }
 
-  const crowd = buildCrowd(track, ground, people, lay), venueGroup = buildVenue(track, ground, venue, crowd.lines, lay);
+  const crowd = buildCrowd(track, ground, lay), venueGroup = buildVenue(track, ground, venue, crowd.lines, lay);
   const flashes = buildFlashes(crowd.spots);
   group.add(crowd.group, venueGroup, flashes.points);
-  return { group, crowd: crowd.spots, lines: crowd.lines, speakers: lay.speakers, bridges: (data.bridges || []).map((bridge) => bridge[3]), score: venueGroup.userData.score, update: (eye, slider) => { railway.move(clock.value); crowd.look(eye); if (slider) flashes.slider.copy(slider); } };
+  return { group, crowd: crowd.spots, lines: crowd.lines, speakers: lay.speakers, bridges: (data.bridges || []).map((bridge) => bridge[3]), score: venueGroup.userData.score, update: (eye, slider, dt) => { railway.move(clock.value); crowd.look(eye, slider, dt); if (slider) flashes.slider.copy(slider); } };
 }

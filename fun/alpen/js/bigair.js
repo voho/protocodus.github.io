@@ -15,7 +15,7 @@ import { compose, unbuilt } from './geom.js';
 import { hash2, getWorldSeed } from './noise.js';
 import { heightAt, guideAt, sideHitsIn, pipesIn, PIPE_LIP } from './terrain.js';
 import { RENDER, TERRAIN } from './config.js';
-import { spectators, spectatorGeometry } from './spectators.js';
+import { crowd as spectatorPool } from './spectators.js';
 
 const LIVE = 4;             // kickers and halfpipes that can be in view at once
 const PEOPLE = 26;          // round each
@@ -122,78 +122,6 @@ function boardTexture(THREE) {
   return tex;
 }
 
-// Jacket, its yoke and hood, trousers, hat
-const JACKETS = [
-  ['#c92f49', '#7e1c33', '#23303f', '#f2b632'], ['#1f7fb5', '#e8e2d4', '#33303c', '#f4efe6'],
-  ['#e8962a', '#2f3d49', '#27343a', '#c2374a'], ['#3a8f66', '#1f4f43', '#2b2a38', '#f07b3a'],
-  ['#6d4aa3', '#d9b8e8', '#2a2c33', '#3fb6b0'], ['#2c3442', '#e0c23c', '#5b5346', '#e8e4da'],
-];
-const LOOKS = JACKETS.length;
-
-/* What each look does with their hands: elbow and mitten on the right, then on
-   the left. Up, clapping, one waving, pocketed, filming, and one fist up. */
-const HANDS = [
-  [[0.40, 1.62, 0.04], [0.36, 1.92, 0.08], [-0.41, 1.60, 0.02], [-0.42, 1.90, 0.05]],
-  [[0.31, 1.17, 0.10], [0.06, 1.32, 0.32], [-0.31, 1.17, 0.10], [-0.06, 1.30, 0.32]],
-  [[0.42, 1.54, 0.03], [0.48, 1.84, 0.06], [-0.29, 1.13, -0.04], [-0.24, 0.91, 0.12]],
-  [[0.33, 1.14, -0.06], [0.22, 0.95, 0.12], [-0.33, 1.14, -0.06], [-0.22, 0.95, 0.12]],
-  [[0.27, 1.20, 0.18], [0.09, 1.52, 0.34], [-0.27, 1.20, 0.18], [-0.09, 1.52, 0.34]],
-  [[0.38, 1.60, 0.10], [0.24, 1.90, 0.16], [-0.31, 1.14, 0.02], [-0.25, 1.02, 0.22]],
-];
-
-/* Somebody in a puffer jacket, 1.8 m in their boots, facing +Z. */
-function personGeometry(THREE, look) {
-  const [jacket, yoke, trousers, hat] = JACKETS[look];
-  const ball = new THREE.SphereGeometry(1, 10, 7);
-  const limb = new THREE.CapsuleGeometry(1, 1, 3, 8);
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  const up = new THREE.Vector3(0, 1, 0);
-  const along = new THREE.Vector3();
-  const turn = new THREE.Euler();
-  const q = new THREE.Quaternion();
-  const bone = (color, a, b, r, depth = r) => {
-    along.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    const length = along.length();
-    turn.setFromQuaternion(q.setFromUnitVectors(up, along.normalize()));
-    return { geo: limb, color, pos: a.map((v, k) => (v + b[k]) / 2), rot: [turn.x, turn.y, turn.z],
-      scale: [r, (length + 2 * r) / 3, depth] };
-  };
-  const parts = [
-    { geo: ball, color: trousers, pos: [0, 0.90, 0], scale: [0.175, 0.13, 0.135] },
-    // The jacket: a hem, a waist and a chest, so it hangs instead of bulging
-    bone(jacket, [0, 0.96, 0], [0, 1.08, 0], 0.185, 0.145),
-    bone(jacket, [0, 1.10, 0], [0, 1.26, 0.005], 0.180, 0.140),
-    bone(yoke, [-0.115, 1.385, 0], [0.115, 1.385, 0], 0.092, 0.115),
-    { geo: box, color: yoke, pos: [0, 1.14, 0.143], scale: [0.018, 0.40, 0.012] },
-    { geo: ball, color: yoke, pos: [0, 1.45, -0.095], scale: [0.125, 0.085, 0.085] },
-    bone('#d9a282', [0, 1.44, 0.005], [0, 1.52, 0.012], 0.055),
-    { geo: ball, color: '#e2ae8d', pos: [0, 1.605, 0.018], scale: [0.082, 0.112, 0.098] },
-    { geo: ball, color: '#d9a282', pos: [0, 1.592, 0.118], scale: [0.014, 0.020, 0.018] },
-    { geo: ball, color: hat, pos: [0, 1.672, -0.002], scale: [0.098, 0.088, 0.110] },
-    bone(hat, [-0.02, 1.648, 0.002], [0.02, 1.648, 0.002], 0.094, 0.108),
-    look % 2 ? { geo: ball, color: yoke, pos: [0, 1.775, -0.01], scale: [0.036, 0.034, 0.036] }
-      : { geo: ball, color: '#15181d', pos: [0, 1.675, 0.092], scale: [0.070, 0.032, 0.030] },
-  ];
-  for (const s of [-1, 1]) {
-    const hip = [s * 0.085, 0.88, 0];
-    const knee = [s * 0.115, 0.50, 0.035];
-    const ankle = [s * 0.125, 0.15, -0.01];
-    const [elbow, hand] = HANDS[look].slice(s > 0 ? 0 : 2);
-    parts.push(
-      bone(trousers, hip, knee, 0.082, 0.090),
-      bone(trousers, knee, ankle, 0.072, 0.080),
-      { geo: ball, color: '#1c1f25', pos: [s * 0.13, 0.085, 0.045], scale: [0.066, 0.085, 0.150] },
-      bone(jacket, [s * 0.185, 1.37, 0], elbow, 0.062),
-      bone(jacket, elbow, hand, 0.053),
-      { geo: ball, color: '#23262c', pos: hand.map((v, k) => v + (v - elbow[k]) * 0.16), scale: [0.052, 0.058, 0.052] },
-    );
-  }
-  if (look === 4) parts.push({ geo: box, color: '#0e1013', pos: [0, 1.61, 0.37], scale: [0.16, 0.085, 0.012] });
-  const g = compose(THREE, parts);
-  for (const geo of [ball, limb, box]) geo.dispose();
-  return g;
-}
-
 export function createBigAir(THREE, shading) {
   const group = new THREE.Group();
   group.name = 'big-air';
@@ -273,23 +201,9 @@ export function createBigAir(THREE, shading) {
     { geo: box, color: '#ff8a52', pos: [0, 0.42, 0], scale: [2.02, 0.34, 0.02] },
     { geo: box, color: '#39414b', pos: [-1, 0.4, 0], scale: [0.05, 1.3, 0.05] },
   ]), cloth, LIVE * 12, 'big-air-fence');
-  let crowd = JACKETS.map((_, look) => pool(personGeometry(THREE, look), cloth,
-    LIVE * Math.ceil(PEOPLE / LOOKS), `big-air-crowd-${look}`));
-
-  /* The modelled spectators (spectators.js) take the stand-ins' place when
-     their file lands, pose for look; if it never comes, the stand-ins stay. */
-  spectators().then((poses) => {
-    if (!poses) return;
-    const names = Object.keys(poses);
-    const modelled = names.map((name, k) => pool(spectatorGeometry(THREE, poses[name], k), cloth,
-      LIVE * Math.ceil(PEOPLE / names.length), `big-air-crowd-${name}`));
-    for (const mesh of crowd) {
-      group.remove(mesh);
-      mesh.geometry.dispose();
-      mesh.dispose();
-    }
-    crowd = modelled;
-  });
+  // The crowd: the shared people, stood anew each frame as kickers come and go
+  const crowd = spectatorPool(THREE, shading, { capacity: LIVE * PEOPLE });
+  group.add(crowd.group);
   const flashes = pool(new THREE.SphereGeometry(0.13, 6, 4), flashMat, 8, 'big-air-flash', false);
   box.dispose();
 
@@ -515,7 +429,7 @@ export function createBigAir(THREE, shading) {
       x, z, y: heightAt(x, z) - 0.03, out, slot,
       yaw: -out * (Math.PI / 2 - 0.35 + h(3) * 0.7),
       phase: h(4) * 6.28, pace: 7 + h(5) * 4, size: 0.92 + h(6) * 0.14,
-      look: i, lean: 0, aside: 0,
+      id: Math.floor(h(7) * 1e5), lean: 0, aside: 0,
     });
   }
 
@@ -628,23 +542,20 @@ export function createBigAir(THREE, shading) {
       floodlit[i].visible = lit > 0.01 && dye[i].visible;
     }
 
-    for (const mesh of crowd) mesh.count = 0;
+    crowd.begin(p);
     flashes.count = 0;
     for (const who of people) {
       const far = Math.abs(who.z - p.z);
       if (far > 260) continue;
       const near = clamp01(1 - (far - 30) / 90);
       const joy = Math.max(cheer * clamp01(2 - far / 90), near * 0.45);
-      const hop = Math.abs(Math.sin(clock * who.pace * 0.55 + who.phase)) * 0.34 * joy;
       // Out of the way, and back to the fence afterwards
       const dx = who.x + who.aside - p.x;
       const close = Math.abs(dx) < 2.6 && who.z - p.z < 3 && p.z - who.z < 14;
       who.aside += ((close ? (dx < 0 ? -3 : 3) : 0) - who.aside) * Math.min(1, dt * (close ? 9 : 1.5));
       const sway = Math.sin(clock * who.pace * 0.31 + who.phase) * (0.05 + 0.18 * joy);
-      m.compose(at.set(who.x + who.aside, who.y + hop, who.z),
-        q.setFromAxisAngle(Y, who.yaw + sway), scale.setScalar(who.size));
-      const mesh = crowd[who.look % crowd.length];
-      mesh.setMatrixAt(mesh.count++, m);
+      crowd.put(who.id, who.x + who.aside, who.y, who.z, who.yaw + sway * 0.3);
+      q.setFromAxisAngle(Y, who.yaw);
       // Somebody's camera, for one frame
       if (joy > 0.4 && flashes.count < 8 && Math.random() < dt * 0.5 * joy) {
         m.compose(at.set(who.x - who.out * 0.35, who.y + 1.5, who.z), q, scale.setScalar(1));
@@ -652,7 +563,8 @@ export function createBigAir(THREE, shading) {
       }
     }
     scale.setScalar(1);
-    for (const mesh of [...crowd, flashes]) {
+    crowd.end();
+    for (const mesh of [flashes]) {
       mesh.visible = mesh.count > 0;
       if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
     }

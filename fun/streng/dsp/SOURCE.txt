@@ -1,2 +1,2 @@
-Built by scripts/streng/build-dsp.sh from protocodus/dsp-product-lib 2d9921a5cd531f8357c5edc0d0c2b56b1f8ebb6d (Products/Streng)
-with protocodus/dsp-shared-lib e11ba1fd7fc1321dc5062b080348de16bb4cbfce (the product library's External/ProtocodusDSP gitlink).
+Built by scripts/streng/build-dsp.sh from protocodus/dsp-product-lib 52c402bb8aba947e6725c0ae69b9217de1716849 (Products/Streng)
+with protocodus/dsp-shared-lib 749ecbb70554e1bbc8204c75438433b6e1d72923 (the product library's External/ProtocodusDSP gitlink).

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { lipOf, floorOf, bankFall } from './track.js';
 import { dress } from './light.js';
 import { snowMaterial, WORLD_VERTEX } from './ground.js';
+import { venue, weather } from './weather.js';
 
 const ACROSS = [0, 0.08, 0.16, 0.24, 0.31, 0.38, 0.45, 0.52, 0.59, 0.66, 0.74, 0.82, 0.90, 0.96, 1];
 const BANK = [0, 0.10, 0.28, 0.55, 1.0, 1.7, 2.7, 4.0, 5.8, 8.0, 10.8];
@@ -37,7 +38,7 @@ function iceMaterial() {
         rime = smoothstep(0.80, 1.0, edge + (cloud - 0.5) * 0.18);
         float frost = smoothstep(0.34, 0.68, lumps * 0.6 + cloud * 0.4);
         polish = worn * (1.0 - rime);
-        vec3 deep = vec3(0.31, 0.56, 0.665), milk = vec3(0.64, 0.77, 0.83);
+        vec3 deep = vec3(0.47, 0.64, 0.72), milk = vec3(0.76, 0.84, 0.88);
         vec3 ice = mix(deep, milk, 0.25 + 0.75 * frost);
         ice = mix(ice, deep * 1.06, worn * 0.42);
         ice += vec3(0.10, 0.11, 0.11) * smoothstep(0.86, 0.97, cracks);
@@ -56,6 +57,13 @@ function iceMaterial() {
         ice = mix(ice, ice * 0.80, clear * 0.5 * smoothstep(0.35, 0.75, texture2D(uNoise, (sq + slant * 0.12) * vec2(0.09, 0.14)).r));
         ice += (vec3(0.20, 0.22, 0.22) * under1 + vec3(0.09, 0.12, 0.13) * under2) * clear;
         ice = mix(ice, vec3(0.80, 0.88, 0.92), lines * 0.55);
+        // The ice is laid in sections: on a built run over the joints of the concrete, on a natural one block by block.
+        // The seams go by under the chin several times a second, which is most of what speed looks like from a sled.
+        float gap = ${venue.natural ? '7.0' : '4.5'};
+        float joint = abs(fract((sq.x + (lumps - 0.5) * ${venue.natural ? '0.5' : '0.06'}) / gap + 0.5) - 0.5) * gap;
+        float seam = (1.0 - smoothstep(0.05, 0.13, joint)) * smoothstep(140.0, 40.0, farIce) * (1.0 - rime);
+        ice = mix(ice, ice * vec3(0.62, 0.68, 0.72), seam * 0.75);
+        ice += vec3(0.07) * (1.0 - smoothstep(0.13, 0.34, joint)) * (1.0 - seam) * smoothstep(60.0, 15.0, farIce) * (1.0 - rime);
         // Frost crystals on the surface, each catching the sun at its own angle.
         vec2 cell = sq * vec2(34.0, 41.0);
         float crystal = texture2D(uNoise, cell / 256.0).a, facet = texture2D(uNoise, cell / 256.0 + 0.5).a;
@@ -79,11 +87,13 @@ function iceMaterial() {
         // Down in the channel the walls hide part of the sky.
         float open = mix(0.66, 1.0, smoothstep(0.0, 1.0, edge));
         reflectedLight.indirectDiffuse *= open;
+        // But ice in the shade is lit by the sunlit snow and the wall across from it, and stays pale.
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.105, 0.11, 0.115) * (1.0 - ${weather.gloom.toFixed(2)} * 0.6);
         reflectedLight.indirectSpecular *= mix(0.75, 1.0, edge);
         // Light that went in through the back of the wall comes out green-blue.
         vec3 sunView = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
         float through = max(dot(-sunView, normal), 0.0) * smoothstep(0.35, 1.0, edge) * (1.0 - rime * 0.6);
-        reflectedLight.directDiffuse += vec3(0.10, 0.40, 0.46) * through * 1.1;
+        reflectedLight.directDiffuse += vec3(0.14, 0.38, 0.44) * through * 0.8;
         // Where the sun reaches, the crystals flash.
         float sunlit = smoothstep(0.03, 0.25, dot(reflectedLight.directDiffuse, vec3(0.33)));
         reflectedLight.directSpecular += vec3(1.0, 0.93, 0.82) * glint * sunlit * 9.0;
@@ -212,6 +222,38 @@ export function buildRun(track, line, ground) {
         const boards = new THREE.Mesh(g, timber);
         boards.castShadow = boards.receiveShadow = true;
         group.add(boards);
+      }
+    }
+
+    // A built run is a concrete trough: along the low walls its white-painted rim stands clear of the snow.
+    if (!venue.natural) for (const k of [-1, 1]) {
+      const at = [], tint = [];
+      let last = null;
+      for (let j = 0; j < n; j++) {
+        const s = rows[start + j];
+        track.centre(s, mid);
+        const rise = k < 0 ? mid.left : mid.right, tall = 0.15 * (1 - smooth(0.2, 0.32, rise));
+        if (tall < 0.02) { last = null; continue; }
+        track.point(s, k * lipOf(rise), p);
+        const foot = new THREE.Vector3(p[0], p[1], p[2]), out = new THREE.Vector3(-mid.fz * k, 0, mid.fx * k), up = new THREE.Vector3(0, 1, 0);
+        const here = [foot, foot.clone().addScaledVector(up, tall), foot.clone().addScaledVector(up, tall).addScaledVector(out, 0.2), foot.clone().addScaledVector(out, 0.2).addScaledVector(up, -0.12)];
+        if (last) {
+          for (const [i0, i1, paint] of [[0, 1, '#eef1f3'], [1, 2, '#aeb4b8'], [2, 3, '#8f9599']]) {
+            const quad = k > 0 ? [last[i0], here[i0], here[i1], last[i1]] : [last[i0], last[i1], here[i1], here[i0]];
+            const ink = new THREE.Color(paint);
+            for (const v of [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]) { at.push(v.x, v.y, v.z); tint.push(ink.r, ink.g, ink.b); }
+          }
+        }
+        last = here;
+      }
+      if (at.length) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
+        g.computeVertexNormals();
+        const rim = new THREE.Mesh(g, timber);
+        rim.castShadow = rim.receiveShadow = true;
+        group.add(rim);
       }
     }
 

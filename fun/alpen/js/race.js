@@ -282,5 +282,5 @@ export function createRace(THREE, shading, storage, day) {
   const share = (url) => `Alpen, race of ${dayName(day)}: ${clockText(clock.best.time)}${
     medalFor(clock.best.time) ? ` (${medalFor(clock.best.time)})` : ''} ${url}`;
 
-  return { group, day, end, clock, update, place, status, share, reset: clock.reset };
+  return { group, day, end, clock, update, place, status, share, watching, reset: clock.reset };
 }

@@ -23,10 +23,13 @@ void main() {
   if (here.a < 0.5 || size < 0.0006) { gl_FragColor = vec4(here.rgb, 1.0); return; }
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uGrain) - 0.5;
   vec3 sum = here.rgb; float n = 1.0;
-  for (int i = 0; i < 9; i++) {
-    vec4 tap = texture2D(tScene, vUv + trail * ((float(i) + 0.5 + jitter) / 9.0 - 0.5));
+  // A long trail drags each frost glint into a row of dots, so the brighter the smear the less a single glint may weigh.
+  vec3 cap = vec3(mix(14.0, 2.5, smoothstep(0.006, 0.03, size)));
+  sum = min(sum, cap);
+  for (int i = 0; i < 13; i++) {
+    vec4 tap = texture2D(tScene, vUv + trail * ((float(i) + 0.5 + jitter) / 13.0 - 0.5));
     float keep = step(0.5, tap.a);
-    sum += min(tap.rgb, vec3(14.0)) * keep; n += keep;
+    sum += min(tap.rgb, cap) * keep; n += keep;
   }
   gl_FragColor = vec4(sum / n, 1.0);
 }`;

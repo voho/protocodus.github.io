@@ -23,7 +23,7 @@ export async function loadWorld(renderer, scene, progress) {
     get(`${place.data}track.json`, 'json'), get(`${place.data}line.json`, 'json'), get(`${place.data}world.json`, 'json'),
     get(`${place.data}near.bin`, 'arrayBuffer'), get(`${place.data}far.bin`, 'arrayBuffer'), get(`${place.data}trees.bin`, 'arrayBuffer'),
     get('../../alpen/assets/models/nature/alpine-trees.glb', 'arrayBuffer'),
-    get('../data/rider.glb', 'arrayBuffer'), get('../data/crowd.glb', 'arrayBuffer'), get('../data/venue.glb', 'arrayBuffer'),
+    get('../data/rider.glb', 'arrayBuffer'), get('../data/venue.glb', 'arrayBuffer'),
     get('../../alpen/assets/models/nature/alpine-shrubs.glb', 'arrayBuffer'), get('../../alpen/assets/models/nature/alpine-boulders.glb', 'arrayBuffer'),
     get('../../alpen/assets/models/nature/alpine-flora.glb', 'arrayBuffer'),
     ...[`${place.data}near.webp`, `${place.data}far.webp`, '../../alpen/assets/textures/tree/alpine-sprigs.webp', '../../alpen/assets/textures/tree/alpine-impostors.webp']
@@ -31,7 +31,7 @@ export async function loadWorld(renderer, scene, progress) {
     snowpack.ready,
   ];
   jobs.forEach((job) => job.then(() => progress(++done / jobs.length * 0.7), () => {}));
-  const [run, line, data, near, far, trees, treeModels, riderModel, people, venue, shrubs, rocks, flora, nearMap, farMap, sprigs, photos] = await Promise.all(jobs);
+  const [run, line, data, near, far, trees, treeModels, riderModel, venue, shrubs, rocks, flora, nearMap, farMap, sprigs, photos] = await Promise.all(jobs);
 
   prepareShaders();
   noiseMap.value = makeNoise();
@@ -61,7 +61,7 @@ export async function loadWorld(renderer, scene, progress) {
   const land = [];
   for (const part of [ground.group, channel]) part.traverse((o) => { if (o.castShadow) land.push(o); });
   await new Promise(requestAnimationFrame);
-  const village = buildVillage(data, track, ground.height, parseGlb(people), parseGlb(venue));
+  const village = buildVillage(data, track, ground.height, parseGlb(venue));
   scene.add(village.group, buildUndergrowth(track, ground.height, lipOf, parseGlb(shrubs), parseGlb(rocks), parseGlb(flora), village.lines));
   progress(0.8);
   await new Promise(requestAnimationFrame);

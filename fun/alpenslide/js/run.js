@@ -9,6 +9,7 @@ export const SPLITS = [250, 640, 1050, 1420, 1722];
 export const MEDALS = [['gold', 67], ['silver', 68.5], ['bronze', 70.5]];
 const PADDLE = 4;                        // m/s a slider can push a sled along at, lying on it
 const LOAD_AT = 40, DIVE = 0.62;         // where the slider gets on, and how long that takes
+const TAU = Math.PI * 2;
 const TAPE = 1 / 30;
 export const TAPE_FIELDS = 9;            // s, q, yaw, load, steer, on, stride, lift, tumble
 
@@ -74,13 +75,13 @@ export function createRun(track, line, level = 'medium') {
     tape: [], start: 0, bend: null, pushed: 0, crashes: 0,
     lie: null,                          // the slider's joints on the sled as last drawn (js/rider.js `joints`), or null
   };
-  let speed = 0, lastFoot = 0, rest = 0, spare = 0, taped = 0, fell = -1e9, again = 0, paddling = false, held = 1, fall = null;
+  let speed = 0, lastFoot = 0, rest = 0, spare = 0, taped = 0, fell = -1e9, again = 0, paddling = false, held = 1, fall = null, lag = 0;
   const trail = [];                      // how fast the sled was, every 5 m
 
   function reset() {
     Object.assign(run, { phase: 'block', time: 0, since: 0, on: 0, stride: 0, splits: [], top: 0, peak: 0, slams: 0, tape: [], start: 0, bend: null, crashes: 0, falls: [] });
     doll.stop(); fall = null;
-    speed = 0; lastFoot = 0; spare = 0; taped = 0; fell = -1e9; again = 0; paddling = false; held = 1; trail.length = 0;
+    speed = 0; lastFoot = 0; spare = 0; taped = 0; fell = -1e9; again = 0; paddling = false; held = 1; lag = 0; trail.length = 0;
     sled.place(1, 0, 0);
     sled.pose();
   }
@@ -92,6 +93,8 @@ export function createRun(track, line, level = 'medium') {
     const good = side !== lastFoot;
     lastFoot = side; rest = 0;
     speed += (good ? 1.0 : 0.3) * Math.max(0, 1 - speed / 12.4);
+    // The foot that was tapped is the one that strikes the ice: the stride is pulled to where that foot lands.
+    lag = (((side < 0 ? -0.2 : 0.8) * Math.PI - run.stride) % TAU + TAU + Math.PI) % TAU - Math.PI;
   }
 
   function dive() {
@@ -112,6 +115,7 @@ export function createRun(track, line, level = 'medium') {
     sled.place(s, line.q[Math.round(s / line.step)], Math.max(9, pace * sled.level.back ** (again + 1)));
     doll.stop(); fall = null;
     run.phase = 'ride';
+    run.on = 0.15;                       // beside the moving sled again, and about to dive on
     events.push(['back', s]);
   }
 
@@ -154,7 +158,10 @@ export function createRun(track, line, level = 'medium') {
       speed += (G * slope * 0.9 - (run.phase === 'push' && rest > 0.3 ? 1.4 : 0.15)) * STEP;
       speed = Math.max(0, speed);
       // Steps come quickly from the first and lengthen with the run (js/gait.js); nobody steps on the spot.
-      run.stride += Math.PI * 2 * cadence(speed) * Math.min(1, speed / 1.2) * STEP;
+      // The foot that was tapped is the one that strikes: the stride is pulled to where that foot lands.
+      const pull = lag * Math.min(1, STEP / 0.07);
+      lag -= pull;
+      run.stride += Math.max(0, TAU * cadence(speed) * Math.min(1, speed / 1.2) * STEP + pull);
       sled.place(sled.s + speed * STEP, 0, speed);
       if (run.phase === 'push' && sled.s >= LOAD_AT) run.phase = 'load';
       if (run.phase === 'load') {
@@ -164,6 +171,8 @@ export function createRun(track, line, level = 'medium') {
     } else if (run.phase === 'ride' || run.phase === 'done' || run.phase === 'off') {
       const before = sled.slam;
       sled.step(input, STEP);
+      // Put back on the ice, the slider takes the last strides beside the sled and dives on as at the start.
+      if (run.phase === 'ride' && run.on < 1) { run.on = Math.min(1, run.on + STEP / DIVE); run.stride += TAU * 2.9 * STEP; }
       // A sled with no speed left would never get over the rise to the finish: the slider paddles it along by hand.
       if (run.phase === 'ride' && sled.air === 0 && sled.ds < PADDLE) {
         sled.ds = Math.min(PADDLE, sled.ds + 3 * STEP);

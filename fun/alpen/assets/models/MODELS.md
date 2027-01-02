@@ -429,15 +429,15 @@ second atlas drawn at boot (`createTwigAtlas`): two fractal twig sprigs
 as luminance values, with their snow drawn a shade bluer than grey so the
 card material can turn it back into the prop snow colour per texel.
 
-## The crowd at a kicker or a halfpipe — Alpenslide's spectators
+## The crowd, the hut guests and the people by an arch — the shared people
 
-`js/bigair.js` fetches `fun/alpenslide/data/crowd.glb` (sixteen dressed
-spectators on MakeHuman bodies, CC0; see `fun/alpenslide/CREDITS.md` and
-`fun/alpenslide/tools/models/crowd.py`) rather than keep a copy. It draws the
-near-detail nodes, one instanced draw per pose, and colours them from the
-file's `_PART` and `_AO` attributes. Until the file lands, and if it never
-does, the procedural stand-ins in `personGeometry` are drawn. The last
-block of `tests/models-check.mjs` pins what is read from the file.
+Nothing of theirs is in this folder. `js/spectators.js` stands the people all
+the games share (`fun/shared/people`: MakeHuman bodies and faces, CC0, in
+clothes simulated in Blender; see its README and `CREDITS.txt`), dressed for
+the snow. `js/bigair.js`, `js/huts.js` and the arches of `js/race.js` and
+`js/speedtrap.js` each keep a pool of them. They watch the rider and cheer in
+their own shader. The last block of `tests/models-check.mjs` pins what Alpen
+relies on.
 
 ## resort/lift.glb — the gondola line and the snow guns (built in Blender)
 
@@ -499,13 +499,31 @@ game's own three.js coordinates and the skeleton constants are copied from
 - `rider.glb` holds one node per rigid segment of the rig — pelvis, torso
   (jacket, hood, pack), head (gaiter, goggles, helmet), upper arm,
   forearm and thigh as lead/rear mirror pairs, shin, boot and binding —
-  each at the origin of its segment's frame. The board's deck stays
+  each at the origin of its segment's frame. `rider_pack` is the pack and
+  its straps once more, alone in the torso's frame, for the shared body
+  (below). The board's deck stays
   procedural (its flex shader and top-sheet mapping are built on it); the
   bindings and boots are bolted onto it at load.
 - `npcs.glb` holds each figure's two halves for a skier and a boarder (the
   `deck` that stays on the snow and the `body` hinged at the hip, whose
   height is the node's `extras.hip`), plus helmet, beanie and pack nodes the
-  game mixes per figure.
+  game mixes per figure. Only what is hard is in it: skis or a board, boots,
+  gloves, poles and the head.
+
+**What they wear is not in these files.** The jacket, the sleeves and the
+trousers of the player and of everybody else on the piste are one of the
+people all the games share (`fun/shared/people`: a MakeHuman body in clothes
+draped in Blender), moved by the same joints: `bodyRest` in
+`js/riderModel.js` says how that figure sits on this skeleton, `dressBody`
+there puts it on the player and `dressFigure` in `js/mountainLife.js` on the
+others. Cloth therefore runs unbroken over a shoulder, a hip and a knee. The
+player's rigid cloth pieces are still loaded: the pose and the fall's bounds
+are written on them and they cast his shadow; they are only left out of the
+picture. Helmet, goggles, gloves, boots, bindings and pack are drawn from
+the files as before; the gold cuffs, the piping and the darker yoke of the
+old jacket are drawn on the new one by its shader, and the headlamp spills
+onto it. The others are drawn in full within 28 m of the player, plainly
+beyond.
 
 Materials carry only a role name (`shell`, `trim`, `npcJacket`…); colour,
 the cloth masks and the per-figure dress are assigned in `riderModel.js`
@@ -515,5 +533,5 @@ procedural riders stay.
 
 | file | nodes | triangles |
 |---|---|---|
-| `rider.glb` | 11 segments | ~13.8k as drawn (arms, legs, boots, bindings twice), plus the deck |
-| `npcs.glb` | 2 × (deck, body, helmet, beanie, pack) | ≤ ~4k per dressed figure |
+| `rider.glb` | 11 segments | the kit that is drawn, plus the deck and ~11.5k for the shared body |
+| `npcs.glb` | 2 × (deck, body, helmet, beanie, pack) | ≤ ~4k of kit per figure, plus ~2k for the shared body |

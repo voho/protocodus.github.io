@@ -320,12 +320,20 @@ async function boot() {
   }
   const lineAt = (s) => line.q[Math.min(line.q.length - 1, Math.round(s / line.step))];
 
+  let stepped = 0;                  // the last step that chipped the ice
   function dust(state, dt, toes) {
     const { sled } = state, v = sled.speed;
     // Out of the run it is snow, and a body going through it leaves a cloud standing.
     if (sled.plough > 1.5) spray.puff(sled.plough * 1.2, dt, sled.pos, sled.dir.map((d) => d * sled.plough * 0.3), 0.8, 0.55, 1.4, 0.45);
     // In the run a body on its suit scrapes up a little of what the runners do.
     if (state === run && run.doll.live && !sled.plough && sled.speed > 5 && run.doll.age > 0.3) spray.puff(sled.speed * 0.5, dt, sled.pos, sled.dir.map((d) => d * sled.speed * 0.2), 0.5, 0.3, 0.9, 0.25);
+    // Sprinting, the spikes chip the ice as each foot lands (js/gait.js: the left a tenth of a stride before it comes round).
+    const step = Math.floor(state.stride / Math.PI + 0.2);
+    if (step !== stepped && state.on === 0 && v > 1) {
+      const { dir, up } = sled, out = step % 2 ? 0.33 : 0.55, right = [up[1] * dir[2] - up[2] * dir[1], up[2] * dir[0] - up[0] * dir[2], up[0] * dir[1] - up[1] * dir[0]];
+      spray.throw(24 + v * 3, 1, sled.pos.map((p, i) => p + right[i] * out - dir[i] * 0.3 + up[i] * 0.03), dir.map((d, i) => d * (v - 2) + up[i] * 1.3), 1.1, 0.025, 0.4);
+    }
+    stepped = step;
     if (v < 4 || sled.air > 0) return;
     const at = sled.pos, back = (k) => at.map((p, i) => p + sled.dir[i] * k + sled.up[i] * 0.04), way = sled.dir.map((d, i) => d * v * 0.45 + sled.up[i] * 1.1);
     spray.throw(v * (3 + Math.abs(sled.yaw) * 90), dt, back(-0.45), way, 0.7, 0.03, 0.45);
@@ -449,7 +457,7 @@ async function boot() {
     middle.copy(camera.position).lerp(rider.group.position.lengthSq() ? rider.group.position : camera.position, 0.5);
     sky.follow(middle.x + (camera.position.x - middle.x) * -0.6, middle.y, middle.z + (camera.position.z - middle.z) * -0.6);
     forest.update(camera.position, camera.getWorldDirection(ahead));
-    village.update(camera.position, rider.group.position);
+    village.update(camera.position, rider.group.position, dt);
     if (!still) spray.update(dt, camera, time);
     const quickness = filmed ? 0 : Math.min(1, sled.speed / 42), press = filmed ? 0 : Math.max(0, Math.min(1, (sled.load - 3.2) / 3));
     post.render(scene, camera, dt, quickness, press * (state.on || 0), !filmed && !sled.off && mode === 'helmet' ? Math.max(0, ((state.on || 0) - 0.8) * 5) : 0, filmed ? cameras.focus : 0);
