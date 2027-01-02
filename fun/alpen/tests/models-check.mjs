@@ -2846,4 +2846,26 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
   assert.deepEqual(webpSize(await readFile(new URL('assets/textures/clouds/cumulus.webp', base))),
     [1024, 1024], 'the heaped clouds');
 }
+/* The crowd at a kicker or a halfpipe is Alpenslide's modelled spectators
+   (`fun/alpenslide/data/crowd.glb`, drawn by `js/bigair.js`). That file is
+   another game's, so what bigair.js reads from it is pinned here: standing
+   people of a person's height with their feet on the ground, each saying
+   what every vertex is and how open it is, inside a stand-in's budget. */
+{
+  const { parseGlb } = await import(new URL('js/glb.js', base).href);
+  const bytes = await readFile(new URL('../alpenslide/data/crowd.glb', base));
+  const nodes = parseGlb(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  const poses = Object.keys(nodes).filter((name) => !name.endsWith('-far'));
+  assert.ok(poses.length >= 6, 'enough different spectators for a crowd: ' + poses.length);
+  for (const name of poses) {
+    const { attributes: a, index } = nodes[name].prims[0];
+    assert.ok(index.length / 3 <= 3000, name + ': triangle budget ' + index.length / 3);
+    assert.equal(a._PART.length * 3, a.POSITION.length, name + ': every vertex says what it is');
+    assert.equal(a._AO.length * 3, a.POSITION.length, name + ': and how open to the sky');
+    let low = Infinity, high = -Infinity;
+    for (let i = 1; i < a.POSITION.length; i += 3) { low = Math.min(low, a.POSITION[i]); high = Math.max(high, a.POSITION[i]); }
+    assert.ok(Math.abs(low) < 0.05 && high > 1.5 && high < 2.5, `${name}: stands on the ground, ${high.toFixed(2)} m to the top`);
+    for (const part of a._PART) assert.ok(part >= 0 && part <= 12, name + ': a part bigair.js has a colour for');
+  }
+}
 console.log('All model geometry checks passed.');

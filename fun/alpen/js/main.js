@@ -2614,12 +2614,16 @@ function frame(now) {
       if (gustShedDue <= 0) {
         gustShedDue = 0.3 + Math.random() * 0.6;
         props.querySolids(rider.pos.z - 90, rider.pos.z - 12, gustTrees);
-        for (let tries = 0; tries < 8 && gustTrees.length; tries++) {
-          const t = gustTrees[Math.floor(Math.random() * gustTrees.length)];
+        // One trunk among everything solid in that stretch, each as likely
+        let tree = null;
+        let trunks = 0;
+        for (const t of gustTrees) {
           if (!t.canopy || t.kind !== HARD || Math.abs(t.x - rider.pos.x) > 70) continue;
-          spray.shed(t.x, world.height(t.x, t.z), t.z, 0.8 + t.canopy * 0.55, 2 + t.canopy * 1.5,
-            Math.round(36 * t.canopyDensity));
-          break;
+          if (Math.random() * ++trunks < 1) tree = t;
+        }
+        if (tree) {
+          spray.shed(tree.x, world.height(tree.x, tree.z), tree.z, 0.8 + tree.canopy * 0.55,
+            2 + tree.canopy * 1.5, Math.round(48 * tree.canopyDensity));
         }
       }
     }
