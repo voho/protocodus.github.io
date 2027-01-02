@@ -8,6 +8,7 @@ export const SPLITS = [250, 640, 1050, 1420, 1722];
 export const MEDALS = [['gold', 67], ['silver', 68.5], ['bronze', 70.5]];
 const PADDLE = 4;                        // m/s a slider can push a sled along at, lying on it
 const LOAD_AT = 40, DIVE = 0.62;         // where the slider gets on, and how long that takes
+const TAU = Math.PI * 2;
 const TAPE = 1 / 30;
 export const TAPE_FIELDS = 9;            // s, q, yaw, load, steer, on, stride, lift, tumble
 
@@ -72,13 +73,13 @@ export function createRun(track, line, level = 'medium') {
     sled, phase: 'block', time: 0, since: 0, on: 0, stride: 0, splits: [], top: 0, peak: 0, slams: 0,
     tape: [], start: 0, bend: null, pushed: 0, crashes: 0,
   };
-  let speed = 0, lastFoot = 0, rest = 0, spare = 0, taped = 0, fell = -1e9, again = 0, paddling = false, held = 1, fall = null;
+  let speed = 0, lastFoot = 0, rest = 0, spare = 0, taped = 0, fell = -1e9, again = 0, paddling = false, held = 1, fall = null, lag = 0;
   const trail = [];                      // how fast the sled was, every 5 m
 
   function reset() {
     Object.assign(run, { phase: 'block', time: 0, since: 0, on: 0, stride: 0, splits: [], top: 0, peak: 0, slams: 0, tape: [], start: 0, bend: null, crashes: 0, falls: [] });
     doll.stop(); fall = null;
-    speed = 0; lastFoot = 0; spare = 0; taped = 0; fell = -1e9; again = 0; paddling = false; held = 1; trail.length = 0;
+    speed = 0; lastFoot = 0; spare = 0; taped = 0; fell = -1e9; again = 0; paddling = false; held = 1; lag = 0; trail.length = 0;
     sled.place(1, 0, 0);
     sled.pose();
   }
@@ -90,6 +91,8 @@ export function createRun(track, line, level = 'medium') {
     const good = side !== lastFoot;
     lastFoot = side; rest = 0;
     speed += (good ? 1.0 : 0.3) * Math.max(0, 1 - speed / 12.4);
+    // The foot that was tapped is the one that strikes the ice: the stride is pulled to where that foot lands.
+    lag = (((side < 0 ? 0 : Math.PI) - run.stride) % TAU + TAU + Math.PI) % TAU - Math.PI;
   }
 
   function dive() {
@@ -151,7 +154,10 @@ export function createRun(track, line, level = 'medium') {
       rest += STEP;
       speed += (G * slope * 0.9 - (run.phase === 'push' && rest > 0.3 ? 1.4 : 0.15)) * STEP;
       speed = Math.max(0, speed);
-      run.stride += speed * 1.55 * STEP;
+      // Short quick steps off the block, longer and quicker ones at full sprint.
+      const pull = lag * Math.min(1, STEP / 0.07);
+      lag -= pull;
+      run.stride += Math.max(0, TAU * Math.min(speed * 0.9, 1.5 + 0.12 * speed) * STEP + pull);
       sled.place(sled.s + speed * STEP, 0, speed);
       if (run.phase === 'push' && sled.s >= LOAD_AT) run.phase = 'load';
       if (run.phase === 'load') {

@@ -17,7 +17,7 @@ const PRONE = {
   thighL: [-0.035, 0, -0.045], shinL: [0.02, 0, 0], footL: [0.95, 0, 0], thighR: [-0.035, 0, 0.045], shinR: [0.02, 0, 0], footR: [0.95, 0, 0],
 };
 const PUSH = {
-  root: [0.42, 0.80, -0.42, 1.02], chest: [0.34, 0, 0.10], head: [-0.95, 0, 0],
+  root: [0.44, 0.72, -0.42, 1.02], chest: [0.34, 0, 0.10], head: [-0.95, 0, 0],
   armL: [-1.25, 0, -0.30], foreL: [-0.75, 0, 0.20], armR: [-1.28, 0, -0.42], foreR: [-0.10, 0, -0.30],
   thighL: [0, 0, 0], shinL: [0, 0, 0], footL: [0.1, 0, 0], thighR: [0, 0, 0], shinR: [0, 0, 0], footR: [0.1, 0, 0],
 };
@@ -152,6 +152,7 @@ export function createRider(nodes) {
   figure.add(suit);
   group.add(sled, figure);
 
+  const TAU = Math.PI * 2;
   const basis = new THREE.Matrix4(), x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3();
   const mixed = (name, i, on) => PUSH[name][i] + (PRONE[name][i] - PUSH[name][i]) * on;
 
@@ -159,30 +160,58 @@ export function createRider(nodes) {
      hold the saddle rails whatever the rest of the body does. */
   const span = {}, palm = new THREE.Vector3(), pole = new THREE.Vector3(), upper = new THREE.Vector3(), lower = new THREE.Vector3();
   const turnArm = new THREE.Quaternion(), turnFore = new THREE.Quaternion();
-  for (const side of 'LR') {
-    const arm = rest['fore' + side].clone().sub(rest['arm' + side]), fore = new THREE.Vector3(...joints['hand' + side]).sub(rest['fore' + side]);
-    span[side] = { arm: arm.length(), fore: fore.length(), armWay: arm.normalize(), foreWay: fore.normalize() };
+  for (const [first, second, end] of [['armL', 'foreL', 'handL'], ['armR', 'foreR', 'handR'], ['thighL', 'shinL', 'footL'], ['thighR', 'shinR', 'footR']]) {
+    const arm = rest[second].clone().sub(rest[first]), fore = new THREE.Vector3(...joints[end]).sub(rest[second]);
+    span[first] = { arm: arm.length(), fore: fore.length(), armWay: arm.normalize(), foreWay: fore.normalize() };
   }
-  const hold = (side, point, weight) => {
-    if (weight <= 0) return;
-    const { arm, fore, armWay, foreWay } = span[side];
+  /* A limb of two bones bent so its end comes to a point in the sled's frame. The joint between
+     them goes toward `pole`, which the caller sets in the frame the limb hangs from. */
+  const reach = (first, second, point, weight) => {
+    const { arm, fore, armWay, foreWay } = span[first];
+    const top = bones[first];
     palm.copy(point);
-    bones.chest.worldToLocal(group.localToWorld(palm)).sub(bones['arm' + side].position);
+    top.parent.worldToLocal(group.localToWorld(palm)).sub(top.position);
     const far = Math.min(arm + fore - 0.004, Math.max(Math.abs(arm - fore) + 0.004, palm.length()));
     palm.normalize();
     const bend = Math.acos((arm * arm + far * far - fore * fore) / (2 * arm * far));
-    pole.set(side === 'L' ? 0.7 : -0.7, 0.2, -1).addScaledVector(palm, -pole.dot(palm)).normalize();      // the elbow goes back and out
+    pole.addScaledVector(palm, -pole.dot(palm)).normalize();
     upper.copy(palm).multiplyScalar(Math.cos(bend)).addScaledVector(pole, Math.sin(bend));
     turnArm.setFromUnitVectors(armWay, upper);
     lower.copy(palm).multiplyScalar(far).addScaledVector(upper, -arm).normalize().applyQuaternion(turnFore.copy(turnArm).invert());
     turnFore.setFromUnitVectors(foreWay, lower);
-    bones['arm' + side].quaternion.slerp(turnArm, weight);
-    bones['fore' + side].quaternion.slerp(turnFore, weight);
+    top.quaternion.slerp(turnArm, weight);
+    bones[second].quaternion.slerp(turnFore, weight);
+  };
+  const hold = (side, point, weight) => {
+    if (weight <= 0) return;
+    pole.set(side === 'L' ? 0.7 : -0.7, 0.2, -1);      // the elbow goes back and out
+    reach('arm' + side, 'fore' + side, point, weight);
   };
   // where the hands go: the right one pushes on the near rail, then both hold the rails beside the hips
   const PUSH_GRIP = new THREE.Vector3(0.213, 0.170, -0.10), RIDE_GRIP = new THREE.Vector3(0.214, 0.150, -0.235), grip = new THREE.Vector3();
-  const soles = [['footL', new THREE.Vector3(0, -0.068, 0.10)], ['footL', new THREE.Vector3(0, -0.068, -0.05)], ['footR', new THREE.Vector3(0, -0.068, 0.10)], ['footR', new THREE.Vector3(0, -0.068, -0.05)]];
-  const sole = new THREE.Vector3();
+  /* A leg of the sprint. phase: 0..1 of a stride, 0 as this foot lands. The foot is on the ice for
+     `duty` of it, going back under the hips as fast as the ice does, then comes through low with the
+     knee ahead of it. Sprinters run on the balls of their feet: the heel never comes down. */
+  const ankle = new THREE.Vector3(), shank = new THREE.Quaternion(), flat = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
+  const SOLE = 0.068, BALL = 0.10;       // the ball of the foot from the ankle: down and forward
+  const stepLeg = (side, phase, duty, sweep, lift, weight) => {
+    const front = sweep * 0.24;
+    let along, high = 0, toe;
+    if (phase < duty) {
+      const t = phase / duty;
+      along = front - sweep * t; toe = 0.2 + 0.75 * t * t;
+    } else {
+      const u = (phase - duty) / (1 - duty), e = u * u * (3 - 2 * u);
+      along = front - sweep * (1 - e) + Math.sin(Math.PI * u) * sweep * 0.10;
+      high = lift * Math.sin(Math.PI * Math.pow(u, 0.8)); toe = 0.95 - 0.75 * e + Math.sin(Math.PI * u) * 0.3;
+    }
+    const hip = bones.pelvis.position, thigh = 'thigh' + side;
+    ankle.set(hip.x + (side === 'L' ? 0.11 : -0.11), high + SOLE * Math.cos(toe) + BALL * Math.sin(toe), hip.z + along - BALL * Math.cos(toe) + BALL);
+    pole.set(side === 'L' ? 0.12 : -0.12, 0.25, 1).applyQuaternion(shank.copy(bones.pelvis.quaternion).invert());      // the knee goes forward
+    reach(thigh, 'shin' + side, ankle, weight);
+    shank.copy(bones.pelvis.quaternion).multiply(bones[thigh].quaternion).multiply(bones['shin' + side].quaternion).invert();
+    bones['foot' + side].quaternion.slerp(shank.multiply(flat.setFromAxisAngle(X, toe)), weight);
+  };
 
   /* The figure laid over a fallen slider's joints (js/ragdoll.js): the trunk by its shoulders and hips,
      each limb swung to where its far joint is. */
@@ -258,25 +287,26 @@ export function createRider(nodes) {
       group.position.fromArray(pos);
     },
     /* on: 0 running beside the sled, 1 lying on it. stride: phase of the run.
-       shake: how hard the ice rattles. cheer: a fist in the air for a medal. */
-    pose({ on = 1, stride = 0, pace = 0, steer = 0, toes = 0, load = 1, shake = 0, time = 0, flail = 0, cheer = 0 }) {
+       shake: how hard the ice rattles. cheer: a fist in the air for a medal. pace: 0 standing, 1 a full sprint.
+       landed: seconds since the slider came down on the sled.
+       swing, bounce: how far the trailing legs are thrown sideways and up, in radians. */
+    pose({ on = 1, stride = 0, pace = 0, steer = 0, toes = 0, load = 1, shake = 0, time = 0, flail = 0, cheer = 0, landed = 9, swing = 0, bounce = 0 }) {
       const ease = on * on * (3 - 2 * on), hop = Math.sin(on * Math.PI);
       for (const [name] of BONES) {
         if (name === 'pelvis') continue;
         bones[name].rotation.set(mixed(name, 0, ease), mixed(name, 1, ease), mixed(name, 2, ease));
       }
-      const up = 1 - ease;
-      const leg = (side, phase) => {
-        const s = Math.sin(phase), c = Math.cos(phase);
-        bones['thigh' + side].rotation.x += (-1.02 - s * 0.92) * up;
-        bones['shin' + side].rotation.x += (0.75 - c * 0.62) * up;
-        bones['foot' + side].rotation.x += s * 0.35 * up;
-      };
-      // half a step apart even at rest, as on the start block
-      leg('L', stride + 0.75); leg('R', stride + 0.75 + Math.PI);
-      bones.armL.rotation.x += Math.sin(stride + 0.75) * 0.75 * pace * up;
-      bones.pelvis.position.set(mixed('root', 0, ease), mixed('root', 1, ease) + hop * 0.34, mixed('root', 2, ease));
-      bones.pelvis.rotation.set(mixed('root', 3, ease), 0, 0);
+      // Running: how far along a stride each foot is, and how much of a run it is yet.
+      const up = 1 - ease, go = Math.min(1, pace * 8) * up, phase = ((stride / TAU) % 1 + 1) % 1;
+      const duty = 0.2 + 0.17 * (1 - pace) ** 3, twist = -Math.cos(TAU * (phase - 0.8)) * (0.10 + 0.12 * pace) * go;
+      // The free arm drives against the legs, bent at the elbow, and the shoulders turn against the hips.
+      bones.armL.rotation.x += (0.35 + Math.cos(TAU * (phase - 0.8)) * (0.7 + 0.4 * pace)) * go;
+      bones.foreL.rotation.x += (-0.55 + Math.cos(TAU * (phase - 0.8)) * 0.4) * go;
+      bones.chest.rotation.y -= twist * 1.7;
+      bones.head.rotation.y += twist * 0.5;
+      // The hips drop into each landing and rise off each push.
+      bones.pelvis.position.set(mixed('root', 0, ease), mixed('root', 1, ease) + hop * 0.34 - Math.cos(2 * TAU * (phase - duty / 2)) * (0.015 + 0.02 * pace) * go, mixed('root', 2, ease));
+      bones.pelvis.rotation.set(mixed('root', 3, ease) + Math.sin(2 * TAU * phase) * 0.03 * go, twist, Math.sin(TAU * (phase - 0.1)) * 0.05 * go);
 
       // Lying down: the head presses lower under load, a shoulder goes down to steer, a shoe drags.
       const press = Math.min(1, Math.max(0, load - 1) / 4);
@@ -287,8 +317,19 @@ export function createRider(nodes) {
       bones.shinL.rotation.x += ease * (toes * 0.05 + Math.max(0, -steer) * -0.05);
       bones.footL.rotation.x += ease * -toes * 0.9;
       bones.footR.rotation.x += ease * -toes * 0.9;
-      bones.thighL.rotation.z += ease * steer * 0.03;
-      bones.thighR.rotation.z += ease * steer * 0.03;
+      bones.thighL.rotation.z += ease * (steer * 0.03 + swing);
+      bones.thighR.rotation.z += ease * (steer * 0.03 + swing);
+      bones.thighL.rotation.x += ease * bounce; bones.thighR.rotation.x += ease * bounce * 0.8;
+      bones.shinL.rotation.x += ease * Math.abs(bounce) * 0.6; bones.shinR.rotation.x += ease * Math.abs(bounce) * 0.45;
+      bones.chest.rotation.z += ease * -swing * 0.12;
+
+      // Just landed on the sled: the chest goes into the saddle, the helmet nods and the legs kick up behind.
+      if (landed < 1.2) {
+        const jolt = Math.exp(-landed * 5) * Math.sin(landed * 9) * ease;
+        bones.shinL.rotation.x += jolt * 0.9; bones.shinR.rotation.x += jolt * 0.65;
+        bones.head.rotation.x += jolt * 0.35; bones.chest.rotation.x += jolt * 0.08;
+        bones.pelvis.position.y -= jolt * 0.012;
+      }
 
       if (cheer > 0) {
         bones.armR.rotation.x += 2.5 * cheer; bones.foreR.rotation.x += (0.5 + Math.sin(time * 9) * 0.25) * cheer;
@@ -307,12 +348,11 @@ export function createRider(nodes) {
         swing('chest', 6.1, 0.3, 0.25, 3.3); swing('head', 7.3, 0.3, 0.3, 1.1);
       }
 
-      // Running, the lower foot is on the ice.
       group.updateMatrixWorld(true);
       if (up > 0) {
-        let low = Infinity;
-        for (const [foot, at] of soles) low = Math.min(low, group.worldToLocal(bones[foot].localToWorld(sole.copy(at))).y);
-        bones.pelvis.position.y -= low * up;
+        // half a step apart even at rest, as on the start block
+        const sweep = 0.36 + 0.44 * pace, lift = (0.10 + 0.22 * pace) * go;
+        stepLeg('L', phase, duty, sweep, lift, up); stepLeg('R', (phase + 0.5) % 1, duty, sweep, lift, up);
         group.updateMatrixWorld(true);
       }
       hold('R', grip.lerpVectors(PUSH_GRIP, RIDE_GRIP, ease).setX(PUSH_GRIP.x + (-RIDE_GRIP.x - PUSH_GRIP.x) * ease), (1 - flail) * (1 - cheer));
