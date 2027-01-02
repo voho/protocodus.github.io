@@ -24,19 +24,20 @@ export async function loadWorld(renderer, scene, progress) {
   const jobs = [
     get('../../alpen/assets/models/nature/alpine-trees.glb', 'arrayBuffer'),
     // The people are Alpenslide's: one athlete, twelve spectators.
-    get('../../alpenslide/data/rider.glb', 'arrayBuffer'), get('../../alpenslide/data/crowd.glb', 'arrayBuffer'),
+    get('../../alpenslide/data/rider.glb', 'arrayBuffer'), get('../../alpenslide/data/crowd.glb', 'arrayBuffer'), get('../../alpenslide/data/jumper.glb', 'arrayBuffer'),
     ...['../../alpen/assets/textures/tree/alpine-sprigs.webp', '../../alpen/assets/textures/tree/alpine-impostors.webp']
       .map((path) => textures.loadAsync(here(path))),
   ];
   jobs.forEach((job) => job.then(() => progress(++done / jobs.length * 0.5), () => {}));
-  const [treeModels, riderModel, people, sprigs, photos] = await Promise.all(jobs);
+  const [treeModels, riderModel, people, jumperModel, sprigs, photos] = await Promise.all(jobs);
   const pause = () => new Promise(requestAnimationFrame);
 
   prepareShaders();
   noiseMap.value = makeNoise();
   const sky = createSky(renderer, scene, SUN, [230, -70, 0]);
   const trees = parseGlb(treeModels), crowd = parseGlb(people);
-  const world = { sky, rider: parseGlb(riderModel), hill: null, forest: null, land: [] };
+  const world = { sky, // the helmet is the slider's, the body a ski jumper's build of the same athlete
+    rider: { ...parseGlb(riderModel), ...parseGlb(jumperModel) }, hill: null, forest: null, land: [] };
   let built = [];
 
   /* Stands up the ground, the hill and the forest for the size the model is

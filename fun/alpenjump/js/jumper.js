@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { dress } from './light.js';
 
-/* The jumper: Alpenslide's athlete and helmet (fun/alpenslide/data/rider.glb,
-   built by fun/alpenslide/tools/models/slider.py), posed here for the bar, the
+/* The jumper: Alpenslide's athlete in a ski jumper's build and boots
+   (fun/alpenslide/data/jumper.glb) under its helmet (rider.glb), both built by
+   fun/alpenslide/tools/models/slider.py, posed here for the bar, the
    inrun, the air and the landing, with a pair of jumping skis on the feet. */
 
 // The bones the game moves and what each hangs from, in the order the body is
@@ -122,15 +123,15 @@ export function createJumper(nodes) {
   };
   const group = new THREE.Group();
   const bones = {}, rest = {};
-  const { joints } = nodes.body.extras, ankle = joints.footL[1];
+  const { joints } = nodes.jumper.extras, ankle = joints.footL[1];
   for (const [name, parent] of BONES) {
     const bone = bones[name] = new THREE.Bone();
     rest[name] = new THREE.Vector3(...joints[name]);
     bone.position.copy(rest[name]);
     if (parent) { bone.position.sub(rest[parent]); bones[parent].add(bone); }
   }
-  const body = geometry('body');
-  const { _BONE: b, _WEIGHT: w } = nodes.body.prims[0].attributes;
+  const body = geometry('jumper');
+  const { _BONE: b, _WEIGHT: w } = nodes.jumper.prims[0].attributes;
   body.setAttribute('skinIndex', new THREE.BufferAttribute(b, 4));
   body.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
   const suit = new THREE.SkinnedMesh(body, material({ roughness: 0.46 }, 'suit', SUIT));
