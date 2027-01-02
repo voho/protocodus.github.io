@@ -101,7 +101,7 @@ function iceMaterial() {
           vec3 seen = texture2D(uMirror, spot + soft * vec2(0.6, 0.3)).rgb + texture2D(uMirror, spot - soft * vec2(0.6, 0.3)).rgb
             + texture2D(uMirror, spot + soft * vec2(-0.3, 0.7)).rgb + texture2D(uMirror, spot - soft * vec2(-0.3, 0.7)).rgb;
           seen = min(seen * 0.25, vec3(6.0));
-          reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, seen * (0.05 + 0.65 * graze) * mix(0.75, 1.0, edge), seenAt);
+          reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, seen * (0.05 + 0.9 * graze) * mix(0.75, 1.0, edge), seenAt * 0.5);
         }`);
   }, 'ice');
 }
