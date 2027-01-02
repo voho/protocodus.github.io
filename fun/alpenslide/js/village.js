@@ -638,5 +638,5 @@ export function buildVillage(data, track, ground, people, venue) {
   const crowd = buildCrowd(track, ground, people, lay), venueGroup = buildVenue(track, ground, venue, crowd.lines, lay);
   const flashes = buildFlashes(crowd.spots);
   group.add(crowd.group, venueGroup, flashes.points);
-  return { group, crowd: crowd.spots, lines: crowd.lines, score: venueGroup.userData.score, update: (eye, slider) => { railway.move(clock.value); crowd.look(eye); if (slider) flashes.slider.copy(slider); } };
+  return { group, crowd: crowd.spots, lines: crowd.lines, speakers: lay.speakers, bridges: (data.bridges || []).map((bridge) => bridge[3]), score: venueGroup.userData.score, update: (eye, slider) => { railway.move(clock.value); crowd.look(eye); if (slider) flashes.slider.copy(slider); } };
 }
