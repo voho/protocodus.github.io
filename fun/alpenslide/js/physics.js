@@ -61,11 +61,16 @@ const SEAT_KICK = 0.62;             // how much of what a wall takes from the sl
    lip: m/s added to what the boards on a wall's lip turn back.
    balance: how much of the leaning against a slide the slider does without thinking.
    wobble: how far a body out of place steers the sled, as a press per metre.
-   back: the share of their pace a slider put back on the ice keeps. */
+   slack: how much further a wall throws a body that is not braced: a slider pressing the sled one way or the
+     other holds on, one lying loose is thrown this much further.
+   back: the share of their pace a slider put back on the ice keeps.
+
+   The three are set by a slider who never steers, on every run: Easy keeps them on the sled to the
+   finish, Medium loses them at least once, Hard at least twice. The pilot comes down clean on all three. */
 export const LEVELS = {
-  easy: { seat: Infinity, askew: Infinity, drop: Infinity, lip: 3, balance: 1.5, wobble: 0, back: 0.9 },
-  medium: { seat: 0.235, askew: 0.55, drop: 9, lip: 0, balance: 1, wobble: 1.6, back: 0.8 },
-  hard: { seat: 0.17, askew: 0.44, drop: 6.5, lip: -1.5, balance: 0.55, wobble: 3.2, back: 0.7 },
+  easy: { seat: Infinity, askew: Infinity, drop: Infinity, lip: 3, balance: 1.5, wobble: 0, slack: 0, back: 0.9 },
+  medium: { seat: 0.235, askew: 0.55, drop: 9, lip: 0, balance: 1, wobble: 1.6, slack: 0.3, back: 0.8 },
+  hard: { seat: 0.17, askew: 0.44, drop: 6.5, lip: -1.5, balance: 0.55, wobble: 3.2, slack: 0.6, back: 0.7 },
 };
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -321,7 +326,7 @@ export function createSled(track, level = LEVELS.medium) {
         sled.dq = -out * Math.max(0.8, hit * 0.35);
         sled.yaw -= (Math.atan2(sled.dq, sled.ds) - was) * SKEW;
         // The body was going the sled's way and the sled no longer is.
-        sled.shiftRate += out * (hit + Math.abs(sled.dq)) * SEAT_KICK * Math.min(1, speed / 12);
+        sled.shiftRate += out * (hit + Math.abs(sled.dq)) * SEAT_KICK * Math.min(1, speed / 12) * (1 + sled.level.slack * (1 - Math.min(1, Math.abs(input.steer))));
       } else sled.dq = out * Math.max(sink, -12);       // held against the boards, grinding along them
       board = 0.12;
     }

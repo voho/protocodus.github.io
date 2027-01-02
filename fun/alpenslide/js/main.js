@@ -22,7 +22,7 @@ const $ = (name) => document.querySelector(`[data-${name}]`);
 // Each run keeps its own best, in whatever weather it was slid.
 const STORE = venue.key === 'stmoritz' ? 'alpenslide-best-2' : `alpenslide-best-2-${venue.key}`;
 const LEVEL = 'alpenslide-level';
-const LEVELS = { easy: 'The ice forgives: only a wall\'s lip can throw you', medium: 'A hard knock, a bad landing or a sled gone sideways throws you off', hard: 'The ice forgives nothing, and you keep your own balance' };
+const LEVELS = { easy: 'The ice forgives: only a wall\'s lip can throw you', medium: 'Steer, or a wall will knock you off the sled', hard: 'The ice forgives nothing: let go and you are off, more than once' };
 const body = document.body;
 
 // Each level keeps its own best; medium's is where the only one used to be.
