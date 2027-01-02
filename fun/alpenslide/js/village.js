@@ -382,7 +382,7 @@ function buildVenue(track, ground, venue, crowdLines, lay) {
   return group;
 }
 
-/* The spectators: a dozen people from tools/models/crowd.py, each in a pose.
+/* The spectators: sixteen people from tools/models/crowd.py, each in a pose.
    The crowd is drawn a few metres of it at a time, so only the people in view
    are drawn, and those across the run in their plainer "-far" form. */
 const CROWD_BAY = 16, CROWD_NEAR = 28;
