@@ -663,6 +663,10 @@ if (rivals) {
 
 /* A speed trap, counted in by the ten metres. Nothing is written until the
    count has changed. */
+// Wind, in m/s, from which gusts start taking snow out of the trees.
+const GUST_SHED_FROM = 7;
+let gustShedDue = 0;
+const gustTrees = [];
 let trapShown = -1;
 function showTrapCue(playing) {
   const toTrap = rider.pos.z - traps.run.slot.z;
@@ -2247,6 +2251,15 @@ function collideWith(solids, zLo, zHi) {
          fall stops. */
       holdOut(outcome === 'fall' ? 1.12 : 1.02);
     }
+    /* A tree that is hit lets go of its snow. Of the hard things only a
+       trunk has a `canopy`; a bare larch holds a third of what a spruce
+       does. The harder the hit, the more of the crown comes down. */
+    if (s.canopy) {
+      const load = (outcome === 'brush' ? 0.4 : outcome === 'graze' ? 0.7 : 1) * s.canopyDensity;
+      spray.shed(s.x, rider.pos.y, s.z, 0.8 + s.canopy * 0.55, 1.5 + s.canopy * 0.9,
+        Math.round(120 * load));
+      model.dust(0.5 * load);
+    }
     // A fall changes the simulation state immediately. Do not let another
     // overlapping hull reposition or strike the tumbling rider in this step.
     if (outcome === 'fall') return true;
@@ -2592,6 +2605,24 @@ function frame(now) {
     // The forest answers this exact frame's weather: crowns lash in a storm
     // wind, flags ripple, and a calm day barely stirs.
     props.setAir(dt, w.windX, w.windZ);
+    /* …and in a real wind the forest smokes: a gust knocks the snow out of
+       one crown after another down the hill ahead, and it trails off
+       downwind. One tree at a time, more of them the harder it blows. */
+    const blowing = Math.hypot(w.windX, w.windZ) - GUST_SHED_FROM;
+    if (blowing > 0) {
+      gustShedDue -= dt * Math.min(3, blowing * 0.4);
+      if (gustShedDue <= 0) {
+        gustShedDue = 0.3 + Math.random() * 0.6;
+        props.querySolids(rider.pos.z - 90, rider.pos.z - 12, gustTrees);
+        for (let tries = 0; tries < 8 && gustTrees.length; tries++) {
+          const t = gustTrees[Math.floor(Math.random() * gustTrees.length)];
+          if (!t.canopy || t.kind !== HARD || Math.abs(t.x - rider.pos.x) > 70) continue;
+          spray.shed(t.x, world.height(t.x, t.z), t.z, 0.8 + t.canopy * 0.55, 2 + t.canopy * 1.5,
+            Math.round(36 * t.canopyDensity));
+          break;
+        }
+      }
+    }
 
     // A blip per half-rotation, so a 720 sounds like a 720
     if (rider.grounded) {

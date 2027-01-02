@@ -1257,6 +1257,30 @@ export function createSpray(THREE, shading) {
     }
   }
 
+  /* Snow knocked out of a tree: the same lumps and dust as a burst, born up
+     in the crown over the trunk and let go rather than thrown, with the
+     soft cloud of it sinking through the branches behind them. */
+  const shedAt = { x: 0, y: 0, z: 0 };
+  function shed(x, y, z, radius, height, count) {
+    const place = () => {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random()) * radius;
+      shedAt.x = x + Math.cos(a) * d;
+      shedAt.y = y + height * (0.3 + 0.7 * Math.random());
+      shedAt.z = z + Math.sin(a) * d;
+    };
+    for (let k = 0; k < count; k += 6) {
+      place();
+      burst(shedAt, 0, 0, 6, 0.35);
+    }
+    for (let k = Math.round(count / 8); k > 0; k--) {
+      place();
+      powder.throwPuff(shedAt.x - anchor.x, shedAt.y - anchor.y, shedAt.z - anchor.z,
+        (Math.random() - 0.5) * 1.2, -(1 + Math.random() * 2.5), (Math.random() - 0.5) * 1.2,
+        1.1 + Math.random() * 0.9, 0.45 + Math.random() * 0.45, 1.4 + Math.random(), 0.6);
+    }
+  }
+
   function poisson(rate, cap) {
     if (rate <= 0) return 0;
     const stop = Math.exp(-rate);
@@ -1864,7 +1888,7 @@ export function createSpray(THREE, shading) {
     }
   }
 
-  return { points: cloud.points, powder: powder.mesh, burst, radialBurst, sparks, edgeSample, update, clear };
+  return { points: cloud.points, powder: powder.mesh, burst, shed, radialBurst, sparks, edgeSample, update, clear };
 }
 
 /* ==========================================================================

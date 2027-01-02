@@ -206,6 +206,22 @@ for (const tuck of [false, true]) {
   close(-r.vel.z, 37 / (1 + RIDER.drag * speed * dt), 'flight pays the ground aero drag');
 }
 
+// The air a rider on the snow pushes through is moving: a headwind costs
+// speed, a tailwind spares some, and neither moves a rider who is standing.
+{
+  const run = (windZ, speed = 25) => {
+    const r = rider({ height: () => 0, canStall: () => false, windX: 0, windZ });
+    r.vel.set(0, 0, -speed);
+    for (let i = 0; i < 240; i++) r.step(dt, neutral);
+    return r.speed;
+  };
+  const calm = run(0);
+  assert.ok(run(12) < calm - 0.5, `a headwind slows the glide (${run(12)} / ${calm})`);
+  assert.ok(run(-12) > calm + 0.3 && run(-12) < 25, `a tailwind spares drag and adds nothing (${run(-12)} / ${calm})`);
+  // Both skate off on the rider's own foot; the gale adds only the drag it spares.
+  assert.ok(run(-40, 0) - run(0, 0) < 0.1, 'a gale from behind does not push a standing rider');
+}
+
 // The tuck's floor is the hill's to give. Out of the wind everywhere, but
 // nothing pushes on the flat or up a climb; down a pitch it still pulls ahead.
 {
