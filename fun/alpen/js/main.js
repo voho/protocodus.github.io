@@ -663,10 +663,6 @@ if (rivals) {
 
 /* A speed trap, counted in by the ten metres. Nothing is written until the
    count has changed. */
-// Wind, in m/s, from which gusts start taking snow out of the trees.
-const GUST_SHED_FROM = 7;
-let gustShedDue = 0;
-const gustTrees = [];
 let trapShown = -1;
 function showTrapCue(playing) {
   const toTrap = rider.pos.z - traps.run.slot.z;
@@ -2605,28 +2601,6 @@ function frame(now) {
     // The forest answers this exact frame's weather: crowns lash in a storm
     // wind, flags ripple, and a calm day barely stirs.
     props.setAir(dt, w.windX, w.windZ);
-    /* …and in a real wind the forest smokes: a gust knocks the snow out of
-       one crown after another down the hill ahead, and it trails off
-       downwind. One tree at a time, more of them the harder it blows. */
-    const blowing = Math.hypot(w.windX, w.windZ) - GUST_SHED_FROM;
-    if (blowing > 0) {
-      gustShedDue -= dt * Math.min(3, blowing * 0.4);
-      if (gustShedDue <= 0) {
-        gustShedDue = 0.3 + Math.random() * 0.6;
-        props.querySolids(rider.pos.z - 90, rider.pos.z - 12, gustTrees);
-        // One trunk among everything solid in that stretch, each as likely
-        let tree = null;
-        let trunks = 0;
-        for (const t of gustTrees) {
-          if (!t.canopy || t.kind !== HARD || Math.abs(t.x - rider.pos.x) > 70) continue;
-          if (Math.random() * ++trunks < 1) tree = t;
-        }
-        if (tree) {
-          spray.shed(tree.x, world.height(tree.x, tree.z), tree.z, 0.8 + tree.canopy * 0.55,
-            2 + tree.canopy * 1.5, Math.round(48 * tree.canopyDensity));
-        }
-      }
-    }
 
     // A blip per half-rotation, so a 720 sounds like a 720
     if (rider.grounded) {
