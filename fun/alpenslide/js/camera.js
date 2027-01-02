@@ -10,7 +10,8 @@ export function createCameras(track, camera, ground) {
   const softDir = new THREE.Vector3(0, 0, 1), softUp = new THREE.Vector3(0, 1, 0), look = new THREE.Vector3(), side = new THREE.Vector3();
   let fov = 60, shake = 0, fresh = true, shot = -1, focus = 0;
 
-  // A post on the inside of every bend, and along the straights between them.
+  // A camera every forty metres, hung over the inside lip of the bend it is in: the slider is
+  // never far from one, and no bank or stand comes between.
   const posts = [];
   const add = (s, k, out, high) => {
     const mid = track.centre(s), r = k * (lipOf(k < 0 ? mid.left : mid.right) * 0.85 + out);
@@ -21,10 +22,10 @@ export function createCameras(track, camera, ground) {
   // The start is filmed from over the run, clear of the fences: the sprint comes at the lens.
   const down = track.centre(52);
   posts.push({ s: 20, at: new THREE.Vector3(down.x, down.y + 2.4, down.z) });
-  add(140, -1, 1.8, 2.7);
-  // High enough to look over the fences and the heads along them.
-  for (const b of track.bends.slice(2)) add(b.from + (b.to - b.from) * 0.55, b.turn < 0 ? 1 : -1, 2.2, 2.7);
-  add(648, 1, 1.6, 2.7); add(1420, -1, 1.7, 2.7);
+  for (let s = 120, k = 1; s < 1710; s += 40, k = -k) {
+    const bend = track.bend(s);
+    add(s, Math.abs(bend) < 0.004 ? k : Math.sign(bend), 0, 2.7);
+  }
   // The finish is filmed head on, from over the run-out: the slider comes through the gantry at the lens.
   const over = track.centre(1772);
   posts.push({ s: 1742, at: new THREE.Vector3(over.x, over.y + 2.3, over.z) });

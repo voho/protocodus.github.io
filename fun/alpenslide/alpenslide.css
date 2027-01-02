@@ -57,3 +57,9 @@ body.touch .ride-wall { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 15
   .splits td { padding-block: 0.2em; }
   body.touch .ride-wall { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 138px); width: 96px; }
 }
+
+/* The medal a run has won, struck beside its time. */
+body[data-medal] [data-final]::after { content: ""; display: inline-block; width: 0.42em; height: 0.42em; margin-left: 0.28em; border-radius: 50%; vertical-align: 0.12em; background: radial-gradient(circle at 35% 30%, #fff 0, var(--medal) 38%, color-mix(in srgb, var(--medal) 55%, #000) 100%); box-shadow: 0 0 0 0.03em color-mix(in srgb, var(--medal) 70%, #000), 0 0.04em 0.25em rgb(0 0 0 / 0.35); }
+body[data-medal="gold"] { --medal: #e3b341; }
+body[data-medal="silver"] { --medal: #b9c2cc; }
+body[data-medal="bronze"] { --medal: #c07a45; }

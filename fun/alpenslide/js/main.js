@@ -2,13 +2,14 @@
 import * as THREE from 'three';
 import { loadWorld } from './world.js';
 import { createRun, readTape, showTape, medalFor, SPLITS, MEDALS } from './run.js';
-import { createSled } from './physics.js';
+import { createSled, STEP } from './physics.js';
 import { createPilot } from './pilot.js';
 import { createRider } from './rider.js';
 import { createCameras } from './camera.js';
 import { createSpray } from './spray.js';
 import { createPost } from './post.js';
 import { createSnowfall } from './snowfall.js';
+import { createConfetti } from './confetti.js';
 import { createAudio } from './audio.js';
 import { createGuide } from './guide.js';
 import { createInput } from './input.js';
@@ -53,7 +54,8 @@ async function boot() {
   const spray = createSpray(), snowfall = createSnowfall(), post = createPost(renderer), audio = createAudio();
   const cameras = createCameras(ice, camera, ground.height), hud = createHud(ice);
   const guide = createGuide(ice, line);
-  scene.add(rider.group, rival.group, spray.points, spray.powder, snowfall.points, guide.mesh);
+  const confetti = createConfetti();
+  scene.add(rider.group, rival.group, spray.points, spray.powder, snowfall.points, guide.mesh, confetti.points);
 
   // The best run slides along as a figure of pale light.
   const shade = new THREE.ShaderMaterial({
@@ -73,7 +75,20 @@ async function boot() {
   ice.ground = ground.height;            // where a slider who leaves the run comes down
   const run = createRun(ice, line), film = createSled(ice);
   const pilot = createPilot(ice), idle = { steer: 0, toes: 0 };
+
+  /* A slider with no run of their own yet chases the pilot's, slowed to the bronze time. */
+  function pacer() {
+    const trial = createRun(ice, line), drive = createPilot(ice);
+    let side = -1, next = 0;
+    for (let time = 0; trial.phase !== 'done' && time < 120; time += STEP) {
+      if (time >= next && (trial.phase === 'block' || trial.phase === 'push')) { trial.foot(side = -side); next += 1 / 8; }
+      trial.advance(STEP, drive(trial.sled, STEP));
+    }
+    const quick = trial.time / MEDALS.at(-1)[1];
+    return { tape: trial.tape, quick, splits: trial.splits.map((t) => t / quick) };
+  }
   let screen = 'loading', mode = 'chase', best = readBest();
+  const setter = best ? null : pacer();
   let tape = null, tapeTime = 0, cardIn = 0, time = 0, shown = {};
 
   // One curtain is the menu, the pause and the result; off it, the ride and its HUD.
@@ -141,6 +156,7 @@ async function boot() {
   function result() {
     const medal = medalFor(run.time), old = best;
     $('eyebrow').textContent = medal ? `${capital(medal)} medal` : 'Finish';
+    if (medal) body.dataset.medal = medal; else delete body.dataset.medal;
     $('final').textContent = clockText(run.time);
     const goal = MEDALS.filter(([, limit]) => run.time > limit).pop();
     $('verdict').textContent = old && run.time >= old.time ? `${(run.time - old.time).toFixed(2)} s off your best, ${clockText(old.time)}.`
@@ -193,7 +209,7 @@ async function boot() {
     const w = Math.max(2, Math.round(innerWidth * ratio)), h = Math.max(2, Math.round(innerHeight * ratio));
     renderer.setSize(w, h, false);
     post.size(w, h);
-    snowfall.size(h);
+    snowfall.size(h); confetti.size(h);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     spray.material.uniforms.uScale.value = h;
@@ -249,9 +265,9 @@ async function boot() {
           audio.thud(a); cameras.knock(a); input.rumble(0.5 + a * 0.5, 0.6);
           if (run.sled.off) { spray.throw(900 * a, 0.1, run.sled.pos, [0, 2.5, 0], 3.5, 0.08, 1.1); spray.puff(3 + 5 * a, 1, run.sled.pos, [0, 1.2, 0], 2, 0.75, 2, 0.7); }
         }
-        else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device], best ? 2 : 4.5); }
-        else if (what === 'split') { hud.split(best ? b - best.splits[a] : null); audio.beep(a === SPLITS.length - 1); }
-        else if (what === 'finish') { audio.fanfare(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
+        else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device] + (best && medalFor(best.time) ? '' : '. Keep to the blue line'), best ? 2 : 4.5); }
+        else if (what === 'split') { hud.split(b - (best || setter).splits[a]); audio.beep(a === SPLITS.length - 1); }
+        else if (what === 'finish') { if (medalFor(a)) confetti.burst([[15, 3], [15, -3], [45, 3], [45, -3], [80, 3], [80, -3]].map(([on, k]) => { const c = ice.centre(ice.finish + on); return [c.x - c.fz * k, c.y + 1, c.z + c.fx * k]; })); audio.fanfare(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
         else if (what === 'paddle') hud.say('Out of speed', 'Paddling along by hand', 3, 'warn');
         else if (what === 'crash') { audio.thud(1); audio.gasp(); rider.caked.value = 0.8; hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
         else if (what === 'back') { cameras.cut(); post.cut(); hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
@@ -282,6 +298,7 @@ async function boot() {
     if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time, flail: sled.rest ? 0 : Math.min(1, 0.25 + sled.speed / 14) });
     else rider.pose({ on: state.on, stride: state.stride, pace: Math.min(1, sled.speed / 5), steer: control.steer, toes: control.toes, load: sled.load, shake: Math.min(1, sled.speed / 30), time });
     if (!still) dust(state, dt, control.toes);
+    confetti.update(still ? 0 : dt);
 
     let cut = false;
     if (filmed) cut = cameras.televise(sled, dt);
@@ -290,7 +307,7 @@ async function boot() {
     if (cut) post.cut();
     rider.helmet.visible = filmed || sled.off || mode === 'chase' || state.on < 0.9;
 
-    const ghost = screen === 'run' && best && run.phase !== 'block' && readTape(best.tape, run.since - run.pushed, shown);
+    const ghost = screen === 'run' && run.phase !== 'block' && readTape((best || setter).tape, (run.since - run.pushed) * (best ? 1 : setter.quick), shown);
     rival.group.visible = !!ghost;
     guide.update(sled.s, screen === 'run' && !filmed && !sled.off && !(best && medalFor(best.time)), dt);
     if (ghost) {
