@@ -103,6 +103,7 @@ export function createPost(renderer) {
     },
     /* After a cut there is no last frame to smear from. */
     cut() { fresh = true; },
+    expose(value) { film.uniforms.uExposure.value = value; },
     render(world, camera, dt, speed, press) {
       renderer.setRenderTarget(scene);
       renderer.clear();

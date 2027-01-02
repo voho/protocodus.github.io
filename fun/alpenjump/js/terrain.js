@@ -84,9 +84,9 @@ function landMaterial() {
       vec3 rock = mix(vec3(0.17, 0.155, 0.15), vec3(0.34, 0.30, 0.27), strata);
       diffuseColor.rgb = mix(diffuseColor.rgb, rock, bare * 0.9);
       // Where no tree stands as a tree, the forest is painted: broken at its edges, and snow between the crowns.
-      float breakup = texture2D(uNoise, vWorld.xz * 0.0017).r * 0.55 + texture2D(uNoise, vWorld.xz * 0.0071).g * 0.45;
+      float breakup = texture2D(uNoise, vWorld.xz * 0.0031).r * 0.40 + texture2D(uNoise, vWorld.xz * 0.0113).g * 0.35 + texture2D(uNoise, vWorld.zx * 0.037).r * 0.25;
       float crowns = texture2D(uNoise, vWorld.xz * 0.021).g * 0.6 + texture2D(uNoise, vWorld.xz * 0.0063).r * 0.4;
-      float wood = smoothstep(0.40, 0.58, vCover.x * 0.8 + breakup * 0.55 - 0.12) * (1.0 - bare) * mix(0.10, 1.0, vCover.y);
+      float wood = smoothstep(0.40, 0.58, min(1.0, vCover.x * 1.5) * 0.8 + breakup * 0.55 - 0.12) * (1.0 - bare) * mix(0.10, 1.0, vCover.y);
       float gaps = smoothstep(0.30, 0.52, crowns) * (0.75 + 0.25 * smoothstep(3000.0, 800.0, far)) + 0.22 * smoothstep(800.0, 3000.0, far);
       vec3 needles = mix(vec3(0.030, 0.048, 0.040), vec3(0.085, 0.115, 0.095), texture2D(uNoise, vWorld.xz * 0.05).r);
       diffuseColor.rgb = mix(diffuseColor.rgb, needles, wood * min(1.0, gaps));
@@ -185,6 +185,8 @@ export function buildVillage() {
   house.count = top.count = placed;
   house.frustumCulled = top.frustumCulled = false;
   const group = new THREE.Group().add(house, top);
+  // At night the windows are lit; from up here a house is one warm point.
+  group.userData.light = (hour) => house.material.emissive.setRGB(1, 0.55, 0.2).multiplyScalar(hour.flood ? 1.6 : 0);
   // The church: a nave, and a tower with a spire.
   const stone = dress(new THREE.MeshStandardMaterial({ color: '#e6dfd2', roughness: 0.9 }));
   const cx = 1575, cz = 655, cy = natural(cx, cz);

@@ -77,7 +77,9 @@ export const hillHalf = (x) => (11 + 15 * Math.min(1, Math.max(0, x) / (230 * HI
 /* How the air carries a body: lean is how far the jumper has come forward
    over the skis (0 is the flying position, -1 upright, 1 and past it is
    falling over the tips), tilt is how far one side has dropped. */
-const KL = 0.0069, KD = 0.0040;
+const KL = 0.00682, KD = 0.0040;
+// How much of the measured wind reaches the jumper: close over the snow the air is slower than at the masts.
+const WIND = 0.33;
 // The body unfolds in the same second on every hill, which is a bigger share of
 // a short flight than of a long one; this gives the small hills that back, so
 // that a well flown jump reaches about the same part of each.
@@ -102,22 +104,33 @@ export function createJump() {
     pos: [0, 0, 0], vel: [0, 0, 0], speed: 0,
     lean: -1, leanRate: 0, tilt: 0, tiltRate: 0,
     open: 0,                  // 0 flying, 1 standing up to land
-    wind: 1, seed: 0, time: 0, air: 0,
+    wind: 1,                  // m/s up the hill, into the jumper's face; from behind if less than 0
+    cross: 0,                 // m/s across the hill, towards the jumper's right
+    gusts: 1,                 // how restless both are
+    track: 0.028,             // how the inrun holds the skis back
+    load: 1,                  // how many times their own weight the legs carry
+    seed: 0, time: 0, air: 0,
     push: null,               // how well the take-off was timed, 0 to 1
     pushed: false, early: 0, called: false,
     height: 0, shake: 0, wobble: 0, wobbleTime: 0,
     result: null,
   };
 
-  jump.reset = (wind = 1, seed = Math.random() * 100) => {
+  jump.reset = (wind = 1, seed = Math.random() * 100, { cross = 0, gusts = 1, track = 0.028 } = {}) => {
     Object.assign(jump, {
       phase: 'gate', d: INRUN.gate, speed: 0, lean: -1, leanRate: 0, tilt: 0, tiltRate: 0, open: 0,
-      wind, seed, time: 0, air: 0, push: null, pushed: false, early: 0, called: false, height: 0, shake: 0, wobble: 0, wobbleTime: 0, result: null,
+      wind, cross, gusts, track, load: 1, blown: 0, blownTime: 0, seed, time: 0, air: 0, push: null, pushed: false, early: 0, called: false, height: 0, shake: 0, wobble: 0, wobbleTime: 0, result: null,
     });
     const at = inrunAt(jump.d);
     jump.pos = [at.x, at.y, 0]; jump.vel = [0, 0, 0];
   };
   jump.reset();
+
+  /* The wind at this moment: [against the jumper, across to their right], m/s. */
+  jump.windNow = () => {
+    const t = jump.time, k = jump.gusts;
+    return [jump.wind + k * (0.25 * Math.abs(jump.wind) + 0.15) * gust(t * 0.6, jump.seed + 9), jump.cross * (1 + 0.5 * k * gust(t * 0.8, jump.seed + 21)) + 0.12 * k * gust(t * 1.9, jump.seed + 33)];
+  };
 
   /* The one button: let go of the bar, jump, stand up to land. */
   jump.act = () => {
@@ -155,9 +168,18 @@ export function createJump() {
     const calm = Math.max(0, 1 - (jump.wobble / Math.max(jump.wobbleTime, 0.5)) * 2.4);
     const style = fell ? 6 + 3 * calm : 12 + 4 * calm + (telemark ? 4 : ready > 0.4 ? 2 : 0) - Math.min(2, Math.max(0, hit - 3) * 0.7);
     const metres = Math.round(mark * 2) / 2;
+    // Five judges, each seeing it a little differently; the highest and the lowest mark are struck.
+    const judges = [0, 1, 2, 3, 4].map((i) => Math.min(20, Math.max(1, Math.round((style + 0.7 * gust(i * 3.1 + 1, jump.seed * 7)) * 2) / 2)));
+    const order = judges.map((mark, i) => [mark, i]).sort((a, b) => a[0] - b[0]);
+    const struck = [order[0][1], order[4][1]];
+    const marks = order[1][0] + order[2][0] + order[3][0];
+    // Wind is paid for as the rules do it: points off for what a head wind carried, and a little more back for a tail wind.
+    const mean = jump.blownTime > 0 ? jump.blown / jump.blownTime : 0;
+    const windPoints = Math.round(-mean * (mean > 0 ? 1 : 1.21) * (HILL.hs - 36) / 20 * 10) / 10;
     jump.result = {
-      metres, fell, why, telemark, hit, at: jump.time, early: jump.pushed ? jump.early - 1.2 * root : null, style: Math.round(style * 2) / 2, push: jump.push, takeoff: jump.takeoff, air: jump.air,
-      points: Math.max(0, Math.round((120 + (metres - HILL.k) * 1.2 / HILL.scale + 3 * Math.round(style * 2) / 2) * 10) / 10),
+      metres, fell, why, telemark, hit, at: jump.time, early: jump.pushed ? jump.early - 1.2 * root : null, style: marks / 3, judges, struck, wind: mean, windPoints,
+      push: jump.push, takeoff: jump.takeoff, air: jump.air,
+      points: Math.max(0, Math.round((120 + (metres - HILL.k) * 1.2 / HILL.scale + marks + windPoints) * 10) / 10),
     };
     const along = jump.vel[0] * Math.cos(slope) - jump.vel[1] * Math.sin(slope);
     jump.speed = along * (fell ? 0.8 : 1);
@@ -172,7 +194,7 @@ export function createJump() {
     const best = 1.2 * Math.sqrt(HILL.scale);
     while (d > best && t < 20) {
       const at = inrunAt(d);
-      v += (G * (Math.sin(at.a) - 0.028 * Math.cos(at.a)) - 0.0021 / HILL.scale * v * v) * (1 / 60);
+      v += (G * (Math.sin(at.a) - jump.track * Math.cos(at.a)) - 0.0021 / HILL.scale * v * v) * (1 / 60);
       d -= v / 60; t += 1 / 60;
     }
     return t;
@@ -186,8 +208,11 @@ export function createJump() {
 
     if (jump.phase === 'inrun') {
       const at = inrunAt(jump.d);
-      jump.speed += (G * (Math.sin(at.a) - 0.028 * Math.cos(at.a)) - 0.0021 / HILL.scale * jump.speed * jump.speed) * dt;
+      jump.speed += (G * (Math.sin(at.a) - jump.track * Math.cos(at.a)) - 0.0021 / HILL.scale * jump.speed * jump.speed) * dt;
       jump.d -= jump.speed * dt;
+      // Through the curve the track pushes back with more than the jumper's weight.
+      const curved = jump.d > INRUN.table && jump.d < INRUN.table + INRUN.r1 * (INRUN.gamma - INRUN.alpha);
+      jump.load = Math.cos(at.a) + (curved ? jump.speed * jump.speed / (INRUN.r1 * G) : 0);
       if (jump.d <= 0) { leave(!jump.pushed); return; }
       const now = inrunAt(jump.d);
       jump.pos = [now.x, now.y, 0];
@@ -203,7 +228,9 @@ export function createJump() {
       // jumper holds it. Forward over the tips it gets much worse.
       const tip = 1.3 + 3.0 * Math.max(0, jump.lean - 0.35);
       jump.leanRate += (tip * (jump.lean - 0.0) * 0.55 + gust(t, jump.seed) * 1.5 * hard + stick.y * 2.7 - jump.leanRate * 3.0) * dt;
-      jump.tiltRate += (1.3 * jump.tilt + gust(t * 1.17, jump.seed + 40) * 1.7 * hard + stick.x * 3.4 - jump.tiltRate * 3.0) * dt;
+      const [head, side] = jump.windNow();
+      // Wind from one side gets under the ski on that side and lifts it.
+      jump.tiltRate += (1.3 * jump.tilt + gust(t * 1.17, jump.seed + 40) * 1.7 * hard + side * 0.55 + stick.x * 3.4 - jump.tiltRate * 3.0) * dt;
       if (jump.called) {
         jump.open = Math.min(1, jump.open + dt / (0.42 * Math.sqrt(HILL.scale)));
         jump.leanRate += (-0.75 - jump.lean) * 9 * dt * jump.open;
@@ -217,17 +244,20 @@ export function createJump() {
       if (!jump.called) { jump.wobble += (Math.abs(jump.lean - 0.1) + Math.abs(jump.tilt)) * dt; jump.wobbleTime += dt; }
 
       const [vx, vy, vz] = jump.vel;
-      const ax = vx, ay = vy, az = vz;
+      // What carries the body is the air going past it, and the air is moving too:
+      // a head wind is more of it.
+      // It blows along the hill, so a head wind comes up the slope as well as against the jumper.
+      const lie = hillSlope(Math.max(0, jump.pos[0])), reach = head * WIND * Math.sqrt(HILL.scale);
+      const ax = vx + reach * Math.cos(lie), ay = vy - reach * Math.sin(lie), az = vz - side;
       const air = Math.hypot(ax, ay, az);
       const near = Math.exp(-Math.max(0, jump.height) / (2.5 * HILL.scale));
-      // A head wind is more air under the body; here it is worth about a metre of flight for each 0.1 m/s.
-      const carry = 1 + 0.011 * (jump.wind * (1 + 0.25 * gust(t * 0.6, jump.seed + 9)) - 1);
-      const kl = lift(jump.lean, jump.tilt, jump.open) * (1 + 0.22 * near) * carry, kd = drag(jump.lean, jump.tilt, jump.open);
+      const kl = lift(jump.lean, jump.tilt, jump.open) * (1 + 0.22 * near), kd = drag(jump.lean, jump.tilt, jump.open);
+      jump.blown += head * dt; jump.blownTime += dt;
       const flat = Math.hypot(ax, ay), roll = jump.tilt * 0.5;
       const lx = -ay / flat, ly = ax / flat;
       jump.vel[0] += (-kd * air * ax + kl * air * air * lx * Math.cos(roll)) * dt;
       jump.vel[1] += (-G - kd * air * ay + kl * air * air * ly * Math.cos(roll)) * dt;
-      jump.vel[2] += (-kd * air * az + kl * air * air * Math.sin(roll) * 0.8 - vz * 0.4) * dt;
+      jump.vel[2] += (-kd * air * az * 6 + kl * air * air * Math.sin(roll) * 0.8 - vz * 0.4) * dt;
       for (let i = 0; i < 3; i++) jump.pos[i] += jump.vel[i] * dt;
       jump.speed = Math.hypot(...jump.vel);
       if (jump.lean > 1.05) jump.tumbling = true;

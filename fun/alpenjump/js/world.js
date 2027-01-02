@@ -2,11 +2,11 @@
    size of hill that is asked for. */
 import * as THREE from 'three';
 import { parseGlb } from '../../alpen/js/glb.js';
-import { prepareShaders, makeNoise, noiseMap, createSky } from './light.js';
+import { prepareShaders, makeNoise, noiseMap, createSky, air } from './light.js';
 import { createTerrain, buildVillage } from './terrain.js';
 import { buildHill } from './hill.js';
 import { buildForest } from './forest.js';
-import { HILL } from './model.js';
+import { HILL, INRUN, inrunAt, hillHalf } from './model.js';
 
 const here = (path) => new URL(path, import.meta.url).href;
 const get = (path, as) => fetch(here(path)).then((r) => {
@@ -14,11 +14,7 @@ const get = (path, as) => fetch(here(path)).then((r) => {
   return r[as]();
 });
 
-// Behind the jumper's right shoulder, so that their own shadow runs down the
-// hill ahead of them on the left and closes in as the snow comes up.
-const SUN = [-0.40, 0.66, 0.64];
-
-export async function loadWorld(renderer, scene, progress) {
+export async function loadWorld(renderer, scene, progress, hour) {
   let done = 0;
   const textures = new THREE.TextureLoader();
   const jobs = [
@@ -34,11 +30,19 @@ export async function loadWorld(renderer, scene, progress) {
 
   prepareShaders();
   noiseMap.value = makeNoise();
-  const sky = createSky(renderer, scene, SUN, [230, -70, 0]);
+  const sky = createSky(renderer, scene);
   const trees = parseGlb(treeModels), crowd = parseGlb(people);
   const world = { sky, // the helmet is the slider's, the body a ski jumper's build of the same athlete
-    rider: { ...parseGlb(riderModel), ...parseGlb(jumperModel) }, hill: null, forest: null, land: [] };
+    rider: { ...parseGlb(riderModel), ...parseGlb(jumperModel) }, hill: null, forest: null, land: [], hour: sky.set(hour) };
   let built = [];
+
+  /* Another hour of the day: the sky and the light, then whatever is lit by hand. */
+  world.light = (name) => {
+    world.hour = sky.set(name);
+    world.stand();
+    world.hill.light(world.hour);
+    world.village.userData.light(world.hour);
+  };
 
   /* Stands up the ground, the hill and the forest for the size the model is
      set to, in place of the ones before. */
@@ -54,17 +58,18 @@ export async function loadWorld(renderer, scene, progress) {
         }
       });
     }
-    const s = HILL.scale, k = Math.max(1, s), middle = [230 * s, -70 * s, 0];
-    Object.assign(sky.wide.shadow.camera, { left: -440 * k, right: 440 * k, top: 330 * k, bottom: -330 * k, far: 1700 * k });
-    sky.wide.shadow.camera.updateProjectionMatrix();
-    sky.wide.position.fromArray(middle).addScaledVector(new THREE.Vector3(...SUN).normalize(), 850 * k);
-    sky.wide.target.position.fromArray(middle);
+    const s = HILL.scale;
+    world.stand = () => sky.stand([230 * s, -70 * s, 0], Math.max(1, s));
+    world.stand();
+    air.uVenue.value.set(inrunAt(INRUN.top).x - 10, HILL.end + 30, hillHalf(HILL.end) + 24, air.uVenue.value.w);
 
     const terrain = createTerrain();
     scene.add(terrain.group);
     await step(0.65);
     world.hill = buildHill(crowd);
-    const village = buildVillage();
+    world.hill.light(world.hour);
+    const village = world.village = buildVillage();
+    village.userData.light(world.hour);
     scene.add(world.hill.group, village);
     await step(0.8);
     world.forest = buildForest(terrain.trees, trees, sprigs, photos);

@@ -15,13 +15,14 @@ const BONES = [
 
 const MARK = ['#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.0;'];  // see post.js
 
-function material(options, key, colour) {
+function material(options, key, colour, uniforms) {
   return dress(new THREE.MeshStandardMaterial(options), (shader) => {
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aWorn; varying vec3 vRest, vRestN, vWorn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal; vWorn = aWorn;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRest, vRestN, vWorn; uniform sampler2D uNoise;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest, vRestN, vWorn; uniform sampler2D uNoise, uArt;')
       .replace('#include <map_fragment>', colour || '')
       // vWorn.x is how open to the sky the point was when the model was built
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
@@ -86,6 +87,37 @@ const POSES = {
 };
 const flat = (p) => [p.root, p.chest, p.head, p.arm[0], p.arm[1], p.fore, p.thigh[0], p.thigh[1], p.shin[0], p.shin[1], p.vee];
 
+/* What is printed on a ski, tail to tip. */
+function skiArt() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2048; canvas.height = 96;
+  const c = canvas.getContext('2d'), W = 2048, H = 96, at = (z) => ((z + 0.95) / 2.52) * W;   // z: metres along the ski
+  const sheet = c.createLinearGradient(0, 0, W, 0);
+  sheet.addColorStop(0, '#f2b705'); sheet.addColorStop(0.55, '#f7d406'); sheet.addColorStop(1, '#fbe94a');
+  c.fillStyle = sheet; c.fillRect(0, 0, W, H);
+  c.fillStyle = '#0b0c0e';
+  c.fillRect(0, 0, at(-0.80), H);                                  // tail
+  c.fillRect(0, 0, W, 5); c.fillRect(0, H - 5, W, 5);               // edges
+  for (const y of [15, H - 19]) c.fillRect(at(-0.80), y, W, 4);     // pinstripes
+  // the tip: black, cut in with chevrons
+  c.beginPath(); c.moveTo(at(1.26), 0); c.lineTo(at(1.34), H / 2); c.lineTo(at(1.26), H); c.lineTo(W, H); c.lineTo(W, 0); c.fill();
+  c.fillStyle = '#f7d406';
+  for (const z of [1.38, 1.44]) { c.beginPath(); c.moveTo(at(z), 22); c.lineTo(at(z + 0.045), H / 2); c.lineTo(at(z), H - 22); c.lineTo(at(z + 0.02), H - 22); c.lineTo(at(z + 0.065), H / 2); c.lineTo(at(z + 0.02), 22); c.fill(); }
+  // the plate the binding stands on, and the red band ahead of it
+  c.fillStyle = '#16181b'; c.fillRect(at(-0.08), 12, at(0.32) - at(-0.08), H - 24);
+  c.fillStyle = '#c8102e'; c.fillRect(at(0.40), 5, at(0.44) - at(0.40), H - 10);
+  c.fillStyle = '#0b0c0e'; c.textBaseline = 'middle';
+  c.font = 'italic 800 58px "Barlow Condensed", "Arial Narrow", sans-serif';
+  c.textAlign = 'center'; c.fillText('ALPENJUMP', at(0.86), H / 2 + 3);
+  c.font = '700 30px "Barlow Condensed", "Arial Narrow", sans-serif';
+  c.fillText('PROTOCODUS', at(-0.48), H / 2 + 2);
+  c.fillText('252 CM', at(-0.70), H / 2 + 2);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 16;
+  return map;
+}
+
 /* A jumping ski: long, wide, turned up at the tip. Laid out in the foot's own
    space, with the snow `ankle` metres under the joint. */
 function skiGeometry(ankle) {
@@ -147,14 +179,11 @@ export function createJumper(nodes) {
     solid('trim', material({ color: 0x101114, roughness: 0.5 }, 'rubber')),
   );
   bones.head.add(helmet);
-  const skiStuff = material({ roughness: 0.3 }, 'ski', `
-    float top = step(0.5, normalize(vRestN).y), ax = abs(vRest.x - 0.008), z = vRest.z;
-    vec3 c = vec3(0.93, 0.76, 0.03);
-    c = mix(c, vec3(0.02), 1.0 - smoothstep(0.003, 0.005, abs(ax - 0.034)));
-    c = mix(c, vec3(0.02), smoothstep(1.28, 1.36, z) + (1.0 - smoothstep(-0.86, -0.80, z)));
-    c = mix(c, vec3(0.70, 0.03, 0.04), step(0.66, z) * step(z, 0.72));
-    c = mix(c, vec3(0.05, 0.055, 0.06), step(-0.06, z) * step(z, 0.30) * step(ax, 0.045));
-    diffuseColor.rgb = mix(vec3(0.02), c, top);`);
+  const skiStuff = material({ roughness: 0.22 }, 'ski', `
+    float top = step(0.5, normalize(vRestN).y);
+    // the top sheet is printed (see skiArt); the sides are black, with a steel edge along the snow
+    vec3 c = texture2D(uArt, vec2((vRest.z + 0.95) / 2.52, (vRest.x - 0.008) / 0.112 + 0.5)).rgb;
+    diffuseColor.rgb = mix(vec3(0.02), c, top);`, { uArt: { value: skiArt() } });
   const skis = ['footL', 'footR'].map((name) => {
     const ski = new THREE.Mesh(skiGeometry(ankle), skiStuff);
     ski.castShadow = true;

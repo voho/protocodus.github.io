@@ -258,8 +258,14 @@ function people(models, whole, boxes) {
   // A body and a head; they bob out of step so the stand is never still.
   const body = new THREE.BoxGeometry(0.46, 1.25, 0.3).translate(0, 0.78, 0), head = new THREE.BoxGeometry(0.22, 0.26, 0.23).translate(0, 1.6, 0);
   const sway = (material, key) => dress(material, (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uClock;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat who = float(gl_InstanceID); transformed.y += max(0.0, sin(uClock * (4.0 + fract(who * 0.71) * 3.0) + who)) * 0.09 * step(0.45, fract(who * 0.618));');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uClock, uCheer; varying float vFlash;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float who = float(gl_InstanceID);
+        // They jump higher the louder it gets, and here and there a camera flashes.
+        transformed.y += max(0.0, sin(uClock * (4.0 + fract(who * 0.71) * 3.0) + who)) * (0.06 + 0.16 * uCheer) * step(0.45 - 0.3 * uCheer, fract(who * 0.618));
+        vFlash = step(1.0 - 0.0012 - 0.01 * uCheer, fract(sin(who * 12.9898 + floor(uClock * 14.0) * 78.233) * 43758.5453));`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFlash;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(26.0, 28.0, 32.0) * vFlash;');
   }, key);
   const bodies = new THREE.InstancedMesh(body, sway(new THREE.MeshStandardMaterial({ roughness: 0.9 }), 'bodies'), boxes.length);
   const heads = new THREE.InstancedMesh(head, sway(new THREE.MeshStandardMaterial({ roughness: 0.8 }), 'bodies'), boxes.length);
@@ -310,7 +316,7 @@ function flags(spots, wood) {
 export function buildHill(models) {
   const group = new THREE.Group();
   const plain = () => dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
-  const steel = builder(), concrete = builder(), wood = builder(), I = new THREE.Matrix4();
+  const steel = builder(), concrete = builder(), wood = builder(), lamps = builder(), I = new THREE.Matrix4();
   group.add(landingHill(), inrun(steel, concrete));
 
   // Boards along both edges of the hill, and the metre signs above them.
@@ -423,7 +429,21 @@ export function buildHill(models) {
     const x = at * S, z = k * (hillHalf(x) + 15 + (at > 400 ? 14 : 0)), y = natural(x, z);
     steel.beam(V(x, y - 1, z), V(x, y + 34, z), 0.5, '#aab1b7');
     steel.box(I, x, y + 34.5, z, 0.5, 1.1, 2.6, '#2c343b');
+    // Three rows of lamps, turned down onto the hill.
+    for (let row = 0; row < 3; row++) for (let n = -2; n <= 2; n++) {
+      const at = V(x + n * 1.0, y + 33.6 + row * 0.8, z - k * (0.3 + row * 0.12));
+      lamps.quad(...[[-0.36, -0.28], [0.36, -0.28], [0.36, 0.28], [-0.36, 0.28]].map(([dx, dy]) => at.clone().add(V(dx * k, dy, 0))), '#fff');
+    }
   }
+  // And a row of small ones under the rail of the inrun, for the tracks.
+  for (let d = 6; d < INRUN.top; d += 8) {
+    const at = inrunAt(d), o = V(at.x, at.y, 0).addScaledVector(V(Math.sin(at.a), Math.cos(at.a), 0), 1.18);
+    for (const k of [-1, 1]) lamps.quad(...[[-0.3, -0.05], [0.3, -0.05], [0.3, 0.05], [-0.3, 0.05]].map(([dx, dy]) => o.clone().add(V(dx * k * Math.cos(at.a), dy - dx * k * Math.sin(at.a), k * (INRUN.half + 0.02)))), '#2a2a2a');
+  }
+  const glow = dress(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, vertexColors: true }));
+  const lampMesh = lamps.mesh(glow);
+  lampMesh.castShadow = lampMesh.receiveShadow = false;
+  group.add(lampMesh);
   const flagSpots = [[3, -7], [3, 7], [40 * S, -(hillHalf(40 * S) + 4)], [40 * S, hillHalf(40 * S) + 4]];
   for (let x = 110 * S; x <= 410 * S; x += 60 * S) for (const k of [-1, 1]) flagSpots.push([x, k * (hillHalf(x) + 5.5), 8]);
   for (const k of [-1, 1]) for (let x = 440 * S; x < HILL.end; x += 28 * S) flagSpots.push([x, k * (hillHalf(x) + 17), 9]);
@@ -431,5 +451,12 @@ export function buildHill(models) {
   group.add(flag.mesh);
 
   group.add(steel.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.55 }))), concrete.mesh(plain()), wood.mesh(plain()));
-  return { group, paint, wind: flag.wind, look: crowd.look };
+  return {
+    group, paint, wind: flag.wind, look: crowd.look,
+    /* The lamps burn at night, and the screen is turned down so as not to dazzle. */
+    light(hour) {
+      glow.color.setRGB(1, 0.93, 0.8).multiplyScalar(hour.flood ? 34 : 0.06);
+      panel.material.color.setScalar(hour.flood ? 1.5 : 2.1);
+    },
+  };
 }

@@ -72,3 +72,5 @@ body.touch .ride-tools, body[data-input-device='gamepad'] .ride-tools { display:
   .ride-event .event-name { font-size: 40px; }
   .ride-cue { top: calc(50% + 66px); }
 }
+.choice-pills + .choice-pills { margin-top: 8px; }
+.run-stats s { color: var(--muted); }

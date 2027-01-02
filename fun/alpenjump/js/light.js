@@ -2,12 +2,36 @@
    (Eiskanal's, with the standing shadows centred where the caller says.) */
 import * as THREE from 'three';
 
-export const SUN_COLOR = new THREE.Color(1.0, 0.905, 0.77);
-const SUN_POWER = 5.2;
-
 export const sun = { value: new THREE.Vector3(0, 1, 0) };
+
+/* The hours and weathers a jump can be made in. sun: where the light comes
+   from (at night, the lamps on the masts); light and power: its colour and
+   strength; top, low, glow, halo, cloud: the sky overhead, at the horizon,
+   the band along it, round the sun, and the cirrus; ground: the light that
+   comes back up off the snow; haze: how thick the air is; flakes: how hard
+   it snows; gusts: how restless the wind is; track: how much the inrun holds
+   the skis back (fresh snow in the tracks is slow). */
+export const SKIES = {
+  day: { sun: [-0.40, 0.66, 0.64], light: [1.0, 0.905, 0.77], power: 5.2, top: [0.075, 0.185, 0.45], low: [0.52, 0.69, 0.92], glow: [0.34, 0.30, 0.24], halo: [1.0, 0.80, 0.55], cloud: [1.02, 1.0, 0.98],
+    ground: [0.86, 0.86, 0.88], haze: 1, stars: 0, flood: 0, env: 0.92, exposure: 1.12, flakes: 0, gusts: 1, track: 0.028 },
+  evening: { sun: [0.50, 0.30, 0.80], light: [1.0, 0.55, 0.27], power: 5.6, top: [0.085, 0.13, 0.36], low: [0.95, 0.60, 0.40], glow: [0.60, 0.26, 0.10], halo: [1.0, 0.52, 0.22], cloud: [1.5, 0.80, 0.55],
+    ground: [0.50, 0.46, 0.52], haze: 1.5, stars: 0, flood: 0, env: 0.85, exposure: 1.3, flakes: 0, gusts: 0.8, track: 0.028 },
+  snow: { sun: [-0.40, 0.66, 0.64], light: [0.86, 0.92, 1.0], power: 0.55, top: [0.42, 0.45, 0.50], low: [0.62, 0.65, 0.70], glow: [0, 0, 0], halo: [0, 0, 0], cloud: [0.62, 0.65, 0.70],
+    ground: [0.66, 0.68, 0.72], haze: 26, stars: 0, flood: 0, env: 1.45, exposure: 1.18, flakes: 1, gusts: 1.5, track: 0.034 },
+  night: { sun: [-0.22, 0.86, 0.45], light: [1.0, 0.95, 0.86], power: 4.4, top: [0.003, 0.006, 0.016], low: [0.012, 0.020, 0.045], glow: [0.006, 0.008, 0.016], halo: [0, 0, 0], cloud: [0.03, 0.04, 0.07],
+    ground: [0.016, 0.02, 0.034], haze: 2.2, stars: 1, flood: 1, env: 1.0, exposure: 1.3, flakes: 0.3, gusts: 1, track: 0.028 },
+};
+const vec = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) });
+/* What every shader is told about the hour: see SKIES. uAir is haze, stars,
+   how brightly things in the air are lit; uVenue is the ground the lamps
+   reach (from x, to x, half its width) and whether they are on. */
+export const air = {
+  uSun: sun, uSkyTop: vec(), uSkyLow: vec(), uSkyGlow: vec(), uSunGlow: vec(), uCloud: vec(), uGround: vec(), uSunLight: vec(),
+  uAir: { value: new THREE.Vector4(1, 0, 1, 0) }, uVenue: { value: new THREE.Vector4(-200, 700, 60, 0) },
+};
 export const noiseMap = { value: null };
 export const clock = { value: 0 };
+export const cheer = { value: 0 };   // how loud the stands are, 0 to 1: the cameras in them flash with it
 
 /* Tiling noise, four kinds to a texel: broad lumps, fine lumps, ridges, grain. */
 export function makeNoise(size = 256) {
@@ -55,19 +79,21 @@ export function makeNoise(size = 256) {
 }
 
 const SKY = /* glsl */`
+uniform vec3 uSkyTop, uSkyLow, uSkyGlow, uSunGlow, uCloud, uGround, uSunLight;
+uniform vec4 uAir, uVenue;
 vec3 skyAt(vec3 dir, vec3 toSun) {
   float up = max(dir.y, 0.0);
   float near = max(dot(dir, toSun), 0.0);
-  vec3 c = mix(vec3(0.52, 0.69, 0.92), vec3(0.075, 0.185, 0.45), 1.0 - exp(-up * 3.4));
-  c += vec3(0.34, 0.30, 0.24) * exp(-up * 13.0) * (0.5 + 0.5 * near);
-  c += vec3(1.0, 0.80, 0.55) * (pow(near, 6.0) * 0.14 + pow(near, 48.0) * 0.34 + pow(near, 700.0) * 2.2);
+  vec3 c = mix(uSkyLow, uSkyTop, 1.0 - exp(-up * 3.4));
+  c += uSkyGlow * exp(-up * 13.0) * (0.5 + 0.5 * near);
+  c += uSunGlow * (pow(near, 6.0) * 0.14 + pow(near, 48.0) * 0.34 + pow(near, 700.0) * 2.2);
   return c * 1.12;
 }`;
 
 const HAZE = /* glsl */`
   vec3 hazeDir = normalize(vHaze);
   float hazeFar = length(vHaze);
-  vec3 hazeThrough = exp(-hazeFar * vec3(1.5e-5, 2.5e-5, 4.6e-5));
+  vec3 hazeThrough = exp(-hazeFar * uAir.x * mix(vec3(1.5e-5, 2.5e-5, 4.6e-5), vec3(3.2e-5), smoothstep(4.0, 20.0, uAir.x)));
   vec3 hazeLight = skyAt(normalize(vec3(hazeDir.x, max(hazeDir.y, 0.0) * 0.5 + 0.03, hazeDir.z)), uSun);
   gl_FragColor.rgb = gl_FragColor.rgb * hazeThrough + hazeLight * (1.0 - hazeThrough) * 0.82;
   // Cold air lies in the valley floor, and the village stands in it.
@@ -98,6 +124,13 @@ export function prepareShaders() {
         directLight.color *= lit;
       }
     #endif
+    #ifdef USE_FOG
+      // At night the light is the lamps', and it falls on the hill and the stands and little else.
+      if ( uVenue.w > 0.0 ) {
+        vec3 lampAt = cameraPosition + vHaze;
+        directLight.color *= mix( 1.0, smoothstep( uVenue.z + 70.0, uVenue.z, abs( lampAt.z ) ) * smoothstep( uVenue.x - 40.0, uVenue.x, lampAt.x ) * smoothstep( uVenue.y + 90.0, uVenue.y, lampAt.x ), uVenue.w );
+      }
+    #endif
     RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   ${C.lights_fragment_begin.slice(to)}`;
 }
@@ -105,9 +138,10 @@ export function prepareShaders() {
 /* Hook a material up to the shared sun and noise, then let it edit its own shader. */
 export function dress(material, edit, key = '') {
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uSun = sun;
+    Object.assign(shader.uniforms, air);
     shader.uniforms.uNoise = noiseMap;
     shader.uniforms.uClock = clock;
+    shader.uniforms.uCheer = cheer;
     edit?.(shader);
   };
   material.customProgramCacheKey = () => material.type + key;
@@ -117,7 +151,7 @@ export function dress(material, edit, key = '') {
 function skyMaterial(clouds) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { uSun: sun, uNoise: noiseMap, uClock: clock },
+    uniforms: { ...air, uNoise: noiseMap, uClock: clock },
     vertexShader: `varying vec3 vDir;
       void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: `varying vec3 vDir; uniform vec3 uSun; uniform sampler2D uNoise; uniform float uClock;
@@ -135,21 +169,24 @@ function skyMaterial(clouds) {
           float wisp = texture2D(uNoise, vec2(q.x * 0.55, q.y * 2.6) + warp * 0.35).b;
           float veil = texture2D(uNoise, q * 0.45 + 0.31).r;
           float a = smoothstep(0.56, 0.93, wisp) * smoothstep(0.44, 0.64, veil) * smoothstep(0.02, 0.16, d.y);
-          vec3 lit = vec3(1.02, 1.0, 0.98) * (0.95 + 1.5 * pow(near, 10.0));
+          vec3 lit = uCloud * (0.95 + 1.5 * pow(near, 10.0));
           c = mix(c, lit, a * 0.72);
         }
-        c += vec3(1.0, 0.92, 0.78) * smoothstep(0.99993, 0.99997, near) * 90.0;` : `
+        c += uSunGlow * vec3(1.0, 1.15, 1.42) * smoothstep(0.99993, 0.99997, near) * 90.0;
+        if (uAir.y > 0.0) {
+          vec3 g = d * 190.0, cell = floor(g);
+          float h = fract(sin(dot(cell, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+          c += vec3(0.8, 0.88, 1.0) * smoothstep(0.9965, 1.0, h) * smoothstep(0.45, 0.1, length(fract(g) - 0.5)) * smoothstep(0.0, 0.2, d.y) * uAir.y * (1.2 + 6.0 * fract(h * 917.0));
+        }` : `
         // Snow lies all round, so the light from below is the light of snow.
-        vec3 snow = vec3(0.86, 0.86, 0.88);
         c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))), 0.28);
-        c = mix(c, snow, smoothstep(0.02, -0.10, d.y));`}
+        c = mix(c, uGround, smoothstep(0.02, -0.10, d.y));`}
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
 }
 
-export function createSky(renderer, scene, direction, middle = [10, 60, -10]) {
-  sun.value.fromArray(direction).normalize();
+export function createSky(renderer, scene, middle = [10, 60, -10]) {
   const dome = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), skyMaterial(true));
   dome.frustumCulled = false;
   dome.renderOrder = 5;       // after the ground, so hidden sky costs nothing
@@ -158,12 +195,9 @@ export function createSky(renderer, scene, direction, middle = [10, 60, -10]) {
   const bare = new THREE.Scene();
   bare.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMaterial(false)));
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(bare, 0, 0.1, 100).texture;
-  scene.environmentIntensity = 0.92;
-  pmrem.dispose();
   scene.fog = new THREE.Fog(0xffffff, 1, 2);   // switches the haze on; its numbers are unused
 
-  const near = new THREE.DirectionalLight(SUN_COLOR, SUN_POWER);
+  const near = new THREE.DirectionalLight(0xffffff, 1);
   near.castShadow = true;
   near.shadow.mapSize.set(2048, 2048);
   Object.assign(near.shadow.camera, { left: -38, right: 38, top: 38, bottom: -38, near: 1, far: 260 });
@@ -179,13 +213,34 @@ export function createSky(renderer, scene, direction, middle = [10, 60, -10]) {
   wide.shadow.radius = 1.6;
   wide.shadow.autoUpdate = false;
   wide.shadow.needsUpdate = true;
-  wide.position.fromArray(middle).addScaledVector(sun.value, 850);
-  wide.target.position.fromArray(middle);
   scene.add(near, near.target, wide, wide.target);
 
   const right = new THREE.Vector3(), up = new THREE.Vector3(), at = new THREE.Vector3();
   return {
     near, wide,
+    /* Change the hour: the light, the sky and what the snow gives back of it. The
+       standing shadows have to be drawn again after this (see settle in main.js). */
+    set(name) {
+      const k = SKIES[name];
+      sun.value.fromArray(k.sun).normalize();
+      for (const [uniform, key] of [['uSkyTop', 'top'], ['uSkyLow', 'low'], ['uSkyGlow', 'glow'], ['uSunGlow', 'halo'], ['uCloud', 'cloud'], ['uGround', 'ground']]) air[uniform].value.fromArray(k[key]);
+      air.uSunLight.value.fromArray(k.light).multiplyScalar(k.power / 5.2);
+      air.uAir.value.set(k.haze, k.stars, k.flood ? 0.8 : k.flakes ? 0.62 : 1, 0);
+      air.uVenue.value.w = k.flood;
+      near.color.fromArray(k.light);
+      near.intensity = k.power;
+      scene.environment?.dispose();
+      scene.environment = pmrem.fromScene(bare, 0, 0.1, 100).texture;
+      scene.environmentIntensity = k.env;
+      return k;
+    },
+    /* Where the standing shadows are centred, and how far round. */
+    stand(at, k) {
+      Object.assign(wide.shadow.camera, { left: -440 * k, right: 440 * k, top: 330 * k, bottom: -330 * k, far: 1700 * k });
+      wide.shadow.camera.updateProjectionMatrix();
+      wide.position.fromArray(at).addScaledVector(sun.value, 850 * k);
+      wide.target.position.fromArray(at);
+    },
     /* Keep the sharp shadows round the sled, in whole texels so they do not crawl. */
     follow(x, y, z) {
       right.crossVectors(new THREE.Vector3(0, 1, 0), sun.value).normalize();

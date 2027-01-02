@@ -9,7 +9,8 @@ import { createPost } from './post.js';
 import { createAudio } from './audio.js';
 import { createCameras } from './camera.js';
 import { createInput } from './input.js';
-import { clock } from './light.js';
+import { clock, cheer as stands, SKIES } from './light.js';
+import { createSnowfall } from './snowfall.js';
 
 const $ = (name) => document.querySelector(`[data-${name}]`);
 const body = document.body;
@@ -41,12 +42,16 @@ async function boot() {
   let size = read('alpenjump-size');
   if (!SIZES[size]) size = 'large';
   setSize(SIZES[size]);
-  const world = await loadWorld(renderer, scene, progress);
+  let hour = read('alpenjump-hour');
+  if (!SKIES[hour]) hour = 'day';
+  const world = await loadWorld(renderer, scene, progress, hour);
   const { sky } = world;
   const jumper = createJumper(world.rider);
-  const spray = createSpray(), post = createPost(renderer), audio = createAudio();
+  const spray = createSpray(), post = createPost(renderer), audio = createAudio(), snowfall = createSnowfall();
+  const weather = () => { post.expose(world.hour.exposure); snowfall.fall(world.hour.flakes); };
+  weather();
   let cameras = createCameras(camera);   // their posts stand along the hill, so each size has its own
-  scene.add(jumper.group, spray.points);
+  scene.add(jumper.group, spray.points, snowfall.points);
 
   const jump = createJump();
   let screen = 'loading', mode = 'head', busy = true, thinned = false;
@@ -76,6 +81,7 @@ async function boot() {
     const best = bests[size], top = inrunAt(INRUN.gate).y, drop = Math.round((top - hillY(HILL.end * 0.93)) / 10) * 10;
     $('lead').textContent = `${KINDS[size]}: ${HILL.hs} metres to the hill size, seen from inside the helmet. You sit on a bar above a drop of ${drop} metres, you let go, and for ${Math.round(8 * Math.sqrt(HILL.scale))} seconds nothing holds you but the air.`;
     for (const button of document.querySelectorAll('[data-size]')) button.setAttribute('aria-pressed', String(button.dataset.size === size));
+    for (const button of document.querySelectorAll('[data-hour]')) button.setAttribute('aria-pressed', String(button.dataset.hour === hour));
     $('best').innerHTML = best ? stat('Your longest', `${best.metres.toFixed(1)} m`) + stat('Most points', best.points.toFixed(1)) : '';
     $('footer-hill').textContent = `HS ${HILL.hs}`;
   }
@@ -83,9 +89,11 @@ async function boot() {
   function begin() {
     // Mostly a head wind, which carries; now and then from behind, which does not.
     const wind = Math.round((Math.random() < 0.18 ? -Math.random() * 0.8 : 0.4 + Math.random() * 2.2) * 10) / 10;
-    jump.reset(wind);
+    // Now and then it comes across the hill as well, and has to be leaned into.
+    const cross = Math.random() < 0.45 ? Math.round((Math.random() - 0.5) * 2.4 * world.hour.gusts * 10) / 10 : 0;
+    jump.reset(wind, undefined, { cross, gusts: world.hour.gusts, track: world.hour.track });
     world.hill.wind.value = wind;
-    $('wind').textContent = `Wind ${Math.abs(wind).toFixed(1)} m/s ${wind < 0 ? 'from behind' : 'in your face'}`;
+    $('wind').textContent = `Wind ${Math.abs(wind).toFixed(1)} m/s ${wind < 0 ? 'from behind' : 'in your face'}${Math.abs(cross) >= 0.3 ? `, ${Math.abs(cross).toFixed(1)} from the ${cross > 0 ? 'left' : 'right'}` : ''}`;
     $('hill').innerHTML = `HS ${HILL.hs} <span>${NAMES[size]}</span>`;
     $('longest').textContent = bests[size] ? `Your longest ${bests[size].metres.toFixed(1)} m` : '';
     tape = []; cardIn = 0; waited = 0; cheer = 0;
@@ -132,7 +140,8 @@ async function boot() {
             : r.telemark ? 'Past the K point, and a telemark at the end of it.' : 'Past the K point. Stand up a moment sooner and the judges will like it more.';
     $('facts').innerHTML = [
       ['Take-off', timing], ['At the table', `${(r.takeoff * 3.6).toFixed(1)} km/h`], ['In the air', `${r.air.toFixed(1)} s`],
-      ['Style', (r.style * 3).toFixed(1)], ['Points', r.points.toFixed(1)],
+      ['Judges', r.judges.map((mark, i) => (r.struck.includes(i) ? `<s>${mark.toFixed(1)}</s>` : mark.toFixed(1))).join(' ')],
+      ['Wind', `${r.windPoints > 0 ? '+' : ''}${r.windPoints.toFixed(1)}`], ['Points', r.points.toFixed(1)],
     ].map(([k, v]) => stat(k, v)).join('');
     $('record').textContent = !r.fell && (!old || r.metres > old.metres) ? (old ? `Your longest, by ${(r.metres - old.metres).toFixed(1)} m.` : 'Your first mark on this hill.') : old ? `Your longest is ${old.metres.toFixed(1)} m.` : '';
     if (!r.fell && (!old || r.metres > old.metres || r.points > old.points)) {
@@ -184,6 +193,7 @@ async function boot() {
     camera.aspect = innerWidth / innerHeight;
     frameUp();
     spray.material.uniforms.uScale.value = h;
+    snowfall.size(h);
     post.cut();
   }
 // On a wide screen a card covers the left, so the picture moves over.
@@ -220,7 +230,7 @@ async function boot() {
   }
   const snap = () => ({
     phase: jump.phase, d: jump.d, pos: jump.pos.slice(), vel: jump.vel.slice(), speed: jump.speed, lean: jump.lean, leanRate: jump.leanRate, tilt: jump.tilt, tiltRate: jump.tiltRate,
-    open: jump.open, air: jump.air, time: jump.time, pushed: jump.pushed, result: jump.result,
+    open: jump.open, air: jump.air, time: jump.time, load: jump.load, pushed: jump.pushed, result: jump.result,
   });
 
   const gustOf = (j) => Math.sin(j.time * 1.13 + 2) * 0.5 + Math.sin(j.time * 2.71) * 0.32 + Math.sin(j.time * 5.3) * 0.18;
@@ -277,6 +287,7 @@ async function boot() {
     if (on && shown.time - (shown.result?.at ?? -9) < 0.25) spray.throw(3000, dt, [shown.pos[0] + shown.vel[0] * 0.1, shown.pos[1] + shown.vel[1] * 0.1 + 0.2, shown.pos[2]], [shown.vel[0] * 1.05, shown.vel[1] * 1.05 + 3, 0], 4.5, 0.1, 1.1);
     if (on && shown.speed > 2) spray.throw(90 + shown.speed * (shown.phase === 'fall' ? 60 : 14), dt, [shown.pos[0] - 0.6, shown.pos[1] + 0.05, shown.pos[2]], [shown.vel[0] * 0.55, shown.vel[1] * 0.55 + 1.6, 0], shown.phase === 'fall' ? 3 : 1.5, 0.06, 0.8);
     spray.update(dt, camera.position, time);
+    if (world.hour.flakes) snowfall.blow(dt, ...(screen === 'title' ? [1, 0] : jump.windNow()));
     sky.follow(shown.pos[0], shown.pos[1], shown.pos[2]);
     world.forest.update(camera.position);
     world.hill.look(camera.position);
@@ -293,6 +304,7 @@ async function boot() {
     cheer *= Math.exp(-dt * 0.22);
     const gust = gustOf(shown), x = shown.pos[0];
     const mood = shown.phase === 'flight' ? 0.12 + 0.35 * Math.min(1, Math.max(0, (hillMark(Math.max(0, x)) / HILL.hs - 0.5) / 0.46)) : on || shown.phase === 'done' ? 0.25 + cheer : 0.1;
+    stands.value = screen === 'title' ? 0.05 : Math.min(1, mood);
     if (screen !== 'pause') {
       audio.update(dt, {
         track: shown.phase === 'inrun' ? 1 : 0, slide: on ? 1 : 0, speed: screen === 'title' ? 0 : shown.speed * (filmed ? 0.4 : 1), gust,
@@ -362,6 +374,18 @@ async function boot() {
     await settle();
   }
   for (const button of document.querySelectorAll('[data-size]')) button.addEventListener('click', () => choose(button.dataset.size));
+  /* Another hour: nothing is built again, but the standing shadows fall differently. */
+  async function relight(name) {
+    if (busy || name === hour || screen !== 'title') return;
+    busy = true;
+    startButton.disabled = true;
+    hour = name;
+    save('alpenjump-hour', hour);
+    world.light(hour);
+    weather();
+    await settle();
+  }
+  for (const button of document.querySelectorAll('[data-hour]')) button.addEventListener('click', () => relight(button.dataset.hour));
 
   resize();
   await settle();
@@ -376,7 +400,7 @@ async function boot() {
     frame(raw);
     watchPace(raw);
   });
-  window.alpenjump = { jump, act, frame, renderer, camera, jumper, spy, choose, get busy() { return busy; }, get screen() { return screen; }, get mode() { return mode; } };   // for the checks
+  window.alpenjump = { jump, act, frame, renderer, camera, jumper, spy, choose, relight, get busy() { return busy; }, get screen() { return screen; }, get mode() { return mode; } };   // for the checks
 }
 
 boot().catch((error) => {

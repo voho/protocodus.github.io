@@ -75,7 +75,7 @@ function foliage(material, key, near) {
       .replace('#include <opaque_fragment>', `
         vec3 sunView = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
         float behind = pow(max(dot(-geometryViewDir, sunView), 0.0), 5.0);
-        outgoingLight += diffuseColor.rgb * vec3(1.0, 0.86, 0.60) * behind * 0.9;
+        outgoingLight += diffuseColor.rgb * uSunLight * vec3(1.0, 0.95, 0.78) * behind * 0.9 * (1.0 - uVenue.w);
         #include <opaque_fragment>`);
   }, key);
 }
