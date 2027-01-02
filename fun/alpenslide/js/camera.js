@@ -8,7 +8,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 export function createCameras(track, camera, ground) {
   const pos = new THREE.Vector3(), dir = new THREE.Vector3(), up = new THREE.Vector3();
   const softDir = new THREE.Vector3(0, 0, 1), softUp = new THREE.Vector3(0, 1, 0), look = new THREE.Vector3(), side = new THREE.Vector3();
-  let fov = 60, shake = 0, fresh = true, shot = -1;
+  let fov = 60, shake = 0, fresh = true, shot = -1, focus = 0;
 
   // A post on the inside of every bend, and along the straights between them.
   const posts = [];
@@ -18,14 +18,22 @@ export function createCameras(track, camera, ground) {
     at.y = Math.max(ground(at.x, at.z), mid.y) + high;
     posts.push({ s, at });
   };
-  add(24, 1, 2.0, 1.5);
-  add(140, -1, 1.8, 1.7);
-  for (const b of track.bends.slice(2)) add(b.from + (b.to - b.from) * 0.55, b.turn < 0 ? 1 : -1, 2.2, 1.9);
-  add(648, 1, 1.6, 1.6); add(1420, -1, 1.7, 1.5); add(1742, 1, 2.6, 1.9);
+  // The start is filmed from over the run, clear of the fences: the sprint comes at the lens.
+  const down = track.centre(52);
+  posts.push({ s: 20, at: new THREE.Vector3(down.x, down.y + 2.4, down.z) });
+  add(140, -1, 1.8, 2.7);
+  // High enough to look over the fences and the heads along them.
+  for (const b of track.bends.slice(2)) add(b.from + (b.to - b.from) * 0.55, b.turn < 0 ? 1 : -1, 2.2, 2.7);
+  add(648, 1, 1.6, 2.7); add(1420, -1, 1.7, 2.7);
+  // The finish is filmed head on, from over the run-out: the slider comes through the gantry at the lens.
+  const over = track.centre(1772);
+  posts.push({ s: 1742, at: new THREE.Vector3(over.x, over.y + 2.3, over.z) });
   posts.sort((a, b) => a.s - b.s);
 
   return {
     get shot() { return shot; },
+    /* Metres to what a television camera is focused on: the slider. */
+    get focus() { return focus; },
     cut() { fresh = true; shot = -1; },
     knock(size) { shake = Math.min(1.4, shake + size); },
 
@@ -69,7 +77,8 @@ export function createCameras(track, camera, ground) {
       const post = posts[best];
       camera.position.copy(post.at);
       const far = camera.position.distanceTo(pos);
-      const quick = cut ? 1 : 1 - Math.exp(-dt * 16);
+      focus = far;
+      const quick = cut ? 1 : 1 - Math.exp(-dt * 40);
       look.lerp(pos, quick);
       camera.up.copy(UP);
       camera.lookAt(look);

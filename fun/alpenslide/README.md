@@ -21,9 +21,11 @@ Sprint from the block by pressing left and right in turn, then steer with small 
 
 ## How it is put together
 
-`js/run.js` and `js/physics.js` are the game itself and draw nothing, which is how `tests/physics-check.mjs` slides whole runs through them. The sled is a point on the ice surface of `js/track.js`, stepped 240 times a second: it can leave the ice over the lip, fly, land in the snow and tumble. `js/pilot.js` drives the title screen and sets the time the medals are measured against, and `tools/line.mjs` writes its line to `data/line.json`.
+`js/run.js` and `js/physics.js` are the game itself and draw nothing, which is how `tests/physics-check.mjs` slides whole runs through them. The sled is a point on the ice surface of `js/track.js`, stepped 240 times a second: it can leave the ice over the lip, fly, land in the snow and tumble. The slider leans against a slide across the ice without being told, so a run nobody steers stays on the ice and wins nothing; a sled with no speed left is paddled along by hand, because the run climbs to its finish.
 
-`js/world.js` loads the files and stands the place up from `js/ground.js`, `js/ice.js`, `js/forest.js`, `js/undergrowth.js` and `js/village.js`. `js/light.js` is the sky and the shared shading, `js/post.js` the motion blur, glow and film curve, and `js/main.js` the screens and the loop.
+The ice is a mirror at a low angle: `js/ice.js` looks up the reflected ray in the last frame, which `js/post.js` keeps. `js/pilot.js` drives the title screen and sets the time the medals are measured against, and `tools/line.mjs` writes its line to `data/line.json`. `js/guide.js` paints that line on the ice ahead of a slider who has no medal yet.
+
+`js/world.js` loads the files and stands the place up from `js/ground.js`, `js/ice.js`, `js/forest.js`, `js/undergrowth.js` and `js/village.js`. `js/light.js` is the sky and the shared shading, `js/post.js` the motion blur, glow, sun flare, the television cameras' focus, the visor and the film curve, and `js/main.js` the screens and the loop.
 
 The menu and the HUD are the Alpen games' shared sheet, `fun/shared/alpine-ui.css`; `alpenslide.css` holds only what is this game's own. Trees, plants, boulders, clouds, the close-up snow, powder and frame pacing are Alpen's, loaded from `fun/alpen/`. [CREDITS.md](CREDITS.md) lists every source and licence.
 
@@ -33,7 +35,7 @@ The menu and the HUD are the Alpen games' shared sheet, `fun/shared/alpine-ui.cs
 npm run test:alpenslide
 ```
 
-slides three whole runs (the pilot, nobody steering, and someone who rides the wall) and checks the times, speeds, loads, crashes and that every run ends.
+slides five whole runs (the pilot, nobody steering, someone pressed up every wall, a fall after the finish, and the worst of hands, who fights every wall a quarter of a second late) and checks the times, speeds, loads, crashes and that every run ends.
 
 ## Rebuilding the data
 

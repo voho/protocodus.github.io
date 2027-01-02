@@ -11,6 +11,8 @@ export const noiseMap = { value: null };
 // Alpen's snow, lit as a whole for the sun of the moment: the close-up relief of lying snow (see ground.js).
 export const snowpack = createSnowpack(THREE);
 export const clock = { value: 0 };
+// The last frame as it was drawn, and the view it was drawn from: what the ice mirrors (see ice.js, post.js).
+export const mirror = { map: { value: null }, view: { value: new THREE.Matrix4() }, on: { value: 1 } };
 
 /* Tiling noise, four kinds to a texel: broad lumps, fine lumps, ridges, grain. */
 export function makeNoise(size = 256) {
@@ -109,6 +111,9 @@ export function dress(material, edit, key = '') {
     shader.uniforms.uNoise = noiseMap;
     Object.assign(shader.uniforms, snowpack.uniforms);
     shader.uniforms.uClock = clock;
+    shader.uniforms.uMirror = mirror.map;
+    shader.uniforms.uMirrorView = mirror.view;
+    shader.uniforms.uMirrorOn = mirror.on;
     edit?.(shader);
   };
   material.customProgramCacheKey = () => material.type + key;

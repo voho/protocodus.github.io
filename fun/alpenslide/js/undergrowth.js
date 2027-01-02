@@ -13,7 +13,8 @@ const LOOKS = {
   leaf: '#2e4829', leafRust: '#7a4a2a', twig: '#5a4636', twigGreen: '#59552f', juniper: '#2b4434', snowcap: '#d6e3f4',
   stone: '#7a7570', berry: '#b5301c', hip: '#a3211b', cane: '#6b3b2e', frond: '#7a5634', frondDark: '#5e4227',
 };
-const STRETCH = 220;
+// Scrub and boulders in stretches short enough that the ones out of sight, and out of the shadows' reach, are not drawn.
+const STRETCH = 72;
 // A knee-high plant is a few pixels at a hundred metres, so the small ones are kept in short stretches and drawn only from near by.
 const PLANT_STRETCH = 55, PLANTS_SEEN = 125;
 

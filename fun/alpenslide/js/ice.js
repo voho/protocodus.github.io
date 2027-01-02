@@ -19,8 +19,9 @@ function iceMaterial() {
       .replace(WORLD_VERTEX[0], `${WORLD_VERTEX[1]}\nvIce = aIce; vAlong = aAlong;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D uNoise; varying vec4 vIce; varying vec3 vWorld; varying vec3 vAlong;
-        float polish, rime, farIce;`)
+        uniform sampler2D uNoise, uMirror; uniform mat4 uMirrorView; uniform float uClock, uMirrorOn;
+        varying vec4 vIce; varying vec3 vWorld; varying vec3 vAlong;
+        float polish, rime, farIce, glint;`)
       .replace('#include <map_fragment>', `
         // vIce: metres along, metres across, 0 at the floor to 1 at the lip, metres from the worn line
         farIce = length(vWorld - cameraPosition);
@@ -36,7 +37,7 @@ function iceMaterial() {
         rime = smoothstep(0.80, 1.0, edge + (cloud - 0.5) * 0.18);
         float frost = smoothstep(0.34, 0.68, lumps * 0.6 + cloud * 0.4);
         polish = worn * (1.0 - rime);
-        vec3 deep = vec3(0.30, 0.565, 0.675), milk = vec3(0.57, 0.73, 0.80);
+        vec3 deep = vec3(0.31, 0.56, 0.665), milk = vec3(0.64, 0.77, 0.83);
         vec3 ice = mix(deep, milk, 0.25 + 0.75 * frost);
         ice = mix(ice, deep * 1.06, worn * 0.42);
         ice += vec3(0.10, 0.11, 0.11) * smoothstep(0.86, 0.97, cracks);
@@ -45,7 +46,21 @@ function iceMaterial() {
         float fineness = smoothstep(26.0, 3.0, farIce);
         ice *= 1.0 + ((scrape - 0.55) * 0.34 + (pits - 0.5) * 0.30) * fineness * (1.0 - worn * 0.5);
         ice += vec3(0.16, 0.17, 0.17) * smoothstep(0.90, 0.97, texture2D(uNoise, sq * vec2(0.37, 0.52) + 0.7).b) * fineness;
+        // Ice is clear for a hand's depth: the cracks and the frozen-in air lie under the surface, and slide against it as the eye moves.
+        vec3 eyeWay = normalize(vWorld - cameraPosition), lie = inverseTransformDirection(normalize(vNormal), viewMatrix);
+        vec3 alongIce = normalize(vAlong), overIce = normalize(cross(lie, alongIce));
+        vec2 slant = vec2(dot(eyeWay, alongIce), dot(eyeWay, overIce)) / max(0.3, -dot(eyeWay, lie));
+        float clear = fineness * (1.0 - rime) * (1.0 - frost * 0.6);
+        float under1 = smoothstep(0.84, 0.96, texture2D(uNoise, (sq + slant * 0.035) * vec2(0.23, 0.31) + 0.41).b);
+        float under2 = smoothstep(0.80, 0.95, texture2D(uNoise, (sq + slant * 0.09) * vec2(0.17, 0.26) + 0.77).b);
+        ice = mix(ice, ice * 0.80, clear * 0.5 * smoothstep(0.35, 0.75, texture2D(uNoise, (sq + slant * 0.12) * vec2(0.09, 0.14)).r));
+        ice += (vec3(0.20, 0.22, 0.22) * under1 + vec3(0.09, 0.12, 0.13) * under2) * clear;
         ice = mix(ice, vec3(0.80, 0.88, 0.92), lines * 0.55);
+        // Frost crystals on the surface, each catching the sun at its own angle.
+        vec2 cell = sq * vec2(34.0, 41.0);
+        float crystal = texture2D(uNoise, cell / 256.0).a, facet = texture2D(uNoise, cell / 256.0 + 0.5).a;
+        glint = smoothstep(0.95, 1.0, fract(crystal * 7.0 + facet + dot(eyeWay, vec3(7.1, 3.3, 5.9)) * 2.5)) * step(0.55, facet)
+          * smoothstep(34.0, 6.0, farIce) * (0.3 + 0.7 * frost);
         diffuseColor.rgb = mix(ice, vec3(0.88, 0.91, 0.94), rime);`)
       .replace('#include <roughnessmap_fragment>', `
         float roughnessFactor = mix(mix(0.34, 0.13, polish), 0.85, rime);
@@ -62,13 +77,32 @@ function iceMaterial() {
         normal = normalize(normal + along * dent.x - over * dent.y);`)
       .replace('#include <aomap_fragment>', `
         // Down in the channel the walls hide part of the sky.
-        float open = mix(0.58, 1.0, smoothstep(0.0, 1.0, edge));
+        float open = mix(0.66, 1.0, smoothstep(0.0, 1.0, edge));
         reflectedLight.indirectDiffuse *= open;
         reflectedLight.indirectSpecular *= mix(0.75, 1.0, edge);
         // Light that went in through the back of the wall comes out green-blue.
         vec3 sunView = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
         float through = max(dot(-sunView, normal), 0.0) * smoothstep(0.35, 1.0, edge) * (1.0 - rime * 0.6);
-        reflectedLight.directDiffuse += vec3(0.10, 0.40, 0.46) * through * 1.1;`);
+        reflectedLight.directDiffuse += vec3(0.10, 0.40, 0.46) * through * 1.1;
+        // Where the sun reaches, the crystals flash.
+        float sunlit = smoothstep(0.03, 0.25, dot(reflectedLight.directDiffuse, vec3(0.33)));
+        reflectedLight.directSpecular += vec3(1.0, 0.93, 0.82) * glint * sunlit * 9.0;
+        // Polished ice is a mirror at a low angle. What it shows is the last frame: a point a few metres
+        // along the reflected ray, found in that picture. Rough, and a frame late, as a blurred reflection may be.
+        vec3 normalWorld = inverseTransformDirection(normal, viewMatrix);
+        vec3 bounce = reflect(eyeWay, normalWorld);
+        float graze = pow(1.0 - max(dot(-eyeWay, normalWorld), 0.0), 5.0);
+        vec4 there = uMirrorView * vec4(vWorld + bounce * (2.0 + farIce * 0.25), 1.0);
+        vec2 spot = there.xy / there.w * 0.5 + 0.5;
+        vec2 rim = min(spot, 1.0 - spot);
+        float seenAt = uMirrorOn * step(0.0, there.w) * smoothstep(0.0, 0.12, min(rim.x, rim.y)) * (1.0 - roughnessFactor) * (1.0 - rime);
+        if (seenAt > 0.01) {
+          vec2 soft = vec2(0.004 + roughnessFactor * 0.02) * vec2(1.0, 1.6);
+          vec3 seen = texture2D(uMirror, spot + soft * vec2(0.6, 0.3)).rgb + texture2D(uMirror, spot - soft * vec2(0.6, 0.3)).rgb
+            + texture2D(uMirror, spot + soft * vec2(-0.3, 0.7)).rgb + texture2D(uMirror, spot - soft * vec2(-0.3, 0.7)).rgb;
+          seen = min(seen * 0.25, vec3(6.0));
+          reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, seen * (0.05 + 0.9 * graze) * mix(0.75, 1.0, edge), seenAt * 0.5);
+        }`);
   }, 'ice');
 }
 
@@ -92,6 +126,7 @@ function wordMaterial(text) {
 export function buildRun(track, line, ground) {
   const group = new THREE.Group();
   const ice = iceMaterial();
+  const timber = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), null, 'lip');
   const snow = snowMaterial({ key: 'bank' });
   snow.side = THREE.DoubleSide;
   const mid = {}, side = {}, p = [0, 0, 0], a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0], d = [0, 0, 0];
@@ -142,6 +177,43 @@ export function buildRun(track, line, ground) {
     const mesh = new THREE.Mesh(g, ice);
     mesh.receiveShadow = true;
     group.add(mesh);
+
+    // The boards along the lip of a tall wall, which hang over the ice and turn a sled back down (LIP_HOLD in physics.js).
+    for (const k of [-1, 1]) {
+      const at = [], tint = [];
+      let last = null;
+      for (let j = 0; j < n; j++) {
+        const s = rows[start + j];
+        track.centre(s, mid);
+        const rise = k < 0 ? mid.left : mid.right, wide = 0.24 * smooth(0.28, 0.5, rise);
+        if (wide < 0.02) { last = null; continue; }
+        const q = k * lipOf(rise);
+        track.point(s, q, p); track.point(s, q - 0.01, a); track.point(s, q + 0.01, b);
+        track.point(s - 0.2, q, c); track.point(s + 0.2, q, d);
+        const up = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize().multiplyScalar(k);
+        const out = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new THREE.Vector3(d[0] - c[0], d[1] - c[1], d[2] - c[2])).normalize();
+        const foot = new THREE.Vector3(p[0], p[1], p[2]);
+        const here = [foot, foot.clone().addScaledVector(out, wide), foot.clone().addScaledVector(out, wide).addScaledVector(up, 0.05), foot.clone().addScaledVector(up, 0.05)];
+        if (last) {
+          // underneath, the edge and the top, which the snow lies on
+          for (const [i0, i1, paint] of [[0, 1, '#5d4735'], [1, 2, '#6d5440'], [2, 3, '#dfe6ee']]) {
+            const quad = k > 0 ? [last[i0], here[i0], here[i1], last[i1]] : [last[i0], last[i1], here[i1], here[i0]];
+            const ink = new THREE.Color(paint);
+            for (const v of [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]) { at.push(v.x, v.y, v.z); tint.push(ink.r, ink.g, ink.b); }
+          }
+        }
+        last = here;
+      }
+      if (at.length) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
+        g.computeVertexNormals();
+        const boards = new THREE.Mesh(g, timber);
+        boards.castShadow = boards.receiveShadow = true;
+        group.add(boards);
+      }
+    }
 
     for (const k of [-1, 1]) {
       const spots = [], order = [];
