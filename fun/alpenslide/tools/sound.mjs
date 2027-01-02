@@ -70,7 +70,7 @@ for (const name of asked.length ? asked : Object.keys(TAKES)) {
         if (what === 'slam') audio.thud(a, { snow: sled.off, side: sled.q });
         else if (what === 'on') audio.thud(0.35);
         else if (what === 'split') { audio.beep(a === 4); audio.pass(); }
-        else if (what === 'finish') { if (medalFor(a)) audio.thud(0.6); audio.finish(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); console.log('finish', a.toFixed(2), 'at', time.toFixed(1)); }
+        else if (what === 'finish') { if (medalFor(a)) audio.pop(); audio.finish(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); console.log('finish', a.toFixed(2), 'at', time.toFixed(1)); }
         else if (what === 'crash') { audio.thud(1); audio.clatter(); audio.gasp(); console.log('crash at', time.toFixed(1)); }
       }
       rubbed += sled.off ? 0 : sled.rub; skew += Math.abs(sled.yaw);

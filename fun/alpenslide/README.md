@@ -27,6 +27,8 @@ The ice is a mirror at a low angle: `js/ice.js` looks up the reflected ray in th
 
 `js/world.js` loads the files and stands the place up from `js/ground.js`, `js/ice.js`, `js/forest.js`, `js/undergrowth.js` and `js/village.js`. `js/light.js` is the sky and the shared shading, `js/post.js` the motion blur, glow, sun flare, the television cameras' focus, the visor and the film curve, and `js/main.js` the screens and the loop. `js/camera.js` follows the slider, and films the title screen and the replay from a camera every forty metres, hung over the inside lip of the bend it is in so that nothing stands between it and the slider.
 
+`js/audio.js` makes every sound as it is needed, from noise and a few tones, and none of it is music. The runners are a strip of rough ice played back at the speed the sled passes over it, under the drone of the frame; round them are the wind and the breath in the helmet, a wall rubbed along, toes dragged, the snow beside the run, cowbells, shouts, horns and a commentator at the loudspeakers, and an echo under the railway bridge. The title screen and the replay hear the sled from their cameras: far off, going by with a drop in pitch, gone. `js/main.js` tells it each frame what the sled is doing (`listen`), and a day with wind of its own can pass `wind`.
+
 The menu and the HUD are the Alpen games' shared sheet, `fun/shared/alpine-ui.css`; `alpenslide.css` holds only what is this game's own. Trees, plants, boulders, clouds, the close-up snow, powder and frame pacing are Alpen's, loaded from `fun/alpen/`. [CREDITS.md](CREDITS.md) lists every source and licence.
 
 ## Checks
@@ -36,6 +38,14 @@ npm run test:alpenslide
 ```
 
 slides five whole runs (the pilot, nobody steering, someone pressed up every wall, a fall after the finish, and the worst of hands, who fights every wall a quarter of a second late) and checks the times, speeds, loads, crashes and that every run ends.
+
+## Listening without playing
+
+```sh
+node fun/alpenslide/tools/sound.mjs /tmp/sound
+```
+
+slides runs through the game's own run and sound code and writes what they sound like to WAV files, faster than they would be heard: `run.wav` (the pilot, heard from behind the sled), `helmet.wav` (from inside the helmet), `crash.wav` (up every wall until one throws the slider off) and `film.wav` (from cameras beside the run). Needs playwright.
 
 ## Rebuilding the data
 

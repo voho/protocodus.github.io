@@ -10,7 +10,7 @@
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const rand = (a, b) => a + Math.random() * (b - a);
 const LEVEL = 0.75;
-const BODY = [[88, 14, 1], [163, 18, 0.8], [247, 16, 0.6], [410, 12, 0.4]];   // what a steel frame under a person hums at: Hz, Q, level
+const BODY = [[88, 7, 1], [163, 8, 0.8], [247, 7, 0.6], [410, 6, 0.4]];   // what a steel frame under a person hums at: Hz, Q, level
 
 export function createAudio({ context = null } = {}) {
   let ctx = null, out, far, muffle, boom, sled, ear, parts, buffers;
@@ -100,9 +100,13 @@ export function createAudio({ context = null } = {}) {
     // Inside the helmet the highs are shut out and the lows fill the head.
     muffle = filter('lowpass', 19000);
     boom = filter('lowshelf', 220); boom.gain.value = 0;
-    out.connect(muffle).connect(boom).connect(filter('highpass', 38, 0.7)).connect(limit).connect(ctx.destination);
+    // What still gets past the limiter is bent over, not cut off.
+    const soft = ctx.createWaveShaper(), bend = new Float32Array(1025);
+    for (let i = 0; i < bend.length; i++) { const x = i / 512 - 1, a = Math.abs(x); bend[i] = Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28)); }
+    soft.curve = bend;
+    out.connect(muffle).connect(boom).connect(filter('highpass', 38, 0.7)).connect(limit).connect(soft).connect(ctx.destination);
 
-    buffers = { white: make(2, white), pink: make(4, pink), brown: make(4, brown), ice: make(6, iced), wander: make(8, wander, 1, 8000) };
+    buffers = { white: make(2, white), pink: make(4, pink), brown: make(4, brown), ice: make(11, iced), wander: make(8, wander, 1) };
     // The valley answers every knock, bell and shout: a second and a half of dying noise, dull at the end.
     const valley = ctx.createConvolver();
     valley.buffer = make(1.7, (d, rate) => {
@@ -156,13 +160,13 @@ export function createAudio({ context = null } = {}) {
       carve: layer(buffers.white, 'bandpass', 3600, 2.4, sled),
       scrape: layer(buffers.white, 'bandpass', 1350, 1.3, side),
       boards: layer(buffers.brown, 'bandpass', 310, 5, side),
-      toes: layer(buffers.white, 'highpass', 3900, 0.8, sled),
+      toes: layer(buffers.white, 'bandpass', 2500, 0.7, sled),
       plough: layer(buffers.brown, 'lowpass', 850, 0.6, sled),
       crunch: layer(buffers.pink, 'bandpass', 2300, 0.8, sled),
       swish: layer(buffers.pink, 'bandpass', 700, 0.9, sled),
       windLow: layer(buffers.brown, 'bandpass', 300, 0.8, head),
       windHigh: layer(buffers.pink, 'bandpass', 1600, 0.7, head),
-      whistle: layer(buffers.white, 'bandpass', 2900, 20, head),
+      whistle: layer(buffers.white, 'bandpass', 2900, 11, head),
       air: layer(buffers.pink, 'lowpass', 650, 0.5, out),
       firs: layer(buffers.pink, 'bandpass', 2600, 0.6, out),
       murmur: [[520, 0.21], [930, 0.33], [1650, 0.47]].map(([f, rate]) => {
@@ -336,7 +340,7 @@ export function createAudio({ context = null } = {}) {
     o.start(t); o.stop(t + long + 0.02);
   };
 
-  let saidUntil = 0, nextBell = 0, nextYelp = 0, nextBreath = 0, effort = 0.2, stir = 0, lastFoot = 1, wasNear = 0;
+  let lastLoad = 1, sinceSurge = 0, saidUntil = 0, nextBell = 0, nextYelp = 0, nextBreath = 0, effort = 0.2, stir = 0, lastFoot = 1, wasNear = 0;
   return Object.assign(audio, {
     start,
     get running() { return ctx?.state === 'running'; },
@@ -368,12 +372,16 @@ export function createAudio({ context = null } = {}) {
       ease(parts.fine.playbackRate, pace * 1.7);
       ease(parts.rumble.gain.gain, riding * v ** 1.2 * (0.22 + press * 0.42) * weight);
       ease(parts.rumble.filter.frequency, (140 + v * 300 + press * 160) * shift);
-      ease(parts.frame.gain, riding * v * (0.3 + press * 1.1) * weight);
+      ease(parts.frame.gain, riding * v * (0.2 + press * 0.75) * weight);
       parts.hum.forEach((band, i) => ease(band.frequency, BODY[i][0] * shift * (1 + press * 0.05)));
       ease(parts.grit.gain.gain, riding * v * v * (0.3 + press * 0.4 + skid * 0.3));
       ease(parts.grit.filter.frequency, (900 + v * 1300) * shift);
       ease(parts.hiss.gain.gain, riding * v * v * (0.1 + skid * 0.25));
       ease(parts.hiss.filter.frequency, (2200 + v * 1500) * shift);
+      // Into a bend the weight comes on all at once, and the ice answers.
+      const surge = dt > 0 ? (load - lastLoad) / dt : 0;
+      lastLoad = load; sinceSurge += dt;
+      if (riding > 0.9 && surge > 6 && sinceSurge > 0.9 && v > 0.4) { sinceSurge = 0; burst(buffers.brown, 'lowpass', 150, 0.8, Math.min(1, surge / 25) * v * 0.9, 0.4); }
       // Askew, the runners cut instead of sliding.
       ease(parts.carve.gain.gain, riding * v * v * skid * 0.2);
       ease(parts.carve.filter.frequency, (3200 + v * 1400) * shift);
@@ -383,7 +391,7 @@ export function createAudio({ context = null } = {}) {
       ease(parts.boards.gain.gain, rubbed * 0.9, 0.03);
       ease(parts.side.pan, clamp(side, -1, 1) * 0.7, 0.05);
       const raked = riding * toes * Math.min(1, speed / 14);
-      ease(parts.toes.gain.gain, raked * 0.2, 0.03); ease(parts.rake.depth, raked * 0.16, 0.03);
+      ease(parts.toes.gain.gain, raked * 0.1, 0.03); ease(parts.rake.depth, raked * 0.08, 0.03);
       const snow = Math.min(1, plough / 4);
       ease(parts.plough.gain.gain, snow * 0.8, 0.04);
       ease(parts.crunch.gain.gain, snow * 0.1, 0.04);
@@ -408,7 +416,7 @@ export function createAudio({ context = null } = {}) {
       ease(parts.buffet.source.playbackRate, 0.6 + w * 2.4, 0.2);
       ease(parts.windHigh.gain.gain, w ** 3 * (inside ? 0.07 : 0.12), 0.12);
       ease(parts.windHigh.filter.frequency, 1400 + w * 2600, 0.12);
-      ease(parts.whistle.gain.gain, inside ? clamp(w - 0.55) ** 2 * 0.5 : 0, 0.15);
+      ease(parts.whistle.gain.gain, inside ? clamp(w - 0.55) ** 2 * 0.22 : 0, 0.15);
       ease(parts.whistle.filter.frequency, 2700 + w * 1100, 0.15);
       ease(muffle.frequency, inside ? 4200 : 19000, 0.2);
       ease(boom.gain, inside ? 5 : 0, 0.2);
@@ -425,7 +433,7 @@ export function createAudio({ context = null } = {}) {
       const where = () => clamp(crowdSide * 0.6 + rand(-0.35, 0.35), -1, 1);
       nextBell -= dt; nextYelp -= dt;
       if (near > 0.08 && nextBell <= 0) { nextBell = rand(0.35, 1.1) / (0.35 + near + stir * 2); ringer(near * (0.03 + stir * 0.035), where()); }
-      if (near > 0.08 && nextYelp <= 0) { nextYelp = rand(0.3, 1.3) / (0.2 + stir * 3); if (stir > 0.05) yelp(near * (0.02 + stir * 0.045), where()); }
+      if (near > 0.08 && nextYelp <= 0) { nextYelp = rand(0.3, 1.3) / (0.2 + stir * 3); if (stir > 0.05) yelp(near * (0.014 + stir * 0.032), where()); }
       if (near > 0.5 && wasNear <= 0.5 && speed > 8 && Math.random() < 0.5) whistle(0.02, where(), rand(0, 0.4));
       wasNear = near;
 
@@ -460,6 +468,11 @@ export function createAudio({ context = null } = {}) {
         if (size > 0.3) clank(0.1 * size, pan, 0.01);
       }
     },
+    /* Paper shot into the air over the run-out. */
+    pop() {
+      if (!ctx) return;
+      for (const [at, pan] of [[0, -0.5], [0.07, 0.5], [0.16, -0.2]]) { burst(buffers.brown, 'lowpass', 260, 0.7, 0.9, 0.25, pan, out, at); burst(buffers.white, 'bandpass', 1100, 0.7, 0.35, 0.12, pan, out, at); }
+    },
     /* The sled comes loose and goes its own way. */
     clatter() { if (ctx) for (let i = 0, at = 0.05; i < 6; i++, at += rand(0.07, 0.22)) clank(0.16 * 0.75 ** i, rand(-0.5, 0.5), at); },
     /* The bell that sends a rider off. */
@@ -467,10 +480,10 @@ export function createAudio({ context = null } = {}) {
     announce(length, level, wait) { if (ctx) announce(length, level, wait); },
     cheer(size) {
       if (!ctx) return;
-      voices(0.2 * size, 0.5, 4, 800, 1500);
-      voices(0.12 * size, 0.8, 4.5, 500, 900, rand(-0.5, 0.5));
+      voices(0.3 * size, 0.5, 4.5, 800, 1500);
+      voices(0.18 * size, 0.8, 5.5, 500, 900, rand(-0.5, 0.5));
       for (let i = 0; i < 10 * size; i++) ringer(0.03, rand(-0.8, 0.8), rand(0.1, 2.6));
-      for (let i = 0; i < 14 * size; i++) yelp(rand(0.015, 0.04), rand(-0.8, 0.8), rand(0.1, 3));
+      for (let i = 0; i < 14 * size; i++) yelp(rand(0.01, 0.028), rand(-0.8, 0.8), rand(0.1, 3));
       for (let i = 0; i < 3 * size; i++) whistle(0.025, rand(-0.8, 0.8), rand(0.3, 2.5));
       stir = 1;
     },
@@ -489,8 +502,8 @@ export function createAudio({ context = null } = {}) {
     /* Over the line: horns from the stand, two for a medal, and the loudspeakers with the time. */
     finish(medal) {
       if (!ctx) return;
-      horn(medal ? 1.1 : 0.7, 0.07, rand(-0.6, -0.2), 0.15);
-      if (medal) { horn(0.5, 0.06, rand(0.2, 0.6), 0.5); horn(0.9, 0.06, rand(0.2, 0.6), 1.15); }
+      horn(medal ? 1.1 : 0.7, 0.1, rand(-0.6, -0.2), 0.15);
+      if (medal) { horn(0.5, 0.085, rand(0.2, 0.6), 0.5); horn(0.9, 0.085, rand(0.2, 0.6), 1.15); }
       announce(2.6, 0.04, 1.8);
     },
     fanfare(medal) { this.finish(medal); },

@@ -294,7 +294,7 @@ async function boot() {
         }
         else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device] + (best && medalFor(best.time) ? '' : '. Keep to the blue line'), best ? 2 : 4.5); }
         else if (what === 'split') { hud.split(b - (best || setter).splits[a]); audio.beep(a === SPLITS.length - 1); audio.pass(); }
-        else if (what === 'finish') { if (medalFor(a)) { audio.thud(0.6); confetti.burst([[15, 3], [15, -3], [45, 3], [45, -3], [80, 3], [80, -3]].map(([on, k]) => { const c = ice.centre(ice.finish + on); return [c.x - c.fz * k, c.y + 1, c.z + c.fx * k]; })); } audio.finish(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
+        else if (what === 'finish') { if (medalFor(a)) { audio.pop(); confetti.burst([[15, 3], [15, -3], [45, 3], [45, -3], [80, 3], [80, -3]].map(([on, k]) => { const c = ice.centre(ice.finish + on); return [c.x - c.fz * k, c.y + 1, c.z + c.fx * k]; })); } audio.finish(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
         else if (what === 'paddle') hud.say('Out of speed', 'Paddling along by hand', 3, 'warn');
         else if (what === 'crash') { audio.thud(1); audio.clatter(); audio.gasp(); rider.caked.value = 0.8; hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
         else if (what === 'back') { cameras.cut(); post.cut(); hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
