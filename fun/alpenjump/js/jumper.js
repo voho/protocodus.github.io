@@ -15,12 +15,18 @@ const BONES = [
 
 const MARK = ['#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.0;'];  // see post.js
 
+const flutter = { value: 0 };   // how hard the air pulls at the suit, 0 to 1
+
 function material(options, key, colour, uniforms) {
   return dress(new THREE.MeshStandardMaterial(options), (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    // Only cloth ripples: the skis and the helmet share this shader, and get a still 0.
+    Object.assign(shader.uniforms, uniforms, { uFlutter: key === 'suit' ? flutter : { value: 0 } });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aWorn; varying vec3 vRest, vRestN, vWorn;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position; vRestN = normal; vWorn = aWorn;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 aWorn; varying vec3 vRest, vRestN, vWorn; uniform float uClock, uFlutter;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vRest = position; vRestN = normal; vWorn = aWorn;
+        // The suit is cut loose, and at speed the air runs ripples down it.
+        if (aWorn.y < 0.5) transformed += normal * uFlutter * 0.007 * sin(dot(position, vec3(31.0, 47.0, 23.0)) + uClock * 55.0) * sin(position.y * 9.0 + uClock * 17.0);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRest, vRestN, vWorn; uniform sampler2D uNoise, uArt;')
       .replace('#include <map_fragment>', colour || '')
@@ -232,6 +238,7 @@ export function createJumper(nodes) {
     inside(on) { within = on; helmet.traverse((o) => { if (o.material) { o.material.colorWrite = !on; o.material.depthWrite = !on; } }); },
     /* jump: the model's state. happy: arms up on the outrun. */
     pose(jump, dt, happy) {
+      flutter.value = Math.min(1, (jump.phase === 'flight' ? Math.hypot(...jump.vel) : jump.speed) / 28);
       const mixIn = (name, k) => { const p = flat(POSES[name]); for (let i = 0; i < want.length; i++) want[i] += (p[i] - want[i]) * k; };
       want.splice(0, want.length, ...flat(POSES.sit));
       let rate = 8, planted = true, lean = 0, tilt = 0;
