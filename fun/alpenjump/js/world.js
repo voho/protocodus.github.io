@@ -15,6 +15,20 @@ const get = (path, as) => fetch(here(path)).then((r) => {
   return r[as]();
 });
 
+/* The picture a GLB carries inside it: Alpen's reader leaves textures alone. */
+async function glbPicture(buffer) {
+  const length = new DataView(buffer).getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, length)));
+  const image = json.images[0], { byteOffset = 0, byteLength } = json.bufferViews[image.bufferView];
+  const bytes = new Uint8Array(buffer, 20 + length + 8 + byteOffset, byteLength);
+  const map = new THREE.Texture(await createImageBitmap(new Blob([bytes], { type: image.mimeType })));
+  map.flipY = false;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  map.needsUpdate = true;
+  return map;
+}
+
 export async function loadWorld(renderer, scene, progress, hour) {
   let done = 0;
   const textures = new THREE.TextureLoader();
@@ -24,12 +38,13 @@ export async function loadWorld(renderer, scene, progress, hour) {
     get('../../alpenslide/data/rider.glb', 'arrayBuffer'), get('../../alpenslide/data/crowd.glb', 'arrayBuffer'), get('../../alpenslide/data/jumper.glb', 'arrayBuffer'),
     // What stands round the hill: Alpenslide's venue, Alpen's hut and snow gun.
     get('../../alpenslide/data/venue.glb', 'arrayBuffer'), get('../../alpen/assets/models/huts/mountain-hut.glb', 'arrayBuffer'), get('../../alpen/assets/models/resort/lift.glb', 'arrayBuffer'),
+    get('../../alpen/assets/models/nature/alpine-boulders.glb', 'arrayBuffer'),
     ...['../../alpen/assets/textures/tree/alpine-sprigs.webp', '../../alpen/assets/textures/tree/alpine-impostors.webp']
       .map((path) => textures.loadAsync(here(path))),
   ];
   jobs.forEach((job) => job.then(() => progress(++done / jobs.length * 0.5), () => {}));
-  const [treeModels, riderModel, people, jumperModel, venue, hut, lift, sprigs, photos] = await Promise.all(jobs);
-  const props = { venue: parseGlb(venue), hut: parseGlb(hut), lift: parseGlb(lift) };
+  const [treeModels, riderModel, people, jumperModel, venue, hut, lift, boulders, sprigs, photos] = await Promise.all(jobs);
+  const props = { venue: parseGlb(venue), hut: parseGlb(hut), lift: parseGlb(lift), rocks: parseGlb(boulders), rockMap: await glbPicture(boulders) };
   const pause = () => new Promise(requestAnimationFrame);
 
   prepareShaders();

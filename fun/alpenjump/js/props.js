@@ -42,7 +42,7 @@ function shape(node, keep = () => true) {
   return g;
 }
 
-export function buildProps({ venue, hut, lift }) {
+export function buildProps({ venue, hut, lift, rocks, rockMap }) {
   const group = new THREE.Group(), S = HILL.scale;
   const solid = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
   const lit = dress(new THREE.MeshBasicMaterial());
@@ -81,6 +81,36 @@ export function buildProps({ venue, hut, lift }) {
   stand(shape(hut.hut, (role) => !WINDOWS.includes(role)), x, y, z, Math.PI);
   stand(shape(hut.hut, (role) => WINDOWS.includes(role)), x, y, z, Math.PI, lit);
   group.add(steel.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.55 }))));
+
+  // Alpen's boulders in the woods beside the hill, half sunk in the snow and capped with it.
+  const stone = dress(new THREE.MeshStandardMaterial({ map: rockMap, roughness: 0.9 }), (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vSkyward;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkyward = normal.y;');   // they are only turned about the upright
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSkyward;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.96), smoothstep(0.5, 0.78, vSkyward));');
+  }, 'stone');
+  const spots = Object.keys(rocks).map(() => []);
+  const dice = (n, k) => { const v = Math.sin(n * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+  for (let n = 0; n < 26; n++) {
+    const bx = (dice(n, 1) * 500 - 40) * S, side = n % 2 ? 1 : -1;
+    if (side < 0 && Math.abs(bx - x) < 16 * S) continue;          // the hut stands here
+    const bz = side * (hillHalf(Math.max(0, bx)) + (bx > 400 * S ? 24 : 11) + dice(n, 2) * 30);
+    spots[Math.floor(dice(n, 3) * spots.length)].push([bx, bz, 0.55 + dice(n, 4) * 1.3, dice(n, 5) * 6.283]);
+  }
+  const m = new THREE.Matrix4(), turn = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), size = new THREE.Vector3();
+  Object.values(rocks).forEach((node, i) => {
+    if (!spots[i].length) return;
+    const a = node.prims[0].attributes, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(a.POSITION, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(a.NORMAL, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(a.TEXCOORD_0, 2));
+    g.setIndex(new THREE.BufferAttribute(node.prims[0].index, 1));
+    const mesh = new THREE.InstancedMesh(g, stone, spots[i].length);
+    spots[i].forEach(([bx, bz, k, yaw], n) => mesh.setMatrixAt(n, m.compose(at.set(bx, natural(bx, bz) - 0.3 * k, bz), turn.setFromAxisAngle(UP, yaw), size.setScalar(k))));
+    mesh.computeBoundingSphere();
+    mesh.receiveShadow = true;     // they throw none: under the trees it would not show, and it is drawn twice more
+    group.add(mesh);
+  });
 
   return {
     group,
