@@ -525,7 +525,41 @@ export function buildVillage(data, track, ground, people, venue) {
   }, 'sail'));
   group.add(canvas, wood.mesh(dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))));
 
+  /* Cameras in the crowd: a flash here and there, and many as the slider goes by. */
+  function buildFlashes(spots) {
+    const held = spots.filter((spot) => spot[4] % 3 === 0), at = new Float32Array(held.length * 3), who = new Float32Array(held.length);
+    // held out in front of the face, toward the run
+    held.forEach(([x, y, z, facing, i], n) => { at.set([x + Math.sin(facing) * 0.42, y + 1.52 + (i % 5) * 0.04, z + Math.cos(facing) * 0.42], n * 3); who[n] = i; });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(at, 3));
+    g.setAttribute('aWho', new THREE.BufferAttribute(who, 1));
+    const slider = { value: new THREE.Vector3() };
+    const points = new THREE.Points(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uClock: clock, uSlider: slider, uScale: { value: 700 } },
+      vertexShader: `attribute float aWho; uniform float uClock; uniform vec3 uSlider; uniform float uScale; varying float vLit;
+        void main() {
+          // twelve moments a second, and in each a camera fires or does not: rarely, unless the slider is close
+          float moment = floor(uClock * 12.0), close = smoothstep(55.0, 12.0, distance(position, uSlider));
+          float dice = fract(sin(aWho * 91.7 + moment * 17.3) * 43758.5453);
+          vLit = step(1.0 - 0.004 - 0.05 * close, dice);
+          vec4 seen = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * seen;
+          gl_PointSize = vLit * clamp(0.5 * uScale / max(1.0, -seen.z), 2.0, 46.0);
+        }`,
+      fragmentShader: `varying float vLit;
+        void main() {
+          vec2 d = gl_PointCoord - 0.5;
+          float core = max(0.0, 1.0 - length(d) * 2.0), star = max(0.0, 1.0 - abs(d.x) * 14.0) * core + max(0.0, 1.0 - abs(d.y) * 14.0) * core;
+          gl_FragColor = vec4(vec3(0.9, 0.95, 1.0) * (pow(core, 3.0) * 14.0 + star * 5.0) * vLit, 1.0);
+        }`,
+    }));
+    points.frustumCulled = false;
+    points.renderOrder = 6;
+    return { points, slider: slider.value };
+  }
+
   const crowd = buildCrowd(track, ground, people), venueGroup = buildVenue(track, ground, venue, crowd.lines);
-  group.add(crowd.group, venueGroup);
-  return { group, crowd: crowd.spots, lines: crowd.lines, score: venueGroup.userData.score, update: (eye) => { railway.move(clock.value); crowd.look(eye); } };
+  const flashes = buildFlashes(crowd.spots);
+  group.add(crowd.group, venueGroup, flashes.points);
+  return { group, crowd: crowd.spots, lines: crowd.lines, score: venueGroup.userData.score, update: (eye, slider) => { railway.move(clock.value); crowd.look(eye); if (slider) flashes.slider.copy(slider); } };
 }

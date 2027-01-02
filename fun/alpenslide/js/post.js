@@ -60,7 +60,7 @@ float soft(float z) { return min(0.011, uFocus.y * abs(z - uFocus.x) / z); }
    nearer than their middle would be on a plane, mean this one lies in a hollow. */
 float hollow(vec2 uv) {
   if (uShafts <= 0.0 || texture2D(tDepth, uv).r > 0.99999) return 1.0;
-  float z = away(uv), r = min(0.045, 0.42 * uLens / z);
+  float z = away(uv), r = min(0.04, 0.3 * uLens / z);
   if (r < 0.002) return 1.0;
   float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 3.1416, dark = 0.0;
   for (int i = 0; i < 6; i++) {
@@ -70,7 +70,7 @@ float hollow(vec2 uv) {
     float sunk = (0.5 * (1.0 / za + 1.0 / zb) - 1.0 / z) * z * z;       // metres below the plane through its neighbours
     dark += smoothstep(0.004, 0.09, sunk) * step(abs(za - z), 1.0) * step(abs(zb - z), 1.0);
   }
-  return 1.0 - 0.7 * dark / 6.0;
+  return 1.0 - 0.5 * dark / 6.0;
 }
 /* A long lens holds one distance sharp. What is behind spreads as far as its own blur; what is in front spreads over what is sharp. */
 vec3 focused(vec3 here) {

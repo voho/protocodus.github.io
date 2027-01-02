@@ -126,6 +126,7 @@ function wordMaterial(text) {
 export function buildRun(track, line, ground) {
   const group = new THREE.Group();
   const ice = iceMaterial();
+  const timber = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), null, 'lip');
   const snow = snowMaterial({ key: 'bank' });
   snow.side = THREE.DoubleSide;
   const mid = {}, side = {}, p = [0, 0, 0], a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0], d = [0, 0, 0];
@@ -176,6 +177,43 @@ export function buildRun(track, line, ground) {
     const mesh = new THREE.Mesh(g, ice);
     mesh.receiveShadow = true;
     group.add(mesh);
+
+    // The boards along the lip of a tall wall, which hang over the ice and turn a sled back down (LIP_HOLD in physics.js).
+    for (const k of [-1, 1]) {
+      const at = [], tint = [];
+      let last = null;
+      for (let j = 0; j < n; j++) {
+        const s = rows[start + j];
+        track.centre(s, mid);
+        const rise = k < 0 ? mid.left : mid.right, wide = 0.24 * smooth(0.28, 0.5, rise);
+        if (wide < 0.02) { last = null; continue; }
+        const q = k * lipOf(rise);
+        track.point(s, q, p); track.point(s, q - 0.01, a); track.point(s, q + 0.01, b);
+        track.point(s - 0.2, q, c); track.point(s + 0.2, q, d);
+        const up = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize().multiplyScalar(k);
+        const out = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new THREE.Vector3(d[0] - c[0], d[1] - c[1], d[2] - c[2])).normalize();
+        const foot = new THREE.Vector3(p[0], p[1], p[2]);
+        const here = [foot, foot.clone().addScaledVector(out, wide), foot.clone().addScaledVector(out, wide).addScaledVector(up, 0.05), foot.clone().addScaledVector(up, 0.05)];
+        if (last) {
+          // underneath, the edge and the top, which the snow lies on
+          for (const [i0, i1, paint] of [[0, 1, '#5d4735'], [1, 2, '#6d5440'], [2, 3, '#dfe6ee']]) {
+            const quad = k > 0 ? [last[i0], here[i0], here[i1], last[i1]] : [last[i0], last[i1], here[i1], here[i0]];
+            const ink = new THREE.Color(paint);
+            for (const v of [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]) { at.push(v.x, v.y, v.z); tint.push(ink.r, ink.g, ink.b); }
+          }
+        }
+        last = here;
+      }
+      if (at.length) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
+        g.computeVertexNormals();
+        const boards = new THREE.Mesh(g, timber);
+        boards.castShadow = boards.receiveShadow = true;
+        group.add(boards);
+      }
+    }
 
     for (const k of [-1, 1]) {
       const spots = [], order = [];
