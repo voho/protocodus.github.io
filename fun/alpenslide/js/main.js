@@ -409,7 +409,7 @@ async function boot() {
       if (!sled.off) { rider.figure.position.x = -(sled.shift || 0) * (state.on || 0); rider.figure.rotation.z = (sled.shift || 0) * 1.1 * (state.on || 0); }
     }
     if (fall) { /* the joints are the pose */ } else if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time, flail: sled.rest ? 0 : Math.min(1, 0.25 + sled.speed / 14) });
-    else rider.pose({ on: state.on, stride: state.stride, pace: Math.min(1, sled.speed / 5), steer: control.steer, toes: control.toes, load: sled.load, shake: Math.min(1, sled.speed / 30), time, cheer: won });
+    else rider.pose({ on: state.on, stride: state.stride, speed: sled.speed, steer: control.steer, toes: control.toes, load: sled.load, time, dt: still ? 0 : dt, cheer: won, sled, look: Math.max(-1, Math.min(1, ice.bend(sled.s + 14) * 22)) });
     if (!still) dust(state, dt, control.toes);
     confetti.update(still ? 0 : dt);
 
@@ -431,7 +431,7 @@ async function boot() {
       else {
         rival.place(film.pos, film.dir, film.up);
         thrown(rival, film.tumble);
-        rival.pose({ on: ghost.on, stride: ghost.stride, pace: 1, steer: ghost.steer, load: 1, time });
+        rival.pose({ on: ghost.on, stride: ghost.stride, speed: ghost.speed || 0, steer: ghost.steer, load: ghost.load, time, dt: still ? 0 : dt, sled: film });
       }
       shade.uniforms.uSeen.value = Math.min(1, Math.max(0, (Math.abs(ghost.s - sled.s) - 1.5) / 4));
     }

@@ -2,6 +2,7 @@
    clock and the tape. Nothing here draws or listens, so the checks run it too. */
 import { createSled, STEP, G, OUT_FOR, LEVELS } from './physics.js';
 import { createRagdoll, COUNT } from './ragdoll.js';
+import { cadence } from './gait.js';
 
 export const CLOCK_FROM = 15;            // metres from the block to the first timing eye
 export const SPLITS = [250, 640, 1050, 1420, 1722];
@@ -151,7 +152,8 @@ export function createRun(track, line, level = 'medium') {
       rest += STEP;
       speed += (G * slope * 0.9 - (run.phase === 'push' && rest > 0.3 ? 1.4 : 0.15)) * STEP;
       speed = Math.max(0, speed);
-      run.stride += speed * 1.55 * STEP;
+      // Steps come quickly from the first and lengthen with the run (js/gait.js); nobody steps on the spot.
+      run.stride += Math.PI * 2 * cadence(speed) * Math.min(1, speed / 1.2) * STEP;
       sled.place(sled.s + speed * STEP, 0, speed);
       if (run.phase === 'push' && sled.s >= LOAD_AT) run.phase = 'load';
       if (run.phase === 'load') {

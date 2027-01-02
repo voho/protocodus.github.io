@@ -2,6 +2,8 @@
    poses are set here: pushing off beside the sled, diving on, and lying on it. */
 import * as THREE from 'three';
 import { dress } from './light.js';
+import { footAt, through, DIVE, DIVE_AT } from './gait.js';
+import { createLoose } from './loose.js';
 
 // The bones the game moves and what each hangs from, in the order tools/models/slider.py
 // weighs the body by. Where the joints are comes with the body.
@@ -153,7 +155,6 @@ export function createRider(nodes) {
   group.add(sled, figure);
 
   const basis = new THREE.Matrix4(), x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3();
-  const mixed = (name, i, on) => PUSH[name][i] + (PRONE[name][i] - PUSH[name][i]) * on;
 
   /* An arm bent so its palm comes to a point in the sled's frame: the hands
      hold the saddle rails whatever the rest of the body does. */
@@ -240,11 +241,45 @@ export function createRider(nodes) {
     group.updateMatrixWorld(true);
   }
 
+
+  /* A leg bent so its ankle comes to a point in the sled's frame, the knee ahead, and the sole
+     turned `toe` radians down from level there. */
+  const legs = {}, KNEE = new THREE.Vector3(0, 0.3, 1), ankle = new THREE.Vector3(), level = new THREE.Quaternion(), AXIS_X = new THREE.Vector3(1, 0, 0);
+  for (const side of 'LR') {
+    const thigh = rest['shin' + side].clone().sub(rest['thigh' + side]), shin = rest['foot' + side].clone().sub(rest['shin' + side]);
+    legs[side] = { thigh: thigh.length(), shin: shin.length(), thighWay: thigh.normalize(), shinWay: shin.normalize() };
+  }
+  const stand = (side, point, toe) => {
+    const { thigh, shin, thighWay, shinWay } = legs[side];
+    palm.copy(point); bones.pelvis.worldToLocal(group.localToWorld(palm));
+    pole.copy(point).add(KNEE); bones.pelvis.worldToLocal(group.localToWorld(pole)).sub(palm);
+    palm.sub(bones['thigh' + side].position);
+    const far = Math.min(thigh + shin - 0.004, Math.max(Math.abs(thigh - shin) + 0.004, palm.length()));
+    palm.normalize();
+    const bend = Math.acos((thigh * thigh + far * far - shin * shin) / (2 * thigh * far));
+    pole.addScaledVector(palm, -pole.dot(palm)).normalize();
+    upper.copy(palm).multiplyScalar(Math.cos(bend)).addScaledVector(pole, Math.sin(bend));
+    turnArm.setFromUnitVectors(thighWay, upper);
+    lower.copy(palm).multiplyScalar(far).addScaledVector(upper, -thigh).normalize().applyQuaternion(turnFore.copy(turnArm).invert());
+    turnFore.setFromUnitVectors(shinWay, lower);
+    bones['thigh' + side].quaternion.copy(turnArm);
+    bones['shin' + side].quaternion.copy(turnFore);
+    level.copy(bones.pelvis.quaternion).multiply(turnArm).multiply(turnFore).invert();
+    bones['foot' + side].quaternion.copy(level).multiply(turnFore.setFromAxisAngle(AXIS_X, toe));
+  };
+
+  const loose = createLoose(), feel = { s: 0, q: 0, yaw: 0, load: 1, lift: 0, speed: 0, rub: 0, steer: 0, toes: 0, look: 0 };
+  const fL = {}, fR = {}, weights = new Float32Array(DIVE_AT.length), euler = new THREE.Euler(), aim = new THREE.Quaternion(), at = new THREE.Vector3();
+  const smooth = (x) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
+  const PRONE_KEY = { ...PRONE, root: [PRONE.root[0], PRONE.root[1], PRONE.root[2], PRONE.root[3]] };
+  const keyed = (name, i) => { let v = 0; for (let k = 0; k < weights.length; k++) if (weights[k]) v += weights[k] * (DIVE[k] || PRONE_KEY)[name][i]; return v; };
+  const LEGS = ['thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'], TRUNK = ['chest', 'head'];
+
   return {
     rag,
     /* How much snow is packed into the suit, 0..1. */
     caked,
-    group, sled, figure, helmet, eye: bones.head,
+    group, sled, figure, helmet, eye: bones.head, soft: loose,
     place(pos, dir, up) {
       if (ragged) {
         ragged = false;
@@ -257,38 +292,74 @@ export function createRider(nodes) {
       group.quaternion.setFromRotationMatrix(basis);
       group.position.fromArray(pos);
     },
-    /* on: 0 running beside the sled, 1 lying on it. stride: phase of the run.
-       shake: how hard the ice rattles. cheer: a fist in the air for a medal. */
-    pose({ on = 1, stride = 0, pace = 0, steer = 0, toes = 0, load = 1, shake = 0, time = 0, flail = 0, cheer = 0 }) {
-      const ease = on * on * (3 - 2 * on), hop = Math.sin(on * Math.PI);
-      for (const [name] of BONES) {
-        if (name === 'pelvis') continue;
-        bones[name].rotation.set(mixed(name, 0, ease), mixed(name, 1, ease), mixed(name, 2, ease));
-      }
-      const up = 1 - ease;
-      const leg = (side, phase) => {
-        const s = Math.sin(phase), c = Math.cos(phase);
-        bones['thigh' + side].rotation.x += (-1.02 - s * 0.92) * up;
-        bones['shin' + side].rotation.x += (0.75 - c * 0.62) * up;
-        bones['foot' + side].rotation.x += s * 0.35 * up;
-      };
-      // half a step apart even at rest, as on the start block
-      leg('L', stride + 0.75); leg('R', stride + 0.75 + Math.PI);
-      bones.armL.rotation.x += Math.sin(stride + 0.75) * 0.75 * pace * up;
-      bones.pelvis.position.set(mixed('root', 0, ease), mixed('root', 1, ease) + hop * 0.34, mixed('root', 2, ease));
-      bones.pelvis.rotation.set(mixed('root', 3, ease), 0, 0);
+    /* on: 0 running beside the sled, 1 lying on it. stride: phase of the run. speed: m/s.
+       time and dt: the clock and how long since the last pose. sled: what the sled is doing,
+       for the body to answer (s, q, yaw, load, lift, rub). cheer: a fist in the air for a medal. */
+    pose({ on = 1, stride = 0, speed = 0, steer = 0, toes = 0, load = 1, time = 0, dt = 0, flail = 0, cheer = 0, sled = null, look = 0 }) {
+      const ease = smooth((on - 0.72) / 0.28), into = smooth(on / 0.34), up = 1 - into;
+      let pitch = PRONE.root[3], twist = 0;
 
-      // Lying down: the head presses lower under load, a shoulder goes down to steer, a shoe drags.
-      const press = Math.min(1, Math.max(0, load - 1) / 4);
-      bones.head.rotation.x += ease * (0.16 * press + 0.14) + ease * Math.sin(time * 61) * 0.012 * shake;
-      bones.head.rotation.y = ease * -steer * 0.10;
-      bones.chest.rotation.y += ease * -steer * 0.13;
-      bones.pelvis.position.y += ease * (Math.sin(time * 47) * 0.0022 * shake - press * 0.008);
-      bones.shinL.rotation.x += ease * (toes * 0.05 + Math.max(0, -steer) * -0.05);
-      bones.footL.rotation.x += ease * -toes * 0.9;
-      bones.footR.rotation.x += ease * -toes * 0.9;
-      bones.thighL.rotation.z += ease * steer * 0.03;
-      bones.thighR.rotation.z += ease * steer * 0.03;
+      if (on >= 1) {
+        for (const [name] of BONES) if (name !== 'pelvis') bones[name].rotation.set(PRONE[name][0], PRONE[name][1], PRONE[name][2]);
+        bones.pelvis.position.set(PRONE.root[0], PRONE.root[1], PRONE.root[2]);
+        bones.pelvis.rotation.set(pitch, 0, 0);
+      } else {
+        /* Running: bent over the sled with the hips high, one hand on the saddle and the other arm driving. */
+        const pace = Math.min(1, speed / 11), go = smooth(speed / 2.4), arms = Math.min(1, speed / 4);
+        const pL = stride / (Math.PI * 2) + 0.1;
+        footAt(pL, speed, fL); footAt(pL + 0.5, speed, fR);
+        const beat = (pL - fL.contact / 2) * Math.PI * 2, swing = Math.sin(beat);
+        // On the block: crouched, feet apart on the ice, rocking the sled in its grooves.
+        const rock = (1 - go) * Math.sin(time * 2.6) * 0.022;
+        pitch = 1.50 + 0.24 * go;
+        twist = 0.10 * pace * swing;
+        bones.pelvis.position.set(0.44 - 0.02 * go, 0.655 + 0.165 * go - 0.03 * pace * Math.cos(beat * 2) * go, -0.57 + 0.07 * go + rock);
+        bones.pelvis.rotation.set(pitch, twist, 0.05 * pace * swing);
+        bones.chest.rotation.set(-0.06 + 0.10 * (1 - go), -twist * 1.7, 0.07);
+        bones.head.rotation.set(-1.32 + 0.25 * (1 - go), twist * 0.7, 0);
+        // The free arm drives: forward and folded as its own leg goes back, back and longer as the leg comes through.
+        const reachA = 0.15 + swing * 0.95 * arms - 0.5 * (1 - arms), fold = 1.25 + 0.45 * swing * arms;
+        level.copy(bones.pelvis.quaternion).multiply(bones.chest.quaternion).invert();
+        upper.set(0.10, -Math.cos(reachA), Math.sin(reachA)).normalize().applyQuaternion(level);
+        bones.armL.quaternion.setFromUnitVectors(span.L.armWay, upper);
+        lower.set(-0.06, -Math.cos(reachA + fold), Math.sin(reachA + fold)).normalize().applyQuaternion(level).applyQuaternion(aim.copy(bones.armL.quaternion).invert());
+        bones.foreL.quaternion.setFromUnitVectors(span.L.foreWay, lower);
+        bones.armR.rotation.set(PUSH.armR[0], PUSH.armR[1], PUSH.armR[2]); bones.foreR.rotation.set(PUSH.foreR[0], PUSH.foreR[1], PUSH.foreR[2]);
+        group.updateMatrixWorld(true);
+        const wide = 0.125 - 0.03 * pace, hipZ = bones.pelvis.position.z;
+        stand('L', ankle.set(bones.pelvis.position.x + wide, fL.y * go + 0.068 * (1 - go), hipZ + fL.z * go + 0.24 * (1 - go)), fL.toe * go);
+        stand('R', ankle.set(bones.pelvis.position.x - wide, fR.y * go + 0.105 * (1 - go), hipZ + fR.z * go - 0.40 * (1 - go)), fR.toe * go + 0.45 * (1 - go));
+
+        /* Getting on: the last step with both hands on the sled, over it chest first with the heels up, down, lying. */
+        if (on > 0) {
+          through(DIVE_AT, on, weights);
+          for (const name of TRUNK) { aim.setFromEuler(euler.set(keyed(name, 0), keyed(name, 1), keyed(name, 2))); bones[name].quaternion.slerp(aim, into); }
+          for (const name of LEGS) { aim.setFromEuler(euler.set(keyed(name, 0), keyed(name, 1), keyed(name, 2))); bones[name].quaternion.slerp(aim, into); }
+          bones.pelvis.position.lerp(at.set(keyed('root', 0), keyed('root', 1), keyed('root', 2)), into);
+          bones.pelvis.quaternion.slerp(aim.setFromEuler(euler.set(keyed('root', 3), 0, 0)), into);
+        }
+      }
+
+      /* Lying down the body answers the sled: see js/loose.js. */
+      if (sled) {
+        feel.s = sled.s; feel.q = sled.q; feel.yaw = sled.yaw; feel.load = load; feel.lift = sled.lift || 0; feel.speed = speed; feel.rub = sled.rub || 0;
+        feel.steer = steer; feel.toes = toes; feel.look = look;
+        loose.step(flail > 0 || on < 0.8 ? 0 : dt, feel, on);
+      }
+      if (ease > 0) {
+        const L = loose.out, k = ease;
+        bones.head.rotation.x += k * (0.14 + L.headDown);
+        bones.head.rotation.y += k * (L.headTurn + L.headSide * 0.5);
+        bones.head.rotation.z += k * L.headSide;
+        bones.chest.rotation.y += k * L.twist;
+        bones.chest.rotation.z += k * L.bend;
+        bones.pelvis.rotation.y += k * L.roll;
+        bones.pelvis.position.y += k * (L.lift - Math.min(4, L.press) * 0.002);
+        bones.thighL.rotation.x += k * L.legL; bones.thighR.rotation.x += k * L.legR;
+        bones.thighL.rotation.z += k * (L.swing + L.split * 0.5 + steer * 0.03); bones.thighR.rotation.z += k * (L.swing - L.split * 0.5 + steer * 0.03);
+        bones.shinL.rotation.x += k * (L.kneeL + toes * 0.05 + Math.max(0, -steer) * -0.05); bones.shinR.rotation.x += k * L.kneeR;
+        bones.footL.rotation.x += k * (-toes * 0.9 - L.kneeL * 0.6); bones.footR.rotation.x += k * (-toes * 0.9 - L.kneeR * 0.6);
+      }
 
       if (cheer > 0) {
         bones.armR.rotation.x += 2.5 * cheer; bones.foreR.rotation.x += (0.5 + Math.sin(time * 9) * 0.25) * cheer;
@@ -307,16 +378,19 @@ export function createRider(nodes) {
         swing('chest', 6.1, 0.3, 0.25, 3.3); swing('head', 7.3, 0.3, 0.3, 1.1);
       }
 
-      // Running, the lower foot is on the ice.
+      // Running, no foot goes into the ice.
       group.updateMatrixWorld(true);
       if (up > 0) {
         let low = Infinity;
         for (const [foot, at] of soles) low = Math.min(low, group.worldToLocal(bones[foot].localToWorld(sole.copy(at))).y);
-        bones.pelvis.position.y -= low * up;
-        group.updateMatrixWorld(true);
+        if (low < 0) { bones.pelvis.position.y -= low * up; group.updateMatrixWorld(true); }
       }
-      hold('R', grip.lerpVectors(PUSH_GRIP, RIDE_GRIP, ease).setX(PUSH_GRIP.x + (-RIDE_GRIP.x - PUSH_GRIP.x) * ease), (1 - flail) * (1 - cheer));
-      hold('L', RIDE_GRIP, ease * (1 - flail));
+      // The right hand pushes on the near rail and crosses to the far one as the body comes over; the left takes the near one.
+      const cross = smooth((on - 0.22) / 0.4), slide = smooth((on - 0.5) / 0.5);
+      grip.set(PUSH_GRIP.x + (-RIDE_GRIP.x - PUSH_GRIP.x) * cross, PUSH_GRIP.y + (RIDE_GRIP.y - PUSH_GRIP.y) * slide, PUSH_GRIP.z + (RIDE_GRIP.z - PUSH_GRIP.z) * slide);
+      hold('R', grip, (1 - flail) * (1 - cheer));
+      grip.set(RIDE_GRIP.x, PUSH_GRIP.y + (RIDE_GRIP.y - PUSH_GRIP.y) * slide, 0.02 + (RIDE_GRIP.z - 0.02) * slide);
+      hold('L', grip, into * (1 - flail));
     },
   };
 }
