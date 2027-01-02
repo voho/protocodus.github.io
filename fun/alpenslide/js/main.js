@@ -9,6 +9,7 @@ import { createCameras } from './camera.js';
 import { createSpray } from './spray.js';
 import { createPost } from './post.js';
 import { createSnowfall } from './snowfall.js';
+import { createConfetti } from './confetti.js';
 import { createAudio } from './audio.js';
 import { createGuide } from './guide.js';
 import { createInput } from './input.js';
@@ -53,7 +54,8 @@ async function boot() {
   const spray = createSpray(), snowfall = createSnowfall(), post = createPost(renderer), audio = createAudio();
   const cameras = createCameras(ice, camera, ground.height), hud = createHud(ice);
   const guide = createGuide(ice, line);
-  scene.add(rider.group, rival.group, spray.points, spray.powder, snowfall.points, guide.mesh);
+  const confetti = createConfetti();
+  scene.add(rider.group, rival.group, spray.points, spray.powder, snowfall.points, guide.mesh, confetti.points);
 
   // The best run slides along as a figure of pale light.
   const shade = new THREE.ShaderMaterial({
@@ -207,7 +209,7 @@ async function boot() {
     const w = Math.max(2, Math.round(innerWidth * ratio)), h = Math.max(2, Math.round(innerHeight * ratio));
     renderer.setSize(w, h, false);
     post.size(w, h);
-    snowfall.size(h);
+    snowfall.size(h); confetti.size(h);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     spray.material.uniforms.uScale.value = h;
@@ -265,7 +267,7 @@ async function boot() {
         }
         else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device], best ? 2 : 4.5); }
         else if (what === 'split') { hud.split(b - (best || setter).splits[a]); audio.beep(a === SPLITS.length - 1); }
-        else if (what === 'finish') { audio.fanfare(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
+        else if (what === 'finish') { if (medalFor(a)) confetti.burst([[15, 3], [15, -3], [45, 3], [45, -3], [80, 3], [80, -3]].map(([on, k]) => { const c = ice.centre(ice.finish + on); return [c.x - c.fz * k, c.y + 1, c.z + c.fx * k]; })); audio.fanfare(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
         else if (what === 'paddle') hud.say('Out of speed', 'Paddling along by hand', 3, 'warn');
         else if (what === 'crash') { audio.thud(1); audio.gasp(); rider.caked.value = 0.8; hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
         else if (what === 'back') { cameras.cut(); post.cut(); hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
@@ -296,6 +298,7 @@ async function boot() {
     if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time, flail: sled.rest ? 0 : Math.min(1, 0.25 + sled.speed / 14) });
     else rider.pose({ on: state.on, stride: state.stride, pace: Math.min(1, sled.speed / 5), steer: control.steer, toes: control.toes, load: sled.load, shake: Math.min(1, sled.speed / 30), time });
     if (!still) dust(state, dt, control.toes);
+    confetti.update(still ? 0 : dt);
 
     let cut = false;
     if (filmed) cut = cameras.televise(sled, dt);
