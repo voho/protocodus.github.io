@@ -304,9 +304,13 @@ export function createRider(nodes) {
       bones.foreL.rotation.x += (-0.55 + Math.cos(TAU * (phase - 0.8)) * 0.4) * go;
       bones.chest.rotation.y -= twist * 1.7;
       bones.head.rotation.y += twist * 0.5;
+      // On the block the slider is coiled: hips low, back flat, free arm cocked, breathing. Off it they come up as they gather speed.
+      const set = up - go, low = set * 0.15 + go * (1 - pace) * 0.05, breath = Math.sin(time * 2.4) * set;
+      bones.armL.rotation.x += set * 0.7; bones.foreL.rotation.x -= set * 0.5;
+      bones.chest.rotation.x += breath * 0.025;
       // The hips drop into each landing and rise off each push.
-      bones.pelvis.position.set(mixed('root', 0, ease), mixed('root', 1, ease) + hop * 0.34 - Math.cos(2 * TAU * (phase - duty / 2)) * (0.015 + 0.02 * pace) * go, mixed('root', 2, ease));
-      bones.pelvis.rotation.set(mixed('root', 3, ease) + Math.sin(2 * TAU * phase) * 0.03 * go, twist, Math.sin(TAU * (phase - 0.1)) * 0.05 * go);
+      bones.pelvis.position.set(mixed('root', 0, ease), mixed('root', 1, ease) + hop * 0.34 - low + breath * 0.006 - Math.cos(2 * TAU * (phase - duty / 2)) * (0.015 + 0.02 * pace) * go, mixed('root', 2, ease));
+      bones.pelvis.rotation.set(mixed('root', 3, ease) + low * 1.3 + Math.sin(2 * TAU * phase) * 0.03 * go, twist, Math.sin(TAU * (phase - 0.1)) * 0.05 * go);
 
       // Lying down: the head presses lower under load, a shoulder goes down to steer, a shoe drags.
       const press = Math.min(1, Math.max(0, load - 1) / 4);
