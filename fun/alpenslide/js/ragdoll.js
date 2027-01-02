@@ -172,14 +172,16 @@ export function createRagdoll(track) {
   /* Put the slider and the sled where a sled is, lying on it, and send them off.
      at, dir, up: the sled. bodyVel, sledVel: m/s. spin: rad/s the body turns with, about its own middle.
      s, q: where on the run that is. */
-  function spawn({ at, dir, up, bodyVel, sledVel, spin = [0, 0, 0], s = 0, q = 0, limp = 0.6, cling = 0 }) {
+  function spawn({ at, dir, up, bodyVel, sledVel, spin = [0, 0, 0], s = 0, q = 0, limp = 0.6, cling = 0, lie = null }) {
     const rx = up[1] * dir[2] - up[2] * dir[1], ry = up[2] * dir[0] - up[0] * dir[2], rz = up[0] * dir[1] - up[1] * dir[0];
     const lay = (p, k) => {
       x[k] = at[0] + rx * p[0] + up[0] * p[1] + dir[0] * p[2];
       x[k + 1] = at[1] + ry * p[0] + up[1] * p[1] + dir[1] * p[2];
       x[k + 2] = at[2] + rz * p[0] + up[2] * p[1] + dir[2] * p[2];
     };
-    PRONE.forEach((p, i) => lay(p, i * 3));
+    // `lie`: where the slider's joints were on the sled at that moment, in its frame, if whoever draws them said;
+    // the body then leaves the sled from the pose it was seen in.
+    PRONE.forEach((p, i) => lay(lie ? [lie[i * 3], lie[i * 3 + 1], lie[i * 3 + 2]] : p, i * 3));
     SLED.forEach((p, i) => lay(p, (BODY + i) * 3));
     seedS.fill(s); seedQ.fill(Math.abs(q));
     doll.limp = 1; doll.cling = 0; doll.age = 0;

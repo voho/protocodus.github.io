@@ -286,8 +286,22 @@ export function createRider(nodes) {
   const keyed = (name, i) => { let v = 0; for (let k = 0; k < weights.length; k++) if (weights[k]) v += weights[k] * (DIVE[k] || PRONE_KEY)[name][i]; return v; };
   const LEGS = ['thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'], TRUNK = ['chest', 'head'];
 
+  /* Where the thirteen joints js/ragdoll.js knows are, as the figure is posed now, in the sled's frame:
+     a slider who comes off leaves from there. */
+  const HEAD_UP = new THREE.Vector3(0, 0.11, 0.0), handOff = { L: J('handL').sub(rest.foreL), R: J('handR').sub(rest.foreR) };
+  const JOINT_AT = [['head', HEAD_UP], ['armL'], ['armR'], ['thighL'], ['thighR'], ['foreL'], ['foreR'], ['foreL', handOff.L], ['foreR', handOff.R], ['shinL'], ['shinR'], ['footL'], ['footR']];
+  function jointsNow(out) {
+    group.updateMatrixWorld(true);
+    JOINT_AT.forEach(([bone, off], i) => {
+      if (off) bones[bone].localToWorld(pa.copy(off)); else bones[bone].getWorldPosition(pa);
+      group.worldToLocal(pa);
+      out[i * 3] = pa.x; out[i * 3 + 1] = pa.y; out[i * 3 + 2] = pa.z;
+    });
+    return out;
+  }
+
   return {
-    rag,
+    rag, joints: jointsNow,
     /* How much snow is packed into the suit, 0..1. */
     caked,
     group, sled, figure, helmet, eye: bones.head, soft: loose,

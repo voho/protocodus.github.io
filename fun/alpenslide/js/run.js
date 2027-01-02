@@ -72,6 +72,7 @@ export function createRun(track, line, level = 'medium') {
     doll, falls: [], level,
     sled, phase: 'block', time: 0, since: 0, on: 0, stride: 0, splits: [], top: 0, peak: 0, slams: 0,
     tape: [], start: 0, bend: null, pushed: 0, crashes: 0,
+    lie: null,                          // the slider's joints on the sled as last drawn (js/rider.js `joints`), or null
   };
   let speed = 0, lastFoot = 0, rest = 0, spare = 0, taped = 0, fell = -1e9, again = 0, paddling = false, held = 1, fall = null;
   const trail = [];                      // how fast the sled was, every 5 m
@@ -116,7 +117,7 @@ export function createRun(track, line, level = 'medium') {
 
   /* The slider comes off: from here the body is its own joints, and the sled goes where it will. */
   function thrown() {
-    sled.pose();
+    sled.pose(true);
     sled.velocity(vBody);
     const { dir, up } = sled, right = [up[1] * dir[2] - up[2] * dir[1], up[2] * dir[0] - up[0] * dir[2], up[0] * dir[1] - up[1] * dir[0]];
     const fast = Math.hypot(vBody[0], vBody[1], vBody[2]), out = Math.sign(sled.q) || 1;
@@ -138,7 +139,7 @@ export function createRun(track, line, level = 'medium') {
       const turn = 3.5 + fast * 0.12;
       spin = [dir[0] * out * -turn - right[0] * 1.5, dir[1] * out * -turn - right[1] * 1.5, dir[2] * out * -turn - right[2] * 1.5];
     }
-    doll.spawn({ at: sled.pos, dir, up, bodyVel: vBody, sledVel: vSled, spin, s: sled.s, q: sled.q, limp: sled.spilled ? 0.5 : 1,
+    doll.spawn({ at: sled.pos, dir, up, bodyVel: vBody, sledVel: vSled, spin, s: sled.s, q: sled.q, limp: sled.spilled ? 0.5 : 1, lie: run.lie,
       // Knocked off sideways a slider still has the rails in their hands, and is dragged beside the sled for a moment.
       cling: sled.spilled && sled.why === 'wall' ? 0.45 : 0 });
     fall = { from: Math.ceil(run.tape.length / TAPE_FIELDS), frames: [] };

@@ -384,6 +384,7 @@ async function boot() {
     return state;
   }
 
+  const lying = new Float32Array(39);
   function frame(raw) {
     const dt = Math.min(raw, 0.05), still = screen === 'pause';
     if (!still) {
@@ -413,6 +414,8 @@ async function boot() {
     }
     if (fall) { /* the joints are the pose */ } else if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time, flail: sled.rest ? 0 : Math.min(1, 0.25 + sled.speed / 14) });
     else rider.pose({ on: state.on, stride: state.stride, speed: sled.speed, steer: control.steer, toes: control.toes, load: sled.load, time, dt: still ? 0 : dt, cheer: won, sled, look: Math.max(-1, Math.min(1, ice.bend(sled.s + 14) * 22)) });
+    // Should the slider come off in the next moment, the body leaves the sled from the pose it is seen in now.
+    if (state === run && !sled.off && run.on >= 1) run.lie = rider.joints(lying); else if (state === run && !sled.off) run.lie = null;
     if (!still) dust(state, dt, control.toes);
     confetti.update(still ? 0 : dt);
 

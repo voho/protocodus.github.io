@@ -341,12 +341,13 @@ export function createSled(track, level = LEVELS.medium) {
   }
 
   /* Where the sled is and which way it points, for drawing. Not part of a step. */
-  function pose() {
+  function pose(banked = false) {
     shape();
     const speed = Math.hypot(v[0], v[1], v[2]);
     const d = sled.air > 0 ? [...vel] : speed < 0.05 ? [...Xs] : [...v];
     // Off the ice the heading is kept level, and the tumbling is the drawing's to add.
-    if (sled.off) { d[1] = 0; n[0] = 0; n[1] = 1; n[2] = 0; if (Math.hypot(d[0], d[2]) < 0.2) { d[0] = Xs[0]; d[2] = Xs[2]; } }
+    // (`banked` asks for the ice's own lean all the same: the moment a slider leaves it, they still lie as it leans.)
+    if (sled.off && !banked) { d[1] = 0; n[0] = 0; n[1] = 1; n[2] = 0; if (Math.hypot(d[0], d[2]) < 0.2) { d[0] = Xs[0]; d[2] = Xs[2]; } }
     unit(d);
     cross(d, n, e);
     unit(e);
