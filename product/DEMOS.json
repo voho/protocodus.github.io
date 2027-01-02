@@ -2680,7 +2680,7 @@
     ]
   },
   "streng": {
-    "engine": "0.58.0",
+    "engine": "0.59.0",
     "intro": "All eight factory patches, from a solo violin to a symphonic section.",
     "tracks": [
       {
@@ -2688,80 +2688,80 @@
         "source": "dsp-product-lib/Products/Streng/Docs/audio/01-solo-violin.wav",
         "file": "01-solo-violin.mp3",
         "seconds": 10.8,
-        "peaks": "mkjlnnlijjiiisqqpnmlmonmkkqpyyuvvzzvtwqoqqsponsopnrrnnmmtumnlloopqsnlimmnmnrqompqpmlmnqrrsrqmc74221100000000000000000000",
+        "peaks": "immoopmkjkjjkvssrrpnpqpnmmtuxuvtuyztuullonpolmoplmnojkhlotmkllommpsnlknoonnttsqsvuopprsvtvstne63211100000000000000000000",
         "gain_db": 1,
-        "source_sha256": "dc0e8e89f149abadec836782d7d43fb6d0b7a7c396e0c0b8cbe1e7a0e11b6b66",
-        "sha256": "e3d313d191b2132d1ee9530ce6ce94993a6e9463c573a003af5f36e2e32679db"
+        "source_sha256": "77b50cc9192ada20f0175167a1511c643d271dcba152f3570406adf7ec35a086",
+        "sha256": "5710e6ac1dd7a32f7989cd51118aaec9d1a759cc71d642f37efebd600dc32446"
       },
       {
         "title": "Solo Viola Legato",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/02-solo-viola-legato.wav",
         "file": "02-solo-viola-legato.mp3",
         "seconds": 10.9,
-        "peaks": "klikmljhgghhiighiijjkmnjjjjjjmjkvzxssurnqrqqnpiiggghfgfijlljijkjjgfddfghhgihfgfhifeeefhgggfdea87554433222221111111111110",
+        "peaks": "eihijjifgghghihhhhijjmlkihijkmkktzytvwtorsrrnqihffefffehilijgiiikggddeghighfgggiiffffhjiihhefa76544333222222111111111111",
         "gain_db": 0.1,
-        "source_sha256": "eff57cd8d1a2f2f9c30baa2e860fb93079d31a2bc4c52c7d2e0c488a37dcfffa",
-        "sha256": "db2254ca957a1c45a31595f5b136b4f83104396c2c30947b64e9f62e5cea7d2e"
+        "source_sha256": "d3c00c9dab0af51e71f6aa761bff93a20927d329198c110311902223a541198b",
+        "sha256": "1b0bd9ae282a8322752cc2849e6f30b1ec2441d1f2837f5fbf8fff2f6ace153c"
       },
       {
         "title": "Solo Cello",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/03-solo-cello.wav",
         "file": "03-solo-cello.mp3",
         "seconds": 10.9,
-        "peaks": "oqsrvtspoonoppnuvurprsrpppszvssrqttrrsqoprrpmjiijijihhhmptutprrrpqonoqqpnkljjijkkkjjikllkkkhhc76554322211111000000000000",
-        "gain_db": -2,
-        "source_sha256": "5896204b6d8a974e1e55765d783f7d046cbe184b4f89282d9cf16752c90d671e",
-        "sha256": "b22efca73ab22f11d443453aa3b7a151243eeb29c573bd6a4fe240e97440e1e2"
+        "peaks": "jrtvxxvtrrqqrsqrzzwvvvutssuzvqoprrponookllnmnnlljkljjjjmpopqnooponlkrvtrqoonmlmnomlllnoonnnjkd76544322211111100000000000",
+        "gain_db": -2.3,
+        "source_sha256": "a14212701467847cfa30c975199ba77ecdff9f0271fad82c751553dd04941e51",
+        "sha256": "755fc210bf7ecdd2ec01d41e54dcd58fb1aab7b0a3de7b835c348223bd94d195"
       },
       {
         "title": "Chamber Quartet",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/04-chamber-quartet.wav",
         "file": "04-chamber-quartet.mp3",
         "seconds": 11.1,
-        "peaks": "7dhmpqssttqpqsvutrooruuugllorsssrzywxzywwywvsrpbdinpppnptsstprtruqrqqnkfjlooprsvsvprsrnrqrttuof7421110000000000000000000",
-        "gain_db": 5.3,
-        "source_sha256": "a47e2962801b5c912789a80e9803d1be687290a6e9d27f05a394f5cc29869f18",
-        "sha256": "37500749e35caadc52255e97ed2eb32c0e5b212bcbaf62f986e59f2a590cd3e9"
+        "peaks": "8eioprtsutrsruwuvtspswwwgkknrqstqxxvwzyvvwutsrpbdhmpnomossstppssuqqqqokfkoqqssvxuxqtusqusrtuwrg7432110000000000000000000",
+        "gain_db": 5.2,
+        "source_sha256": "5cbe4c85fc85676c5e68b216c2b74859f195573bf1e4e6c40931916e6e51a203",
+        "sha256": "31c4bade59db6b64e021d4cd91478ca8292e267ec850e0242ba0602d79b647a6"
       },
       {
         "title": "Con Sordino Violins",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/05-con-sordino-violins.wav",
         "file": "05-con-sordino-violins.mp3",
         "seconds": 11,
-        "peaks": "25688abbcdebbehghjkjljmlljnnukpwwghyzrvmpmqqmroldgehbchdegekiihdhjkjaghlimijijijolmklihjpmlijhd7652222111110000000000000",
-        "gain_db": 2.9,
-        "source_sha256": "9d6a22b5ace0a95764bede3c7e64872a9a3854cd9890b2ed8b358681622315c5",
-        "sha256": "9ea390f59a9928b7787a526d8c8e25489e0fd35268ff284f89c25d9286db24fc"
+        "peaks": "36699bcceegddgjiilmmolonolnnulpxxihzzrxnspsrnsplehfjddjegigmjkjeilmlbilplsmomommtqqpqlknuqolnlg8863332211111100000000000",
+        "gain_db": 3.1,
+        "source_sha256": "54f9f89d703f6bf0c6eeab0e1837ada968333674cbb5888f0d1001a1ee85536c",
+        "sha256": "18cc9beff9d137f310a2811fb32bc4336b3622d39e11b2586ba32f3469bc2aaa"
       },
       {
         "title": "Symphonic Violins",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/06-symphonic-violins.wav",
         "file": "06-symphonic-violins.mp3",
         "seconds": 10.4,
-        "peaks": "fjilmnquxrpvqvyzxxtuuvyppmopmklkjmoljinhiijinmllolrmspnnpnnnoqonrpsrhhgjjiijiknjklkojjkgljlfda86555433322111111100000000",
-        "gain_db": 4.7,
-        "source_sha256": "e98f1d5a3e621bad92379c63e5b4b52ae269f5b4efe9f4576ca912434620ee7d",
-        "sha256": "c49e4a55deefe327fa324f86d2f44b0fe7fe5fc58ba2793aadb1dbeb05bc2e44"
+        "peaks": "fijlnmptvqpuqvyywwttuvzrpmnplkljjmnliinhhhijnmllolrmtpooqnonnromsqtrhhgjjjjjiknjklkoijkgljmgea96555433322111111100000000",
+        "gain_db": 4.9,
+        "source_sha256": "8d36ad3c1c8657321e8f52e2dcdc06d430606299bfac640f75971e1dcc84d881",
+        "sha256": "69815c6760bb2ab849c6af539a6a96ea4dca2ec87b91ed45abad68667b42ac75"
       },
       {
         "title": "Marcato Cellos",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/07-marcato-cellos.wav",
         "file": "07-marcato-cellos.mp3",
         "seconds": 9.8,
-        "peaks": "mpprompmtzwqxusmtupnimlksmkkhhfqwrtwnlivvtoopmmslljjggsqrqttqtquopooqlxrrulmkkmjkklmhmgehh854322211111110000000000000000",
-        "gain_db": 2.1,
-        "source_sha256": "73de2ff770f49a6a61b5701930485a284bda4b6446bd52b9ae4117a6e62e88bb",
-        "sha256": "8c7f1df049009e0f152d6bd86ccd5891561589e23e952142f1d43fa89bbb137d"
+        "peaks": "mppqnmomszwqwutlsutojljlnllklrovvsrsomgrommnnljsmmhhkjmroqjjjjstqurssjvwoigkklmmhdklnmijkec54322211111000000000000000000",
+        "gain_db": 2,
+        "source_sha256": "47b370bcc5109bfe604bc406fcfc548e880d004df2fcdc8fa0f9b75f96bbe223",
+        "sha256": "a588d3eca36dea3a2029c96ffa48bc2f2586fbda1a20b2b94abb12eab261d44d"
       },
       {
         "title": "Pizzicato Strings",
         "source": "dsp-product-lib/Products/Streng/Docs/audio/08-pizzicato-strings.wav",
         "file": "08-pizzicato-strings.mp3",
         "seconds": 8.8,
-        "peaks": "toeefaak955ha6lhjipc69jd8hjb5zpiej87nsnif648853111af752111oic8653cdb7432gfeec975432gd72211000000000000000000000000000000",
-        "gain_db": 2.2,
-        "source_sha256": "6eb7b5589817c3901315c589824c2fac2c70d40757dd2cf813e4ab7381f020f4",
-        "sha256": "8593376e4bb3a0a6702c603077b821fc088057159e3176b7d4cdbed77dd4a922"
+        "peaks": "vpffgbbj966ga6hfhgqd79ke9kld5znhfl97mokgf658c742119d752111ojc8653efc7532ggggda75432ie83211000000000000000000000000000000",
+        "gain_db": 2.9,
+        "source_sha256": "44d8bdff27ff50e1a765d0fc49166a89915f4c41da17ba4c5dabe6e0f58854ad",
+        "sha256": "ed0332471271b81d867dccab7fcd9987db89ec73fbe9d847a70ba6fdbe7d7aba"
       }
     ]
   },

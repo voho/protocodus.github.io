@@ -11,14 +11,14 @@ The SoundCloud players are gone (owner, 2027-01-01): all 31 device pages play th
 
 ## New page layout — 1 January 2027
 
-All 31 device pages now follow [docs/product-pages.md](product-pages.md) (owner, 2027-01-01): availability and a claim, panels and demos, five answers, and a version history for players. Everything newer than the Shop's version is one Next update entry. The notes below on "source only" versions and introductions to the histories describe the pages before this. The original device references were Rack main `2af587fb` and `16c0f912` for Furry, Streng and Perec.
+All 31 device pages now follow [docs/product-pages.md](product-pages.md) (owner, 2027-01-02): availability and a claim, panels and demos, five answers, and a version history for players. Everything newer than the Shop's version is one Next update entry. The notes below on "source only" versions and introductions to the histories describe the pages before this. The original device references were Rack main `2af587fb` and `16c0f912` for Furry, Streng and Perec.
 
 ## New pages — 1 January 2027
 
-Furry, Streng and Perec have pages (owner, 2027-01-01), so every device on Rack main (`16c0f912`) now has one. All three are in development. Streng has a browser player. None has a Reason Shop offer.
+Furry, Streng and Perec have pages (owner, 2027-01-02), so every device on Rack main (`16c0f912`) now has one. All three are in development. Streng has a browser player. None has a Reason Shop offer.
 
 - Furry 1.0.0f1 is a locally verified release candidate. Its panels and cover come from Rack `35cb827df` in `dist/`. The page includes matched dry, expansion and compression examples and explains automatic level matching and Color CV.
-- Streng 0.58.0d1 has a locally verified U45 and no Shop release. Its panel and three-instrument cover come from Rack `778024618`. The [browser player](/fun/streng/) includes the keyboard and microphone mixer. Its DSP revision is recorded in `fun/streng/dsp/SOURCE.txt`.
+- Streng 0.59.0d1 has a locally verified U45 and no Shop release. Its panel and three-instrument cover come from Rack `dbbe2fdf2`. The [browser player](/fun/streng/) includes the keyboard and microphone mixer. Its DSP revision is recorded in `fun/streng/dsp/SOURCE.txt`.
 - Perec 0.7.8d1 is source only; there is no build yet.
 - Perec's cover uses its front panel. Replace it when the device has a cover in `dist/`.
 

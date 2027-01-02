@@ -43,6 +43,7 @@
   let active = [],
     touches = new Map(),
     notes = new Map(),
+    repeated = new Map(),
     textures = {},
     gateQueue = [],
     keysDown = new Set();
@@ -338,7 +339,7 @@
       const loading = Promise.all(
         m.textures[key].paths.map(async (path) => {
           const image = new Image();
-          image.src = './art/' + path + '?v=058d1';
+          image.src = './art/' + path + '?v=059d1';
           await image.decode();
           return image;
         })
@@ -617,7 +618,7 @@
       '<?xml version="1.0"?>',
       '<JukeboxPatch version="1.0">',
       '    <DeviceNameInEnglish>Streng Bowed Strings</DeviceNameInEnglish>',
-      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.58.0d1">',
+      '    <Properties deviceProductID="cz.protocodus.Streng" deviceVersion="0.59.0d1">',
       '        <Object name="custom_properties">'
     ];
     keys.forEach((k, i) => {
@@ -653,7 +654,7 @@
         'JukeboxPatch > Properties[deviceProductID="cz.protocodus.Streng"][deviceVersion] > Object[name="custom_properties"]'
       );
       const version = obj?.parentElement.getAttribute('deviceVersion');
-      if (!['0.56.0d1', '0.57.0d1', '0.57.0d2', '0.58.0d1'].includes(version) || p.querySelector('parsererror'))
+      if (!['0.56.0d1', '0.57.0d1', '0.57.0d2', '0.58.0d1', '0.59.0d1'].includes(version) || p.querySelector('parsererror'))
         throw Error('Wrong device or version');
       const vals = patches[0].values.slice(),
         seen = new Set();
@@ -683,7 +684,7 @@
       vals[53] = 0;
       recall(vals, file.name.replace(/\.(repatch|xml)$/i, ''), -1);
     } catch (e) {
-      notice('Choose a complete Streng 0.56, 0.57 or 0.58 patch. ' + e.message + '.');
+      notice('Choose a complete Streng 0.56 to 0.59 patch. ' + e.message + '.');
     }
     $('localFile').value = '';
   }
@@ -714,7 +715,7 @@
     // Current browsers use SIMD. Some mobile builds expose scalar Wasm only.
     for (const name of ['simd', 'scalar']) {
       try {
-        const response = await fetch('./dsp/streng-' + name + '.wasm?v=058d1');
+        const response = await fetch('./dsp/streng-' + name + '.wasm?v=059d1');
         if (!response.ok) throw Error('Streng ' + response.status);
         const module = await WebAssembly.compile(await response.arrayBuffer());
         $('engine').dataset.renderer = name;
@@ -812,6 +813,7 @@
     pedalOwner = null;
     gateQueue = [];
     notes.clear();
+    repeated.clear();
     touches.clear();
     keysDown.clear();
     adjusted = false;
@@ -937,6 +939,7 @@
     const n = notes.get(id);
     if (n == null) return;
     notes.delete(id);
+    repeated.delete(id);
     if (![...notes.values()].includes(n)) sendGate(n, 0);
     highlight();
     draw();
@@ -1026,9 +1029,19 @@
       ch = a & 15,
       kind = a & 240,
       key = 'midi' + e.currentTarget.id + '/' + ch + '/' + k;
-    if (kind === 144 && y) strike(key, k, y);
-    else if (kind === 128 || kind === 144) release(key);
-    else if (kind === 176 && [120, 123].includes(k)) stop();
+    // Each input and channel owns its own overlapping MIDI note pairs.
+    // Re-articulate the stroke now. Let only the last lift end the key.
+    if (kind === 144 && y) {
+      if (notes.has(key)) {
+        const extra = repeated.get(key) || 0;
+        repeated.set(key, Math.min(254, extra + 1));
+        sendGate(k, y);
+      } else strike(key, k, y);
+    } else if (kind === 128 || kind === 144) {
+      const extra = repeated.get(key) || 0;
+      if (extra) repeated.set(key, extra - 1);
+      else release(key);
+    } else if (kind === 176 && [120, 123].includes(k)) stop();
     else if (kind === 176 && cc[k]) {
       update(cc[k], y / 127);
       if (k === 64) pedalOwner = y >= 64 ? e.currentTarget : null;
