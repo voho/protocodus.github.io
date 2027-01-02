@@ -71,13 +71,13 @@ PEOPLE = [
     ('man', 'film', 'film', 'film', 0.5, (0.0, 0.05), ('phone',), 'lean-in'),
     ('woman', 'stand', 'down', 'down', 0.3, (-0.3, 0.0), ('hair',), 'side-r'),
     ('woman', 'wave', 'wave', 'down', 0.2, (0.15, -0.08), ('hair',), 'tiptoe'),
-    ('woman', 'clap', 'clap', 'clap', 0.1, (0.0, 0.0), (), 'easy-r'),
+    ('woman', 'clap', 'clap', 'clap', 0.1, (0.0, 0.0), ('hood',), 'easy-r'),
     ('woman', 'film', 'film', 'film', 0.5, (0.0, 0.05), ('phone', 'hair'), 'step-l'),
-    ('big', 'pockets', 'pocket', 'pocket', 0.4, (-0.2, 0.0), ('pocket-l', 'pocket-r'), 'side-l'),
+    ('big', 'pockets', 'pocket', 'pocket', 0.4, (-0.2, 0.0), ('pocket-l', 'pocket-r', 'hood'), 'side-l'),
     ('big', 'clap', 'clap', 'clap', 0.1, (0.1, 0.0), (), 'square'),
     ('slim', 'cheer', 'up', 'up', 1.0, (0.0, -0.15), ('hair',), 'square'),
     ('slim', 'point', 'down', 'point', 0.5, (-0.35, 0.0), ('hair',), 'step-r'),
-    ('man', 'folded', 'cross-a', 'cross-b', 0.3, (0.15, 0.0), (), 'side-l'),
+    ('man', 'folded', 'cross-a', 'cross-b', 0.3, (0.15, 0.0), ('hood',), 'side-l'),
     ('woman', 'rail', 'rail', 'rail', 0.15, (-0.12, 0.05), ('hair',), 'lean-in'),
     ('big', 'shade', 'shade', 'pocket', 0.1, (0.2, -0.06), ('pocket-r',), 'easy-r'),
     ('slim', 'hips', 'hips', 'hips', 0.5, (0.25, 0.0), (), 'side-r'),
@@ -232,28 +232,36 @@ def dress(h, v, heads, tails, extras, fine=True):
     way = lambda polar, around: math.cos(polar) * up + math.sin(polar) * (math.cos(around) * ahead + math.sin(around) * left)
     skull = lambda polar, around: cast(centre, way(polar, around)) or 0.09
 
-    # the hat: the head's own shape a finger's width out, with a turned-up band; low over the ears and the nape
+    # the hat: the head's own shape a finger's width out, with a turned-up band; low over the ears and the nape.
+    # Or the jacket's hood, up: open from the brow round the cheeks to the chin, and down over the nape to the collar.
+    hood = 'hood' in extras
     cols, rows = few(22, 9), few(6, 3)
     rings = []
     for row in range(-1, rows + 1):
         ring = []
         for col in range(cols):
             around = col * math.tau / cols
-            rim = math.radians(90 - 24 * math.cos(around) + 6 * math.cos(2 * around))
-            polar = rim + (0.16 - rim) * max(0, row) / rows
-            far = skull(polar, around) + (0.001 if row < 0 else 0.022 if row < few(2, 1) else 0.014 + 0.012 * (row / rows) ** 2)
+            if hood:
+                rim = math.radians(112 - 50 * math.cos(around))
+                polar = rim + (0.16 - rim) * max(0, row) / rows
+                far = skull(min(polar, math.radians(118)), around) + (0.016 if row < 0 else 0.040 + 0.012 * math.sin(math.pi * row / rows))
+            else:
+                rim = math.radians(90 - 24 * math.cos(around) + 6 * math.cos(2 * around))
+                polar = rim + (0.16 - rim) * max(0, row) / rows
+                far = skull(polar, around) + (0.001 if row < 0 else 0.022 if row < few(2, 1) else 0.014 + 0.012 * (row / rows) ** 2)
             ring.append(centre + way(polar + (0.03 if row < 0 else 0), around) * far)
         rings.append(ring)
     hv2, _, hf2 = kit.loft(V(rings), caps=False)
-    crown = centre + up * (skull(0, 0) + 0.030)
+    crown = centre + up * (skull(0, 0) + (0.041 if hood else 0.030))
     top = (len(rings) - 1) * cols
     j = np.arange(cols)
     fan = np.stack([top + j, top + (j + 1) % cols, np.full(cols, len(hv2))], 1)
     hv2 = np.r_[hv2, [crown]]
     if np.cross(hv2[fan[0, 1]] - hv2[fan[0, 0]], hv2[fan[0, 2]] - hv2[fan[0, 0]]) @ up < 0:
         fan = fan[:, ::-1]
-    add(HAT, kit.solid(hv2, np.r_[hf2, fan]))
-    add(BOBBLE, kit.tube([crown + up * 0.018, crown + up * 0.030], 0.040, sides=few(7, 4)))
+    add(JACKET if hood else HAT, kit.solid(hv2, np.r_[hf2, fan]))
+    if not hood:
+        add(BOBBLE, kit.tube([crown + up * 0.018, crown + up * 0.030], 0.040, sides=few(7, 4)))
 
     # eyes: a white and a dark disc behind each pair of lids
     for eye in eyes if fine else ():
@@ -328,6 +336,7 @@ def build(mpfb, out, preview=None):
     if preview:
         kit.preview(f'{preview}/crowd.png', shown, eye=(0.3, 1.9, 6.2), look=(0, 0.95, -0.6), size=(1500, 900), lens=40)
         kit.preview(f'{preview}/crowd-new.png', [(pv + [0, 0, 3.2], pn, pf, c) for pv, pn, pf, c in shown[12:]], eye=(-1.2, 1.5, 4.4), look=(-1.2, 0.95, 0), size=(1500, 800), lens=45)
+        kit.preview(f'{preview}/crowd-hood.png', [(pv - pv.mean(0) * [1, 0, 1] + [k * 0.8 - 0.4, 0, 0], pn, pf, c) for k, (pv, pn, pf, c) in enumerate([shown[8], shown[12]])], eye=(1.3, 1.75, 1.6), look=(0, 1.55, 0), size=(1300, 800), lens=50)
         kit.preview(f'{preview}/crowd-near.png', shown[:3], eye=(-1.6, 1.65, 2.0), look=(-1.45, 1.3, 0), size=(1100, 800), lens=50)
 
 
