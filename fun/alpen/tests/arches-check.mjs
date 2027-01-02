@@ -56,4 +56,22 @@ for (let i = 0; i < 400; i++) {
 assert.ok(jumped > 0.1, `they jump when the rider comes through (${jumped.toFixed(2)} m)`);
 assert.ok(lift() < 0.01, 'and stand again afterwards');
 
+// And over the finish line of the race
+{
+  const { guideAt } = await import('../js/terrain.js');
+  const racer = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, flip: 0 };
+  const up = () => Math.max(...people(finish).map((p) => p.position.y - p.userData.feet));
+  let finished = false;
+  let high = 0;
+  while (racer.pos.z > race.end - 60) {
+    racer.pos.z -= 1;
+    racer.pos.x = guideAt(racer.pos.z);
+    finished ||= race.update(1 / 30, racer)?.type === 'finish';
+    if (finished) high = Math.max(high, up());
+    else assert.equal(up(), 0, 'still until the finish');
+  }
+  assert.ok(finished, 'the race finishes');
+  assert.ok(high > 0.1, `they jump at the finish (${high.toFixed(2)} m)`);
+}
+
 console.log('Speed trap and race finish build, with their people on the snow.');
