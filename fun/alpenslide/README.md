@@ -47,7 +47,7 @@ v/bin/python -I tools/world.py geo     # data/near.*, far.*, trees.bin, world.js
 node tools/line.mjs                    # data/line.json: the pilot's line
 ```
 
-The models have their own steps in [CREDITS.md](CREDITS.md).
+The models have their own steps in [CREDITS.md](CREDITS.md). `data/jumper.glb` is built with them for Alpenjump, which shares this game's people; Alpenslide itself never loads it.
 
 ## Pictures
 
