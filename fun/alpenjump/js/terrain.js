@@ -53,11 +53,14 @@ const cut = (x, z) => (x > -9 && x < HILL.end + 6 ? 2.5 * (1 - smooth(hillHalf(x
 
 const TREES = { x: 300, halfX: 1080, halfZ: 980, line: 235 };
 /* How thick the forest stands, 0 to 1. */
-function wooded(x, z, y, up) {
+function wooded(x, z, y, up, least = 0.2) {
   if (x > -140 * HILL.scale && x < HILL.end + 90 && Math.abs(z) < laneHalf(x) + (x > 380 * HILL.scale ? 42 : 12)) return 0;
   const band = smooth(TREES.line + 40, TREES.line - 70, y), flat = smooth(0.74, 0.86, up);
-  return band * flat * (0.2 + 0.8 * smooth(0.36, 0.6, fbm(x / 260, z / 260, 3, 21)));
+  return band * flat * (least + (1 - least) * smooth(0.36, 0.6, fbm(x / 260, z / 260, 3, 21)));
 }
+// Where the forest is only painted it is painted whole, thinning towards the tree line:
+// seen from across the valley a forest is one dark coat, not islands of trees.
+const painted = (x, z, y, up, edge) => wooded(x, z, y, up, 0.2 + 0.5 * edge);
 const slopeUp = (x, z, e) => {
   const gx = (natural(x - e, z) - natural(x + e, z)) / (2 * e), gz = (natural(x, z - e) - natural(x, z + e)) / (2 * e);
   const k = 1 / Math.hypot(gx, 1, gz);
@@ -127,7 +130,8 @@ export function createTerrain() {
   const near = grid(nx, nz, (i, j) => {
     const x = x0 + i * CELL, z = z0 + j * CELL, rim = i === 0 || j === 0 || i === nx - 1 || j === nz - 1;
     const y = natural(x, z), n = slopeUp(x, z, 4);
-    return { p: [x, y - cut(x, z) - (rim ? 25 : 0), z], n, c: [wooded(x, z, y, n[1]), smooth(0.86, 1, inside(x, z))] };
+    const edge = smooth(0.86, 1, inside(x, z));
+    return { p: [x, y - cut(x, z) - (rim ? 25 : 0), z], n, c: [painted(x, z, y, n[1], edge), edge] };
   });
   const nearMesh = new THREE.Mesh(near, material);
   nearMesh.receiveShadow = true;
@@ -138,7 +142,7 @@ export function createTerrain() {
   const far = grid(AROUND + 1, RINGS, (i, j) => {
     const r = FROM * (TO / FROM) ** (j / (RINGS - 1)), a = (i / AROUND) * Math.PI * 2;
     const x = 300 + Math.sin(a) * r, z = -Math.cos(a) * r, y = natural(x, z), n = slopeUp(x, z, Math.max(6, r * 0.012));
-    return { p: [x, y - 8 * (1 - smooth(1000, 1500, r)), z], n, c: [wooded(x, z, y, n[1]), 1] };
+    return { p: [x, y - 8 * (1 - smooth(1000, 1500, r)), z], n, c: [painted(x, z, y, n[1], 1), 1] };
   }, true);
   const farMesh = new THREE.Mesh(far, material);
   farMesh.frustumCulled = false;
@@ -186,7 +190,7 @@ export function buildVillage() {
   house.frustumCulled = top.frustumCulled = false;
   const group = new THREE.Group().add(house, top);
   // At night the windows are lit; from up here a house is one warm point.
-  group.userData.light = (hour) => house.material.emissive.setRGB(1, 0.55, 0.2).multiplyScalar(hour.flood ? 1.6 : 0);
+  group.userData.light = (hour) => house.material.emissive.setRGB(1, 0.55, 0.2).multiplyScalar(hour.indoors > 1 ? hour.indoors * 0.6 : 0);
   // The church: a nave, and a tower with a spire.
   const stone = dress(new THREE.MeshStandardMaterial({ color: '#e6dfd2', roughness: 0.9 }));
   const cx = 1575, cz = 655, cy = natural(cx, cz);

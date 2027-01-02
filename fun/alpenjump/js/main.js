@@ -125,6 +125,7 @@ async function boot() {
     tracks.lay(jump.pos[0], jump.pos[2], r.fell ? [[0, 0.55]] : [[-0.14, 0.06], [0.14, 0.06]]);
     audio.thud(Math.min(1.2, 0.5 + r.hit / 6));
     cameras.knock(Math.min(1.4, r.hit / 4));
+    input.rumble(0.6, Math.min(1, 0.35 + r.hit / 6), r.fell ? 700 : 260);
     cheer = r.fell ? 0.35 : Math.min(1, 0.35 + Math.max(0, r.metres / HILL.hs - 0.5) / 0.46);
     world.hill.paint([r.metres.toFixed(1), r.fell ? 'FALL' : r.metres >= HILL.hs ? 'HILL SIZE' : r.metres >= HILL.k ? 'OVER THE K POINT' : 'METRES']);
     $('call').innerHTML = `<p class="event-kicker">${r.fell ? 'Fall' : r.telemark ? 'Telemark' : 'Stood'}</p><p class="event-name">${r.metres.toFixed(1)} <small>m</small></p>`;
@@ -148,6 +149,8 @@ async function boot() {
             : r.telemark ? 'Past the K point, and a telemark at the end of it.' : 'Past the K point. Stand up a moment sooner and the judges will like it more.';
     $('facts').innerHTML = [
       ['Take-off', timing], ['At the table', `${(r.takeoff * 3.6).toFixed(1)} km/h`], ['In the air', `${r.air.toFixed(1)} s`],
+      // What the legs took: the speed into the slope, stopped over the half metre they can bend.
+      ['Landing', `${(1 + r.hit * r.hit / (2 * 0.5 * 9.81)).toFixed(1)} g`],
       ['Judges', r.judges.map((mark, i) => (r.struck.includes(i) ? `<s>${mark.toFixed(1)}</s>` : mark.toFixed(1))).join(' ')],
       ['Wind', `${r.windPoints > 0 ? '+' : ''}${r.windPoints.toFixed(1)}`], ['Points', r.points.toFixed(1)],
     ].map(([k, v]) => stat(k, v)).join('');
@@ -243,7 +246,7 @@ async function boot() {
   });
 
   const gustOf = (j) => Math.sin(j.time * 1.13 + 2) * 0.5 + Math.sin(j.time * 2.71) * 0.32 + Math.sin(j.time * 5.3) * 0.18;
-  let owed = 0;
+  let owed = 0, rattle = 0;
   const gaze = new THREE.Vector3();
   const spy = {};   // the checks put a camera where they like: { at, to, lens }
 
@@ -261,10 +264,12 @@ async function boot() {
         owed -= STEP;
         const was = jump.phase;
         jump.step(STEP, stick);
-        if (was === 'inrun' && jump.phase === 'flight') { audio.whoosh(); cameras.knock(0.25); }
+        if (was === 'inrun' && jump.phase === 'flight') { audio.whoosh(); cameras.knock(0.25); input.rumble(0.5, 0.2, 120); }
         if (was === 'flight' && jump.phase !== 'flight') landed();
       }
       if (jump.phase !== 'gate') tape.push(snap());
+      // The tracks come up through the skis, harder the faster they go by.
+      if (jump.phase === 'inrun' && (rattle -= dt) <= 0) { rattle = 0.15; input.rumble(Math.min(0.5, (jump.speed / 28) ** 2 * 0.4), 0, 160); }
       if (jump.phase === 'gate') {
         waited += dt;
         hint(jump.time > 1.2 ? words('Space: let go of the bar', 'Tap the button to let go of the bar', 'A: let go of the bar') : '');
@@ -277,9 +282,19 @@ async function boot() {
       if (cardIn > 0) { cardIn -= dt; if (cardIn <= 0 || jump.phase === 'done' && cardIn < 3.2) { cardIn = 0; result(); } }
     }
     if (screen === 'result' && tape.length > 60) {
-      tapeTime += dt * 0.85;
+      // The film runs slow through the two moments that matter: the edge of the table, and the snow.
+      const left = tape.find((s) => s.phase === 'flight')?.time ?? -9, down = tape.at(-1).result?.at ?? -9;
+      const near = Math.min(Math.abs(tapeTime - left - 0.15), Math.abs(tapeTime - down));
+      tapeTime += dt * (near < 0.55 ? 0.3 : 0.85);
       while (tapeAt < tape.length - 1 && tape[tapeAt + 1].time <= tapeTime) tapeAt++;
       shown = tape[tapeAt]; filmed = true;
+      // Between two frames of the tape, so that the slow passages do not stutter.
+      const next = tape[tapeAt + 1];
+      if (next && next.phase === shown.phase && next.time > shown.time) {
+        const f = Math.min(1, Math.max(0, (tapeTime - shown.time) / (next.time - shown.time))), mix = (key) => shown[key] + (next[key] - shown[key]) * f;
+        shown = { ...shown, pos: shown.pos.map((v, i) => v + (next.pos[i] - v) * f), time: mix('time') };
+        for (const key of ['d', 'lean', 'tilt', 'open', 'air', 'tumble', 'brake', 'speed']) shown[key] = mix(key);
+      }
       if (tapeTime > tape.at(-1).time + 1.5) { tapeAt = 0; tapeTime = tape[0].time; jumper.cut(); cameras.cut(); post.cut(); }
     }
 
@@ -302,6 +317,7 @@ async function boot() {
     spray.update(dt, camera.position, time);
     if (world.hour.flakes) snowfall.blow(dt, ...(screen === 'title' ? [1, 0] : jump.windNow()));
     sky.follow(shown.pos[0], shown.pos[1], shown.pos[2]);
+    if (screen === 'run') world.hill.wind.value = jump.windNow()[0];
     world.forest.update(camera.position);
     world.hill.look(camera.position);
 

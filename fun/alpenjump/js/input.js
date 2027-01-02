@@ -77,6 +77,15 @@ export function createInput(act) {
     input.lookX += (look.x - input.lookX) * k; input.lookY += (look.y - input.lookY) * k;
     return input;
   };
+  /* Shake the hands that hold it: a gamepad's motors, or the phone itself. weak and strong are 0 to 1. */
+  input.rumble = (weak, strong, ms) => {
+    if (input.device === 'gamepad') {
+      const pad = gamepads().find((g) => g?.connected && g.mapping === 'standard');
+      pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, weakMagnitude: Math.min(1, weak), strongMagnitude: Math.min(1, strong) })?.catch(() => {});
+    } else if (input.device === 'touch' && strong > 0.3) {
+      try { navigator.vibrate?.(ms); } catch { /* not allowed here */ }
+    }
+  };
   input.calm = () => { keys.clear(); thumb = null; input.x = input.y = 0; look = { x: 0, y: 0 }; input.lookX = input.lookY = 0; };
   return input;
 }

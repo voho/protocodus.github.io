@@ -10,16 +10,17 @@ export const sun = { value: new THREE.Vector3(0, 1, 0) };
    the band along it, round the sun, and the cirrus; ground: the light that
    comes back up off the snow; haze: how thick the air is; flakes: how hard
    it snows; gusts: how restless the wind is; track: how much the inrun holds
-   the skis back (fresh snow in the tracks is slow). */
+   the skis back (fresh snow in the tracks is slow); indoors: how brightly
+   lit windows show against the hour. */
 export const SKIES = {
   day: { sun: [-0.40, 0.66, 0.64], light: [1.0, 0.905, 0.77], power: 5.2, top: [0.075, 0.185, 0.45], low: [0.52, 0.69, 0.92], glow: [0.34, 0.30, 0.24], halo: [1.0, 0.80, 0.55], cloud: [1.02, 1.0, 0.98],
-    ground: [0.86, 0.86, 0.88], haze: 1, stars: 0, flood: 0, env: 0.92, exposure: 1.12, flakes: 0, gusts: 1, track: 0.028 },
+    ground: [0.86, 0.86, 0.88], haze: 1, stars: 0, flood: 0, env: 0.92, exposure: 1.12, flakes: 0, gusts: 1, track: 0.028, indoors: 0.03 },
   evening: { sun: [0.50, 0.30, 0.80], light: [1.0, 0.55, 0.27], power: 5.6, top: [0.085, 0.13, 0.36], low: [0.95, 0.60, 0.40], glow: [0.60, 0.26, 0.10], halo: [1.0, 0.52, 0.22], cloud: [1.5, 0.80, 0.55],
-    ground: [0.50, 0.46, 0.52], haze: 1.5, stars: 0, flood: 0, env: 0.85, exposure: 1.3, flakes: 0, gusts: 0.8, track: 0.028 },
+    ground: [0.50, 0.46, 0.52], haze: 1.5, stars: 0, flood: 0, env: 0.85, exposure: 1.3, flakes: 0, gusts: 0.8, track: 0.028, indoors: 1.4 },
   snow: { sun: [-0.40, 0.66, 0.64], light: [0.86, 0.92, 1.0], power: 0.55, top: [0.42, 0.45, 0.50], low: [0.62, 0.65, 0.70], glow: [0, 0, 0], halo: [0, 0, 0], cloud: [0.62, 0.65, 0.70],
-    ground: [0.66, 0.68, 0.72], haze: 26, stars: 0, flood: 0, env: 1.45, exposure: 1.18, flakes: 1, gusts: 1.5, track: 0.034 },
+    ground: [0.66, 0.68, 0.72], haze: 26, stars: 0, flood: 0, env: 1.45, exposure: 1.18, flakes: 1, gusts: 1.5, track: 0.034, indoors: 0.9 },
   night: { sun: [-0.22, 0.86, 0.45], light: [1.0, 0.95, 0.86], power: 4.4, top: [0.003, 0.006, 0.016], low: [0.012, 0.020, 0.045], glow: [0.006, 0.008, 0.016], halo: [0, 0, 0], cloud: [0.03, 0.04, 0.07],
-    ground: [0.016, 0.02, 0.034], haze: 2.2, stars: 1, flood: 1, env: 1.0, exposure: 1.3, flakes: 0.3, gusts: 1, track: 0.028 },
+    ground: [0.016, 0.02, 0.034], haze: 2.2, stars: 1, flood: 1, env: 1.0, exposure: 1.3, flakes: 0.3, gusts: 1, track: 0.028, indoors: 2.6 },
 };
 const vec = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) });
 /* What every shader is told about the hour: see SKIES. uAir is haze, stars,

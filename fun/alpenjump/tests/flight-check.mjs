@@ -8,15 +8,15 @@ const loud = process.argv.includes('-v');
 const DT = 1 / 120;
 
 /* pilot(jump) returns the stick; pushAt is metres before the edge, openAt the height to stand up at. */
-function fly({ pushAt = 1.2, pilot = 'steady', openAt = 2.2, wind = 1, seed = 3 } = {}) {
+function fly({ pushAt = 1.2, pilot = 'steady', openAt = 2.2, wind = 1, seed = 3, cross = 0 } = {}) {
   // The same jumper on a bigger hill is faster, so the same reactions take more room.
   const root = Math.sqrt(HILL.scale);
   if (pushAt !== null) pushAt *= root;
   if (openAt !== null) openAt *= root;
   const jump = createJump();
-  jump.reset(wind, seed);
+  jump.reset(wind, seed, { cross });
   jump.act();
-  let top = 0, steps = 0;
+  let top = 0, steps = 0, wide = 0;
   while (jump.phase !== 'done' && steps++ < 120 * 90) {
     if (jump.phase === 'inrun' && pushAt !== null && jump.d <= pushAt) jump.act();
     let stick = { x: 0, y: 0 };
@@ -25,12 +25,15 @@ function fly({ pushAt = 1.2, pilot = 'steady', openAt = 2.2, wind = 1, seed = 3 
       if (pilot === 'forward') stick = { x: 0, y: 1 };
       if (pilot === 'eager' && jump.air < 0.8) stick = { x: 0, y: 1 };
       else if (pilot === 'eager') stick = { x: Math.sign(-jump.tilt * 3 - jump.tiltRate * 1.2), y: Math.sign((0.12 - jump.lean) * 3 - jump.leanRate * 1.2) };
+      // Leaning into a side wind: a little roll against the drift, as a jumper holds it.
+      if (pilot === 'into') { const want = Math.max(-0.4, Math.min(0.4, -jump.pos[2] * 0.08 - jump.vel[2] * 0.25)); stick = { x: Math.max(-1, Math.min(1, (want - jump.tilt) * 3 - jump.tiltRate * 1.2)), y: Math.max(-1, Math.min(1, (0.12 - jump.lean) * 3 - jump.leanRate * 1.2)) }; }
       top = Math.max(top, jump.height);
+      wide = Math.max(wide, Math.abs(jump.pos[2]));
       if (openAt !== null && jump.air > 1 && jump.height < openAt) jump.act();
     }
     jump.step(DT, stick);
   }
-  return { ...jump.result, top, phase: jump.phase, time: jump.time };
+  return { ...jump.result, top, wide, phase: jump.phase, time: jump.time, rest: jump.pos[0] };
 }
 
 for (const [name, s] of Object.entries(SIZES)) {
@@ -67,6 +70,21 @@ for (const [name, s] of Object.entries(SIZES)) {
   const late = fly({ openAt: null });
   if (loud) console.log('never stood up', late);
   assert.ok(late.fell, 'landing flat out is a fall');
+
+  // Wind: a head wind carries and is paid for in points, a tail wind drops and is paid back.
+  const mean = (wind) => { let sum = 0; for (let seed = 0; seed < 8; seed++) sum += fly({ wind, seed }).metres / 8; return sum; };
+  const calm = mean(0), head = mean(2), tail = mean(-1);
+  if (loud) console.log('wind: calm', calm, 'head 2', head, 'tail 1', tail);
+  assert.ok(head > calm + 4 * s && head < calm + 30 * s, `2 m/s in the face carries ${(head - calm).toFixed(1)} m`);
+  assert.ok(tail < calm - 2 * s, `1 m/s from behind costs ${(calm - tail).toFixed(1)} m`);
+  assert.ok(fly({ wind: 2 }).windPoints < 0 && fly({ wind: -1 }).windPoints > 0, 'wind is paid for in points');
+  assert.equal(good.judges.length, 5);
+  assert.ok(Math.abs(good.style * 3 - good.judges.reduce((a, b) => a + b) + Math.max(...good.judges) + Math.min(...good.judges)) < 1e-9, 'the highest and lowest marks are struck');
+  // A side wind pushes a jumper who ignores it across the hill, and one who leans into it much less.
+  const blown = fly({ cross: 1.5 }), held = fly({ cross: 1.5, pilot: 'into' });
+  if (loud) console.log('side wind: ignored', blown.wide.toFixed(1), 'leaned into', held.wide.toFixed(1));
+  assert.ok(blown.wide > 2.5 && held.wide < blown.wide * 0.8 && !held.fell, `a side wind drifts ${blown.wide.toFixed(1)} m, ${held.wide.toFixed(1)} m held`);
+  assert.ok(good.rest < HILL.end - 20 * s, `a stood jump stops at ${good.rest.toFixed(0)} of ${HILL.end.toFixed(0)} m`);
 
   let far = 0, falls = 0;
   for (let seed = 0; seed < 20; seed++) {
