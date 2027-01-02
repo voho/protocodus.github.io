@@ -187,7 +187,7 @@ const deform = `
   attribute vec4 role;
   attribute vec4 look, build;
   attribute float daylight;
-  uniform float uTime, uRain;
+  uniform float uTime, uRain, uCold;
   uniform vec4 uCar;
   varying vec3 vDress, vSpot;
   varying vec4 vWho, vBuild;
@@ -341,7 +341,7 @@ const deform = `
     } else if (part == 3 || part == 7) {
       if (part == 7) {
         float who = fract(look.z * 7.31);
-        bool hat = fract(look.w) > .1, knitted = hat && who < .4;
+        bool hat = fract(look.w) > .1, knitted = hat && who < mix(.4, .85, uCold);
         bool worn = role.z < 1.5 ? hat && !knitted : role.z < 3.5 ? outfit < .5 || outfit > 1.5 && outfit < 2.5 : role.z < 4.5 ? who > .84 && outfit < 5.5 : knitted;
         if (!worn) { p = vec3(0., 1.2, 0.); return; }
         if (role.z > 2.5 && role.z < 4.5) p.xz *= girth;
@@ -500,7 +500,7 @@ const dress = `
       // Little light gets under the arms and the chin.
       if (sleeve) diffuseColor.rgb *= 1. - .3 * smoothstep(-.02, -.06, (abs(at.x) - .17)) * step(1., at.y);
     } else if (dye == 1 && part != 7) {
-      bool jeans = other < .55;
+      bool jeans = other < .55 - .4 * uCold; // few stand in the snow in jeans
       float leg = abs(at.x) - .095, seam = BAND(at.z, -.01, .003) * step(0., leg);
       diffuseColor.rgb *= 1. - .3 * seam;
       if (jeans) {
@@ -592,7 +592,7 @@ const dress = `
       diffuseColor.rgb = vec3(.50, .37, .19) * lit * (.8 + .25 * lump(vec3(atan(at.x, at.z - .03) * 40., 1., 1.))) * mix(.45, 1., vFold.z);
     } else if (dye == 4 && part == 0) {
       // Trainers or boots on a paler sole.
-      vec3 upper = other < .3 ? vec3(.42, .41, .39) : other < .6 ? vec3(.03, .03, .034) : vec3(.10, .055, .03);
+      vec3 upper = other < .3 ? mix(vec3(.42, .41, .39), vec3(.07, .045, .03), uCold) : other < .6 ? vec3(.03, .03, .034) : vec3(.10, .055, .03);
       float sole = 1. - ABOVE(at.y, .022), lace = front * BAND(abs(at.x) - .102, 0., .016) * step(.06, at.y) * step(.045, at.z) * step(at.z, .115) * step(.5, fract(at.z * 62.));
       diffuseColor.rgb = mix(upper * (1. + .5 * lace), other < .6 ? vec3(.36, .35, .33) : vec3(.02), sole) * lit;
     } else if (dye == 4 && part == 4) {
@@ -606,7 +606,7 @@ export function crowdMaterial(caps, uniforms, folds) {
   if (caps.advanced) material.roughness = 0.88;
   material.name = 'Spectators';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, { uCold: { value: 0 } }, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + deform)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
@@ -616,6 +616,8 @@ export function crowdMaterial(caps, uniforms, folds) {
         vDress = dye == 0 ? jacket : dye == 1 ? trousers : dye == 2 ? mix(vec3(.47, .285, .205), vec3(.20, .10, .062), look.x)
           : dye == 3 ? hair : dye == 4 ? vec3(.035) : dye == 5 ? vec3(.72) : dye == 6 ? vec3(.55, .03, .03) : dye == 7 ? vec3(.03, .09, .32) : dye == 8 ? vec3(.02, .22, .06) : dye == 9 ? vec3(.72, .42, .02) : dye == 11 ? vec3(.5) : vec3(.80, .20, .02);
         // A face is painted where the same point lies on the reference face.
+        // Gloves on a winter's day: black, or knitted in the colour of the hat.
+        if (uCold > .5 && dye == 2 && (part == 1 || part == 2)) vDress = fract(look.z * 23.7) < .6 ? vec3(.022, .024, .03) : hair * .8;
         vSpot = part == 3 && (dye == 2 || dye == 11) ? vec3(uv.x - .5, uv.y + 1., position.z) : position;
         vShade = role.w;
         // What is worn, or otherwise whether there is a hat.
@@ -629,6 +631,7 @@ export function crowdMaterial(caps, uniforms, folds) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         #define STAGE_PEOPLE
+        uniform float uCold;
         varying vec3 vDress, vSpot;
         varying vec4 vWho, vBuild;
         varying float vShout, vShade;
@@ -659,19 +662,19 @@ export function crowdMaterial(caps, uniforms, folds) {
           normal = normalize(normal - slope * smoothstep(34., 12., vViewPosition.z));
         }`)
   };
-  material.customProgramCacheKey = () => 'rally-crowd-v6';
+  material.customProgramCacheKey = () => 'people-crowd-v7';
   return material;
 }
 
 export function crowdDepth(uniforms) {
   const material = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, { uCold: { value: 0 } }, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + deform)
       .replace('#include <begin_vertex>', 'vec3 transformed = position, unused = vec3(0.);\npose(transformed, unused);\nvDress = vSpot = vec3(0.);\nvWho = vBuild = vec4(0.);\nvShout = vShade = 0.;');
   };
-  material.customProgramCacheKey = () => 'rally-crowd-depth-v6';
+  material.customProgramCacheKey = () => 'people-crowd-depth-v7';
   return material;
 }
 
@@ -682,8 +685,9 @@ export const hats = [0x752c27, 0x2f4259, 0xb4afa4, 0x23262b, 0x4d5138, 0x96703a]
 export const dark = [0x15151a, 0x20150e, 0x1a1512], greys = [0x77736d, 0x565350, 0x928d85];
 export const vest = 0xff5a0a;
 // Girth, sex, head and outfit, all drawn from one number.
-export function dressPerson(build, i, phase, { steward, child, warm }) {
+export function dressPerson(build, i, phase, { steward, child, warm, cold }) {
   const pick = (k) => (phase * k) % 1, woman = pick(91.7) < 0.42 ? 1 : 0;
-  const outfits = warm ? [0, 1, 2, 2, 3, 3, 4, 4, 4, 5] : [0, 0, 0, 1, 1, 1, 1, 2, 3, 5];
+  // In the snow nearly everybody is in down or a shell.
+  const outfits = cold ? [1, 1, 1, 1, 1, 1, 0, 0, 0, 5] : warm ? [0, 1, 2, 2, 3, 3, 4, 4, 4, 5] : [0, 0, 0, 1, 1, 1, 1, 2, 3, 5];
   build.set([child ? 0.94 : 0.92 + 0.3 * pick(53.3) ** 2.2, child ? 0 : woman, child ? 1.2 : 1, steward ? 6 : outfits[Math.floor(pick(37.9) * 10)]], i * 4);
 }

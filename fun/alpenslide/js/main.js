@@ -443,7 +443,7 @@ async function boot() {
     middle.copy(camera.position).lerp(rider.group.position.lengthSq() ? rider.group.position : camera.position, 0.5);
     sky.follow(middle.x + (camera.position.x - middle.x) * -0.6, middle.y, middle.z + (camera.position.z - middle.z) * -0.6);
     forest.update(camera.position, camera.getWorldDirection(ahead));
-    village.update(camera.position, rider.group.position);
+    village.update(camera.position, rider.group.position, dt);
     if (!still) spray.update(dt, camera, time);
     const quickness = filmed ? 0 : Math.min(1, sled.speed / 42), press = filmed ? 0 : Math.max(0, Math.min(1, (sled.load - 3.2) / 3));
     post.render(scene, camera, dt, quickness, press * (state.on || 0), !filmed && !sled.off && mode === 'helmet' ? Math.max(0, ((state.on || 0) - 0.8) * 5) : 0, filmed ? cameras.focus : 0);
