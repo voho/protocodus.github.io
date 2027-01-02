@@ -16,7 +16,7 @@ const BONES = [
 const PRONE = {
   root: [0, 0.222, -0.045, 1.545], chest: [-0.10, 0, 0], head: [-0.96, 0, 0],
   armL: [-0.10, 0, -0.43], foreL: [-0.20, 0, 0.02], armR: [-0.10, 0, 0.43], foreR: [-0.20, 0, -0.02],
-  thighL: [-0.035, 0, 0.03], shinL: [0.02, 0, 0], footL: [0.95, 0, 0], thighR: [-0.035, 0, -0.03], shinR: [0.02, 0, 0], footR: [0.95, 0, 0],
+  thighL: [-0.035, 0, -0.07], shinL: [0.02, 0, 0], footL: [0.95, 0, 0], thighR: [-0.035, 0, 0.07], shinR: [0.02, 0, 0], footR: [0.95, 0, 0],
 };
 const PUSH = {
   root: [0.42, 0.80, -0.42, 1.02], chest: [0.34, 0, 0.10], head: [-0.95, 0, 0],
@@ -369,21 +369,22 @@ export function createRider(nodes) {
         bones.pelvis.position.set(PRONE.root[0], PRONE.root[1], PRONE.root[2]);
         bones.pelvis.rotation.set(pitch, 0, 0);
       } else {
-        /* Running: bent over the sled with the hips high, one hand on the saddle and the other arm driving. */
+        /* Running: a sprinter bent to the sled, the hips the highest point and the back sloping down to the
+           hand on the saddle; the other arm drives, back and up over the hips and forward to the chin. */
         const pace = Math.min(1, speed / 11), go = smooth(speed / 2.4), arms = Math.min(1, speed / 4);
         const pL = stride / (Math.PI * 2) + 0.1;
         footAt(pL, speed, fL); footAt(pL + 0.5, speed, fR);
         const beat = (pL - fL.contact / 2) * Math.PI * 2, swing = Math.sin(beat);
         // On the block: crouched, feet apart on the ice, rocking the sled in its grooves.
         const rock = (1 - go) * Math.sin(time * 2.6) * 0.022;
-        pitch = 1.50 + 0.24 * go;
+        pitch = 1.50 + 0.33 * go;
         twist = 0.10 * pace * swing;
-        bones.pelvis.position.set(0.44 - 0.02 * go, 0.655 + 0.165 * go - 0.03 * pace * Math.cos(beat * 2) * go, -0.57 + 0.07 * go + rock);
+        bones.pelvis.position.set(0.44 - 0.02 * go, 0.655 + 0.235 * go - 0.03 * pace * Math.cos(beat * 2) * go, -0.57 + 0.07 * go + rock);
         bones.pelvis.rotation.set(pitch, twist, 0.05 * pace * swing);
         bones.chest.rotation.set(-0.06 + 0.10 * (1 - go), -twist * 1.7, 0.07);
         bones.head.rotation.set(-1.32 + 0.25 * (1 - go), twist * 0.7, 0);
         // The free arm drives: forward and folded as its own leg goes back, back and longer as the leg comes through.
-        const reachA = 0.15 + swing * 0.95 * arms - 0.5 * (1 - arms), fold = 1.25 + 0.45 * swing * arms;
+        const reachA = (-0.75 + swing * 1.35) * arms - 0.5 * (1 - arms), fold = 1.25 + (-0.35 + 0.70 * swing) * arms;
         level.copy(bones.pelvis.quaternion).multiply(bones.chest.quaternion).invert();
         upper.set(0.10, -Math.cos(reachA), Math.sin(reachA)).normalize().applyQuaternion(level);
         bones.armL.quaternion.setFromUnitVectors(span.L.armWay, upper);
@@ -421,7 +422,7 @@ export function createRider(nodes) {
         bones.pelvis.rotation.y += k * L.roll;
         bones.pelvis.position.y += k * (L.lift - Math.min(4, L.press) * 0.002);
         bones.thighL.rotation.x += k * L.legL; bones.thighR.rotation.x += k * L.legR;
-        bones.thighL.rotation.z += k * (L.swing + L.split * 0.5 + steer * 0.03); bones.thighR.rotation.z += k * (L.swing - L.split * 0.5 + steer * 0.03);
+        bones.thighL.rotation.z += k * (L.swing * 0.55 + L.split * 0.3 + steer * 0.03); bones.thighR.rotation.z += k * (L.swing * 0.55 - L.split * 0.3 + steer * 0.03);
         bones.shinL.rotation.x += k * (L.kneeL + toes * 0.05 + Math.max(0, -steer) * -0.05); bones.shinR.rotation.x += k * L.kneeR;
         bones.footL.rotation.x += k * (-toes * 0.9 - L.kneeL * 0.6); bones.footR.rotation.x += k * (-toes * 0.9 - L.kneeR * 0.6);
       }

@@ -52,12 +52,12 @@ export function footAt(phase, speed, out = {}) {
    the legs trailing with the heels up; down on the chest with the legs still high; lying. */
 export const DIVE_AT = [0, 0.46, 0.80, 1];
 export const DIVE = [
-  { root: [0.40, 0.78, -0.52, 1.76], chest: [0.0, 0, 0.06], head: [-1.25, 0, 0],
+  { root: [0.40, 0.85, -0.52, 1.82], chest: [0.0, 0, 0.06], head: [-1.25, 0, 0],
     thighL: [-1.30, 0, 0], shinL: [0.30, 0, 0], footL: [0.75, 0, 0], thighR: [-2.05, 0, 0], shinR: [1.15, 0, 0], footR: [0.2, 0, 0] },
   { root: [0.15, 0.66, -0.30, 1.80], chest: [0.02, 0, 0.03], head: [-0.98, 0, 0],
     thighL: [-0.58, 0, -0.05], shinL: [0.85, 0, 0], footL: [0.7, 0, 0], thighR: [-0.80, 0, 0.05], shinR: [1.10, 0, 0], footR: [0.7, 0, 0] },
   { root: [0.015, 0.275, -0.085, 1.60], chest: [-0.13, 0, 0], head: [-0.90, 0, 0],
-    thighL: [-0.06, 0, -0.03], shinL: [0.50, 0, 0], footL: [0.9, 0, 0], thighR: [-0.12, 0, 0.03], shinR: [0.66, 0, 0], footR: [0.9, 0, 0] },
+    thighL: [-0.06, 0, -0.04], shinL: [0.50, 0, 0], footL: [0.9, 0, 0], thighR: [-0.12, 0, 0.04], shinR: [0.66, 0, 0], footR: [0.9, 0, 0] },
   null,                                 // lying: js/rider.js's own PRONE
 ];
 

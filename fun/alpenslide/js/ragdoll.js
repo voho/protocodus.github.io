@@ -300,8 +300,9 @@ export function createRagdoll(track) {
     doll.plough = snowed ? snow / snowed : 0;
     doll.age += dt;
     measure();
-    // Down and sliding, a slider pulls themselves together; flung, they are limp.
-    doll.limp = Math.max(0.15, doll.limp - dt * 0.25);
+    // Whatever hold the slider had on themselves as they came off is gone in a moment: a thrown body is limp,
+    // and stays limp until it is put back on the sled.
+    doll.limp = Math.min(1, doll.limp + dt * 1.6);
     doll.quiet = doll.speed < 1.1 ? doll.quiet + dt : 0;
   }
 
