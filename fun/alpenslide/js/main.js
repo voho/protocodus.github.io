@@ -251,9 +251,15 @@ async function boot() {
     let under = 0, speaker = 0, speakerSide = 0;
     for (const s of village.bridges) under = Math.max(under, 1 - Math.abs(sled.s - s) / 9);
     for (const [s, where] of SPEAKERS) { const k = 1 - Math.abs(sled.s - s) / 50; if (k > speaker) { speaker = k; speakerSide = filmed ? 0 : where * Math.sign(s + 6 - sled.s); } }
+    // The day's weather, where there is any: the wind along the run (east and south, m/s) and the snow in the air.
+    const blown = ice.wind, sky = window.alpenslide?.weather;
+    const gale = blown ? Math.hypot(blown[0], blown[1]) : 1.2, headwind = blown && !sled.off ? -(blown[0] * sled.dir[0] + blown[1] * sled.dir[2]) : 0;
+    const airborne = sled.off && !sled.rest && !(sled.plough > 0) && !(sled.spilled && !(sled.air > 0));
     audio.update(dt, {
       riding: sled.air > 0 || sled.off ? 0 : 0.3 + 0.7 * state.on, speed: sled.speed, load: sled.load, rub: sled.off ? 0 : sled.rub, side: sled.q, yaw: sled.yaw,
-      toes: control.toes, plough: sled.off ? sled.plough || 0 : 0, fall: sled.off && !sled.rest ? sled.speed : 0, tumble: sled.tumble || 0, under: sled.off ? 0 : under, speaker, speakerSide, near, crowdSide: right(nearest[0] - at.x, nearest[1] - at.z),
+      toes: control.toes, plough: sled.off ? sled.plough || 0 : 0, fall: airborne ? sled.speed : 0, tumble: sled.tumble || 0, slide: sled.off && !sled.rest && !airborne && !(sled.plough > 0) ? sled.speed : 0,
+      strain: sled.level && Number.isFinite(sled.level.seat) && !sled.off ? Math.abs(sled.shift || 0) / sled.level.seat : 0,
+      wind: Math.min(1, gale / 11), headwind, snowing: Math.max(0, ((sky?.fall ?? 0) - 0.3) / 0.7), under: sled.off ? 0 : under, speaker, speakerSide, near, crowdSide: right(nearest[0] - at.x, nearest[1] - at.z),
       inside: !filmed && !sled.off && mode === 'helmet', level: screen === 'title' ? 0.55 : 1, ear, rival,
     });
   }
@@ -289,7 +295,7 @@ async function boot() {
       for (const [what, a, b] of run.advance(dt, control)) {
         if (screen === 'title') continue;
         if (what === 'slam') {
-          audio.thud(a, { snow: run.sled.off, side: run.sled.q }); cameras.knock(a); input.rumble(0.5 + a * 0.5, 0.6);
+          audio.thud(a, { snow: run.sled.off && run.sled.plough > 0, body: run.sled.off, side: run.sled.q }); cameras.knock(a); input.rumble(0.5 + a * 0.5, 0.6);
           if (run.sled.off) { spray.throw(900 * a, 0.1, run.sled.pos, [0, 2.5, 0], 3.5, 0.08, 1.1); spray.puff(3 + 5 * a, 1, run.sled.pos, [0, 1.2, 0], 2, 0.75, 2, 0.7); }
         }
         else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device] + (best && medalFor(best.time) ? '' : '. Keep to the blue line'), best ? 2 : 4.5); }

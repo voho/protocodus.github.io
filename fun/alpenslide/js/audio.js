@@ -166,6 +166,10 @@ export function createAudio({ context = null } = {}) {
       plough: layer(buffers.brown, 'lowpass', 850, 0.6, sled),
       crunch: layer(buffers.pink, 'bandpass', 2300, 0.8, sled),
       swish: layer(buffers.pink, 'bandpass', 700, 0.9, sled),
+      suit: layer(buffers.pink, 'bandpass', 1700, 0.8, sled),
+      drag: layer(buffers.brown, 'lowpass', 260, 0.7, sled),
+      howl: layer(buffers.pink, 'bandpass', 520, 7, out),
+      flakes: layer(buffers.white, 'highpass', 6200, 0.7, head),
       windLow: layer(buffers.brown, 'bandpass', 300, 0.8, head),
       windHigh: layer(buffers.pink, 'bandpass', 1600, 0.7, head),
       whistle: layer(buffers.white, 'bandpass', 2900, 11, head),
@@ -184,6 +188,9 @@ export function createAudio({ context = null } = {}) {
     parts.rasp = waver(parts.scrape.gain.gain, 14);
     parts.rake = waver(parts.toes.gain.gain, 19);
     parts.gust = waver(parts.air.gain.gain, 0.09);
+    parts.scuff = waver(parts.suit.gain.gain, 11);
+    parts.patter = waver(parts.flakes.gain.gain, 23);
+    waver(parts.howl.filter.detune, 0.11, 500);
     waver(parts.firs.gain.gain, 0.13, 0.012);
   }
 
@@ -344,7 +351,7 @@ export function createAudio({ context = null } = {}) {
     o.start(t); o.stop(t + long + 0.02);
   };
 
-  let lastLoad = 1, sinceSurge = 0, saidUntil = 0, nextBell = 0, nextYelp = 0, nextBreath = 0, effort = 0.2, stir = 0, lastFoot = 1, wasNear = 0;
+  let lastStrain = 0, sinceScuff = 9, lastLoad = 1, sinceSurge = 0, saidUntil = 0, nextBell = 0, nextYelp = 0, nextBreath = 0, effort = 0.2, stir = 0, lastFoot = 1, wasNear = 0;
   return Object.assign(audio, {
     start,
     get running() { return ctx?.state === 'running'; },
@@ -357,11 +364,13 @@ export function createAudio({ context = null } = {}) {
     /* Every frame. riding 0..1: how much of the slider's weight is on the ice through the runners;
        speed in m/s; load in g; rub 0..1 against a wall, on `side` (-1 left .. 1 right); yaw in radians;
        toes 0..1 dragged; plough: how deep in the snow beside the run; fall: m/s through the air once thrown
-       off, turning over by `tumble` radians; under 0..1: a bridge overhead; speaker 0..1: a loudspeaker close by, on `speakerSide`; near 0..1: how close the crowd is,
+       off, turning over by `tumble` radians; slide: m/s of a slider off the sled and sliding down the ice on their suit;
+       strain 0..1: how nearly a knock has thrown the body off the saddle; headwind: m/s of the day's wind in the face
+       (a tailwind is negative); snowing 0..1: snow in the air; under 0..1: a bridge overhead; speaker 0..1: a loudspeaker close by, on `speakerSide`; near 0..1: how close the crowd is,
        on `crowdSide`; inside: in the helmet; wind 0..1: the day's own wind; level: the whole mix.
        rival: { ahead (m along the run, behind is negative), speed } while another sled is on the ice.
        ear: { distance (m), closing (m/s, moving away is positive), pan } when it is heard from beside the run. */
-    update(dt, { riding = 0, speed = 0, load = 1, rub = 0, side = 0, yaw = 0, toes = 0, plough = 0, fall = 0, tumble = 0, under = 0, speaker = 0, speakerSide = 0, near = 0, crowdSide = 0, inside = false, wind = 0.25, level = 1, ear: from = null, rival = null } = {}) {
+    update(dt, { riding = 0, speed = 0, load = 1, rub = 0, side = 0, yaw = 0, toes = 0, plough = 0, fall = 0, tumble = 0, slide = 0, strain = 0, headwind = 0, snowing = 0, under = 0, speaker = 0, speakerSide = 0, near = 0, crowdSide = 0, inside = false, wind = 0.25, level = 1, ear: from = null, rival = null } = {}) {
       if (!ctx) return;
       const v = Math.min(1.25, speed / 36), press = clamp((load - 1) / 4), weight = Math.min(1, load * 1.5), skid = Math.min(1, Math.abs(yaw) * 9);
       const d = from ? from.distance : 0, shift = from ? clamp(340 / (340 + from.closing), 0.8, 1.25) : 1;
@@ -408,6 +417,17 @@ export function createAudio({ context = null } = {}) {
       if (saidUntil < ctx.currentTime + 0.25) saidUntil = talk(parts.talker, Math.max(saidUntil, ctx.currentTime), ctx.currentTime + 0.8, 1, stir);
       ease(parts.speaker.gain, speaker * speaker * 0.06, 0.08);
       ease(parts.speakerSide.pan, clamp(speakerSide, -1, 1) * 0.7, 0.1);
+      // Off the sled and down the ice on the suit: cloth and plastic dragged over it, and the weight of a body behind.
+      const dragged = Math.min(1, slide / 18);
+      ease(parts.suit.gain.gain, dragged * 0.22, 0.04); ease(parts.scuff.depth, dragged * 0.15, 0.04);
+      ease(parts.suit.filter.frequency, 1100 + dragged * 1500, 0.04);
+      ease(parts.drag.gain.gain, dragged * 0.5, 0.04);
+      // Nearly thrown across the saddle: the suit scuffs over it and the breath is knocked out.
+      if (strain > 0.7 && lastStrain <= 0.7 && sinceScuff > 0.8) {
+        sinceScuff = 0; effort = Math.min(1, effort + 0.25);
+        burst(buffers.pink, 'bandpass', 800, 1, 0.55, 0.16); burst(buffers.pink, 'bandpass', 1300, 1.2, from ? 0 : 0.3, 0.3, 0, parts.head, 0.05);
+      }
+      lastStrain = strain; sinceScuff += dt;
       // Thrown: a body turning over in the air, heard each time round.
       const round = Math.abs(Math.sin(tumble));
       ease(parts.swish.gain.gain, Math.min(1, fall / 20) * (0.1 + 0.32 * round), 0.03);
@@ -417,7 +437,12 @@ export function createAudio({ context = null } = {}) {
       ease(parts.walls.gain, 0.4 + Math.min(0.5, Math.abs(side) * 0.35) * riding, 0.1);
 
       // The wind the slider makes, which a camera beside the run does not hear.
-      const w = from ? 0 : v;
+      const w = from ? 0 : clamp((speed + headwind) / 36, 0, 1.35);
+      // A day's own wind howls in the gantries and the firs once it is a gale, and falling snow ticks on the visor and deadens the valley.
+      ease(parts.howl.gain.gain, clamp((wind - 0.4) / 0.5) ** 2 * 0.35, 0.4);
+      const flakes = from ? 0 : snowing * (0.15 + w * w);
+      ease(parts.flakes.gain.gain, flakes * (inside ? 0.09 : 0.035), 0.2); ease(parts.patter.depth, flakes * (inside ? 0.08 : 0.03), 0.2);
+      ease(far.gain, 0.3 * (1 - 0.55 * snowing), 0.5);
       ease(parts.windLow.gain.gain, w * w * (inside ? 0.3 : 0.16), 0.12);
       ease(parts.windLow.filter.frequency, 260 + w * w * 700, 0.12);
       ease(parts.buffet.depth, w * w * (inside ? 0.14 : 0.07), 0.12);
@@ -464,12 +489,13 @@ export function createAudio({ context = null } = {}) {
       burst(buffers.brown, 'lowpass', 170, 0.8, 0.7, 0.11, pan);
       effort = Math.min(1, effort + 0.11);
     },
-    /* Something heavy met something: a wall, the ice again, or with `snow` the drift beside the run. */
-    thud(size, { snow = false, side = 0 } = {}) {
+    /* Something heavy met something: the sled a wall or the ice again; with `snow` the drift beside the run; with `body` a slider without a sled, on the ice. */
+    thud(size, { snow = false, body = false, side = 0 } = {}) {
       if (!ctx) return;
       const pan = clamp(side, -1, 1) * 0.6;
       burst(buffers.brown, 'lowpass', snow ? 150 : 230, 0.7, 1.5 * size, snow ? 0.42 : 0.3, pan);
       if (snow) { burst(buffers.pink, 'bandpass', 1500, 0.6, 0.55 * size, 0.28, pan); burst(buffers.pink, 'highpass', 2600, 0.6, 0.22 * size, 0.7, pan, sled, 0.03); }
+      else if (body) { burst(buffers.pink, 'bandpass', 700, 0.9, 0.9 * size, 0.12, pan); burst(buffers.white, 'bandpass', 2400, 1, 0.25 * size, 0.05, pan); }
       else {
         burst(buffers.white, 'bandpass', 1900, 0.8, 0.5 * size, 0.18, pan);
         burst(buffers.brown, 'bandpass', 310, 4, 1.6 * size, 0.22, pan);

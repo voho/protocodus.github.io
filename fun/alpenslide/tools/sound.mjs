@@ -5,13 +5,14 @@
 //
 // from the repository root. Needs playwright. Takes: `run` (the pilot, heard from behind the sled),
 // `helmet` (the same from inside the helmet), `crash` (up every wall until it throws the slider off),
-// `film` (the pilot, heard from cameras beside the run as the title screen and the replay hear it).
+// `film` (the pilot, heard from cameras beside the run as the title screen and the replay hear it),
+// `gale` (the helmet again, in a gale with snow in the air).
 import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { extname, join, resolve } from 'node:path';
 
-const TAKES = { run: 84, helmet: 40, crash: 40, film: 45 };            // seconds of each
+const TAKES = { run: 84, helmet: 40, crash: 40, film: 45, gale: 40 };            // seconds of each
 const [out = 'sound', ...asked] = process.argv.slice(2);
 const root = resolve(new URL('../../..', import.meta.url).pathname);
 const TYPES = { '.js': 'text/javascript', '.json': 'application/json', '.html': 'text/html' };
@@ -60,6 +61,12 @@ for (const name of asked.length ? asked : Object.keys(TAKES)) {
     const begun = 1.8;                   // on the block, under the bell
     let rubbed = 0, skew = 0, time = 0, side = -1, nextFoot = begun, heardFrom = 0, camera = -1;
 
+    // Ten metres a second down the valley, in gusts, and heavy snow.
+    const gale = () => {
+      const gust = Math.sin(time * 0.37) * 0.5 + Math.sin(time * 0.83 + 1.3) * 0.3 + Math.sin(time * 1.9 + 0.4) * 0.2, speed = 10 * Math.max(0, 1 + 0.5 * gust);
+      return { wind: Math.min(1, speed / 11), headwind: speed * 0.8, snowing: 1 };
+    };
+
     function frame() {
       const { sled } = run;
       if (time === 0) { audio.start(); audio.announce(1.6); audio.bell(); }
@@ -67,7 +74,7 @@ for (const name of asked.length ? asked : Object.keys(TAKES)) {
       let control = time < begun ? { steer: 0, toes: 0 } : drive(sled, STEP);
       if (run.phase === 'done') control = { steer: control.steer, toes: 1 };
       for (const [what, a] of run.advance(STEP, control)) {
-        if (what === 'slam') audio.thud(a, { snow: sled.off, side: sled.q });
+        if (what === 'slam') audio.thud(a, { snow: sled.off && sled.plough > 0, body: sled.off, side: sled.q });
         else if (what === 'on') audio.thud(0.35);
         else if (what === 'split') { audio.beep(a === 4); audio.pass(); }
         else if (what === 'finish') { if (medalFor(a)) audio.pop(); audio.finish(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); console.log('finish', a.toFixed(2), 'at', time.toFixed(1)); }
@@ -86,7 +93,7 @@ for (const name of asked.length ? asked : Object.keys(TAKES)) {
       audio.update(STEP, {
         riding: sled.air > 0 || sled.off ? 0 : 0.3 + 0.7 * run.on, speed: still ? 0 : sled.speed, load: sled.load, rub: sled.off || still ? 0 : sled.rub, side: sled.q, yaw: sled.yaw,
         toes: control.toes, plough: sled.off ? sled.plough || 0 : 0, fall: sled.off && !sled.rest ? sled.speed : 0, tumble: sled.tumble || 0, near,
-        under: sled.off ? 0 : Math.max(0, ...BRIDGES.map((s) => 1 - Math.abs(sled.s - s) / 9)), speaker: Math.max(0, ...SPEAKERS.map((s) => 1 - Math.abs(sled.s - s) / 50)), speakerSide: name === 'film' ? 0 : -0.5, crowdSide, inside: name === 'helmet' && !sled.off, ear,
+        under: sled.off ? 0 : Math.max(0, ...BRIDGES.map((s) => 1 - Math.abs(sled.s - s) / 9)), speaker: Math.max(0, ...SPEAKERS.map((s) => 1 - Math.abs(sled.s - s) / 50)), speakerSide: name === 'film' ? 0 : -0.5, crowdSide, inside: (name === 'helmet' || name === 'gale') && !sled.off, ear, ...(name === 'gale' ? gale() : {}),
       });
       if (Math.round(time / STEP) % 240 === 0) console.log(time.toFixed(0).padStart(3), run.phase.padEnd(6), `${sled.s.toFixed(0)} m`, `${(sled.speed * 3.6).toFixed(0)} km/h`, `${sled.load.toFixed(1)} g`, `rub ${(rubbed / 240).toFixed(2)}`, `yaw ${(skew / 240).toFixed(3)}`), rubbed = skew = 0;
       time += STEP;
