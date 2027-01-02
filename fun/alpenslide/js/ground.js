@@ -2,6 +2,7 @@
    files tools/world.py bakes out of survey data. */
 import * as THREE from 'three';
 import { dress } from './light.js';
+import { weather } from './weather.js';
 
 export const SNOW_GLSL = /* glsl */`
 uniform sampler2D uNoise, uPackLit, uPackStand, uPackWide;
@@ -46,7 +47,7 @@ float glint(vec3 p, vec3 toEye, vec3 n, float far) {
   vec2 cell = floor(p.xz * size);
   vec2 h = fract(sin(vec2(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)))) * 43758.5453);
   vec3 facet = normalize(n + vec3(h.x - 0.5, 0.25, h.y - 0.5) * 1.5);
-  return pow(max(dot(facet, normalize(toEye + uSun)), 0.0), 420.0) * smoothstep(70.0, 6.0, far);
+  return pow(max(dot(facet, normalize(toEye + uSun)), 0.0), 420.0) * ${weather.sun.toFixed(2)} * smoothstep(70.0, 6.0, far);
 }`;
 
 export const WORLD_VERTEX = ['#include <fog_vertex>', `#include <fog_vertex>
@@ -206,7 +207,7 @@ function peaks({ around, rings, from, to }, far, map) {
         tint = mix(tint, mix(vec3(0.045, 0.066, 0.055), vec3(0.20, 0.23, 0.23), smoothstep(0.42, 0.70, crowns)), trees * 0.94);
         float light = max(dot(n, uSun), 0.0) * a.g;
         vec3 shade = vec3(0.27, 0.36, 0.52) * (0.55 + 0.45 * n.y) * (0.45 + 0.55 * b.r);
-        diffuseColor.rgb = tint * (vec3(1.0, 0.905, 0.77) * 1.655 * light + shade);`);
+        diffuseColor.rgb = tint * (vec3(1.0, 0.905, 0.77) * ${(1.655 * weather.sun).toFixed(3)} * light + mix(shade, vec3(dot(shade, vec3(0.33))) * 1.9, ${weather.gloom.toFixed(3)}));`);
   }, 'peaks');
   const mesh = new THREE.Mesh(g, material);
   mesh.frustumCulled = false;

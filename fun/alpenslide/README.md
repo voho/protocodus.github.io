@@ -2,6 +2,27 @@
 
 Skeleton racing, head first, down the Olympia Bob Run from St. Moritz to Celerina: 1,722 metres of ice that drop 130 metres through bends with their real names, on the ground the run really lies on.
 
+## Runs and weather
+
+The menu offers three runs and four kinds of weather; each choice is a link, and the page it opens is that run in that weather from its first frame (`?run=igls&weather=snow`). `js/weather.js` holds both tables.
+
+| Run | What it is | The pilot's time |
+| --- | --- | --- |
+| St. Moritz | The Olympia Bob Run, natural ice, 1,722 m | 1:04.45 |
+| Innsbruck-Igls | The Olympia Eiskanal: 14 bends and the Kreisel, 1,358 m | 52.75 |
+| Lake Placid | Mount Van Hoevenberg's 1932 and 1980 run, with Shady, its hairpin, 1,699 m | 59.23 |
+
+Igls and Lake Placid are laid on the same map and height data as St. Moritz (`tools/venues.py` says where each lies), their bends numbered from the top as built runs number theirs. Each has its own medal times, set from its pilot's run in the proportion St. Moritz's are, and its own best run and ghost. A built run wears what the photographs of such runs show: a roof on steel posts over each high wall, and masts of lamps, which are lit when the day is dark.
+
+| Weather | What changes |
+| --- | --- |
+| Clear morning | The game as it was: cold sun, a little diamond dust |
+| Snowfall | A closed sky, flat light, thick snow in the air, the far hills gone |
+| Ice fog | The next bend comes out of nothing |
+| Gale | Gusts along the valley that drive the snow flat, shake the camera, and push or hold the sled |
+
+The weather is written into the shaders as they are built (`js/light.js`: the sky, the air and the sun), so it costs nothing while sliding. The wind (`windAt` in `js/weather.js`) gusts; `js/physics.js` meets the air at the sled's speed through it, so a wind in the face is slower and one behind is quicker, and the HUD says which it is. The medal times allow for it: as the page loads, the pilot slides the run once in still air and once in the day's steady wind, and the difference, to the half second, is added to each medal (`track.handicap`, read by `courseOf` in `js/run.js`).
+
 Serve the repository root with any static HTTP server and open `/fun/alpenslide/`. The game is static ES modules on the site's own three.js, with no build step. The best run and its ghost are kept in the browser's local storage.
 
 ## Playing
@@ -35,7 +56,7 @@ The menu and the HUD are the Alpen games' shared sheet, `fun/shared/alpine-ui.cs
 npm run test:alpenslide
 ```
 
-slides five whole runs (the pilot, nobody steering, someone pressed up every wall, a fall after the finish, and the worst of hands, who fights every wall a quarter of a second late) and checks the times, speeds, loads, crashes and that every run ends.
+slides five whole runs down St. Moritz (the pilot, nobody steering, someone pressed up every wall, a fall after the finish, and the worst of hands, who fights every wall a quarter of a second late) and checks the times, speeds, loads, crashes and that every run ends. `tests/venues-check.mjs` then slides the other runs: the pilot clean and inside gold, nobody steering, and a wind in the face and behind.
 
 ## Rebuilding the data
 
@@ -43,11 +64,20 @@ The map and the heights are fetched, then baked into `data/`. From `fun/alpensli
 
 ```sh
 python -m venv v && v/bin/pip install numpy scipy shapely pillow pyarrow
-v/bin/python -I tools/fetch.py geo     # OpenStreetMap from Overture Maps, and Terrain Tiles
+v/bin/python -I tools/fetch.py geo     # OpenStreetMap from Overture Maps, and Terrain Tiles (certifi's SSL_CERT_FILE, where Python has no certificates)
 v/bin/python -I tools/track.py geo     # data/track.json: the run
 v/bin/python -I tools/world.py geo     # data/near.*, far.*, trees.bin, world.json: the country round it
 node tools/line.mjs                    # data/line.json: the pilot's line
 ```
+
+Another run takes its key from `tools/venues.py` as a second argument, and a `geo` directory of its own; its files go to `data/<key>/`:
+
+```sh
+v/bin/python -I tools/fetch.py geo-igls igls && v/bin/python -I tools/track.py geo-igls igls
+v/bin/python -I tools/world.py geo-igls igls && node tools/line.mjs igls
+```
+
+`track.py` prints the drop the height tiles give beside the venue's own figure. The tiles smooth a built run's raised start away (Igls: 71 m against the operator's 100 m), so such a run takes the middle of the two. Lake Placid's old run has only the tiles: 134 m. A new run also needs a line in `RUNS` (`js/weather.js`) and its signs in `js/layout.js`, which places the crowd, boards, cameras, roofs and masts from the bends.
 
 The models have their own steps in [CREDITS.md](CREDITS.md).
 

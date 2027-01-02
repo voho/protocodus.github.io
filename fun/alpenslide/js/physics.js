@@ -230,7 +230,9 @@ export function createSled(track) {
       const grip = Math.max(-GRIP_MAX, Math.min(GRIP_MAX, GRIP * sled.yaw));
       across = load * grip;
       const resist = FRICTION + Math.min(SCRUB_MAX, SCRUB * sled.yaw * sled.yaw) + KERB * sled.rub + TOES * input.toes;
-      along = -load * resist * (still ? 0 : 1) - 0.5 * AIR * AREA * speed * speed / MASS;
+      // The air is met at the sled's speed through it: a wind in the face (track.wind, east and south in m/s) is more of it.
+      const through = speed - (track.wind ? track.wind[0] * dir[0] + track.wind[1] * dir[2] : 0);
+      along = -load * resist * (still ? 0 : 1) - 0.5 * AIR * AREA * through * Math.abs(through) / MASS;
     }
     for (let i = 0; i < 3; i++) f[i] = dir[i] * along + e[i] * across - K[i];
     f[1] -= G;
