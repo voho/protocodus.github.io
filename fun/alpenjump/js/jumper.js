@@ -51,8 +51,11 @@ const SUIT = `
       float side = ax - 0.122 - (p.y - 0.5) * 0.072;
       c = mix(navy, white, EDGE(side + 0.010)); c = mix(c, red, EDGE(side));
     }
-    float back = step(p.z, -0.04) * step(ax, 0.055) * step(1.10, p.y) * step(p.y, 1.27);
-    c = mix(c, white, back);
+    // the start bib, front and back, printed to read the right way round from either side
+    vec2 bib = vec2(p.x / 0.27 + 0.5, (p.y - 1.03) / 0.27);
+    float onBib = step(abs(bib.x - 0.5), 0.5) * step(abs(bib.y - 0.5), 0.5) * step(0.05, abs(p.z)) * step(ax, 0.135);
+    if (p.z < 0.0) bib.x = 1.0 - bib.x;
+    c = mix(c, texture2D(uArt, bib).rgb, onBib);
     c = mix(c, black, smoothstep(-0.003, 0.003, vWorn.z + 0.025));          // gloves
     if (p.y > 1.462 && ax < 0.09) c = black;
   }
@@ -86,6 +89,24 @@ const POSES = {
   sprawl:   { root: 1.45, chest: -0.2, head: -0.5, arm: [-0.9, 1.0], fore: -0.6, thigh: [-0.5, 0.2], shin: [0.9, 0.3], vee: 0.6 },
 };
 const flat = (p) => [p.root, p.chest, p.head, p.arm[0], p.arm[1], p.fore, p.thigh[0], p.thigh[1], p.shin[0], p.shin[1], p.vee];
+
+/* The start bib: a number under the sponsor's band. */
+function bibArt() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#f4f6f8'; c.fillRect(0, 0, 256, 256);
+  c.fillStyle = '#0e3a7a'; c.fillRect(0, 0, 256, 58); c.fillRect(0, 244, 256, 12);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = '#fff'; c.font = '700 40px "Barlow Condensed", "Arial Narrow", sans-serif';
+  c.fillText('PROTOCODUS', 128, 31);
+  c.fillStyle = '#10243d'; c.font = '700 170px "Barlow Condensed", "Arial Narrow", sans-serif';
+  c.fillText('27', 128, 158);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return map;
+}
 
 /* What is printed on a ski, tail to tip. */
 function skiArt() {
@@ -166,7 +187,7 @@ export function createJumper(nodes) {
   const { _BONE: b, _WEIGHT: w } = nodes.jumper.prims[0].attributes;
   body.setAttribute('skinIndex', new THREE.BufferAttribute(b, 4));
   body.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
-  const suit = new THREE.SkinnedMesh(body, material({ roughness: 0.46 }, 'suit', SUIT));
+  const suit = new THREE.SkinnedMesh(body, material({ roughness: 0.46 }, 'suit', SUIT, { uArt: { value: bibArt() } }));
   suit.add(bones.pelvis);
   suit.updateMatrixWorld(true);
   suit.bind(new THREE.Skeleton(BONES.map(([name]) => bones[name])));

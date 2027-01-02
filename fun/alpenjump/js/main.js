@@ -97,7 +97,7 @@ async function boot() {
     const cross = Math.random() < 0.45 ? Math.round((Math.random() - 0.5) * 2.4 * world.hour.gusts * 10) / 10 : 0;
     jump.reset(wind, undefined, { cross, gusts: world.hour.gusts, track: world.hour.track });
     world.hill.wind.value = wind;
-    $('wind').textContent = `Wind ${Math.abs(wind).toFixed(1)} m/s ${wind < 0 ? 'from behind' : 'in your face'}${Math.abs(cross) >= 0.3 ? `, ${Math.abs(cross).toFixed(1)} from the ${cross > 0 ? 'left' : 'right'}` : ''}`;
+    $('wind').parentElement.setAttribute('aria-label', `Wind ${Math.abs(wind).toFixed(1)} metres a second ${wind < 0 ? 'from behind' : 'in your face'}${Math.abs(cross) >= 0.3 ? `, ${Math.abs(cross).toFixed(1)} from the ${cross > 0 ? 'left' : 'right'}` : ''}`);
     $('hill').innerHTML = `HS ${HILL.hs} <span>${NAMES[size]}</span>`;
     $('longest').textContent = bests[size] ? `Your longest ${bests[size].metres.toFixed(1)} m` : '';
     tape = []; cardIn = 0; waited = 0; cheer = 0;
@@ -373,6 +373,10 @@ async function boot() {
       } else if ($('number').textContent) $('number').textContent = '';
       const metres = (jump.result ? jump.result.metres : jump.phase === 'flight' ? hillMark(Math.max(0, jump.pos[0])) : 0).toFixed(1);
       if ($('metres').textContent !== metres) $('metres').textContent = metres;
+      // The wind as it is this moment, gusts and all.
+      const [head, side] = jump.windNow(), blowing = `${Math.hypot(head, side).toFixed(1)} m/s`;
+      if ($('wind').textContent !== blowing) $('wind').textContent = blowing;
+      $('wind-arrow').style.transform = `rotate(${(-Math.atan2(side, head) * 57.3).toFixed(0)}deg)`;
       const label = { gate: 'LET GO', inrun: 'JUMP', flight: 'STAND UP' }[jump.phase] || '';
       if ($('pad').textContent !== label) $('pad').textContent = label;
     }
