@@ -1,2 +1,2 @@
-Built by scripts/oregana/build-dsp.sh from protocodus/dsp-product-lib 52c402bb8aba947e6725c0ae69b9217de1716849 (Products/Oregana and Products/Churech/Source/DSP/Nave.h)
-with protocodus/dsp-shared-lib 749ecbb70554e1bbc8204c75438433b6e1d72923 (the product library's External/ProtocodusDSP gitlink).
+Built by scripts/oregana/build-dsp.sh from protocodus/dsp-product-lib b7de0c391a43d0e5cec637cfbd2a6737c2fd4740 (Products/Oregana and Products/Churech/Source/DSP/Nave.h)
+with protocodus/dsp-shared-lib aa3d39dc5d4916489c118c1cc9b63d47d8ab7d72 (the product library's External/ProtocodusDSP gitlink).
