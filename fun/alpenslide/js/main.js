@@ -1,7 +1,6 @@
 /* Alpenslide: the screens, the loop, and what is drawn in each. */
 import * as THREE from 'three';
 import { loadWorld } from './world.js';
-import { SPEAKERS } from './village.js';
 import { createRun, readTape, showTape, medalFor, SPLITS, MEDALS } from './run.js';
 import { createSled, STEP } from './physics.js';
 import { createPilot } from './pilot.js';
@@ -249,8 +248,8 @@ async function boot() {
     }
     // A railway bridge overhead, and the nearest loudspeaker.
     let under = 0, speaker = 0, speakerSide = 0;
-    for (const s of village.bridges) under = Math.max(under, 1 - Math.abs(sled.s - s) / 9);
-    for (const [s, where] of SPEAKERS) { const k = 1 - Math.abs(sled.s - s) / 50; if (k > speaker) { speaker = k; speakerSide = filmed ? 0 : where * Math.sign(s + 6 - sled.s); } }
+    for (const s of village.bridges || []) under = Math.max(under, 1 - Math.abs(sled.s - s) / 9);
+    for (const [s, where] of village.speakers || []) { const k = 1 - Math.abs(sled.s - s) / 50; if (k > speaker) { speaker = k; speakerSide = filmed ? 0 : where * Math.sign(s + 6 - sled.s); } }
     // The day's weather, where there is any: the wind along the run (east and south, m/s) and the snow in the air.
     const blown = ice.wind, sky = window.alpenslide?.weather;
     const gale = blown ? Math.hypot(blown[0], blown[1]) : 1.2, headwind = blown && !sled.off ? -(blown[0] * sled.dir[0] + blown[1] * sled.dir[2]) : 0;

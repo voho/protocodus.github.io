@@ -245,7 +245,7 @@ function sailMap() {
 
 /* What tools/models/venue.py builds, stood beside the run: the start house,
    the finish gantry, crowd barriers, television cameras and loudspeakers. */
-export const SPEAKERS = [[22, -1], [525, 1], [758, -1], [1508, -1], [1722, 1], [1722, -1]];      // loudspeakers: metres along the run, and the side
+const SPEAKERS = [[22, -1], [525, 1], [758, -1], [1508, -1], [1722, 1], [1722, -1]];      // loudspeakers: metres along the run, and the side
 
 function buildVenue(track, ground, venue, crowdLines) {
   const group = new THREE.Group();
@@ -563,5 +563,5 @@ export function buildVillage(data, track, ground, people, venue) {
   const crowd = buildCrowd(track, ground, people), venueGroup = buildVenue(track, ground, venue, crowd.lines);
   const flashes = buildFlashes(crowd.spots);
   group.add(crowd.group, venueGroup, flashes.points);
-  return { group, crowd: crowd.spots, lines: crowd.lines, bridges: data.bridges.map((bridge) => bridge[3]), score: venueGroup.userData.score, update: (eye, slider) => { railway.move(clock.value); crowd.look(eye); if (slider) flashes.slider.copy(slider); } };
+  return { group, crowd: crowd.spots, lines: crowd.lines, speakers: SPEAKERS, bridges: (data.bridges || []).map((bridge) => bridge[3]), score: venueGroup.userData.score, update: (eye, slider) => { railway.move(clock.value); crowd.look(eye); if (slider) flashes.slider.copy(slider); } };
 }
