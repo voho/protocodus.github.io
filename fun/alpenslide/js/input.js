@@ -71,6 +71,15 @@ export function createInput(act) {
     press(pad, 14, 'left'); press(pad, 15, 'right'); press(pad, 4, 'left'); press(pad, 5, 'right');
   };
 
+  /* What the ice does to the sled, in the hands: heavy for the big motor (0..1), fine for the small one. */
+  let shaken = 0;
+  input.rumble = (heavy, fine) => {
+    const now = performance.now(), motor = standard()?.vibrationActuator;
+    if (!motor?.playEffect || input.device !== 'gamepad' || (now - shaken < 90 && heavy < 0.6) || heavy + fine < 0.02) return;
+    shaken = now;
+    motor.playEffect('dual-rumble', { duration: heavy > 0.6 ? 220 : 120, strongMagnitude: Math.min(1, heavy), weakMagnitude: Math.min(1, fine) }).catch(() => {});
+  };
+
   input.read = (dt) => {
     // Each thumb has its own Toes button, so it is buttons that are held, not names.
     const held = (name) => keys.has(name) || [...touch].some((button) => button.dataset.hold === name);

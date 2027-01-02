@@ -77,7 +77,7 @@ function iceMaterial() {
         normal = normalize(normal + along * dent.x - over * dent.y);`)
       .replace('#include <aomap_fragment>', `
         // Down in the channel the walls hide part of the sky.
-        float open = mix(0.58, 1.0, smoothstep(0.0, 1.0, edge));
+        float open = mix(0.66, 1.0, smoothstep(0.0, 1.0, edge));
         reflectedLight.indirectDiffuse *= open;
         reflectedLight.indirectSpecular *= mix(0.75, 1.0, edge);
         // Light that went in through the back of the wall comes out green-blue.

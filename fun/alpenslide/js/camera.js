@@ -8,7 +8,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 export function createCameras(track, camera, ground) {
   const pos = new THREE.Vector3(), dir = new THREE.Vector3(), up = new THREE.Vector3();
   const softDir = new THREE.Vector3(0, 0, 1), softUp = new THREE.Vector3(0, 1, 0), look = new THREE.Vector3(), side = new THREE.Vector3();
-  let fov = 60, shake = 0, fresh = true, shot = -1;
+  let fov = 60, shake = 0, fresh = true, shot = -1, focus = 0;
 
   // A post on the inside of every bend, and along the straights between them.
   const posts = [];
@@ -26,6 +26,8 @@ export function createCameras(track, camera, ground) {
 
   return {
     get shot() { return shot; },
+    /* Metres to what a television camera is focused on: the slider. */
+    get focus() { return focus; },
     cut() { fresh = true; shot = -1; },
     knock(size) { shake = Math.min(1.4, shake + size); },
 
@@ -69,6 +71,7 @@ export function createCameras(track, camera, ground) {
       const post = posts[best];
       camera.position.copy(post.at);
       const far = camera.position.distanceTo(pos);
+      focus = cut ? far : focus + (far - focus) * (1 - Math.exp(-dt * 12));
       const quick = cut ? 1 : 1 - Math.exp(-dt * 16);
       look.lerp(pos, quick);
       camera.up.copy(UP);

@@ -239,7 +239,7 @@ async function boot() {
       for (const [what, a, b] of run.advance(dt, control)) {
         if (screen === 'title') continue;
         if (what === 'slam') {
-          audio.thud(a); cameras.knock(a);
+          audio.thud(a); cameras.knock(a); input.rumble(0.5 + a * 0.5, 0.6);
           if (run.sled.off) { spray.throw(900 * a, 0.1, run.sled.pos, [0, 2.5, 0], 3.5, 0.08, 1.1); spray.puff(3 + 5 * a, 1, run.sled.pos, [0, 1.2, 0], 2, 0.75, 2, 0.7); }
         }
         else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device], best ? 2 : 4.5); }
@@ -271,7 +271,7 @@ async function boot() {
 
     rider.place(sled.pos, sled.dir, sled.up);
     thrown(rider, sled.tumble);
-    if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time });
+    if (sled.off) rider.pose({ on: 0.72, stride: time * 6, time, flail: sled.rest ? 0 : Math.min(1, 0.25 + sled.speed / 14) });
     else rider.pose({ on: state.on, stride: state.stride, pace: Math.min(1, sled.speed / 5), steer: control.steer, toes: control.toes, load: sled.load, shake: Math.min(1, sled.speed / 30), time });
     if (!still) dust(state, dt, control.toes);
 
@@ -302,9 +302,16 @@ async function boot() {
     village.update(camera.position);
     if (!still) spray.update(dt, camera, time);
     const quickness = filmed ? 0 : Math.min(1, sled.speed / 42), press = filmed ? 0 : Math.max(0, Math.min(1, (sled.load - 3.2) / 3));
-    post.render(scene, camera, dt, quickness, press * (state.on || 0), !filmed && !sled.off && mode === 'helmet' ? Math.max(0, ((state.on || 0) - 0.8) * 5) : 0);
+    post.render(scene, camera, dt, quickness, press * (state.on || 0), !filmed && !sled.off && mode === 'helmet' ? Math.max(0, ((state.on || 0) - 0.8) * 5) : 0, filmed ? cameras.focus : 0);
 
-    if (screen === 'run') hud.update(run, lineAt(sled.s), dt);
+    if (screen === 'run') {
+      hud.update(run, lineAt(sled.s), dt);
+      // The run through the pad: the hum of the runners, the weight of a bend, a wall rubbed along.
+      if (state.on === 1 && !sled.off && sled.air === 0) {
+        const fast = Math.min(1, sled.speed / 40);
+        input.rumble(Math.max(0, sled.load - 2.5) * 0.09 + sled.rub * 0.35, fast * fast * 0.22 + sled.rub * 0.4 + control.toes * 0.3);
+      }
+    }
     if (!still) {
       const near = nearCrowd(sled.pos[0], sled.pos[2]);
       audio.update(dt, { riding: sled.air > 0 ? 0 : state.on * (filmed ? 0.45 : 1), speed: sled.speed, load: sled.load, rub: sled.rub, yaw: sled.yaw, near: near * (filmed ? 0.5 : 1), inside: mode === 'helmet' });

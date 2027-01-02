@@ -52,6 +52,21 @@ varying vec2 vUv;
 uniform sampler2D tScene, tGlow, tDepth;
 uniform float uSpeed, uPress, uGrain, uAspect, uExposure, uHelmet;
 uniform vec3 uSunAt;     // where the sun is on the picture, and how far in front of the lens (0 behind it)
+uniform vec4 uFocus;     // metres to what the lens is focused on (0: on everything), how wide it is open, the camera's near and far
+float away(vec2 uv) { return uFocus.z * uFocus.w / (uFocus.w - texture2D(tDepth, uv).r * (uFocus.w - uFocus.z)); }
+float soft(float z) { return min(0.011, uFocus.y * abs(z - uFocus.x) / z); }
+/* A long lens holds one distance sharp. What is behind spreads as far as its own blur; what is in front spreads over what is sharp. */
+vec3 focused(vec3 here) {
+  float mine = away(vUv), own = soft(mine), turn = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + uGrain) * 43758.5453) * 6.2832;
+  vec3 sum = here; float n = 1.0;
+  for (int i = 0; i < 18; i++) {
+    float a = float(i) * 2.39996 + turn, r = sqrt((float(i) + 0.5) / 18.0) * 0.011;
+    vec2 at = vUv + vec2(cos(a) / uAspect, sin(a)) * r;
+    float z = away(at), w = smoothstep(r - 0.002, r, z > mine ? min(own, soft(z)) : soft(z));
+    sum += min(texture2D(tScene, at).rgb, vec3(20.0)) * w; n += w;
+  }
+  return sum / n;
+}
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float cloudy(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -96,6 +111,7 @@ void main() {
   float r2 = dot(d * vec2(uAspect, 1.0), d * vec2(uAspect, 1.0)) / (0.25 + 0.25 * uAspect * uAspect);
   vec2 split = d * r2 * 0.0035 * uSpeed;
   vec3 c = vec3(texture2D(tScene, vUv + split).r, texture2D(tScene, vUv).g, texture2D(tScene, vUv - split).b);
+  if (uFocus.x > 0.0) c = focused(c);
   c += texture2D(tGlow, vUv).rgb * 0.11;
   c += flare(vUv) * 3.0;
   c *= 1.0 - r2 * (0.30 + 0.16 * uSpeed) - smoothstep(0.35, 1.1, r2) * uPress * 0.75;
@@ -133,7 +149,7 @@ export function createPost(renderer) {
   const up = pass(UP, { tIn: null, uTexel: new THREE.Vector2(), uGain: 1 });
   up.blending = THREE.CustomBlending; up.blendSrc = up.blendDst = THREE.OneFactor;
   const film = pass(FILM, { tScene: smeared.texture, tGlow: steps[0].texture, uSpeed: 0, uPress: 0, uGrain: 0, uAspect: 1, uExposure: 1.5,
-    tDepth: scene.depthTexture, uHelmet: 0, uSunAt: new THREE.Vector3() });
+    tDepth: scene.depthTexture, uHelmet: 0, uSunAt: new THREE.Vector3(), uFocus: new THREE.Vector4() });
   const draw = (material, target) => { quad.material = material; renderer.setRenderTarget(target); renderer.render(stage, eye); };
   const now = new THREE.Matrix4(), last = new THREE.Matrix4(), sunAt = new THREE.Vector3(), ahead = new THREE.Vector3();
   mirror.map.value = smeared.texture;
@@ -147,7 +163,7 @@ export function createPost(renderer) {
     },
     /* After a cut there is no last frame to smear from. */
     cut() { fresh = true; },
-    render(world, camera, dt, speed, press, helmet = 0) {
+    render(world, camera, dt, speed, press, helmet = 0, focus = 0) {
       renderer.setRenderTarget(scene);
       renderer.clear();
       renderer.render(world, camera);
@@ -159,6 +175,7 @@ export function createPost(renderer) {
       film.uniforms.uSunAt.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5,
         facing > 0 ? Math.max(0, 1 - Math.max(0, Math.max(Math.abs(sunAt.x), Math.abs(sunAt.y)) - 0.9) / 0.5) : 0);
       film.uniforms.uHelmet.value = helmet;
+      film.uniforms.uFocus.value.set(focus, 0.006 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), camera.near, camera.far);
       if (fresh) last.copy(now);
       smear.uniforms.uBack.value.copy(now).invert().premultiply(last);
       last.copy(now);
