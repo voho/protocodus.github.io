@@ -450,6 +450,31 @@ export function buildHill(models) {
     const at = inrunAt(d), o = V(at.x, at.y, 0).addScaledVector(V(Math.sin(at.a), Math.cos(at.a), 0), 1.18);
     for (const k of [-1, 1]) lamps.quad(...[[-0.3, -0.05], [0.3, -0.05], [0.3, 0.05], [-0.3, 0.05]].map(([dx, dy]) => o.clone().add(V(dx * k * Math.cos(at.a), dy - dx * k * Math.sin(at.a), k * (INRUN.half + 0.02)))), '#2a2a2a');
   }
+  // The light itself, where it comes down through the air: a cone from each mast, seen only at night.
+  const beam = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uOn: { value: 0 } },
+    vertexShader: 'varying float vAlong, vFace; void main() { vAlong = uv.y; vec4 at = modelViewMatrix * vec4(position, 1.0); vFace = abs(dot(normalize(normalMatrix * normal), normalize(at.xyz))); gl_Position = projectionMatrix * at; }',
+    fragmentShader: 'varying float vAlong, vFace; uniform float uOn; void main() { gl_FragColor = vec4(vec3(1.0, 0.93, 0.8) * uOn * vFace * vFace * vAlong * vAlong * vAlong, 1.0); }',
+  });
+  for (const [at, k] of [[70, -1], [150, 1], [250, -1], [340, 1], [470, -1], [470, 1]]) {
+    const x = at * S, z = k * (hillHalf(x) + 15 + (at > 400 ? 14 : 0)), from = V(x, natural(x, z) + 34.4, z), to = V(x, hillY(x), 0), long = from.distanceTo(to) * 0.8;
+    // uv.y runs from 0 at the wide end to 1 at the lamp
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(long * 0.24, long, 20, 1, true).translate(0, -long / 2, 0), beam);
+    cone.position.copy(from);
+    cone.quaternion.setFromUnitVectors(V(0, -1, 0), to.sub(from).normalize());
+    cone.renderOrder = 7;
+    group.add(cone);
+  }
+  // The start signal, on the right wall a few metres below the bar: red, then green when the track is free.
+  const signal = dress(new THREE.MeshBasicMaterial());
+  {
+    const at = inrunAt(INRUN.gate - 5), up = V(Math.sin(at.a), Math.cos(at.a), 0), o = V(at.x, at.y, INRUN.half + 0.11).addScaledVector(up, 1.55);
+    steel.beam(V(at.x, at.y, INRUN.half + 0.11).addScaledVector(up, 0.62), o, 0.06, '#2c343b');
+    steel.box(I, o.x, o.y, o.z, 0.1, 0.22, 0.22, '#15191d');
+    const lamp = new THREE.Mesh(new THREE.CircleGeometry(0.15, 20), signal);
+    lamp.position.copy(o).add(V(-0.11, 0, 0)); lamp.rotation.y = -Math.PI / 2;
+    group.add(lamp);
+  }
   const glow = dress(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, vertexColors: true }));
   const lampMesh = lamps.mesh(glow);
   lampMesh.castShadow = lampMesh.receiveShadow = false;
@@ -464,7 +489,10 @@ export function buildHill(models) {
   return {
     group, paint, wind: flag.wind, look: crowd.look,
     /* The lamps burn at night, and the screen is turned down so as not to dazzle. */
+    /* The signal at the bar: green when the jumper may go. */
+    signal(go) { signal.color.setRGB(go ? 0.1 : 6, go ? 6 : 0.1, 0.15); },
     light(hour) {
+      beam.uniforms.uOn.value = hour.flood * 0.05;
       glow.color.setRGB(1, 0.93, 0.8).multiplyScalar(hour.flood ? 34 : 0.06);
       panel.material.color.setScalar(hour.flood ? 1.5 : 2.1);
     },

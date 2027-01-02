@@ -318,6 +318,7 @@ async function boot() {
     if (world.hour.flakes) snowfall.blow(dt, ...(screen === 'title' ? [1, 0] : jump.windNow()));
     sky.follow(shown.pos[0], shown.pos[1], shown.pos[2]);
     if (screen === 'run') world.hill.wind.value = jump.windNow()[0];
+    world.hill.signal(shown.phase !== 'gate' || shown.time > 1.2);
     world.forest.update(camera.position);
     world.hill.look(camera.position);
 

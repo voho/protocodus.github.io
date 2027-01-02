@@ -11,20 +11,21 @@ export const sun = { value: new THREE.Vector3(0, 1, 0) };
    comes back up off the snow; haze: how thick the air is; flakes: how hard
    it snows; gusts: how restless the wind is; track: how much the inrun holds
    the skis back (fresh snow in the tracks is slow); indoors: how brightly
-   lit windows show against the hour. */
+   lit windows show against the hour; clouds: how dark the shadows of the
+   clouds are as they cross the ground. */
 export const SKIES = {
   day: { sun: [-0.40, 0.66, 0.64], light: [1.0, 0.905, 0.77], power: 5.2, top: [0.075, 0.185, 0.45], low: [0.52, 0.69, 0.92], glow: [0.34, 0.30, 0.24], halo: [1.0, 0.80, 0.55], cloud: [1.02, 1.0, 0.98],
-    ground: [0.86, 0.86, 0.88], haze: 1, stars: 0, flood: 0, env: 0.92, exposure: 1.12, flakes: 0, gusts: 1, track: 0.028, indoors: 0.03 },
+    ground: [0.86, 0.86, 0.88], haze: 1, stars: 0, flood: 0, env: 0.92, exposure: 1.12, flakes: 0, gusts: 1, track: 0.028, indoors: 0.03, clouds: 0.5 },
   evening: { sun: [0.50, 0.30, 0.80], light: [1.0, 0.55, 0.27], power: 5.6, top: [0.085, 0.13, 0.36], low: [0.95, 0.60, 0.40], glow: [0.60, 0.26, 0.10], halo: [1.0, 0.52, 0.22], cloud: [1.5, 0.80, 0.55],
-    ground: [0.50, 0.46, 0.52], haze: 1.5, stars: 0, flood: 0, env: 0.85, exposure: 1.3, flakes: 0, gusts: 0.8, track: 0.028, indoors: 1.4 },
+    ground: [0.50, 0.46, 0.52], haze: 1.5, stars: 0, flood: 0, env: 0.85, exposure: 1.3, flakes: 0, gusts: 0.8, track: 0.028, indoors: 1.4, clouds: 0.35 },
   snow: { sun: [-0.40, 0.66, 0.64], light: [0.86, 0.92, 1.0], power: 0.55, top: [0.42, 0.45, 0.50], low: [0.62, 0.65, 0.70], glow: [0, 0, 0], halo: [0, 0, 0], cloud: [0.62, 0.65, 0.70],
-    ground: [0.66, 0.68, 0.72], haze: 26, stars: 0, flood: 0, env: 1.45, exposure: 1.18, flakes: 1, gusts: 1.5, track: 0.034, indoors: 0.9 },
+    ground: [0.66, 0.68, 0.72], haze: 26, stars: 0, flood: 0, env: 1.45, exposure: 1.18, flakes: 1, gusts: 1.5, track: 0.034, indoors: 0.9, clouds: 0 },
   night: { sun: [-0.22, 0.86, 0.45], light: [1.0, 0.95, 0.86], power: 4.4, top: [0.003, 0.006, 0.016], low: [0.012, 0.020, 0.045], glow: [0.006, 0.008, 0.016], halo: [0, 0, 0], cloud: [0.03, 0.04, 0.07],
-    ground: [0.016, 0.02, 0.034], haze: 2.2, stars: 1, flood: 1, env: 1.0, exposure: 1.3, flakes: 0.3, gusts: 1, track: 0.028, indoors: 2.6 },
+    ground: [0.016, 0.02, 0.034], haze: 2.2, stars: 1, flood: 1, env: 1.0, exposure: 1.3, flakes: 0.3, gusts: 1, track: 0.028, indoors: 2.6, clouds: 0 },
 };
 const vec = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) });
 /* What every shader is told about the hour: see SKIES. uAir is haze, stars,
-   how brightly things in the air are lit; uVenue is the ground the lamps
+   how brightly things in the air are lit, and how dark the clouds' shadows are; uVenue is the ground the lamps
    reach (from x, to x, half its width) and whether they are on. */
 export const air = {
   uSun: sun, uSkyTop: vec(), uSkyLow: vec(), uSkyGlow: vec(), uSunGlow: vec(), uCloud: vec(), uGround: vec(), uSunLight: vec(),
@@ -82,6 +83,8 @@ export function makeNoise(size = 256) {
 const SKY = /* glsl */`
 uniform vec3 uSkyTop, uSkyLow, uSkyGlow, uSunGlow, uCloud, uGround, uSunLight;
 uniform vec4 uAir, uVenue;
+uniform sampler2D uCloudMap;   // the shared noise, under a name no material has taken
+uniform float uCloudTime;
 vec3 skyAt(vec3 dir, vec3 toSun) {
   float up = max(dir.y, 0.0);
   float near = max(dot(dir, toSun), 0.0);
@@ -126,6 +129,12 @@ export function prepareShaders() {
       }
     #endif
     #ifdef USE_FOG
+      // Clouds cross the sun, and their shadows cross the mountains, the forest and the hill.
+      if ( uAir.w > 0.0 ) {
+        vec2 under = ( cameraPosition + vHaze ).xz * 0.00042 + uCloudTime * vec2( 0.0036, 0.0014 );
+        float cover = texture2D( uCloudMap, under ).r * 0.65 + texture2D( uCloudMap, under * 2.9 ).r * 0.35;
+        directLight.color *= 1.0 - uAir.w * smoothstep( 0.50, 0.66, cover );
+      }
       // At night the light is the lamps', and it falls on the hill and the stands and little else.
       if ( uVenue.w > 0.0 ) {
         vec3 lampAt = cameraPosition + vHaze;
@@ -140,7 +149,8 @@ export function prepareShaders() {
 export function dress(material, edit, key = '') {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, air);
-    shader.uniforms.uNoise = noiseMap;
+    shader.uniforms.uNoise = shader.uniforms.uCloudMap = noiseMap;
+    shader.uniforms.uCloudTime = clock;
     shader.uniforms.uClock = clock;
     shader.uniforms.uCheer = cheer;
     edit?.(shader);
@@ -152,7 +162,7 @@ export function dress(material, edit, key = '') {
 function skyMaterial(clouds) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { ...air, uNoise: noiseMap, uClock: clock },
+    uniforms: { ...air, uNoise: noiseMap, uClock: clock, uCloudMap: noiseMap, uCloudTime: clock },
     vertexShader: `varying vec3 vDir;
       void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: `varying vec3 vDir; uniform vec3 uSun; uniform sampler2D uNoise; uniform float uClock;
@@ -226,7 +236,7 @@ export function createSky(renderer, scene, middle = [10, 60, -10]) {
       sun.value.fromArray(k.sun).normalize();
       for (const [uniform, key] of [['uSkyTop', 'top'], ['uSkyLow', 'low'], ['uSkyGlow', 'glow'], ['uSunGlow', 'halo'], ['uCloud', 'cloud'], ['uGround', 'ground']]) air[uniform].value.fromArray(k[key]);
       air.uSunLight.value.fromArray(k.light).multiplyScalar(k.power / 5.2);
-      air.uAir.value.set(k.haze, k.stars, k.flood ? 0.8 : k.flakes ? 0.62 : 1, 0);
+      air.uAir.value.set(k.haze, k.stars, k.flood ? 0.8 : k.flakes ? 0.62 : 1, k.clouds);
       air.uVenue.value.w = k.flood;
       near.color.fromArray(k.light);
       near.intensity = k.power;
