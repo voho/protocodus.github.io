@@ -118,7 +118,8 @@ export function createRun(track, line) {
         if (run.phase === 'done' && (sled.speed < 1.2 || sled.s > track.length - 25)) { run.phase = 'stopped'; events.push(['stopped']); }
       }
     }
-    if (run.phase !== 'done' && run.phase !== 'stopped') {
+    // The finish is the last split, and the clock stops there for good: a fall in the run-out does not start it again.
+    if (run.splits.length < SPLITS.length) {
       if (sled.s >= CLOCK_FROM && run.phase !== 'block') run.time += STEP;
       const next = SPLITS[run.splits.length];
       if (next && sled.s >= next && !sled.off) {
