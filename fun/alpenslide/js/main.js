@@ -394,7 +394,10 @@ async function boot() {
       // A gale shakes the slider about, harder in the gusts.
       if (weather.wind > 8 && screen === 'run') cameras.knock(dt * 0.6 * (ice.wind[0] ** 2 + ice.wind[1] ** 2) / 100);
     }
-    const state = pace(still ? 0 : dt), { sled } = state, control = state.control || idle;
+    // A fall is seen slowly at first: the moment the body leaves the sled is the one worth watching.
+    const age = screen === 'run' && run.phase === 'off' && run.doll.live ? run.doll.age : 9;
+    const slow = 0.3 + 0.7 * Math.min(1, Math.max(0, (age - 0.3) / 0.55)) ** 2;
+    const state = pace(still ? 0 : dt * slow), { sled } = state, control = state.control || idle;
     const filmed = screen === 'title' || (screen === 'result' && tape);
 
     // Past the finish with a medal: the result card comes up four seconds later, long before the sled is slow.

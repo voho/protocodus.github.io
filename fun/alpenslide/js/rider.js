@@ -16,7 +16,7 @@ const BONES = [
 const PRONE = {
   root: [0, 0.222, -0.045, 1.545], chest: [-0.10, 0, 0], head: [-0.96, 0, 0],
   armL: [-0.10, 0, -0.43], foreL: [-0.20, 0, 0.02], armR: [-0.10, 0, 0.43], foreR: [-0.20, 0, -0.02],
-  thighL: [-0.035, 0, -0.045], shinL: [0.02, 0, 0], footL: [0.95, 0, 0], thighR: [-0.035, 0, 0.045], shinR: [0.02, 0, 0], footR: [0.95, 0, 0],
+  thighL: [-0.035, 0, 0.03], shinL: [0.02, 0, 0], footL: [0.95, 0, 0], thighR: [-0.035, 0, -0.03], shinR: [0.02, 0, 0], footR: [0.95, 0, 0],
 };
 const PUSH = {
   root: [0.42, 0.80, -0.42, 1.02], chest: [0.34, 0, 0.10], head: [-0.95, 0, 0],
@@ -147,7 +147,7 @@ export function createRider(nodes) {
   const helmet = new THREE.Group();
   helmet.add(
     solid('helmet', material({ roughness: 0.16 }, 'shell', SHELL)),
-    solid('visor', material({ color: 0xff9a3c, roughness: 0.05, metalness: 1 }, 'visor')),
+    solid('visor', material({ color: 0x2a3340, roughness: 0.06, metalness: 1 }, 'visor')),
     solid('trim', material({ color: 0x101114, roughness: 0.5 }, 'rubber')),
   );
   bones.head.add(helmet);

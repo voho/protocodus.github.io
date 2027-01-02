@@ -9,6 +9,8 @@ export function createCameras(track, camera, ground) {
   const pos = new THREE.Vector3(), dir = new THREE.Vector3(), up = new THREE.Vector3();
   const softDir = new THREE.Vector3(0, 0, 1), softUp = new THREE.Vector3(0, 1, 0), look = new THREE.Vector3(), side = new THREE.Vector3();
   let fov = 60, shake = 0, fresh = true, shot = -1, focus = 0;
+  const arm = new THREE.Vector3();
+  let watching = false;
 
   // A camera every forty metres, hung over the inside lip of the bend it is in: the slider is
   // never far from one, and no bank or stand comes between.
@@ -39,6 +41,7 @@ export function createCameras(track, camera, ground) {
     knock(size) { shake = Math.min(1.4, shake + size); },
 
     follow(sled, mode, dt, { on = 1, time = 0 } = {}) {
+      watching = false;
       pos.fromArray(sled.pos); dir.fromArray(sled.dir); up.fromArray(sled.up);
       const quick = fresh ? 1 : 1 - Math.exp(-dt * (mode === 'helmet' ? 26 : 9));
       softDir.lerp(dir, quick).normalize();
@@ -54,10 +57,13 @@ export function createCameras(track, camera, ground) {
           .addScaledVector(side, jx * 0.5).addScaledVector(up, jy * 0.5);
         look.copy(camera.position).addScaledVector(softDir, 6).addScaledVector(softUp, -0.24);
       } else {
-        const back = 3.9 - 0.75 * on + sled.speed * 0.006, high = 1.55 - 0.55 * on;
+        // The start is filmed from close behind the runner's shoulder, low, with the sled beside them;
+        // as they get on the camera swings in behind the sled.
+        const off = 1 - on * on * (3 - 2 * on);
+        const back = 3.15 + sled.speed * 0.006 - 0.75 * off, high = 1.0 + 0.1 * off;
         camera.position.copy(pos).addScaledVector(softDir, -back).addScaledVector(softUp, high)
-          .addScaledVector(side, jx + (1 - on) * -0.9).addScaledVector(softUp, jy);
-        look.copy(pos).addScaledVector(softDir, 5).addScaledVector(softUp, 0.52);
+          .addScaledVector(side, jx - 1.25 * off).addScaledVector(softUp, jy);
+        look.copy(pos).addScaledVector(softDir, 5 - 3.6 * off).addScaledVector(softUp, 0.52 + 0.1 * off).addScaledVector(side, -0.1 * off);
       }
       camera.up.copy(softUp);
       camera.lookAt(look);
@@ -70,6 +76,7 @@ export function createCameras(track, camera, ground) {
 
     /* From whichever post the sled is nearest to. Returns true on a cut. */
     televise(sled, dt) {
+      watching = false;
       pos.fromArray(sled.pos);
       let best = 0;
       posts.forEach((p, i) => { if (Math.abs(p.s - sled.s - 6) < Math.abs(posts[best].s - sled.s - 6)) best = i; });
@@ -91,15 +98,21 @@ export function createCameras(track, camera, ground) {
       return cut;
     },
 
-    /* A slider thrown off the run: stay a few metres behind, and keep looking. */
+    /* A slider off the sled: go with the body, close enough to see every limb, and keep looking. */
     watch(at, dt) {
       pos.fromArray(at);
-      side.subVectors(camera.position, pos);
-      side.y = 0;
-      side.setLength(Math.min(Math.max(side.length(), 5.5), 9));
-      look.lerp(pos, 1 - Math.exp(-dt * 9));
-      camera.position.lerp(side.add(pos).setY(Math.max(pos.y + 2.2, ground(side.x, side.z) + 1.4)), 1 - Math.exp(-dt * 8));
-      fov += (46 - fov) * (1 - Math.exp(-dt * 5));
+      if (!watching) { arm.subVectors(camera.position, pos); watching = true; }
+      // The camera keeps its place beside the body and closes in; it does not fall behind and catch up.
+      const high = arm.y;
+      arm.y = 0;
+      const far = arm.length() || 1;
+      arm.multiplyScalar((far + (Math.min(Math.max(far, 2.8), 4.0) - far) * (1 - Math.exp(-dt * 6))) / far);
+      side.copy(pos).add(arm);
+      const floor = Math.max(pos.y + 1.25, ground(side.x, side.z) + 1.1);
+      arm.y = high + (floor - pos.y - high) * (1 - Math.exp(-dt * 5));
+      camera.position.copy(pos).add(arm);
+      look.lerp(pos, 1 - Math.exp(-dt * 16));
+      fov += (52 - fov) * (1 - Math.exp(-dt * 5));
       camera.fov = fov;
       camera.updateProjectionMatrix();
       camera.up.lerp(UP, 1 - Math.exp(-dt * 4)).normalize();
