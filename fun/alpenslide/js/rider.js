@@ -71,9 +71,20 @@ const SUIT = `
     if (p.y > 1.462 && ax < 0.09) c = black;
   }
   diffuseColor.rgb = c;
-  // fine knit, and the creases a tight suit pulls at the joints
+  // fine knit, and the creases a tight suit pulls at the joints: behind the knees, at the ankles, the hips, the elbows and the waist
   float knit = texture2D(uNoise, vRest.xy * 9.0 + vRest.z * 7.0).g;
   diffuseColor.rgb *= 0.86 + 0.28 * knit;
+  if (vWorn.y < 1.5) {
+    float wander = texture2D(uNoise, vRest.xz * 3.1 + vRest.y * 0.7).r;
+    #define FOLD(at, wide) exp(-pow((p.y - (at)) / (wide), 2.0))
+    float legs = step(p.y, 0.98) * (FOLD(0.51, 0.07) * (0.45 + 0.55 * step(p.z, 0.0)) + 0.7 * FOLD(0.155, 0.04) + 0.6 * FOLD(0.90, 0.045) * step(0.0, p.z));
+    float arms = step(0.215, ax) * (FOLD(1.17, 0.05) + 0.5 * FOLD(1.34, 0.04));
+    float waist = step(ax, 0.2) * 0.55 * FOLD(1.09, 0.05);
+    float fold = sin(p.y * 190.0 + wander * 17.0 + ax * 14.0);
+    float crease = clamp(legs + arms + waist, 0.0, 1.0) * smoothstep(0.35, 0.95, fold);
+    diffuseColor.rgb *= 1.0 - 0.20 * crease;
+    diffuseColor.rgb += 0.035 * clamp(legs + arms + waist, 0.0, 1.0) * smoothstep(-0.2, -0.9, fold);
+  }
   // snow from a fall, packed into the suit in lumps, which the wind strips again
   float lump = texture2D(uNoise, vRest.xy * 2.3 + vRest.z * 1.7).r * 0.7 + knit * 0.3;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.87, 0.92), smoothstep(0.0, 0.06, uCaked * 0.7 - lump));`;
@@ -138,7 +149,7 @@ export function createRider(nodes) {
   const { _BONE: b, _WEIGHT: w } = nodes.body.prims[0].attributes;
   body.setAttribute('skinIndex', new THREE.BufferAttribute(b, 4));
   body.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
-  const suit = new THREE.SkinnedMesh(body, material({ roughness: 0.46 }, 'suit', SUIT, caked));
+  const suit = new THREE.SkinnedMesh(body, material({ roughness: 0.37 }, 'suit', SUIT, caked));
   suit.add(bones.pelvis);
   suit.updateMatrixWorld(true);
   suit.bind(new THREE.Skeleton(BONES.map(([name]) => bones[name])));
