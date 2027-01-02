@@ -4,7 +4,8 @@ import { createSled, STEP, G } from './physics.js';
 
 export const CLOCK_FROM = 15;            // metres from the block to the first timing eye
 export const SPLITS = [250, 640, 1050, 1420, 1722];
-export const MEDALS = [['gold', 68], ['silver', 71], ['bronze', 75]];
+export const MEDALS = [['gold', 67], ['silver', 68.5], ['bronze', 70.5]];
+const PADDLE = 4;                        // m/s a slider can push a sled along at, lying on it
 const LOAD_AT = 40, DIVE = 0.62;         // where the slider gets on, and how long that takes
 const TAPE = 1 / 30;
 export const TAPE_FIELDS = 9;            // s, q, yaw, load, steer, on, stride, lift, tumble
@@ -41,12 +42,12 @@ export function createRun(track, line) {
     sled, phase: 'block', time: 0, since: 0, on: 0, stride: 0, splits: [], top: 0, peak: 0, slams: 0,
     tape: [], start: 0, bend: null, pushed: 0, crashes: 0,
   };
-  let speed = 0, lastFoot = 0, rest = 0, spare = 0, taped = 0, fell = -1e9, again = 0;
+  let speed = 0, lastFoot = 0, rest = 0, spare = 0, taped = 0, fell = -1e9, again = 0, paddling = false, held = 1;
   const trail = [];                      // how fast the sled was, every 5 m
 
   function reset() {
     Object.assign(run, { phase: 'block', time: 0, since: 0, on: 0, stride: 0, splits: [], top: 0, peak: 0, slams: 0, tape: [], start: 0, bend: null, crashes: 0 });
-    speed = 0; lastFoot = 0; spare = 0; taped = 0; fell = -1e9; again = 0; trail.length = 0;
+    speed = 0; lastFoot = 0; spare = 0; taped = 0; fell = -1e9; again = 0; paddling = false; held = 1; trail.length = 0;
     sled.place(1, 0, 0);
     sled.pose();
   }
@@ -97,6 +98,12 @@ export function createRun(track, line) {
     } else if (run.phase === 'ride' || run.phase === 'done' || run.phase === 'off') {
       const before = sled.slam;
       sled.step(input, STEP);
+      // A sled with no speed left would never get over the rise to the finish: the slider paddles it along by hand.
+      if (run.phase === 'ride' && sled.air === 0 && sled.ds < PADDLE) {
+        sled.ds = Math.min(PADDLE, sled.ds + 3 * STEP);
+        if (!paddling) events.push(['paddle']);
+        paddling = true;
+      } else if (sled.ds > PADDLE * 2) paddling = false;
       if (sled.off) {
         if (run.phase !== 'off') {
           again = Math.abs(sled.s - fell) < 150 ? again + 1 : 0;
@@ -113,7 +120,9 @@ export function createRun(track, line) {
       } else {
         trail[Math.floor(sled.s / 5)] = sled.speed;
         run.top = Math.max(run.top, sled.speed);
-        run.peak = Math.max(run.peak, sled.load);
+        // The g a slider would feel and remember: what lasts a moment, not the knock of a wall.
+        held += (sled.load - held) * STEP / 0.12;
+        run.peak = Math.max(run.peak, held);
         if (sled.slam && !before) { run.slams++; events.push(['slam', sled.slam]); }
         if (run.phase === 'done' && (sled.speed < 1.2 || sled.s > track.length - 25)) { run.phase = 'stopped'; events.push(['stopped']); }
       }

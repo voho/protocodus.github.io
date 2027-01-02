@@ -1,7 +1,7 @@
 // Run with: node fun/alpenslide/tests/physics-check.mjs
 // Whole runs, from the block to a standstill, through the same code the game steps: a pilot who
-// knows the line, a slider who never steers, one who rides a wall until it throws them off, and
-// one who falls after the finish.
+// knows the line, a slider who never steers, one who rides every wall until it throws them off,
+// one who falls after the finish, and one who fights every wall.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createTrack } from '../js/track.js';
@@ -48,11 +48,14 @@ const loose = slide(() => idle, 6);
 report('hands off', loose);
 assert.equal(loose.run.phase, 'stopped', 'a run nobody steers still ends');
 assert.equal(loose.run.splits.length, SPLITS.length, 'and crosses the finish');
-assert.ok(loose.run.time > clean.run.time, 'steering is worth something');
+assert.equal(loose.run.crashes, 0, 'and stays on the ice: the walls and the slider\'s own balance see to that');
+assert.ok(loose.run.time > MEDALS.at(-1)[1], `but wins nothing: ${loose.run.time.toFixed(2)} s`);
+assert.ok(loose.run.time < clean.run.time + 12, 'and is not hopeless either');
 
-// Held hard to one side through the upper bends, then left alone: the walls throw the slider off,
-// they are put back each time, and no place keeps them for ever.
-const wild = slide((sled) => ({ steer: sled.s > 250 && sled.s < 700 ? 1 : 0, toes: 0 }), 8);
+// Pressed up the wall in every bend: the walls throw the slider off, they are put back each time,
+// and no place keeps them for ever.
+const bendAt = (s) => track.bends.find((b) => s > b.from && s < b.to);
+const wild = slide((sled) => ({ steer: -Math.sign(bendAt(sled.s)?.turn || 0), toes: 0 }), 8);
 report('wall rider', wild);
 assert.ok(wild.run.crashes >= 1, 'riding up a wall ends off the run');
 assert.ok(wild.events.indexOf('crash') >= 0 && wild.events.indexOf('back') > wild.events.indexOf('crash'), 'a crash is followed by a return to the ice');
@@ -60,13 +63,29 @@ assert.equal(wild.run.phase, 'stopped', 'and the run still ends, however often t
 assert.equal(wild.run.splits.length, SPLITS.length, 'at the finish');
 assert.ok(wild.run.time > clean.run.time, 'a crash costs time');
 
-// The pilot as far as the last bend, then hard right through the finish and into the run-out: the
+// The pilot to the finish, and there a shove across the ice that no wall of the run-out holds: the
 // fall comes after the clock has stopped, and must not start it again.
 const pilot = createPilot(track);
-const late = slide((sled, dt) => (sled.s < 1640 ? pilot(sled, dt) : { steer: 1, toes: 0 }), 8);
+let shoved = false;
+const late = slide((sled, dt) => {
+  if (sled.s > track.finish + 2 && !shoved) { sled.dq = 14; shoved = true; }
+  return pilot(sled, dt);
+}, 8);
 report('late fall', late);
 assert.ok(late.events.indexOf('crash') > late.events.indexOf('finish'), 'the slider falls after the finish');
 assert.equal(late.run.phase, 'stopped', 'a fall in the run-out ends the run');
 assert.equal(late.run.time, late.run.splits.at(-1), 'and leaves the finish time as it was');
+
+// A slider who presses away from every wall, a quarter of a second late: the worst of hands. Slow, and
+// often on the boards, but the run ends, over the rise to the finish as well.
+const seen = [];
+const panic = slide((sled) => {
+  seen.push([sled.s, sled.q]);
+  const [s, q] = seen[Math.max(0, seen.length - 61)];
+  return { steer: Math.abs(q) > track.lip(s, q) * 0.25 ? -Math.sign(q) : 0, toes: 0 };
+}, 6);
+report('panic', panic);
+assert.equal(panic.run.phase, 'stopped', 'the worst of hands still reaches the finish');
+assert.ok(panic.took < 240, `in a time someone would wait for: ${panic.took.toFixed(0)} s`);
 
 console.log('Alpenslide physics checks passed.');

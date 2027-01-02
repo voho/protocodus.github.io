@@ -44,15 +44,15 @@ const SUIT = `
   vec3 p = vRest; float ax = abs(p.x);
   vec3 navy = vec3(0.013, 0.028, 0.075), red = vec3(0.60, 0.016, 0.030), white = vec3(0.80, 0.82, 0.85), black = vec3(0.014);
   vec3 c = navy;
-  float w = fwidth(p.y) + fwidth(p.x);
-  #define EDGE(d) smoothstep(-w, w, d)
+  // Each edge is as soft as its own pixel, and no softer than a centimetre: seen end on, the suit keeps its pattern.
+  #define EDGE(d) smoothstep(-1.0, 1.0, (d) / clamp(fwidth(d), 0.0002, 0.006))
   if (vWorn.y > 2.5) {
     // the sole, and the brush of needles under the ball of the foot
     vec2 pin = fract(p.xz * 210.0) - 0.5;
     c = mix(vec3(0.03), vec3(0.42), step(0.055, p.z) * step(dot(pin, pin), 0.05));
   } else if (vWorn.y > 1.5) {
     float bar = sin((p.z * 0.8 + p.y) * 150.0);
-    c = mix(red, white, EDGE(bar - 0.35) * step(-0.045, p.z) * step(p.z, 0.075) * step(p.y, 0.075));
+    c = mix(red, white, smoothstep(-1.0, 1.0, (bar - 0.35) / max(fwidth(bar), 0.001)) * step(-0.045, p.z) * step(p.z, 0.075) * step(p.y, 0.075));
     c = mix(c, black, EDGE(p.z - 0.145));
   } else {
     // a red yoke over the shoulders and down the arms, edged in white

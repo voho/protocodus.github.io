@@ -29,14 +29,20 @@ const FRICTION = 0.0046;      // steel on prepared ice
 const GRIP = 5.2;             // side force per radian of yaw, per unit of load
 const GRIP_MAX = 0.42;
 const SCRUB = 0.9;            // what a yawed runner costs, per radian squared
+const SCRUB_MAX = 0.03;       // a sled far askew slides on its runners' sides, and that has a limit
 const KERB = 0.045;           // extra friction when the frame rubs a wall
 const TOES = 0.085;           // dragging a shoe spike
 const STEER = 12.5;           // rad/s2 the slider can put into the frame
 const ALIGN = 130;            // how the groove straightens the sled
 const YAW_DAMP = 15;
+const STEER_FULL = 22;        // m/s at which a press has its whole effect; slower, the runners have less to bite with
+// What a slider does without thinking: leans against the slide across the ice, a third of a full press at most.
+const BALANCE = 0.35, BALANCE_MAX = 0.3;
 const HALF_WIDTH = 0.19;
-const LIP_HOLD = 6;           // m/s up a bend's wall that the boards on its lip still turn back
-const VAULT = 8;              // m/s sideways that carries a sled over a straight's low wall
+const LIP_HOLD = 11;          // m/s up a bend's wall that the boards on its lip still turn back
+const LIP_BOARD = 0.3;   // metres of board past the lip that still catch a sled
+const VAULT = 10;              // m/s sideways that carries a sled over a straight's low wall
+const HIT = 0.06, HIT_FULL = 25;   // the share of its speed a hard hit on a wall costs, at this many m/s and above
 const SKEW = 0.5;             // how much of a bounce off a wall leaves the frame askew
 const TUMBLE_AREA = 0.32;     // drag area of a slider in the air, all arms and legs
 const SNOW = 0.6;             // friction of a body ploughing through snow
@@ -77,7 +83,7 @@ export function createSled(track) {
   const at = v3(), vel = v3();                 // a sled in the air: where, and how fast
   const mid = {}, cut = {}, edge = {};
   const H = 0.25, W = 0.02;
-  let hurt = 0, spin = 0, board = 0;
+  let hurt = 0, spin = 0, board = 0, lipWas = 0;
 
   /* First and second derivatives of the surface where the sled is. */
   function shape() {
@@ -162,7 +168,8 @@ export function createSled(track) {
     sled.speed = speed;
     locate();
     if (!sled.off && where.d <= 0) {
-      if (where.q < where.lip) { land(); return; }
+      // Down on the ice again, or on the boards along the lip, which are a hand wide and part of the run.
+      if (where.q < where.lip + LIP_BOARD) { where.q = Math.min(where.q, where.lip - HALF_WIDTH); land(); return; }
       sled.off = sled.crashed = true;
       spin = 5 + speed * 0.16;
     }
@@ -222,7 +229,7 @@ export function createSled(track) {
     if (!sled.lossless) {
       const grip = Math.max(-GRIP_MAX, Math.min(GRIP_MAX, GRIP * sled.yaw));
       across = load * grip;
-      const resist = FRICTION + SCRUB * sled.yaw * sled.yaw + KERB * sled.rub + TOES * input.toes;
+      const resist = FRICTION + Math.min(SCRUB_MAX, SCRUB * sled.yaw * sled.yaw) + KERB * sled.rub + TOES * input.toes;
       along = -load * resist * (still ? 0 : 1) - 0.5 * AIR * AREA * speed * speed / MASS;
     }
     for (let i = 0; i < 3; i++) f[i] = dir[i] * along + e[i] * across - K[i];
@@ -241,13 +248,18 @@ export function createSled(track) {
     sled.side = sideways / G;
     const bite = Math.min(1, speed / 12) * Math.min(1.6, 0.55 + 0.45 * sled.load);
     const turn = still ? 0 : Math.max(-2, Math.min(2, sideways * inv));
-    sled.yawRate += (input.steer * STEER * (1 + 0.5 * input.toes) * bite - ALIGN * bite * sled.yaw - YAW_DAMP * sled.yawRate) * dt;
+    const lean = Math.max(-BALANCE_MAX, Math.min(BALANCE_MAX, -sled.dq * BALANCE));
+    const steer = input.steer + (1 - Math.abs(input.steer)) * lean;
+    sled.yawRate += (steer * STEER * (1 + 0.5 * input.toes) * bite * Math.min(1, speed / STEER_FULL) - ALIGN * bite * sled.yaw - YAW_DAMP * sled.yawRate) * dt;
     sled.yaw += (sled.yawRate - turn) * dt;
 
     sled.slam = 0;
     hurt = Math.max(0, hurt - dt);
     board = Math.max(0, board - dt);
     const lip = lipOf(rise) - HALF_WIDTH;
+    // Where a bend's wall runs out, its lip comes down on a sled still high on it, and takes the sled down with it.
+    const sink = Math.min(0, (lip - lipWas) / dt);
+    lipWas = lip;
     if (Math.abs(sled.q) > lip) {
       const out = Math.sign(sled.q), hit = out * sled.dq;
       sled.q = out * lip;
@@ -257,13 +269,13 @@ export function createSled(track) {
         leave(true);
       } else if (hit > 1.2 || board === 0) {
         sled.slam = Math.min(1, 0.35 + hit / 7);
-        if (hurt === 0) { sled.ds *= 1 - 0.07 * sled.slam; hurt = 1.6; }
+        if (hurt === 0) { sled.ds *= 1 - HIT * sled.slam * Math.min(1, speed / HIT_FULL); hurt = 1.6; }
         // The wall turns the travel at once and the frame only half as far, so
         // the grooves are left across the new way and drag the bounce out of it.
         const was = Math.atan2(sled.dq, sled.ds);
         sled.dq = -out * Math.max(0.8, hit * 0.35);
         sled.yaw -= (Math.atan2(sled.dq, sled.ds) - was) * SKEW;
-      } else sled.dq = 0;       // held against the boards, grinding along them
+      } else sled.dq = out * Math.max(sink, -12);       // held against the boards, grinding along them
       board = 0.12;
     }
   }

@@ -4,6 +4,7 @@
    a frame ago, from its depth, and averaged along the way. The slider and sled
    travel with the camera, so they mark themselves (alpha 0) and stay sharp. */
 import * as THREE from 'three';
+import { mirror, sun } from './light.js';
 
 const VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
@@ -48,8 +49,37 @@ void main() {
 
 const FILM = `
 varying vec2 vUv;
-uniform sampler2D tScene, tGlow;
-uniform float uSpeed, uPress, uGrain, uAspect, uExposure;
+uniform sampler2D tScene, tGlow, tDepth;
+uniform float uSpeed, uPress, uGrain, uAspect, uExposure, uHelmet;
+uniform vec3 uSunAt;     // where the sun is on the picture, and how far in front of the lens (0 behind it)
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float cloudy(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+}
+/* The sun in the lens: a veil round it, a star, and its ghosts on the far side of the middle. */
+vec3 flare(vec2 uv) {
+  if (uSunAt.z <= 0.0) return vec3(0.0);
+  float open = 0.0;
+  for (int i = 0; i < 6; i++) {
+    float a = float(i) * 1.0472;
+    open += step(0.99999, texture2D(tDepth, uSunAt.xy + vec2(cos(a), sin(a) * uAspect) * 0.004).r);
+  }
+  open = open / 6.0 * uSunAt.z;
+  if (open <= 0.0) return vec3(0.0);
+  vec2 wide = vec2(uAspect, 1.0), to = (uv - uSunAt.xy) * wide;
+  float far = length(to), turn = atan(to.y, to.x);
+  vec3 c = vec3(1.0, 0.86, 0.66) * (0.10 / (1.0 + far * far * 28.0) + 0.05 * pow(max(0.0, 1.0 - far * 2.2), 3.0) * (0.55 + 0.45 * sin(turn * 6.0 + 0.7) * sin(turn * 11.0)));
+  c += vec3(1.0, 0.9, 0.8) * 0.05 * exp(-abs(to.y) * 90.0) * exp(-abs(to.x) * 2.2);
+  vec2 axis = (vec2(0.5) - uSunAt.xy) * wide, mid = (uv - 0.5) * wide;
+  for (int i = 0; i < 4; i++) {
+    float k = 0.35 + float(i) * 0.42, size = 0.035 + 0.03 * float(i == 2 ? 3 : i);
+    float d = length(mid - axis * k) / size;
+    vec3 tint = i == 0 ? vec3(0.5, 0.8, 1.0) : i == 1 ? vec3(1.0, 0.7, 0.4) : i == 2 ? vec3(0.45, 0.9, 0.7) : vec3(0.9, 0.6, 1.0);
+    c += tint * 0.016 * smoothstep(1.0, 0.8, d) * (0.45 + 0.55 * d * d);
+  }
+  return c * open;
+}
 // AgX (Troy Sobotka), in the polynomial fit by Benjamin Wrensch, MIT.
 vec3 agx(vec3 v) {
   v = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104) * v;
@@ -67,7 +97,19 @@ void main() {
   vec2 split = d * r2 * 0.0035 * uSpeed;
   vec3 c = vec3(texture2D(tScene, vUv + split).r, texture2D(tScene, vUv).g, texture2D(tScene, vUv - split).b);
   c += texture2D(tGlow, vUv).rgb * 0.11;
+  c += flare(vUv) * 3.0;
   c *= 1.0 - r2 * (0.30 + 0.16 * uSpeed) - smoothstep(0.35, 1.1, r2) * uPress * 0.75;
+  if (uHelmet > 0.0) {
+    // Inside the helmet: the visor's opening, out of focus at the edge of sight, and the rime that grows round it at speed.
+    vec2 v = d * 2.0;
+    float hole = pow(abs(v.x) / 1.16, 3.4) + pow(abs(v.y + 0.05) / 0.98, 3.4);
+    vec2 w = vUv * vec2(uAspect, 1.0);
+    float rime = cloudy(w * 9.0) * 0.5 + cloudy(w * 23.0) * 0.3 + cloudy(w * 61.0) * 0.2;
+    float frost = smoothstep(0.55, 1.0, hole) * (0.3 + 0.7 * uSpeed) * smoothstep(0.38, 0.72, rime);
+    c = mix(c, c * 0.85 + vec3(0.26, 0.29, 0.33), frost * 0.42 * uHelmet);
+    c *= 1.0 + 0.10 * uHelmet * smoothstep(0.9, 0.2, hole) * (v.y + 0.5);
+    c = mix(c, vec3(0.004, 0.005, 0.007) + c * 0.02, smoothstep(0.80, 1.12, hole) * uHelmet);
+  }
   c = agx(c * uExposure);
   c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
   float grain = fract(sin(dot(gl_FragCoord.xy + uGrain * 91.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
@@ -90,9 +132,11 @@ export function createPost(renderer) {
   const down = pass(DOWN, { tIn: null, uTexel: new THREE.Vector2(), uFirst: 0 });
   const up = pass(UP, { tIn: null, uTexel: new THREE.Vector2(), uGain: 1 });
   up.blending = THREE.CustomBlending; up.blendSrc = up.blendDst = THREE.OneFactor;
-  const film = pass(FILM, { tScene: smeared.texture, tGlow: steps[0].texture, uSpeed: 0, uPress: 0, uGrain: 0, uAspect: 1, uExposure: 1.5 });
+  const film = pass(FILM, { tScene: smeared.texture, tGlow: steps[0].texture, uSpeed: 0, uPress: 0, uGrain: 0, uAspect: 1, uExposure: 1.5,
+    tDepth: scene.depthTexture, uHelmet: 0, uSunAt: new THREE.Vector3() });
   const draw = (material, target) => { quad.material = material; renderer.setRenderTarget(target); renderer.render(stage, eye); };
-  const now = new THREE.Matrix4(), last = new THREE.Matrix4();
+  const now = new THREE.Matrix4(), last = new THREE.Matrix4(), sunAt = new THREE.Vector3(), ahead = new THREE.Vector3();
+  mirror.map.value = smeared.texture;
   let fresh = true;
 
   return {
@@ -103,11 +147,18 @@ export function createPost(renderer) {
     },
     /* After a cut there is no last frame to smear from. */
     cut() { fresh = true; },
-    render(world, camera, dt, speed, press) {
+    render(world, camera, dt, speed, press, helmet = 0) {
       renderer.setRenderTarget(scene);
       renderer.clear();
       renderer.render(world, camera);
       now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      // What the ice will mirror next frame is this one.
+      mirror.view.value.copy(now);
+      const facing = camera.getWorldDirection(ahead).dot(sun.value);
+      sunAt.copy(camera.position).addScaledVector(sun.value, 1000).project(camera);
+      film.uniforms.uSunAt.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5,
+        facing > 0 ? Math.max(0, 1 - Math.max(0, Math.max(Math.abs(sunAt.x), Math.abs(sunAt.y)) - 0.9) / 0.5) : 0);
+      film.uniforms.uHelmet.value = helmet;
       if (fresh) last.copy(now);
       smear.uniforms.uBack.value.copy(now).invert().premultiply(last);
       last.copy(now);

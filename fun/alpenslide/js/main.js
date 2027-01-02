@@ -245,6 +245,7 @@ async function boot() {
         else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device], best ? 2 : 4.5); }
         else if (what === 'split') { hud.split(best ? b - best.splits[a] : null); audio.beep(a === SPLITS.length - 1); }
         else if (what === 'finish') { audio.fanfare(medalFor(a)); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
+        else if (what === 'paddle') hud.say('Out of speed', 'Paddling along by hand', 3, 'warn');
         else if (what === 'crash') { audio.thud(1); hud.say('Thrown off', 'Off the run!', 2.5, 'bad'); }
         else if (what === 'back') { cameras.cut(); post.cut(); hud.say('Back on the ice, and slower', 'Steer down the wall before it throws you', 4.5, 'warn'); }
       }
@@ -301,7 +302,7 @@ async function boot() {
     village.update(camera.position);
     if (!still) spray.update(dt, camera, time);
     const quickness = filmed ? 0 : Math.min(1, sled.speed / 42), press = filmed ? 0 : Math.max(0, Math.min(1, (sled.load - 3.2) / 3));
-    post.render(scene, camera, dt, quickness, press * (state.on || 0));
+    post.render(scene, camera, dt, quickness, press * (state.on || 0), !filmed && !sled.off && mode === 'helmet' ? Math.max(0, ((state.on || 0) - 0.8) * 5) : 0);
 
     if (screen === 'run') hud.update(run, lineAt(sled.s), dt);
     if (!still) {
