@@ -48,6 +48,31 @@ function score(patch, rate, block, gesture) {
     play(96000);
     return commands;
   }
+  if (gesture === 'returning') {
+    // The string is still moving after a short gap on one cello.
+    set('instrument', 0);
+    set('players', 0);
+    set('space', 0);
+    set('articulation', 1 / 6);
+    set('dynamics', 0.46);
+    set('speed', 0.63);
+    set('position', 0.61);
+    set('attack', 0.68);
+    set('vibrato', 0.18);
+    set('pressure', 0.39);
+    set('spread', 0.45);
+    const ms = (n) => play(Math.round((rate * n) / 1000));
+    ms(55);
+    gate(50, 71);
+    ms(213);
+    gate(50);
+    ms(11);
+    gate(55, 71);
+    ms(300);
+    gate(55);
+    ms(200);
+    return commands;
+  }
   if (gesture === 'crossing') {
     set('instrument', 0);
     set('players', 0);
@@ -201,6 +226,8 @@ try {
     [bank.patches[0], 96000, 237, 'soft'],
     [bank.patches[0], 44100, 79, 'separate'],
     [bank.patches[2], 48000, 113, 'crossing'],
+    [bank.patches[2], 48000, 113, 'returning'],
+    [bank.patches[2], 44100, 79, 'returning'],
     [bank.patches[2], 48000, 113, 'reduce']
   );
   for (const [patch, rate, block, gesture] of cases) {
