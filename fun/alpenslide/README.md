@@ -87,7 +87,7 @@ v/bin/python -I tools/fetch.py geo-igls igls && v/bin/python -I tools/track.py g
 v/bin/python -I tools/world.py geo-igls igls && node tools/line.mjs igls
 ```
 
-`track.py` prints the drop the height tiles give beside the venue's own figure. The tiles smooth a built run's raised start away (Igls: 71 m against the operator's 100 m), so such a run takes the middle of the two. Lake Placid's old run has only the tiles: 134 m. A new run also needs a line in `RUNS` (`js/weather.js`) and its signs in `js/layout.js`, which places the crowd, boards, cameras, roofs and masts from the bends.
+`track.py` prints the drop the height tiles give beside the venue's own figure. The tiles smooth a built run's raised start away (Igls: 71 m against the operator's 100 m), so such a run takes the middle of the two. Lake Placid's old run has only the tiles: 134 m. `line.mjs` also finds where a run is too quick for any line to keep the slider on the sled, and writes those metres to `line.json` as `brake`: the pilot drags a shoe there (Lake Placid: the second half of Shady). A new run also needs a line in `RUNS` (`js/weather.js`) and its signs in `js/layout.js`, which places the crowd, boards, cameras, roofs and masts from the bends.
 
 The models have their own steps in [CREDITS.md](CREDITS.md).
 

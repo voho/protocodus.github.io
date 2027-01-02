@@ -42,6 +42,7 @@ export function showTape(sled, at) {
    proportion as St. Moritz's are to its pilot's 64.45 s. */
 const STILL = MEDALS.map(([, limit]) => limit);      // St. Moritz's medal times in still air
 export function courseOf(track, line) {
+  track.brake = line?.brake || null;      // where the pilot drags a shoe
   if (track.splits) SPLITS.splice(0, SPLITS.length, ...track.splits);
   // track.handicap: what the day's wind costs the pilot, in seconds, which the medals allow for.
   [1.0396, 1.0628, 1.0939].forEach((k, i) => { MEDALS[i][1] = (line?.pilot ? Math.round(line.pilot * k * 2) / 2 : STILL[i]) + (track.handicap || 0); });
