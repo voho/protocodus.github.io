@@ -265,7 +265,7 @@ async function boot() {
           audio.thud(a); cameras.knock(a); input.rumble(0.5 + a * 0.5, 0.6);
           if (run.sled.off) { spray.throw(900 * a, 0.1, run.sled.pos, [0, 2.5, 0], 3.5, 0.08, 1.1); spray.puff(3 + 5 * a, 1, run.sled.pos, [0, 1.2, 0], 2, 0.75, 2, 0.7); }
         }
-        else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device], best ? 2 : 4.5); }
+        else if (what === 'on') { audio.thud(0.35); hud.say('On the sled', { keyboard: '← → to steer. Small touches', touch: 'Left and right to steer. Small touches', gamepad: 'Left stick to steer. Small touches' }[input.device] + (best && medalFor(best.time) ? '' : '. Keep to the blue line'), best ? 2 : 4.5); }
         else if (what === 'split') { hud.split(b - (best || setter).splits[a]); audio.beep(a === SPLITS.length - 1); }
         else if (what === 'finish') { if (medalFor(a)) confetti.burst([[15, 3], [15, -3], [45, 3], [45, -3], [80, 3], [80, -3]].map(([on, k]) => { const c = ice.centre(ice.finish + on); return [c.x - c.fz * k, c.y + 1, c.z + c.fx * k]; })); audio.fanfare(medalFor(a)); audio.cheer(medalFor(a) ? 1 : 0.6); hud.say(medalFor(a) ? `${capital(medalFor(a))} medal` : 'Finish', clockText(a), 4); cardIn = 4; }
         else if (what === 'paddle') hud.say('Out of speed', 'Paddling along by hand', 3, 'warn');
